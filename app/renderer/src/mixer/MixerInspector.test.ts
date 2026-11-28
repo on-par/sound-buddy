@@ -5,6 +5,7 @@ import { describe, it, expect } from 'vitest';
 import { createElement } from 'react';
 import { renderToString } from 'react-dom/server';
 import { MixerInspector, INSPECTOR_EMPTY } from './MixerInspector';
+import { PEAK_AVG_COLLECTING, PEAK_AVG_LABEL, PEAK_AVG_NOTE, peakAvgFact } from './peak-average';
 import { CHANNEL_SPECTRUM_UNAVAILABLE, MASKING_UNAVAILABLE, SHARE_OF_MAIN_UNAVAILABLE, ROOM_RTA_LABEL, type InspectorView } from './inspector';
 
 const VIEW: InspectorView = {
@@ -18,6 +19,7 @@ const VIEW: InspectorView = {
   spectrum: { kind: 'unavailable', label: CHANNEL_SPECTRUM_UNAVAILABLE },
   masking: MASKING_UNAVAILABLE,
   share: SHARE_OF_MAIN_UNAVAILABLE,
+  peakAvg: null,
 };
 
 function render(view: InspectorView | null): string {
@@ -25,6 +27,21 @@ function render(view: InspectorView | null): string {
 }
 
 describe('MixerInspector', () => {
+  it('shows no peak-to-average chrome when the view carries none (flag mixerDynamics off)', () => {
+    const html = render(VIEW);
+    expect(html).not.toContain('mixer-peak-avg');
+    expect(html).not.toContain(PEAK_AVG_LABEL);
+  });
+
+  it('shows the labelled peak-to-average fact with its note, or the honest unavailable value', () => {
+    const html = render({ ...VIEW, peakAvg: peakAvgFact(8, true) });
+    expect(html).toContain('id="mixer-peak-avg"');
+    expect(html).toContain(PEAK_AVG_LABEL);
+    expect(html).toContain('8 dB within a 3 s window');
+    expect(html).toContain(PEAK_AVG_NOTE);
+    expect(render({ ...VIEW, peakAvg: peakAvgFact(null, true) })).toContain(PEAK_AVG_COLLECTING);
+  });
+
   it('renders every no-source panel as an unavailable placard and draws no curve', () => {
     const html = render(VIEW);
     expect(html).toContain(CHANNEL_SPECTRUM_UNAVAILABLE);

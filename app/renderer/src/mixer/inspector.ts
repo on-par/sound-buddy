@@ -8,6 +8,7 @@ import type {
   ConsoleSurfacesDto,
 } from '../../../electron/ipc/api';
 import { moveParamLabel, type ProposedMoves } from './proposed-moves';
+import type { PeakAvgFact } from './peak-average';
 import { compLabel, formatDb, formatReadAge, scribbleView, sendsSummary, SENDS_NOT_READ, type ScribbleView } from './view-model';
 
 export const CHANNEL_SPECTRUM_UNAVAILABLE = 'Channel spectrum unavailable — board USB is not a 32-track input';
@@ -55,6 +56,7 @@ export interface InspectorView {
   spectrum: SpectrumWell;
   masking: string;
   share: string;
+  peakAvg: PeakAvgFact | null;
 }
 
 function agedRow<T>(
@@ -165,6 +167,7 @@ export function inspectorView(args: {
   ring: { freq: number; label: string } | null;
   now: number;
   live: FastTierLink;
+  peakAvg?: PeakAvgFact | null;
 }): InspectorView {
   const channel = args.channels.find((c) => c.index === args.index);
   const detail = args.stripDetail.find((d) => d.index === args.index);
@@ -177,5 +180,6 @@ export function inspectorView(args: {
     spectrum: spectrumWell(args.room, args.ring),
     masking: MASKING_UNAVAILABLE,
     share: SHARE_OF_MAIN_UNAVAILABLE,
+    peakAvg: args.peakAvg ?? null,
   };
 }

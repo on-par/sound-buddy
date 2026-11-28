@@ -12,6 +12,8 @@ import { useSettingsStore } from './stores/settingsStore';
 import { useMixerAssistStore } from './stores/mixerAssistStore';
 import { issueKey, type MixerIssue } from './mixer/attention';
 import type { AppSettings, ConsoleChannelStateDto } from '../../electron/ipc/api';
+import { ALL_FEATURE_FLAGS_OFF } from '../../electron/feature-flags';
+import { appendPeakAvgFrame, EMPTY_PEAK_AVG, PEAK_AVG_COLLECTING, PEAK_AVG_LABEL, PEAK_AVG_MIN_SPAN_MS, type PeakAvgHistory } from './mixer/peak-average';
 
 const NOW = 500_000;
 
@@ -184,6 +186,73 @@ describe('MixerPanel attention and dock', () => {
   it('shows no queued pill when every issue fits', () => {
     useMixerStore.setState({ issues: [clip(1, 4)] });
     expect(render()).not.toContain('id="mixer-queued"');
+  });
+});
+
+describe('MixerPanel meter peak-to-average (flag mixerDynamics)', () => {
+  const STEP_MS = 250;
+  const DYNAMICS_ON = { ...ALL_FEATURE_FLAGS_OFF, console: true, mixer: true, mixerDynamics: true };
+
+  function history(): PeakAvgHistory {
+    let h = EMPTY_PEAK_AVG;
+    for (let t = NOW - PEAK_AVG_MIN_SPAN_MS; t <= NOW; t += STEP_MS) {
+      h = appendPeakAvgFrame(h, [(t / STEP_MS) % 2 === 0 ? 0.8 : 0.2, 0.1], t);
+    }
+    return h;
+  }
+
+  beforeEach(() => {
+    useConsoleStore.setState({
+      selectedIp: '10.0.0.5',
+      liveStateStatus: 'watching',
+      liveChannels: [1, 2].map((i) => channel(i)),
+      liveMeters: [0.2, 0.1],
+      link: { status: 'online', metersDegraded: false },
+    });
+    useMixerStore.setState({ issues: [], view: 'all', inspected: 1, peakAvg: history() });
+  });
+
+  afterEach(() => {
+    useSettingsStore.setState({ featureFlags: ALL_FEATURE_FLAGS_OFF });
+  });
+
+  it('flag off: no peak-to-average chrome and today\'s calm copy, even with history in the store', () => {
+    const html = render();
+    expect(html).not.toContain('id="mixer-peak-avg"');
+    expect(html).not.toContain(PEAK_AVG_LABEL);
+    useMixerStore.setState({ view: 'attention' });
+    const calm = render();
+    expect(calm).toContain('Over-compression: off until the GR meter scale is established');
+    expect(calm).not.toContain('peak-to-average');
+  });
+
+  it('flag on: the inspector shows the labelled figure for the inspected channel, and GR stays unavailable on cards', () => {
+    useSettingsStore.setState({ featureFlags: DYNAMICS_ON });
+    const html = render();
+    expect(html).toContain('id="mixer-peak-avg"');
+    expect(html).toContain(PEAK_AVG_LABEL);
+    expect(html).toMatch(/\d+ dB within a 3 s window/);
+    useMixerStore.setState({ view: 'attention', issues: [clip(1, 3)] });
+    const cards = render();
+    expect(cards).toContain('GR unavailable');
+    expect(cards).not.toContain('Over-compression');
+  });
+
+  it('flag on: unavailable while collecting history or while meters are degraded', () => {
+    useSettingsStore.setState({ featureFlags: DYNAMICS_ON });
+    useMixerStore.setState({ peakAvg: EMPTY_PEAK_AVG });
+    expect(render()).toContain(PEAK_AVG_COLLECTING);
+    useMixerStore.setState({ peakAvg: history() });
+    useConsoleStore.setState({ link: { status: 'online', metersDegraded: true } });
+    expect(render()).toMatch(/id="mixer-peak-avg"[\s\S]*Meters unavailable/);
+  });
+
+  it('flag on: the calm checks keep over-compression off and name the meter-based figure', () => {
+    useSettingsStore.setState({ featureFlags: DYNAMICS_ON });
+    useMixerStore.setState({ view: 'attention' });
+    const html = render();
+    expect(html).toContain('Over-compression: off until a desk capture proves the GR meter direction');
+    expect(html).toContain('Input meter peak-to-average: shown per channel in the inspector, not gain reduction');
   });
 });
 

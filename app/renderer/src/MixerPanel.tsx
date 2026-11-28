@@ -33,6 +33,7 @@ import { MixerDock } from './mixer/MixerDock';
 import { MixerRail } from './mixer/MixerRail';
 import { MixerInspector } from './mixer/MixerInspector';
 import { inspectorView } from './mixer/inspector';
+import { peakAvgFact, peakToAverageDb } from './mixer/peak-average';
 import { DEFAULT_MIXER_ATTENTION_CAP, MIXER_ATTENTION_CAPS } from '../../electron/ipc/api';
 
 export const MIXER_NO_CONSOLE_TITLE = 'No console selected';
@@ -85,8 +86,10 @@ export default function MixerPanel({ now: nowProp }: { now?: number }): JSX.Elem
     moves: s.moves,
     roomCurve: s.roomCurve,
     ring: s.ring,
+    peakAvg: s.peakAvg,
   }));
   const cap = useStoreShallow(useSettingsStore, (s) => s.settings?.mixerAttentionCap ?? DEFAULT_MIXER_ATTENTION_CAP);
+  const dynamics = useStoreShallow(useSettingsStore, (s) => s.featureFlags.mixerDynamics);
   const localModel = useStoreShallow(useSettingsStore, (s) => s.settings?.mixerLocalAssistModel ?? '');
   const assistState = useStoreShallow(useMixerAssistStore, (s) => ({ status: s.status, pending: s.pending, answers: s.answers, lastFailure: s.lastFailure }));
 
@@ -156,6 +159,7 @@ export default function MixerPanel({ now: nowProp }: { now?: number }): JSX.Elem
           ring: ring ? { freq: ring.freq, label: `Ring near ${ring.freqLabel}` } : null,
           now,
           live: { offline, channelsReadAt: con.liveChannelsReadAt },
+          peakAvg: dynamics ? peakAvgFact(peakToAverageDb(mx.peakAvg, inspected, now), metersAvailable) : null,
         });
   const rail = railView(attention, mx.moves, con.liveChannels, {
     sources: {
@@ -201,7 +205,7 @@ export default function MixerPanel({ now: nowProp }: { now?: number }): JSX.Elem
         )}
         {mx.view === 'attention' && !mx.sermonQuiet && calm && (
           <>
-            <MixerCalm checks={calmChecks({ channelCount: con.liveChannels.length, metersAvailable, roomListening })} />
+            <MixerCalm checks={calmChecks({ channelCount: con.liveChannels.length, metersAvailable, roomListening, dynamics })} />
             <MixerBoard tiles={boardTiles(attention, dockCtx)} sermonQuiet={mx.sermonQuiet} title={`Board · ${con.liveChannels.length} channels`} />
             <MixerRouting routing={routing} />
           </>

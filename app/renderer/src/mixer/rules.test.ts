@@ -8,6 +8,8 @@ import {
   OVER_COMP_GR_DB_THRESHOLD,
   OVER_COMP_SUSTAIN_MS,
   GR_DIRECTION_ESTABLISHED,
+  GR_DIRECTION_HYPOTHESES,
+  decodeGrDb,
   ingestMeterFrame,
   ruleIssues,
   trackActive,
@@ -37,6 +39,12 @@ describe('GR scale direction', () => {
   it('is not established, so every GR reading converts to null rather than a guessed dB figure', () => {
     expect(GR_DIRECTION_ESTABLISHED).toBe(false);
     expect(grDbFromMeters([0, 0.5, 1])).toEqual([null, null, null]);
+    expect(grDbFromMeters([0, 0.5, 1]).every((v) => v === null)).toBe(true);
+  });
+
+  it('names exactly two unproven direction hypotheses and picks neither in production', () => {
+    expect(GR_DIRECTION_HYPOTHESES).toEqual(['zero-is-full-reduction', 'one-is-full-reduction']);
+    expect(grDbFromMeters([0, 0.25, 0.75, 1, Number.NaN])).toEqual([null, null, null, null, null]);
   });
 
   it('keeps the over-compression rule off on real frames because no GR dB value exists', () => {
@@ -45,6 +53,42 @@ describe('GR scale direction', () => {
       h = ingestMeterFrame(h, frame({}), grDbFromMeters([1, 1, 1, 1]), T0 + t);
     }
     expect(ruleIssues(h, T0 + OVER_COMP_SUSTAIN_MS * 2).filter((i) => i.kind === 'over-compression')).toEqual([]);
+  });
+});
+
+describe('decodeGrDb under an explicit, unproven direction', () => {
+  it('zero-is-full-reduction: reads the band as remaining gain, so 1 is no reduction', () => {
+    expect(decodeGrDb(1, 'zero-is-full-reduction')).toBe(0);
+    expect(decodeGrDb(0.5, 'zero-is-full-reduction')).toBeCloseTo(6.02, 2);
+    expect(decodeGrDb(0.1, 'zero-is-full-reduction')).toBeCloseTo(20, 9);
+  });
+
+  it('one-is-full-reduction: reads the band as reduction taken, so 0 is no reduction', () => {
+    expect(decodeGrDb(0, 'one-is-full-reduction')).toBe(0);
+    expect(decodeGrDb(0.5, 'one-is-full-reduction')).toBeCloseTo(6.02, 2);
+    expect(decodeGrDb(0.9, 'one-is-full-reduction')).toBeCloseTo(20, 9);
+  });
+
+  it('gives no figure for full reduction or an unreadable value instead of an infinite or guessed one', () => {
+    expect(decodeGrDb(0, 'zero-is-full-reduction')).toBeNull();
+    expect(decodeGrDb(1, 'one-is-full-reduction')).toBeNull();
+    for (const hypothesis of GR_DIRECTION_HYPOTHESES) {
+      expect(decodeGrDb(Number.NaN, hypothesis)).toBeNull();
+      expect(decodeGrDb(Number.POSITIVE_INFINITY, hypothesis)).toBeNull();
+    }
+  });
+
+  it('gives no figure for a reading outside the 0..1 band rather than guessing what it means', () => {
+    for (const hypothesis of GR_DIRECTION_HYPOTHESES) {
+      expect(decodeGrDb(1.4, hypothesis)).toBeNull();
+      expect(decodeGrDb(-0.2, hypothesis)).toBeNull();
+    }
+  });
+
+  it('reads the same raw value very differently under the two hypotheses, which is why production picks neither', () => {
+    const raw = 0.25;
+    expect(decodeGrDb(raw, 'zero-is-full-reduction')).toBeCloseTo(12.04, 2);
+    expect(decodeGrDb(raw, 'one-is-full-reduction')).toBeCloseTo(2.5, 2);
   });
 });
 
@@ -117,6 +161,70 @@ describe('over-compression rule on synthetic GR dB frames', () => {
     h = ingestMeterFrame(h, frame({}), heavy(20), T0 + 2000);
     expect(h.overCompSince[2]).toBe(T0 + 2000);
     expect(ruleIssues(h, T0 + OVER_COMP_SUSTAIN_MS + 1000)).toEqual([]);
+  });
+});
+
+describe('over-compression replay on synthetic meter frames (not a desk capture)', () => {
+  const REPLAY_CHANNEL = 2;
+  const REPLAY_STEP_MS = 250;
+  const HEAVY_GR_DB = OVER_COMP_GR_DB_THRESHOLD + 2;
+  const LIGHT_GR_DB = OVER_COMP_GR_DB_THRESHOLD - 2;
+  const REPLAY_MS = OVER_COMP_SUSTAIN_MS * 2;
+  const DB_PER_AMPLITUDE_DECADE = 20;
+
+  function rawForGrDb(db: number, hypothesis: (typeof GR_DIRECTION_HYPOTHESES)[number]): number {
+    const gain = 10 ** (-db / DB_PER_AMPLITUDE_DECADE);
+    return hypothesis === 'zero-is-full-reduction' ? gain : 1 - gain;
+  }
+
+  function syntheticGrFrames(db: number, hypothesis: (typeof GR_DIRECTION_HYPOTHESES)[number]): Array<{ t: number; band: number[] }> {
+    const idle = rawForGrDb(0, hypothesis);
+    return Array.from({ length: REPLAY_MS / REPLAY_STEP_MS + 1 }, (_, i) => ({
+      t: T0 + i * REPLAY_STEP_MS,
+      band: Array.from({ length: 4 }, (_, c) => (c + 1 === REPLAY_CHANNEL ? rawForGrDb(db, hypothesis) : idle)),
+    }));
+  }
+
+  function overCompOverTime(
+    frames: Array<{ t: number; band: number[] }>,
+    decode: (band: number[]) => Array<number | null>
+  ): Array<{ t: number; issues: ReturnType<typeof ruleIssues> }> {
+    let h = EMPTY_RULE_HISTORY;
+    return frames.map(({ t, band }) => {
+      h = ingestMeterFrame(h, frame({}), decode(band), t);
+      return { t, issues: ruleIssues(h, t).filter((i) => i.kind === 'over-compression') };
+    });
+  }
+
+  it.each(GR_DIRECTION_HYPOTHESES)('under the test-supplied %s hypothesis, fires a Check only once GR has held at or over the threshold for the sustain window', (hypothesis) => {
+    const timeline = overCompOverTime(syntheticGrFrames(HEAVY_GR_DB, hypothesis), (band) => band.map((v) => decodeGrDb(v, hypothesis)));
+    const before = timeline.filter(({ t }) => t - T0 < OVER_COMP_SUSTAIN_MS);
+    const after = timeline.filter(({ t }) => t - T0 >= OVER_COMP_SUSTAIN_MS);
+    expect(before.length).toBeGreaterThan(0);
+    expect(before.every(({ issues }) => issues.length === 0)).toBe(true);
+    expect(after.length).toBeGreaterThan(0);
+    for (const { issues } of after) {
+      expect(issues).toHaveLength(1);
+      expect(issues[0]).toMatchObject({ key: `over-compression:${REPLAY_CHANNEL}`, channel: REPLAY_CHANNEL, severity: 'check' });
+      expect(issues[0].magnitude).toBeCloseTo(HEAVY_GR_DB, 9);
+    }
+  });
+
+  it.each(GR_DIRECTION_HYPOTHESES)('under the test-supplied %s hypothesis, stays quiet when GR holds under the threshold', (hypothesis) => {
+    const timeline = overCompOverTime(syntheticGrFrames(LIGHT_GR_DB, hypothesis), (band) => band.map((v) => decodeGrDb(v, hypothesis)));
+    expect(timeline.every(({ issues }) => issues.length === 0)).toBe(true);
+  });
+
+  it('decoded under the wrong hypothesis, the same heavy frames do not fire', () => {
+    const timeline = overCompOverTime(syntheticGrFrames(HEAVY_GR_DB, 'zero-is-full-reduction'), (band) =>
+      band.map((v) => decodeGrDb(v, 'one-is-full-reduction'))
+    );
+    expect(timeline.every(({ issues }) => issues.length === 0)).toBe(true);
+  });
+
+  it.each(GR_DIRECTION_HYPOTHESES)('through the production grDbFromMeters, the same %s frames never fire', (hypothesis) => {
+    const timeline = overCompOverTime(syntheticGrFrames(HEAVY_GR_DB, hypothesis), grDbFromMeters);
+    expect(timeline.every(({ issues }) => issues.length === 0)).toBe(true);
   });
 });
 

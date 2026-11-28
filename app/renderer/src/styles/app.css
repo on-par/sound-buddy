@@ -1889,6 +1889,8 @@
     .mx-step-proposed { border:1px dashed var(--gold-600); background:var(--gold-tint-soft); }
     .mx-step-proposed .mx-step-nm, .mx-step-proposed .mx-step-age { color:var(--gold-text); }
     .mx-chain .mx-placard-sm { margin-top:auto; }
+    .mx-peak-avg { flex:none; margin-top:6px; }
+    .mx-fact-n { font:var(--fw-medium) 10px/1.3 var(--font-sans); color:var(--text-muted); }
     .mx-dock { flex:none; display:flex; flex-direction:column; gap:8px; padding:10px 12px; background:var(--bg-panel); border:1px solid var(--border-subtle); border-radius:var(--radius-lg); }
     .mx-dock-h { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
     .mx-dock-sub { color:var(--text-muted); font-size:11px; }
