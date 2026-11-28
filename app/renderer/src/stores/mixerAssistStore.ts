@@ -9,6 +9,7 @@ import type {
   ConsoleChannelStateDto,
   MixerAssistAnswer,
   MixerAssistApi,
+  MixerAssistFeatureSummary,
   MixerAssistRequest,
   MixerAssistStatusDto,
   MixerAssistTrigger,
@@ -18,15 +19,18 @@ import { selectAttention, type MixerDismissals, type MixerIssue } from '../mixer
 import {
   MAX_ASSIST_ANSWERS,
   assistChannels,
+  isNarratable,
   newlyVisibleIssues,
   questionChannelIndexes,
   runtimeHealth,
   type AssistAnswer,
   type AssistFailure,
 } from '../mixer/assist-view';
+import { buildFeatureSummary } from '../mixer/assist-features';
 import { channelLabel } from '../mixer/view-model';
 import { useConsoleStore } from './consoleStore';
 import { useMixerStore } from './mixerStore';
+import { useMixerListenStore } from './mixerListenStore';
 import { useSettingsStore } from './settingsStore';
 import { useLiveCaptureStore } from './liveCaptureStore';
 
@@ -47,6 +51,7 @@ export interface AssistContextSnapshot {
   issues: readonly MixerIssue[];
   inspected: number | null;
   sermonQuiet: boolean;
+  features: MixerAssistFeatureSummary | null;
 }
 
 export interface MixerAssistPending {
@@ -74,6 +79,10 @@ export interface MixerAssistStoreDeps {
   getApi(): MixerAssistApi;
   context(): AssistContextSnapshot;
   labelFor(issue: MixerIssue): string;
+}
+
+function summaryOf(ctx: AssistContextSnapshot): { summary?: MixerAssistFeatureSummary } {
+  return ctx.features === null ? {} : { summary: ctx.features };
 }
 
 export function createMixerAssistStore(deps: MixerAssistStoreDeps): UseBoundStore<StoreApi<MixerAssistState>> {
@@ -125,7 +134,7 @@ export function createMixerAssistStore(deps: MixerAssistStoreDeps): UseBoundStor
         if (trimmed === '') return;
         const ctx = deps.context();
         const channels = assistChannels(questionChannelIndexes(ctx.visible, ctx.inspected), ctx.channels, ctx.meters, ctx.issues);
-        await send({ trigger: 'question', question: trimmed, channels }, trimmed, trimmed);
+        await send({ trigger: 'question', question: trimmed, channels, ...summaryOf(ctx) }, trimmed, trimmed);
       },
       async narrate(issue) {
         if (get().pending !== null) return;
@@ -138,6 +147,7 @@ export function createMixerAssistStore(deps: MixerAssistStoreDeps): UseBoundStor
             issue: { key: issue.key, kind: issue.kind, severity: issue.severity, channel: issue.channel, diagnosis: issue.diagnosis },
             sermonQuiet: ctx.sermonQuiet,
             channels,
+            ...summaryOf(ctx),
           },
           label,
           `About ${label}`
@@ -183,6 +193,7 @@ export interface NarrationSource {
   ready(): boolean;
   mixerOpen(): boolean;
   now(): number;
+  checks(): boolean;
 }
 
 export function bindAssistNarration(narrate: (issue: MixerIssue) => void, source: NarrationSource): () => void {
@@ -190,8 +201,9 @@ export function bindAssistNarration(narrate: (issue: MixerIssue) => void, source
   return source.mixer.subscribe((state) => {
     if (state.frozenIssues !== null) return;
     const visible = selectAttention({ issues: state.issues, now: source.now(), cap: source.cap(), dismissals: state.dismissals, sermonQuiet: state.sermonQuiet }).visible;
-    const fresh = newlyVisibleIssues(previous, visible);
-    previous = new Set(visible.filter((i) => i.severity === 'issue').map((i) => i.key));
+    const checks = source.checks();
+    const fresh = newlyVisibleIssues(previous, visible, checks);
+    previous = new Set(visible.filter((i) => isNarratable(i, checks)).map((i) => i.key));
     if (fresh.length > 0 && source.ready() && source.mixerOpen()) narrate(fresh[0]);
   });
 }
@@ -203,8 +215,12 @@ function cap(): MixerAttentionCap {
 function liveContext(): AssistContextSnapshot {
   const con = useConsoleStore.getState();
   const mx = useMixerStore.getState();
-  const visible = selectAttention({ issues: mx.issues, now: Date.now(), cap: cap(), dismissals: mx.dismissals, sermonQuiet: mx.sermonQuiet }).visible;
-  return { channels: con.liveChannels, meters: con.liveMeters, visible, issues: mx.issues, inspected: mx.inspected, sermonQuiet: mx.sermonQuiet };
+  const now = Date.now();
+  const visible = selectAttention({ issues: mx.issues, now, cap: cap(), dismissals: mx.dismissals, sermonQuiet: mx.sermonQuiet }).visible;
+  const features = useSettingsStore.getState().featureFlags.mixerAssistFeatures
+    ? buildFeatureSummary({ channels: questionChannelIndexes(visible, mx.inspected), peakAvg: mx.peakAvg, listen: useMixerListenStore.getState().snapshots, now })
+    : null;
+  return { channels: con.liveChannels, meters: con.liveMeters, visible, issues: mx.issues, inspected: mx.inspected, sermonQuiet: mx.sermonQuiet, features };
 }
 
 export const useMixerAssistStore = createMixerAssistStore({
@@ -225,4 +241,5 @@ bindAssistNarration((issue) => void useMixerAssistStore.getState().narrate(issue
   },
   mixerOpen: () => useLiveCaptureStore.getState().appMode === 'mixer',
   now: Date.now,
+  checks: () => useSettingsStore.getState().featureFlags.mixerAssistFeatures,
 });

@@ -64,6 +64,7 @@ export interface MixerAssistIpcDeps {
   timers: TimersLike;
   now(): number;
   cloudLogin: boolean;
+  assistFeatures: boolean;
 }
 
 export interface MixerAssistService {
@@ -201,7 +202,7 @@ export function createMixerAssistService(deps: MixerAssistIpcDeps): MixerAssistS
   }
 
   async function ask(raw: unknown): Promise<MixerAssistAnswer> {
-    const request = parseAssistRequest(raw);
+    const request = parseAssistRequest(raw, deps.assistFeatures);
     if (request === null) return { ok: false, trigger: 'question', issueKey: null, reason: 'invalid-request', attempts: [] };
     const issueKey = request.trigger === 'anomaly' ? request.issue.key : null;
     const settings = deps.getSettings();
@@ -210,7 +211,7 @@ export function createMixerAssistService(deps: MixerAssistIpcDeps): MixerAssistS
     }
     const budgetRequest = budgetRequestOf(request);
     const now = deps.now();
-    const decision = decideCall(budget, budgetRequest, now);
+    const decision = decideCall(budget, budgetRequest, now, deps.assistFeatures);
     if (!decision.run) return { ok: false, trigger: request.trigger, issueKey, reason: decision.reason, attempts: [] };
     if (decision.preempt !== null && current !== null) current.controller.abort();
     const id = nextId++;
@@ -294,6 +295,7 @@ export function defaultMixerAssistDeps(): MixerAssistIpcDeps {
     timers: { setTimeout: (fn, ms) => setTimeout(fn, ms), clearTimeout: (handle) => clearTimeout(handle as NodeJS.Timeout) },
     now: () => Date.now(),
     cloudLogin: resolveFeatureFlags(process.env).mixerCloudAssistLogin,
+    assistFeatures: resolveFeatureFlags(process.env).mixerAssistFeatures,
   };
 }
 

@@ -134,13 +134,19 @@ describe('AI section matches the flag-gated assist path (#1834)', () => {
   it('every assist flag is off by default in the Mac app', () => {
     expect(featureFlagsSrc).toMatch(/\n\s+mixer: false,/);
     expect(featureFlagsSrc).toMatch(/\n\s+mixerCloudAssistLogin: false,/);
+    expect(featureFlagsSrc).toMatch(/\n\s+mixerListen: false,/);
+    expect(featureFlagsSrc).toMatch(/\n\s+mixerDynamics: false,/);
+    expect(featureFlagsSrc).toMatch(/\n\s+mixerAssistFeatures: false,/);
   });
 
   it('describes the assist payload the prompt builder actually sends: console readings, never audio', () => {
     expect(assistPromptSrc).toContain('Console readings (read only, from an X32/M32):');
     expect(assistPromptSrc).toContain('Operator question: ');
+    expect(assistPromptSrc).toContain('Derived features (computed on this Mac, no audio):');
     expect(privacySrc).toMatch(/short text summary of console readings/);
     expect(privacySrc).toMatch(/never audio/);
+    expect(privacySrc).toContain('mixerAssistFeatures');
+    expect(privacySrc).toMatch(/derived measurements and\s+provisional labels computed on your Mac/);
   });
 });
 

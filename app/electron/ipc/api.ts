@@ -1035,15 +1035,54 @@ export interface MixerAssistChannelContext {
 
 export interface MixerAssistIssueContext {
   key: string;
-  kind: 'clipping' | 'over-compression' | 'feedback-risk';
+  kind: 'clipping' | 'over-compression' | 'feedback-risk' | 'harsh';
   severity: 'issue' | 'check' | 'info';
   channel: number | null;
   diagnosis: string;
 }
 
+export const MIXER_ASSIST_CHECK_KINDS: ReadonlyArray<MixerAssistIssueContext['kind']> = Object.freeze(['over-compression', 'harsh']);
+
+export interface MixerAssistChannelFeature {
+  channel: number;
+  peakToAverageDb: number | null;
+}
+
+export type MixerAssistListenRole = 'speech' | 'music';
+
+export interface MixerAssistListenFeature {
+  source: 'main' | 'room';
+  position: number;
+  role: MixerAssistListenRole | null;
+  crestDb: number | null;
+  psrDb: number | null;
+  plrDb: number | null;
+  lraDb: number | null;
+  spectralFlatness: number | null;
+  presenceToBodyDb: number | null;
+  lowToBodyDb: number | null;
+  mudToBodyDb: number | null;
+  transientDensityPerSec: number | null;
+}
+
+export interface MixerAssistFeatureLabel {
+  channel: number | null;
+  source: 'main' | 'room' | null;
+  position: number | null;
+  role: MixerAssistListenRole | null;
+  label: 'over-compressed' | 'harsh' | 'harsh-from-over-compression';
+  confidence: 'low' | 'medium' | 'high';
+}
+
+export interface MixerAssistFeatureSummary {
+  channels: MixerAssistChannelFeature[];
+  listen: MixerAssistListenFeature[];
+  labels: MixerAssistFeatureLabel[];
+}
+
 export type MixerAssistRequest =
-  | { trigger: 'question'; question: string; channels: MixerAssistChannelContext[] }
-  | { trigger: 'anomaly'; issue: MixerAssistIssueContext; sermonQuiet: boolean; channels: MixerAssistChannelContext[] };
+  | { trigger: 'question'; question: string; channels: MixerAssistChannelContext[]; summary?: MixerAssistFeatureSummary }
+  | { trigger: 'anomaly'; issue: MixerAssistIssueContext; sermonQuiet: boolean; channels: MixerAssistChannelContext[]; summary?: MixerAssistFeatureSummary };
 
 export interface MixerAssistAttempt {
   source: MixerAssistSource;

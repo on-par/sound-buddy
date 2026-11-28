@@ -1,14 +1,15 @@
 // Copyright (c) 2026 Patrick Robinson (on-par). All rights reserved.
 // Licensed under the Sound Buddy Desktop Application License (app/LICENSE).
 
-import type {
-  ConsoleChannelStateDto,
-  MixerAssistAttempt,
-  MixerAssistChannelContext,
-  MixerAssistReason,
-  MixerAssistSource,
-  MixerAssistStatusDto,
-  MixerAssistTrigger,
+import {
+  MIXER_ASSIST_CHECK_KINDS,
+  type ConsoleChannelStateDto,
+  type MixerAssistAttempt,
+  type MixerAssistChannelContext,
+  type MixerAssistReason,
+  type MixerAssistSource,
+  type MixerAssistStatusDto,
+  type MixerAssistTrigger,
 } from '../../../electron/ipc/api';
 import type { MixerIssue } from './attention';
 import { linearToDbfs } from './rules';
@@ -247,6 +248,11 @@ export function questionChannelIndexes(visible: readonly MixerIssue[], inspected
   return [...new Set(indexes)].slice(0, MAX_QUESTION_CHANNELS);
 }
 
-export function newlyVisibleIssues(previousKeys: ReadonlySet<string>, visible: readonly MixerIssue[]): MixerIssue[] {
-  return visible.filter((i) => i.severity === 'issue' && !previousKeys.has(i.key));
+export function isNarratable(issue: MixerIssue, checks: boolean): boolean {
+  if (issue.severity === 'issue') return true;
+  return checks && issue.severity === 'check' && MIXER_ASSIST_CHECK_KINDS.includes(issue.kind);
+}
+
+export function newlyVisibleIssues(previousKeys: ReadonlySet<string>, visible: readonly MixerIssue[], checks = false): MixerIssue[] {
+  return visible.filter((i) => isNarratable(i, checks) && !previousKeys.has(i.key));
 }

@@ -15,7 +15,7 @@
 //   console    — the M32/X32 Console workspace ('console')
 //   buildGuide — the Build Guide workspace ('guide')
 //   ringOut    — the Ring Out workspace ('ringout')
-export const FEATURE_FLAG_IDS = ['reportCard', 'directory', 'session', 'console', 'buildGuide', 'ringOut', 'mixer', 'mixerCloudAssistLogin', 'mixerListen', 'mixerDynamics'] as const;
+export const FEATURE_FLAG_IDS = ['reportCard', 'directory', 'session', 'console', 'buildGuide', 'ringOut', 'mixer', 'mixerCloudAssistLogin', 'mixerListen', 'mixerDynamics', 'mixerAssistFeatures'] as const;
 
 export type FeatureFlagId = (typeof FEATURE_FLAG_IDS)[number];
 
@@ -38,6 +38,7 @@ export const ALL_FEATURE_FLAGS_OFF: FeatureFlags = Object.freeze({
   mixerCloudAssistLogin: false,
   mixerListen: false,
   mixerDynamics: false,
+  mixerAssistFeatures: false,
 });
 
 /**
