@@ -140,6 +140,7 @@ jobs:
           python packages/audio-engine/scripts/test_playback.py
           python packages/audio-engine/scripts/test_waveform_peaks.py
           python packages/audio-engine/scripts/test_spectrum.py
+          python packages/audio-engine/scripts/test_spike_1826_label_harness.py
 
   # Electron e2e (#402, TD-008): the stubbed Playwright specs validate the real
   # product shell (report card, live capture, entitlement/licensing gating).
