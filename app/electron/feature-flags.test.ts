@@ -34,7 +34,7 @@ describe('resolveFeatureFlags', () => {
     const flags = resolveFeatureFlags({ [FEATURE_FLAGS_ENV]: 'console, ringOut' });
     expect(flags).toEqual({
       reportCard: false, directory: false, session: false,
-      console: true, buildGuide: false, ringOut: true, mixer: false,
+      console: true, buildGuide: false, ringOut: true, mixer: false, mixerListen: false,
     });
   });
 
@@ -42,7 +42,7 @@ describe('resolveFeatureFlags', () => {
     const flags = resolveFeatureFlags({ [FEATURE_FLAGS_ENV]: 'session buildguide' });
     expect(flags).toEqual({
       reportCard: false, directory: false, session: true,
-      console: false, buildGuide: true, ringOut: false, mixer: false,
+      console: false, buildGuide: true, ringOut: false, mixer: false, mixerListen: false,
     });
   });
 
@@ -55,6 +55,18 @@ describe('resolveFeatureFlags', () => {
 
   it('mixer stays off unless named, even with console on', () => {
     expect(resolveFeatureFlags({ [FEATURE_FLAGS_ENV]: 'console' }).mixer).toBe(false);
+  });
+
+  it("'mixerListen' turns on only the listen extractor flag (case-insensitive)", () => {
+    const flags = resolveFeatureFlags({ [FEATURE_FLAGS_ENV]: 'MIXERLISTEN' });
+    expect(flags.mixerListen).toBe(true);
+    expect(flags.mixer).toBe(false);
+    expect(flags.console).toBe(false);
+  });
+
+  it('mixerListen stays off unless named, even with console and mixer on', () => {
+    expect(resolveFeatureFlags({ [FEATURE_FLAGS_ENV]: 'console,mixer' }).mixerListen).toBe(false);
+    expect(resolveFeatureFlags({}).mixerListen).toBe(false);
   });
 
   it('ignores unknown tokens', () => {

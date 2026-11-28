@@ -81,6 +81,10 @@ describe('isModeFlagEnabled (#1520)', () => {
     expect(isModeFlagEnabled('dir', flags)).toBe(false);
   });
 
+  it.each(GATED_MODES)('mixerListen alone opens no tab (%s stays disabled)', (mode) => {
+    expect(isModeFlagEnabled(mode, resolveFeatureFlags({ SOUND_BUDDY_FEATURES: 'mixerListen' }))).toBe(false);
+  });
+
   it('mixer needs both its own flag and console', () => {
     expect(isModeFlagEnabled('mixer', resolveFeatureFlags({ SOUND_BUDDY_FEATURES: 'mixer' }))).toBe(false);
     expect(isModeFlagEnabled('mixer', resolveFeatureFlags({ SOUND_BUDDY_FEATURES: 'console' }))).toBe(false);
