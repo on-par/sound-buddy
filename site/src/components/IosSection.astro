@@ -1,0 +1,102 @@
+---
+import { IOS_NOTIFY_SUCCESS_MESSAGE } from '../lib/waitlist-form';
+---
+
+<section id="ios" class="section ios" aria-labelledby="ios-title">
+  <div class="container ios-grid">
+    <div class="ios-copy">
+      <span class="eyebrow">iPhone and iPad</span>
+      <h2 class="h2" id="ios-title">Sound Buddy for iPhone and iPad — on TestFlight, not on the App Store.</h2>
+      <p class="lede">
+        The iOS app is in beta testing through Apple's TestFlight. There is no public TestFlight link
+        yet. Leave your email and we'll tell you when you can join the beta.
+      </p>
+      <ul class="ios-features">
+        <li>
+          <strong>Analyze</strong>
+          <span>A live spectrum from the device microphone, drawn against a target curve you can pick or
+          shape, with coaching on the band that is furthest off.</span>
+        </li>
+        <li>
+          <strong>Mix</strong>
+          <span>Up to three bands that need attention, heard through the room mic. Channel names from the
+          console are not filled in yet in this build.</span>
+        </li>
+        <li>
+          <strong>Agent</strong>
+          <span>Suggests one small Main LR EQ move at a time, from rules that run on the device, not an AI
+          model. It is a suggestion only: you make the move on the desk.</span>
+        </li>
+      </ul>
+      <p class="ios-note">
+        The console link for the X32 and M32 is in beta. In current TestFlight builds it connects over
+        your local Wi-Fi and reads channel names. It does not change anything on the desk.
+      </p>
+    </div>
+
+    <form class="notify-form card" data-notify-form data-success-message={IOS_NOTIFY_SUCCESS_MESSAGE}>
+      <h3>Get notified</h3>
+      <div class="field">
+        <label for="notify-email">Email</label>
+        <input id="notify-email" name="email" type="email" required autocomplete="email" placeholder="you@yourchurch.org" />
+      </div>
+      <div class="field">
+        <label for="notify-church">Church or ministry name (optional)</label>
+        <input id="notify-church" name="churchName" type="text" autocomplete="organization" placeholder="First Baptist" />
+      </div>
+      <button class="btn btn-primary btn-lg" type="submit">Get notified</button>
+      <p class="waitlist-consent">
+        We'll email you when early access opens, plus the occasional note on what we're building.
+        Unsubscribe any time. We never sell your address. See our <a href="/privacy">privacy policy</a>.
+      </p>
+      <p class="waitlist-status" data-notify-status role="status" aria-live="polite"></p>
+    </form>
+  </div>
+</section>
+
+<script>
+  import { submitWaitlist } from '../lib/waitlist-form';
+
+  const form = document.querySelector<HTMLFormElement>('[data-notify-form]');
+  const status = form?.querySelector<HTMLElement>('[data-notify-status]');
+  const submitBtn = form?.querySelector<HTMLButtonElement>('button[type="submit"]');
+
+  form?.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    if (!status) return;
+    const email = form.querySelector<HTMLInputElement>('#notify-email')?.value ?? '';
+    const churchName = form.querySelector<HTMLInputElement>('#notify-church')?.value ?? '';
+    if (submitBtn) submitBtn.disabled = true;
+    const outcome = await submitWaitlist(fetch, email, churchName, form.dataset.successMessage);
+    status.textContent = outcome.message;
+    status.dataset.state = outcome.state;
+    if (submitBtn) submitBtn.disabled = false;
+  });
+</script>
+
+<style>
+  .ios { background: var(--bg-panel-2); scroll-margin-top: 64px; }
+  .ios-grid { display: grid; grid-template-columns: 1.2fr 1fr; gap: 56px; align-items: start; }
+  .ios-features { list-style: none; margin-top: 24px; display: flex; flex-direction: column; gap: 14px; }
+  .ios-features li { display: flex; flex-direction: column; gap: 4px; padding-left: 18px; border-left: 2px solid var(--gold-500); }
+  .ios-features strong { font: var(--fw-semibold) var(--fs-body)/var(--lh-snug) var(--font-sans); color: var(--text-primary); }
+  .ios-features span { font: var(--fw-regular) var(--fs-body-sm)/var(--lh-normal) var(--font-sans); color: var(--text-secondary); }
+  .ios-note { margin-top: 20px; font: var(--fw-regular) var(--fs-body-sm)/var(--lh-normal) var(--font-sans); color: var(--text-tertiary); max-width: 56ch; }
+
+  .notify-form { padding: 28px 26px; display: flex; flex-direction: column; gap: 14px; }
+  .notify-form h3 { font: var(--fw-semibold) var(--fs-h2)/var(--lh-snug) var(--font-sans); color: var(--text-primary); }
+  .field { display: flex; flex-direction: column; gap: 6px; }
+  .field label { font: var(--fw-medium) var(--fs-body-sm)/1 var(--font-sans); color: var(--text-secondary); }
+  .field input { width: 100%; height: var(--control-h-lg); padding: 0 14px; border-radius: var(--radius-md); border: 1px solid var(--border-strong); background: var(--surface); color: var(--text-primary); font: var(--fw-regular) var(--fs-body)/1 var(--font-sans); }
+  .field input:focus-visible { outline: none; box-shadow: var(--glow-focus); border-color: var(--border-focus); }
+  .notify-form .btn { width: 100%; }
+  .waitlist-consent { margin: -2px 0 0; color: var(--muted); font: var(--fw-regular) var(--fs-body-xs)/var(--lh-normal) var(--font-sans); }
+  .waitlist-consent a { color: inherit; text-decoration: underline; }
+  .waitlist-status { min-height: 1.4em; font: var(--fw-medium) var(--fs-body-sm)/var(--lh-snug) var(--font-sans); }
+  .waitlist-status[data-state="success"] { color: var(--good-text); }
+  .waitlist-status[data-state="error"] { color: var(--issue-text); }
+
+  @media (max-width: 920px) {
+    .ios-grid { grid-template-columns: 1fr; gap: 32px; }
+  }
+</style>

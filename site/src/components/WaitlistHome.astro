@@ -1,5 +1,6 @@
 ---
 import BrandMark from './BrandMark.astro';
+import IosSection from './IosSection.astro';
 import { WAITLIST_FAQ_ENTRIES } from '../lib/faq';
 import {
   DEMO_VIDEO_EYEBROW, PLACEHOLDER_HEADING, PLACEHOLDER_BODY,
@@ -81,6 +82,8 @@ const demoVideo = demoVideoState(process.env);
   </div>
 </section>
 
+<IosSection />
+
 <section class="trust tight">
   <div class="container trust-grid">
     <div class="trust-item">
@@ -139,14 +142,14 @@ const demoVideo = demoVideoState(process.env);
       <a href="/refund">Refunds</a>
       <a href="/terms">Terms</a>
       <a href="/privacy">Privacy</a>
-      <a href="mailto:support@soundbuddy.online">Support</a>
+      <a href="/support">Support</a>
     </nav>
     <p class="footer-meta mono">© {new Date().getFullYear()} <a href="https://onpardev.com" rel="noopener">On PAR Dev</a> · Built for worship teams</p>
   </div>
 </footer>
 
 <script>
-  import { WAITLIST_ENDPOINT, buildWaitlistPayload, waitlistOutcomeMessage } from '../lib/waitlist-form';
+  import { submitWaitlist } from '../lib/waitlist-form';
 
   const form = document.querySelector<HTMLFormElement>('[data-waitlist-form]');
   const status = document.querySelector<HTMLElement>('[data-waitlist-status]');
@@ -161,19 +164,9 @@ const demoVideo = demoVideoState(process.env);
     const churchName = churchInput?.value ?? '';
 
     if (submitBtn) submitBtn.disabled = true;
-    let ok = false;
-    try {
-      const response = await fetch(WAITLIST_ENDPOINT, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(buildWaitlistPayload(email, churchName)),
-      });
-      ok = response.ok;
-    } catch {
-      ok = false;
-    }
-    status.textContent = waitlistOutcomeMessage(ok);
-    status.dataset.state = ok ? 'success' : 'error';
+    const outcome = await submitWaitlist(fetch, email, churchName);
+    status.textContent = outcome.message;
+    status.dataset.state = outcome.state;
     if (submitBtn) submitBtn.disabled = false;
   });
 </script>

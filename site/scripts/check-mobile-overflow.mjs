@@ -24,7 +24,7 @@ const CONTENT_TYPES = {
   '.woff2': 'font/woff2',
 };
 
-const PAGES = ['/', '/browser/', '/record-your-service/'];
+const PAGES = ['/', '/browser/', '/record-your-service/', '/support/', '/404.html'];
 const VIEWPORTS = [
   { w: 320, h: 568 },
   { w: 360, h: 740 },
@@ -123,18 +123,36 @@ try {
         );
       }
 
-      const guideLinkRect = await page.evaluate(() => {
-        const a = document.querySelector('footer a[href="/record-your-service"]');
-        return a ? a.getBoundingClientRect().toJSON() : null;
-      });
-      if (!guideLinkRect || guideLinkRect.width < MIN_VISIBLE_LINK_SIZE_PX || guideLinkRect.height < MIN_VISIBLE_LINK_SIZE_PX) {
-        problems.push(
-          `${pagePath} at ${viewport.w}x${viewport.h}: footer recording-guide link is missing or hidden ` +
-            `(rect=${guideLinkRect ? JSON.stringify(guideLinkRect) : 'null'})`,
-        );
+      for (const [label, href] of [['recording-guide', '/record-your-service'], ['support', '/support']]) {
+        const linkRect = await page.evaluate((h) => {
+          const a = document.querySelector(`footer a[href="${h}"]`);
+          return a ? a.getBoundingClientRect().toJSON() : null;
+        }, href);
+        if (!linkRect || linkRect.width < MIN_VISIBLE_LINK_SIZE_PX || linkRect.height < MIN_VISIBLE_LINK_SIZE_PX) {
+          problems.push(
+            `${pagePath} at ${viewport.w}x${viewport.h}: footer ${label} link is missing or hidden ` +
+              `(rect=${linkRect ? JSON.stringify(linkRect) : 'null'})`,
+          );
+        }
       }
 
       if (pagePath === '/') {
+        const iosOverflow = await page.evaluate(({ edgeTolerance }) => {
+          const section = document.querySelector('#ios');
+          if (!section) return ['#ios section missing'];
+          const width = document.documentElement.clientWidth;
+          return [...section.querySelectorAll('*')]
+            .filter((el) => {
+              const r = el.getBoundingClientRect();
+              return r.width > 0 && (r.right > width + edgeTolerance || r.left < -edgeTolerance);
+            })
+            .slice(0, 3)
+            .map((el) => `<${el.tagName.toLowerCase()}> right=${Math.round(el.getBoundingClientRect().right)}`);
+        }, { edgeTolerance: EDGE_TOLERANCE_PX });
+        if (iosOverflow.length) {
+          problems.push(`/ at ${viewport.w}x${viewport.h}: #ios section overflows: ${iosOverflow.join(', ')}`);
+        }
+
         const clipped = await page.evaluate(
           ({ edgeTolerance }) => {
             const results = [];

@@ -1,0 +1,107 @@
+---
+import LegalLayout from '../layouts/LegalLayout.astro';
+import { GUARANTEE_WINDOW_DAYS, REFUND_PATH } from '../lib/guarantee';
+
+const SUPPORT_EMAIL = 'support@soundbuddy.online';
+const DOWNLOAD_URL = '/download';
+---
+
+<LegalLayout
+  title="Support"
+  description="Get help with Sound Buddy: install steps for the Mac app, microphone and local network permissions, licenses, refunds, and how to reach us."
+  updated="November 28, 2026"
+  eyebrow="Support"
+>
+  <h2 id="what-it-is">What Sound Buddy is</h2>
+  <p>
+    Sound Buddy helps church audio teams hear what happened in a service and what to fix next. The Mac
+    app grades a recording you already have (loudness, dynamics, spectral balance and speech clarity),
+    listens to live input at the desk, and lets you shape EQ target curves. The iPhone and iPad app is in
+    beta on Apple's TestFlight. It is on TestFlight, not on the App Store.
+    See <a href="/#ios">iPhone and iPad</a> to get notified.
+  </p>
+
+  <h2 id="contact">Contact us</h2>
+  <p>
+    Email <a href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a>. Tell us which app you use (Mac, or
+    iPhone/iPad), the version, and what you were doing when the problem happened.
+  </p>
+
+  <h2 id="install-walkthrough">Install the Mac app</h2>
+  <p>You need an Apple Silicon Mac (M1 or newer) on macOS 26 (Tahoe) or newer.</p>
+  <ul>
+    <li><strong>Download.</strong> Get the latest build from <a href={DOWNLOAD_URL}>soundbuddy.online/download</a>. It is a <code>.zip</code> file.</li>
+    <li><strong>Unzip and move.</strong> Unzip it and drag <strong>Sound Buddy.app</strong> to <strong>/Applications</strong>.</li>
+    <li><strong>Open.</strong> Double-click <strong>Sound Buddy</strong>. The build is signed with an Apple Developer ID and notarized by Apple, so it opens straight away. There is no security override and nothing to approve in System Settings.</li>
+    <li><strong>First launch.</strong> Every download starts a 14-day Pro trial. No card is needed.</li>
+  </ul>
+
+  <h2 id="microphone">Microphone permission</h2>
+  <h3>Mac</h3>
+  <p>
+    The first time you listen to live input, from a microphone or an audio interface, macOS asks whether
+    Sound Buddy can use the microphone. Click <strong>Allow</strong>. If you clicked Don't Allow, open
+    <strong>System Settings ▸ Privacy &amp; Security ▸ Microphone</strong>, turn on Sound Buddy, then quit
+    and reopen the app. You can still analyze a recording file without this permission.
+  </p>
+  <h3>iPhone and iPad</h3>
+  <p>
+    The app asks for the microphone the first time it listens. Tap <strong>Allow</strong>. If you tapped
+    Don't Allow, the Analyze screen says "Microphone access is off." Tap <strong>Open Settings</strong>
+    there, or go to <strong>Settings ▸ Sound Buddy</strong>, and turn on Microphone. The app analyzes the
+    audio on the device and does not record, save or upload it.
+  </p>
+
+  <h2 id="local-network">Local network permission (console link)</h2>
+  <p>
+    The console link is part of the iPhone and iPad app, is in beta, and is only turned on in TestFlight
+    builds. It talks to a Behringer X32 or Midas M32 over your local Wi-Fi network.
+  </p>
+  <ul>
+    <li>Put your iPhone or iPad on the same Wi-Fi network as the console.</li>
+    <li>Sound Buddy first shows its own screen listing what it reads from the console. Tap <strong>Allow access</strong>.</li>
+    <li>iOS then asks to find devices on your local network. Tap <strong>Allow</strong>.</li>
+    <li>Enter the console's IP address. You can find it on the console under <strong>Setup ▸ Network</strong>.</li>
+  </ul>
+  <p>
+    If you declined the iOS prompt, go to <strong>Settings ▸ Privacy &amp; Security ▸ Local Network</strong>
+    and turn on Sound Buddy. If the app says "No console at that address", check that the console is on,
+    on the same Wi-Fi, and that the IP matches Setup ▸ Network. To stop the link, open the app's settings
+    and use <strong>Console (beta) ▸ Revoke access</strong>.
+  </p>
+
+  <h2 id="refunds">Refunds</h2>
+  <p>
+    Every paid plan has a {GUARANTEE_WINDOW_DAYS}-day money-back guarantee.
+    Read the <a href={REFUND_PATH}>Refund Policy</a> for the details, then email us from the address you bought with.
+  </p>
+
+  <h2 id="licensing">Licensing questions</h2>
+  <h3>How do I enter my license key?</h3>
+  <p>
+    Your key arrives by email after you buy. In the Mac app, open Settings, choose
+    <strong>Upgrade — enter a license key</strong>, paste the key, and click <strong>Activate</strong>.
+  </p>
+  <h3>Does my license expire?</h3>
+  <p>
+    A Founding Lifetime license works offline and never expires. Monthly and annual keys renew over the
+    internet and lapse if you stop paying. If a renewal doesn't show up, open the license window and click
+    <strong>Refresh license</strong>.
+  </p>
+  <h3>How many Macs can I use?</h3>
+  <p>
+    A monthly or annual Pro subscription is for one person, on up to two Macs they own. A Founding Lifetime
+    license covers one church campus and its audio team on up to two designated Macs.
+    The <a href="/terms">Terms of Service</a> have the full wording.
+  </p>
+  <h3>What happens when the trial or my subscription ends?</h3>
+  <p>
+    The app keeps working without Pro features. Your recordings and report cards stay where they are on
+    your Mac.
+  </p>
+  <h3>I lost my key.</h3>
+  <p>
+    Email <a href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a> from the address you bought with and we'll
+    help you get it back.
+  </p>
+</LegalLayout>
