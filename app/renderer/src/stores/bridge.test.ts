@@ -15,6 +15,8 @@ import { useRigStore } from './rigStore';
 import { useSoundcheckStore } from './soundcheckStore';
 import { useRingoutStore } from './ringoutStore';
 import { useAnalyzeEntryStore } from './analyzeEntryStore';
+import { useMixerListenStore } from './mixerListenStore';
+import { ALL_FEATURE_FLAGS_OFF } from '../../../electron/feature-flags';
 import { createMockSoundBuddy } from '../mock-sound-buddy';
 import { spectrumTransport, type SpectrumTransport } from '../spectrum-transport';
 import type { IdealCurvesApi } from '../ideal-profiles';
@@ -116,6 +118,32 @@ describe('installStoreBridge', () => {
   it('installs the Mixer store so e2e specs can feed it fixtures', () => {
     const target: { rendererStores?: RendererStores } = {};
     expect(installStoreBridge(target).mixer).toBe(useMixerStore);
+  });
+
+  it('#1825 feeds an already-running board capture into the mixerListen extractor only with the flag on, and clears on stop', () => {
+    vi.useFakeTimers();
+    try {
+      installStoreBridge({});
+      const tick = () => useLiveCaptureStore.setState({ lastLiveChannels: [{ name: 'Main', peak: -10, rms: -20, bands: {} }] });
+      useLiveCaptureStore.setState({ isCapturing: true });
+      tick();
+      vi.advanceTimersByTime(1000);
+      tick();
+      expect(useMixerListenStore.getState().snapshots).toEqual({});
+
+      useSettingsStore.setState({ featureFlags: { ...ALL_FEATURE_FLAGS_OFF, mixerListen: true } });
+      tick();
+      vi.advanceTimersByTime(1000);
+      tick();
+      expect(useMixerListenStore.getState().snapshots['main:0'].features.crestDb).toBeCloseTo(10, 10);
+
+      useLiveCaptureStore.setState({ isCapturing: false });
+      expect(useMixerListenStore.getState().snapshots).toEqual({});
+    } finally {
+      vi.useRealTimers();
+      useSettingsStore.setState({ featureFlags: ALL_FEATURE_FLAGS_OFF });
+      useLiveCaptureStore.setState({ isCapturing: false, lastLiveChannels: null });
+    }
   });
 
   it('installs the spectrumTransport singleton on the injected target', () => {

@@ -50,6 +50,17 @@ export type { BandKey, BandMeta } from "./bands.js";
 // ring-out, band-energy for the future #2 harshness engine.
 export { findSpectralPeaks, bandEnergy, localEnvelope } from "./analyze/spectral.js";
 export type { SpectralPeak, FindPeaksOptions } from "./analyze/spectral.js";
+export {
+  extractListenFeatures,
+  extractPcmListenFeatures,
+  extractTickListenFeatures,
+  EMPTY_LISTEN_HISTORY,
+  LISTEN_BODY_BAND_HZ,
+  LISTEN_PRESENCE_BAND_HZ,
+  LISTEN_LOW_BAND_HZ,
+  LISTEN_MUD_BAND_HZ,
+} from "./analyze/listen-features.js";
+export type { ListenFeatures, ListenHistory, ListenFeatureResult, ListenBlockInput, ListenTick } from "./analyze/listen-features.js";
 
 // Mains-hum eligibility policy (#1390): caller-owned completed-window state
 // for a later live-analysis consumer.

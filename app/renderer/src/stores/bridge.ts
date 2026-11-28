@@ -21,6 +21,7 @@ import { useFeedbackDialogStore } from './feedbackDialogStore';
 import { useSkillTreeStore } from './skillTreeStore';
 import { useDirectoryStore } from './directoryStore';
 import { useMixerStore } from './mixerStore';
+import { installMixerListen } from './mixerListenStore';
 import { liveReportCardSource } from '../live-capture-panel';
 import { roomFeed } from '../measurement-device-state';
 import { shouldYieldLiveToFileResult } from '../analyze-entry';
@@ -150,6 +151,7 @@ export function installStoreBridge(
     // Same guard for skillTreeStore's SkillTreeApi.onOpenSkillTreeDialog
     // listener — the Help ▸ "Skill Tree…" push channel (#382).
     useSkillTreeStore.getState().bindIpcEvents();
+    installMixerListen();
 
     // Ideal-profile selection glue (TD-001 slice 6b, #700), replacing
     // inline-app.js's syncIdealProfile call sites: seed idealProfilesStore
