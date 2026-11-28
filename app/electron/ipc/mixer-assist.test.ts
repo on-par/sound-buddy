@@ -32,8 +32,9 @@ vi.mock('electron', () => ({
 import { createSecretStore, type SafeStorageLike } from '../mixer-assist/secret-store';
 import { CLAUDE_KILL_GRACE_MS, CLAUDE_KILL_SETTLE_MS, CLAUDE_TIMEOUT_MS, MAX_STDERR_CHARS, type ChildLike, type SpawnLike } from '../mixer-assist/claude-cli';
 import type { FetchLike } from '../mixer-assist/local-endpoint';
-import { ANOMALY_COOLDOWN_MS, MAX_ANOMALY_CALLS_PER_WINDOW } from '../mixer-assist/budget';
-import type { MixerAssistRequest } from './api';
+import { ANOMALY_COOLDOWN_MS, CHECK_RESERVED_CALLS, MAX_ANOMALY_CALLS_PER_WINDOW } from '../mixer-assist/budget';
+import { SUMMARY_GR_LINE, SUMMARY_HEADER } from '../mixer-assist/prompt';
+import type { MixerAssistFeatureSummary, MixerAssistRequest } from './api';
 import { getSettings, updateSettings } from '../settings';
 import {
   MIXER_ASSIST_CHANNELS,
@@ -154,6 +155,7 @@ function harness(overrides: Partial<MixerAssistIpcDeps> = {}): Harness {
     timers: { setTimeout: () => 0, clearTimeout: () => undefined },
     now: () => clock.now,
     cloudLogin: false,
+    assistFeatures: false,
     ...overrides,
   };
   return { deps, handles, quit, logs, spawns, fetches, clock, fetchReply };
@@ -788,7 +790,128 @@ describe('flag mixerCloudAssistLogin on: Cloud uses the user\'s own Claude Code 
   });
 });
 
+describe('flag mixerAssistFeatures: derived summary and Check narration', () => {
+  const SUMMARY: MixerAssistFeatureSummary = {
+    channels: [{ channel: 3, peakToAverageDb: 4.5 }],
+    listen: [{ source: 'main', position: 0, role: 'speech', crestDb: 11, psrDb: 9, plrDb: 13, lraDb: 4, spectralFlatness: 0.2, presenceToBodyDb: -2, lowToBodyDb: 1, mudToBodyDb: 0.5, transientDensityPerSec: 3 }],
+    labels: [{ channel: null, source: 'main', position: 0, role: 'speech', label: 'harsh', confidence: 'low' }],
+  };
+  const FORGED = { audio: [0.31, -0.62], samples: [0.31], filePath: '/Users/op/Music/take.wav', sceneName: 'Easter AM', name: 'Pastor lav' };
+
+  function check(channel: number, kind: 'over-compression' | 'harsh' | 'clipping' = 'over-compression'): Record<string, unknown> {
+    return {
+      trigger: 'anomaly',
+      issue: { key: `${kind}:${channel}`, kind, severity: 'check', channel, diagnosis: 'Compressor is holding heavy gain reduction' },
+      sermonQuiet: false,
+      channels: [],
+      summary: { ...SUMMARY, ...FORGED, listen: SUMMARY.listen.map((l) => ({ ...l, ...FORGED })) },
+      ...FORGED,
+    };
+  }
+
+  function service(h: Harness) {
+    updateSettings({ mixerCloudAssistEnabled: true });
+    h.deps.secrets.save(FAKE_TOKEN);
+    registerMixerAssistHandlers(h.deps);
+    return (req: unknown) => h.handles.get('ask-mixer-assist')!(null, req) as Promise<Record<string, unknown>>;
+  }
+
+  async function answered(h: Harness, ask: (req: unknown) => Promise<Record<string, unknown>>, req: unknown): Promise<Record<string, unknown>> {
+    const before = h.spawns.length;
+    const pending = ask(req);
+    await flush();
+    if (h.spawns.length > before) h.spawns[h.spawns.length - 1].child.answer('Check the threshold.');
+    return pending;
+  }
+
+  it('flag off: a Check over-compression card is not-issue, harsh is an invalid request, and an Issue prompt carries no summary', async () => {
+    const h = harness();
+    const ask = service(h);
+    expect(await ask(check(3))).toEqual({ ok: false, trigger: 'anomaly', issueKey: 'over-compression:3', reason: 'not-issue', attempts: [] });
+    expect(await ask(check(4, 'harsh'))).toEqual({ ok: false, trigger: 'question', issueKey: null, reason: 'invalid-request', attempts: [] });
+    expect(h.spawns).toEqual([]);
+    expect(await answered(h, ask, { ...anomalyRequest(2), summary: SUMMARY })).toMatchObject({ ok: true, source: 'cloud' });
+    const prompt = h.spawns[0].child.stdin.written.join('');
+    expect(prompt).not.toContain(SUMMARY_HEADER);
+    expect(prompt).not.toContain('peak-to-average');
+    expect(prompt).not.toContain('Capture input');
+  });
+
+  it('flag on: a Check over-compression card runs once with the summary block on stdin and no audio, path or scene', async () => {
+    const h = harness({ assistFeatures: true });
+    const ask = service(h);
+    expect(await answered(h, ask, check(3))).toEqual({ ok: true, trigger: 'anomaly', issueKey: 'over-compression:3', source: 'cloud', text: 'Check the threshold.', attempts: [] });
+    expect(h.spawns).toHaveLength(1);
+    const prompt = h.spawns[0].child.stdin.written.join('');
+    expect(prompt).toContain(SUMMARY_HEADER);
+    expect(prompt).toContain(SUMMARY_GR_LINE);
+    expect(prompt).toContain('- Ch 03 input meter peak-to-average: 4.5 dB');
+    expect(prompt).toContain('- Capture input 1 (speech role): crest 11.0 dB');
+    expect(prompt).toContain('- Capture input 1 (speech role): harsh, low confidence');
+    expect(prompt).toContain('Rule alert (Check): over-compression on Ch 03');
+    for (const leaked of ['/Users/op', 'take.wav', 'Easter', 'Pastor', '0.31', '-0.62', 'samples', 'filePath', 'sceneName']) expect(prompt).not.toContain(leaked);
+    expect(h.spawns[0].args.join(' ')).not.toContain('peak-to-average');
+    expect(await ask(check(3))).toEqual({ ok: false, trigger: 'anomaly', issueKey: 'over-compression:3', reason: 'cooldown', attempts: [] });
+    expect(h.spawns).toHaveLength(1);
+  });
+
+  it('flag on: harsh Check runs, a clipping Check and any Info card stay not-issue', async () => {
+    const h = harness({ assistFeatures: true });
+    const ask = service(h);
+    expect(await answered(h, ask, check(4, 'harsh'))).toMatchObject({ ok: true, issueKey: 'harsh:4' });
+    expect(await ask(check(5, 'clipping'))).toMatchObject({ ok: false, reason: 'not-issue' });
+    const info = { ...anomalyRequest(6), issue: { key: 'clipping:6', kind: 'clipping', severity: 'info', channel: 6, diagnosis: 'x' } };
+    expect(await ask(info)).toMatchObject({ ok: false, reason: 'not-issue' });
+    expect(h.spawns).toHaveLength(1);
+  });
+
+  it('flag on: from the 5th start in the hour a Check is hourly-cap while an Issue still runs, up to 6', async () => {
+    const h = harness({ assistFeatures: true });
+    const ask = service(h);
+    const checkSlots = MAX_ANOMALY_CALLS_PER_WINDOW - CHECK_RESERVED_CALLS;
+    for (let ch = 1; ch <= checkSlots; ch++) {
+      h.clock.now += 1000;
+      expect(await answered(h, ask, check(ch))).toMatchObject({ ok: true });
+    }
+    h.clock.now += 1000;
+    expect(await ask(check(10))).toMatchObject({ ok: false, reason: 'hourly-cap' });
+    expect(await ask(check(11, 'harsh'))).toMatchObject({ ok: false, reason: 'hourly-cap' });
+    expect(await answered(h, ask, anomalyRequest(20))).toMatchObject({ ok: true, issueKey: 'clipping:20' });
+    expect(await ask(check(12))).toMatchObject({ ok: false, reason: 'hourly-cap' });
+    expect(await answered(h, ask, anomalyRequest(21))).toMatchObject({ ok: true, issueKey: 'clipping:21' });
+    expect(await ask(anomalyRequest(22))).toMatchObject({ ok: false, reason: 'hourly-cap' });
+    expect(h.spawns).toHaveLength(MAX_ANOMALY_CALLS_PER_WINDOW);
+  });
+
+  it('flag on: Sermon Quiet keeps a Check silent', async () => {
+    const h = harness({ assistFeatures: true });
+    const ask = service(h);
+    expect(await ask({ ...check(3), sermonQuiet: true })).toMatchObject({ ok: false, reason: 'sermon-quiet' });
+    expect(h.spawns).toEqual([]);
+  });
+
+  it('flag on: the Local runtime gets the same summary block in its user message', async () => {
+    const h = harness({ assistFeatures: true });
+    updateSettings({ mixerLocalAssistEnabled: true, mixerLocalAssistEndpoint: 'http://127.0.0.1:8080/v1', mixerLocalAssistModel: 'qwen2.5' });
+    h.fetchReply.current = () => Promise.resolve({ status: 200, text: () => Promise.resolve(JSON.stringify({ choices: [{ message: { content: 'Check it.' } }] })) });
+    registerMixerAssistHandlers(h.deps);
+    const answer = await (h.handles.get('ask-mixer-assist')!(null, check(3)) as Promise<Record<string, unknown>>);
+    expect(answer).toMatchObject({ ok: true, source: 'local' });
+    const user = JSON.parse(h.fetches[0].body).messages[1].content as string;
+    expect(user).toContain(SUMMARY_HEADER);
+    expect(user).not.toContain('/Users/op');
+  });
+});
+
 describe('default deps (no Electron window needed)', () => {
+  it('assistFeatures follows only the SOUND_BUDDY_FEATURES env flag', () => {
+    vi.stubEnv('SOUND_BUDDY_FEATURES', 'console,mixer,mixerDynamics,mixerListen');
+    expect(defaultMixerAssistDeps().assistFeatures).toBe(false);
+    vi.stubEnv('SOUND_BUDDY_FEATURES', 'console,mixer,mixerAssistFeatures');
+    expect(defaultMixerAssistDeps().assistFeatures).toBe(true);
+    vi.unstubAllEnvs();
+  });
+
   it('cloudLogin follows only the SOUND_BUDDY_FEATURES env flag', () => {
     vi.stubEnv('SOUND_BUDDY_FEATURES', 'console,mixer');
     expect(defaultMixerAssistDeps().cloudLogin).toBe(false);

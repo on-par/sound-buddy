@@ -168,7 +168,7 @@ describe('Settings assist actions', () => {
 
   it('saveAssistToken sends the typed token once, then empties the field', async () => {
     const bridge = createMockSoundBuddy();
-    const store = createMixerAssistStore({ getApi: () => bridge.api, context: () => ({ channels: [], meters: [], visible: [], issues: [], inspected: null, sermonQuiet: false }), labelFor: () => '' });
+    const store = createMixerAssistStore({ getApi: () => bridge.api, context: () => ({ channels: [], meters: [], visible: [], issues: [], inspected: null, sermonQuiet: false, features: null }), labelFor: () => '' });
     const field = input(FAKE_TOKEN);
     await saveAssistToken({ querySelector: () => field }, store);
     expect(field.value).toBe('');

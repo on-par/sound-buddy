@@ -1,12 +1,13 @@
 // Copyright (c) 2026 Patrick Robinson (on-par). All rights reserved.
 // Licensed under the Sound Buddy Desktop Application License (app/LICENSE).
 
-import type { MixerAssistIssueContext, MixerAssistTrigger } from '../ipc/api';
+import { MIXER_ASSIST_CHECK_KINDS, type MixerAssistIssueContext, type MixerAssistTrigger } from '../ipc/api';
 
 const MINUTE_MS = 60_000;
 export const ANOMALY_COOLDOWN_MS = 10 * MINUTE_MS;
 export const ANOMALY_WINDOW_MS = 60 * MINUTE_MS;
 export const MAX_ANOMALY_CALLS_PER_WINDOW = 6;
+export const CHECK_RESERVED_CALLS = 2;
 export const SERMON_QUIET_TRIGGER_KIND: MixerAssistIssueContext['kind'] = 'feedback-risk';
 const ROOM_KEY = 'room';
 
@@ -40,17 +41,28 @@ function startsInWindow(state: BudgetState, now: number): number[] {
   return state.anomalyStarts.filter((t) => now - t < ANOMALY_WINDOW_MS);
 }
 
-export function decideCall(state: BudgetState, request: BudgetRequest, now: number): BudgetDecision {
+type AnomalyBudgetRequest = Extract<BudgetRequest, { trigger: 'anomaly' }>;
+
+function narratable(request: AnomalyBudgetRequest, features: boolean): boolean {
+  if (request.severity === 'issue') return true;
+  return features && request.severity === 'check' && MIXER_ASSIST_CHECK_KINDS.includes(request.kind);
+}
+
+function windowLimit(request: AnomalyBudgetRequest): number {
+  return request.severity === 'issue' ? MAX_ANOMALY_CALLS_PER_WINDOW : MAX_ANOMALY_CALLS_PER_WINDOW - CHECK_RESERVED_CALLS;
+}
+
+export function decideCall(state: BudgetState, request: BudgetRequest, now: number, features = false): BudgetDecision {
   if (request.trigger === 'question') {
     if (state.inFlight === null) return { run: true, preempt: null };
     return state.inFlight.trigger === 'anomaly' ? { run: true, preempt: state.inFlight.id } : { run: false, reason: 'busy' };
   }
-  if (request.severity !== 'issue') return { run: false, reason: 'not-issue' };
+  if (!narratable(request, features)) return { run: false, reason: 'not-issue' };
   if (request.sermonQuiet && request.kind !== SERMON_QUIET_TRIGGER_KIND) return { run: false, reason: 'sermon-quiet' };
   if (state.inFlight !== null) return { run: false, reason: 'busy' };
   const last = state.lastAnomalyAt[anomalyKey(request.kind, request.channel)];
   if (last !== undefined && now - last < ANOMALY_COOLDOWN_MS) return { run: false, reason: 'cooldown' };
-  if (startsInWindow(state, now).length >= MAX_ANOMALY_CALLS_PER_WINDOW) return { run: false, reason: 'hourly-cap' };
+  if (startsInWindow(state, now).length >= windowLimit(request)) return { run: false, reason: 'hourly-cap' };
   return { run: true, preempt: null };
 }
 

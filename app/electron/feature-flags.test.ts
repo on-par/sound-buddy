@@ -34,7 +34,7 @@ describe('resolveFeatureFlags', () => {
     const flags = resolveFeatureFlags({ [FEATURE_FLAGS_ENV]: 'console, ringOut' });
     expect(flags).toEqual({
       reportCard: false, directory: false, session: false,
-      console: true, buildGuide: false, ringOut: true, mixer: false, mixerCloudAssistLogin: false, mixerListen: false, mixerDynamics: false,
+      console: true, buildGuide: false, ringOut: true, mixer: false, mixerCloudAssistLogin: false, mixerListen: false, mixerDynamics: false, mixerAssistFeatures: false,
     });
   });
 
@@ -42,7 +42,7 @@ describe('resolveFeatureFlags', () => {
     const flags = resolveFeatureFlags({ [FEATURE_FLAGS_ENV]: 'session buildguide' });
     expect(flags).toEqual({
       reportCard: false, directory: false, session: true,
-      console: false, buildGuide: true, ringOut: false, mixer: false, mixerCloudAssistLogin: false, mixerListen: false, mixerDynamics: false,
+      console: false, buildGuide: true, ringOut: false, mixer: false, mixerCloudAssistLogin: false, mixerListen: false, mixerDynamics: false, mixerAssistFeatures: false,
     });
   });
 
@@ -87,6 +87,17 @@ describe('resolveFeatureFlags', () => {
     expect(resolveFeatureFlags({ [FEATURE_FLAGS_ENV]: 'all' }).mixerDynamics).toBe(true);
     expect(ALL_FEATURE_FLAGS_OFF.mixerDynamics).toBe(false);
     expect(FEATURE_FLAG_IDS).toContain('mixerDynamics');
+  });
+
+  it('mixerAssistFeatures is off unless named, even with console, mixer and the other mixer flags on, and is not a mode tab', () => {
+    expect(resolveFeatureFlags({ [FEATURE_FLAGS_ENV]: 'console,mixer,mixerDynamics,mixerListen,mixerCloudAssistLogin' }).mixerAssistFeatures).toBe(false);
+    const flags = resolveFeatureFlags({ [FEATURE_FLAGS_ENV]: 'console,mixer,mixerAssistFeatures' });
+    expect([flags.console, flags.mixer, flags.mixerAssistFeatures, flags.mixerDynamics, flags.mixerListen, flags.mixerCloudAssistLogin]).toEqual([true, true, true, false, false, false]);
+    expect(resolveFeatureFlags({ [FEATURE_FLAGS_ENV]: 'mixerassistfeatures' }).mixerAssistFeatures).toBe(true);
+    expect(resolveFeatureFlags({ [FEATURE_FLAGS_ENV]: 'all' }).mixerAssistFeatures).toBe(true);
+    expect(resolveFeatureFlags({}).mixerAssistFeatures).toBe(false);
+    expect(ALL_FEATURE_FLAGS_OFF.mixerAssistFeatures).toBe(false);
+    expect(FEATURE_FLAG_IDS).toContain('mixerAssistFeatures');
   });
 
   it('ignores unknown tokens', () => {

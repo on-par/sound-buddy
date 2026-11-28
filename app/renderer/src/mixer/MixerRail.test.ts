@@ -179,7 +179,7 @@ describe('askFromComposer', () => {
 
   it('stops the form submit, sends the typed question, clears the input, and never touches proposed moves', async () => {
     const bridge = createMockSoundBuddy();
-    const store = createMixerAssistStore({ getApi: () => bridge.api, context: () => ({ channels: [], meters: [], visible: [], issues: [], inspected: null, sermonQuiet: false }), labelFor: () => '' });
+    const store = createMixerAssistStore({ getApi: () => bridge.api, context: () => ({ channels: [], meters: [], visible: [], issues: [], inspected: null, sermonQuiet: false, features: null }), labelFor: () => '' });
     const ev = event('  What is loudest?  ');
     const movesBefore = useMixerStore.getState().moves;
     await askFromComposer(ev.e, store);
@@ -191,7 +191,7 @@ describe('askFromComposer', () => {
 
   it('does nothing without an input', async () => {
     const bridge = createMockSoundBuddy();
-    const store = createMixerAssistStore({ getApi: () => bridge.api, context: () => ({ channels: [], meters: [], visible: [], issues: [], inspected: null, sermonQuiet: false }), labelFor: () => '' });
+    const store = createMixerAssistStore({ getApi: () => bridge.api, context: () => ({ channels: [], meters: [], visible: [], issues: [], inspected: null, sermonQuiet: false, features: null }), labelFor: () => '' });
     const ev = event(null);
     await askFromComposer(ev.e, store);
     expect(ev.prevented()).toBe(1);
