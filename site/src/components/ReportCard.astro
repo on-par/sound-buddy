@@ -42,9 +42,10 @@ const bands = [
 
 <section class="rc card" aria-label="Sample report card">
   <div class="rc-header">
+    <span class="rc-sample mono">Sample</span>
     <h1>Sunday Service — 2026-07-05 10:30</h1>
     <div class="rc-meta">
-      <span class="mono">48.0 kHz · 64 min · 18 ch</span>
+      <span class="mono">48.0 kHz · 64 min · stereo mix</span>
       <span class="rc-contenttype mixed"><span class="dot"></span>Mixed</span>
     </div>
   </div>
@@ -117,6 +118,7 @@ const bands = [
   .rc { padding: 28px 30px 32px; }
   .rc-header { text-align: center; margin-bottom: 26px; padding-bottom: 20px; border-bottom: 1px solid var(--border-subtle); }
   .rc-header h1 { font: var(--fw-semibold) var(--fs-h1)/1.2 var(--font-sans); letter-spacing: var(--tracking-tight); color: var(--text-primary); margin: 0 0 8px; }
+  .rc-sample { display: inline-block; margin-bottom: 10px; padding: 3px 10px; border-radius: var(--radius-pill); background: var(--gold-tint); color: var(--gold-text); font-size: var(--fs-micro); letter-spacing: var(--tracking-caps); text-transform: uppercase; }
   .rc-meta { display: flex; justify-content: center; gap: 14px; font: var(--fw-regular) var(--fs-label)/1 var(--font-mono); color: var(--text-muted); flex-wrap: wrap; }
 
   .rc-score { display: flex; flex-direction: column; align-items: center; gap: 12px; margin-bottom: 30px; }

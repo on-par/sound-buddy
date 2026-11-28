@@ -1,12 +1,35 @@
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { findGlobalPrivacyClaims } from '../lib/packaging-copy';
 
 const privacySrc = readFileSync(fileURLToPath(new URL('./privacy.astro', import.meta.url)), 'utf8');
 const readmeSrc = readFileSync(fileURLToPath(new URL('../../../README.md', import.meta.url)), 'utf8');
 const feedbackSrc = readFileSync(fileURLToPath(new URL('../../../app/electron/feedback.ts', import.meta.url)), 'utf8');
 const licenseRefreshSrc = readFileSync(fileURLToPath(new URL('../../../app/electron/license-refresh.ts', import.meta.url)), 'utf8');
 const autoUpdaterSrc = readFileSync(fileURLToPath(new URL('../../../app/electron/auto-updater.ts', import.meta.url)), 'utf8');
+const featureFlagsSrc = readFileSync(fileURLToPath(new URL('../../../app/electron/feature-flags.ts', import.meta.url)), 'utf8');
+const assistPromptSrc = readFileSync(fileURLToPath(new URL('../../../app/electron/mixer-assist/prompt.ts', import.meta.url)), 'utf8');
+const iosInfoPlist = readFileSync(fileURLToPath(new URL('../../../apps/ios/SoundBuddy/Info.plist', import.meta.url)), 'utf8');
+const iosFeatureFlagsSrc = readFileSync(
+  fileURLToPath(new URL('../../../apps/ios/SoundBuddyKit/Sources/SoundBuddyKit/FeatureFlags.swift', import.meta.url)),
+  'utf8',
+);
+const iosRoots = ['../../../apps/ios/SoundBuddy', '../../../apps/ios/SoundBuddyKit/Sources'].map((rel) =>
+  fileURLToPath(new URL(rel, import.meta.url)),
+);
+
+function swiftSources(dir: string): string[] {
+  return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+    const full = join(dir, entry.name);
+    if (entry.isDirectory()) return swiftSources(full);
+    return entry.name.endsWith('.swift') ? [readFileSync(full, 'utf8')] : [];
+  });
+}
+
+const iosSwift = iosRoots.flatMap(swiftSources).join('\n');
+const privacyMeta = privacySrc.match(/description="([^"]*)"/)?.[1] ?? '';
 
 describe('privacy page enumerates every outbound path (#1235 AC1)', () => {
   it('names the update check and its releases repo', () => {
@@ -56,10 +79,17 @@ describe("privacy page drift-guards against the app's real endpoints (#1235 veri
   });
 });
 
-describe('privacy page keeps the audio claim absolute (#1235 AC2)', () => {
-  it('keeps the no-audio-leaves-your-machine callout', () => {
-    expect(privacySrc).toContain('No audio data leaves your machine.');
+describe('privacy page keeps the audio claim absolute and scoped to the apps (#1235 AC2, #1834)', () => {
+  it('leads with the Mac-app audio callout', () => {
+    expect(privacySrc).toContain('The Mac app never sends your audio to us.');
     expect(privacySrc).toContain('We never upload, collect, or transmit your audio');
+    expect(privacySrc).not.toContain('No audio data leaves your machine.');
+  });
+
+  it('names the website service instead of claiming we run no servers', () => {
+    expect(privacySrc).not.toContain("because we don't run any");
+    expect(privacySrc).toMatch(/Our website runs a small\s+service for licenses and the waitlist/);
+    expect(privacySrc).toMatch(/None of it receives\s+your Mac recordings\./);
   });
 
   it('states none of the outbound paths ever carries audio', () => {
@@ -75,10 +105,83 @@ describe('retired false claims are gone (#1235 AC1)', () => {
   });
 });
 
-describe('last-updated date reflects the change (#1235 AC4)', () => {
+describe('meta and accounts wording (#1834)', () => {
+  it('uses the two-app meta description with no global privacy claim', () => {
+    expect(privacyMeta).toBe("What the Sound Buddy Mac app and the iPhone/iPad app send, and what they don't.");
+    expect(findGlobalPrivacyClaims(privacyMeta)).toEqual([]);
+  });
+
+  it('drops every local-first claim from the page', () => {
+    expect(privacySrc).not.toMatch(/local-first/i);
+  });
+
+  it('scopes "no account" to the Mac app and says browser sign-in is not offered', () => {
+    expect(privacySrc).not.toContain('There are no accounts to create');
+    expect(privacySrc).toContain('The Mac app has no account');
+    expect(privacySrc).toMatch(/Browser sign-in on this website is paused and not offered right now/);
+  });
+});
+
+describe('AI section matches the flag-gated assist path (#1834)', () => {
+  it('replaces the old AI-is-optional section and drops Ollama / API key / AI analyst', () => {
+    expect(privacySrc).not.toContain('AI is optional');
+    expect(privacySrc).not.toMatch(/Ollama|API key|AI analyst/);
+    expect(privacySrc).toContain('<h2>AI</h2>');
+    expect(privacySrc).toContain('The Mac app has no AI features turned on.');
+    expect(privacySrc).toContain('Experimental assist features exist behind a launch flag.');
+  });
+
+  it('every assist flag is off by default in the Mac app', () => {
+    expect(featureFlagsSrc).toMatch(/\n\s+mixer: false,/);
+    expect(featureFlagsSrc).toMatch(/\n\s+mixerCloudAssistLogin: false,/);
+  });
+
+  it('describes the assist payload the prompt builder actually sends: console readings, never audio', () => {
+    expect(assistPromptSrc).toContain('Console readings (read only, from an X32/M32):');
+    expect(assistPromptSrc).toContain('Operator question: ');
+    expect(privacySrc).toMatch(/short text summary of console readings/);
+    expect(privacySrc).toMatch(/never audio/);
+  });
+});
+
+describe('iPhone and iPad section matches apps/ios (#1834)', () => {
+  it('has an iPhone and iPad section with the on-device and no-tracking lines', () => {
+    expect(privacySrc).toContain('<h2>iPhone and iPad</h2>');
+    expect(privacySrc).toMatch(/The app does not record,\s+save or upload it\./);
+    expect(privacySrc).toMatch(/no ads, no analytics and no tracking/);
+    expect(privacySrc).toMatch(/works without a network\s+connection/);
+  });
+
+  it('iOS sources make no HTTP requests, so "sends nothing to us" stays true', () => {
+    expect(iosSwift.length).toBeGreaterThan(0);
+    expect(iosSwift).not.toMatch(/URLSession|URLRequest/);
+  });
+
+  it('iOS sources never write audio to disk, so "does not record, save" stays true', () => {
+    expect(iosSwift).not.toMatch(/AVAudioRecorder|AVAudioFile/);
+  });
+
+  it('the iOS mic string says audio stays on the device', () => {
+    expect(iosInfoPlist).toContain('Audio is analyzed on this device and never leaves it.');
+  });
+
+  it('names the console link as beta, matching the iOS settings copy', () => {
+    expect(iosFeatureFlagsSrc).toContain('sectionTitle = "Console (beta)"');
+    expect(privacySrc).toMatch(/console link, which is still in beta/);
+    expect(privacySrc).toMatch(/X32 or M32 over your local Wi-Fi network/);
+  });
+});
+
+describe('waitlist wording covers the iPhone/iPad notify form (#1834, ahead of #1835)', () => {
+  it('names Founding and iPhone/iPad/TestFlight signups', () => {
+    expect(privacySrc).toMatch(/for early access or a Founding license, or to hear when the iPhone and\s+iPad app or its TestFlight beta opens/);
+  });
+});
+
+describe('last-updated date reflects the change (#1235 AC4, #1834)', () => {
   it('bumps the updated date and drops the stale one', () => {
-    expect(privacySrc).toContain('updated="August 27, 2026"');
-    expect(privacySrc).not.toContain('updated="July 20, 2026"');
+    expect(privacySrc).toContain('updated="November 28, 2026"');
+    expect(privacySrc).not.toContain('updated="August 27, 2026"');
   });
 });
 

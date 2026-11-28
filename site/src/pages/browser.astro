@@ -2,14 +2,18 @@
 import Layout from '../layouts/Layout.astro';
 import BrandMark from '../components/BrandMark.astro';
 import BrowserAnalyzer from '../components/BrowserAnalyzer.astro';
+import { FREE_TIER_LISTED } from '../lib/packaging-copy';
 
 const DOWNLOAD_URL = '/download';
 ---
 
 <Layout
-  title="Sound Buddy Browser Lite — Local Stereo Mix Check"
-  description="Run a fast local stereo mix check in the browser. Upload a service recording or tap a live stereo input for a quick grade, band balance, and copyable notes."
+  title={FREE_TIER_LISTED ? 'Sound Buddy Browser Lite — Local Stereo Mix Check' : 'Sound Buddy Browser Lite is paused'}
+  description={FREE_TIER_LISTED
+    ? 'Run a fast local stereo mix check in the browser. Upload a service recording or tap a live stereo input for a quick grade, band balance, and copyable notes.'
+    : 'Browser Lite is paused. Use the Sound Buddy Mac app at the desk for live listening and EQ curves.'}
   canonical="https://soundbuddy.online/browser"
+  noindex={!FREE_TIER_LISTED}
 >
   <header class="site-header">
     <div class="container header-row">
@@ -21,13 +25,34 @@ const DOWNLOAD_URL = '/download';
       </a>
       <nav class="header-nav" aria-label="Primary">
         <a href="/">Home</a>
-        <a href="#why-browser">Why Browser Lite</a>
-        <a href="#tool">Run it now</a>
+        {FREE_TIER_LISTED && <a href="#why-browser">Why Browser Lite</a>}
+        {FREE_TIER_LISTED && <a href="#tool">Run it now</a>}
       </nav>
       <a class="btn btn-primary" href={DOWNLOAD_URL} rel="noopener">Get the full app</a>
     </div>
   </header>
 
+  {!FREE_TIER_LISTED && (
+  <section class="hero paused" data-browser-lite-paused>
+    <div class="container">
+      <div class="hero-copy">
+        <span class="eyebrow">Browser Lite</span>
+        <h1>Browser Lite is paused.</h1>
+        <p class="hero-lede">
+          The in-browser check is not available right now, and there is nothing to sign in to.
+          The Sound Buddy Mac app does the full job: live listening, file analysis and EQ curves.
+        </p>
+        <div class="hero-cta">
+          <a class="btn btn-primary btn-lg" href={DOWNLOAD_URL} rel="noopener">Download the Mac app</a>
+          <a class="btn btn-ghost btn-lg" href="/">Back to Sound Buddy</a>
+        </div>
+      </div>
+    </div>
+  </section>
+  )}
+
+  {FREE_TIER_LISTED && (
+  <Fragment>
   <section class="hero">
     <div class="container hero-grid">
       <div class="hero-copy">
@@ -98,6 +123,8 @@ const DOWNLOAD_URL = '/download';
       <BrowserAnalyzer />
     </div>
   </section>
+  </Fragment>
+  )}
 
   <footer class="site-footer">
     <div class="container footer-row">

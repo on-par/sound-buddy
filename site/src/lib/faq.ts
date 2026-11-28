@@ -2,7 +2,7 @@
 // Copy lives here, not in index.astro, so it can't drift from the guarantee
 // constants and stays testable/greppable.
 import { GUARANTEE_WINDOW_DAYS, REFUND_PATH } from './guarantee';
-import { FREE_MONTHLY_UPLOADS } from './packaging-copy';
+import { FREE_MONTHLY_UPLOADS, FREE_TIER_LISTED } from './packaging-copy';
 
 export interface FaqEntry {
   /** Stable slug, used as the disclosure's DOM id so answers are deep-linkable. */
@@ -18,13 +18,21 @@ export interface FaqEntry {
   link?: { href: string; label: string };
 }
 
+export const FREE_TIER_FAQ_ENTRY: FaqEntry = {
+  id: 'free-tier',
+  question: 'What does the free tier actually include?',
+  answer: [
+    `Free runs in your browser. Create a free account with your email, then upload up to ${FREE_MONTHLY_UPLOADS} recordings a month for a full report card and letter grade — nothing to install.`,
+    'Pro is the Mac app: live and file input in the Analyze tab, customizable EQ curves, channel listening, and priority support.',
+  ],
+};
+
 export const FAQ_ENTRIES: FaqEntry[] = [
   {
     id: 'privacy',
     question: 'Where does my audio get analyzed?',
     answer: [
-      'On Pro, on your Mac. The desktop app analyzes your recordings and live input on your own machine — the analysis engine, the report card, and EQ all run locally.',
-      `Free runs in your browser: you sign in with your email and upload a recording (up to ${FREE_MONTHLY_UPLOADS} a month), and it is analyzed on our server.`,
+      'On your Mac. The desktop app analyzes your recordings and live input on your own machine — the analysis engine, the report card, and EQ all run locally.',
     ],
     link: { href: '/privacy', label: 'Read the full Privacy Policy →' },
   },
@@ -42,10 +50,9 @@ export const FAQ_ENTRIES: FaqEntry[] = [
   },
   {
     id: 'ai',
-    question: 'What does "bring Ollama or an API key" actually mean?',
+    question: 'Does Sound Buddy use AI?',
     answer: [
-      'The AI narrative — the plain-English write-up of your report card — is optional and runs on AI you supply. Install Ollama and Sound Buddy talks to it on localhost, entirely offline. Or paste your own API key from a provider you already pay for.',
-      'Sound Buddy never proxies AI requests and never bills you for inference. Every number on the report card — grades, loudness, spectral balance, speech intelligibility — is computed without any AI at all, so the app is fully useful with the AI panel switched off.',
+      'No. Every grade and metric is computed by the analysis engine. We are testing optional assist features. They are off by default and not part of what you download today.',
     ],
   },
   {
@@ -60,7 +67,7 @@ export const FAQ_ENTRIES: FaqEntry[] = [
     id: 'requirements',
     question: 'What do I need to run it?',
     answer: [
-      'An Apple Silicon Mac (M1 or newer) on macOS 26 (Tahoe) or newer, and roughly 5 GB of disk for the app plus room for your recordings.',
+      'An Apple Silicon Mac (M1 or newer) on macOS 26 (Tahoe) or newer.',
       "For live input, use a Core Audio interface. You can also analyze a recording without an interface.",
     ],
   },
@@ -68,17 +75,11 @@ export const FAQ_ENTRIES: FaqEntry[] = [
     id: 'offline',
     question: 'Do I need an account or an internet connection?',
     answer: [
-      `Free runs in your browser and needs a free account — sign in with your email and a one-time code. Pro runs on your Mac: a paid license key is checked offline and never expires, and once the app is downloaded you can analyze a whole Sunday on a disconnected machine.`,
+      "The Mac app doesn't need an account. Founding licenses work offline and never expire. Monthly and annual keys renew over the internet and lapse if you stop paying.",
+      'Once the app is downloaded you can analyze a whole Sunday on a disconnected machine.',
     ],
   },
-  {
-    id: 'free-tier',
-    question: 'What does the free tier actually include?',
-    answer: [
-      `Free runs in your browser. Create a free account with your email, then upload up to ${FREE_MONTHLY_UPLOADS} recordings a month for a full report card and letter grade — nothing to install.`,
-      'Pro is the Mac app: live and file input in the Analyze tab, customizable EQ curves, channel listening, and priority support.',
-    ],
-  },
+  ...(FREE_TIER_LISTED ? [FREE_TIER_FAQ_ENTRY] : []),
   {
     id: 'trial',
     question: 'How do I try Pro?',
@@ -101,8 +102,8 @@ const WAITLIST_ONLY_FAQ_ENTRIES: FaqEntry[] = [
     id: 'cost',
     question: 'What will it cost?',
     answer: [
-      "Founding Lifetime is $199 for the first 10 churches. Pro is $9/month or $79/year, with a 14-day Pro trial. Free runs in the browser.",
-      'Start free in the browser or download the Mac app.',
+      "Founding Lifetime is $199 for the first 10 churches. Pro is $9/month or $79/year, with a 14-day Pro trial.",
+      'Download the Mac app to start the trial.',
     ],
   },
   {

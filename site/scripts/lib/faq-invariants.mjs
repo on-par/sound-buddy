@@ -1,7 +1,7 @@
 // Pure built-HTML invariant checks shared by check-faq.mjs and its tests.
 // No I/O, no process.exit — mirrors the lib/pricing-invariants.mjs seam (#558).
 
-const EXPECTED_FAQ_COUNT = 8;
+const EXPECTED_FAQ_COUNT = 7;
 // #1234: the shipped build is Developer ID-signed and notarized, so the install answer must
 // say so — and the old Gatekeeper-bypass copy must never come back anywhere on the page.
 // The unsigned wording survives only in packages/shared's buildReleaseNotes({ signed: false }).
@@ -14,7 +14,6 @@ const EXPECTED_FAQ_IDS = [
   'faq-refund',
   'faq-requirements',
   'faq-offline',
-  'faq-free-tier',
   'faq-trial',
 ];
 

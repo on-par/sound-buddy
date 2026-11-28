@@ -24,7 +24,8 @@ export const WAITLIST_LEAK_MARKERS = [
 export const PLACEHOLDER_FOUNDING_URL = 'https://buy.stripe.com/sound-buddy-founding-lifetime';
 
 const LIVE_SECTION_IDS = ['id="how"', 'id="proof"', 'id="faq"', 'id="pricing"'];
-const LIVE_TIER_NAMES = ['Founding Lifetime', 'Pro Monthly', 'Pro Annual', 'Free'];
+const LIVE_TIER_NAMES = ['Founding Lifetime', 'Pro Monthly', 'Pro Annual'];
+const UNLISTED_TIER_RE = /<h3[^>]*>Free<\/h3>/;
 const LIVE_HERO_EYEBROW = 'For church FOH volunteers &amp; worship engineers';
 
 // The footer's copyright year (index.astro: `© {new Date().getFullYear()}`)
@@ -116,6 +117,12 @@ export function checkLiveHomeStructure(html) {
     if (!html.includes(name)) {
       problems.push(`Live-mode homepage is missing the "${name}" pricing tier (#602).`);
     }
+  }
+
+  if (UNLISTED_TIER_RE.test(html)) {
+    problems.push(
+      'Live-mode homepage renders the Free pricing tier, but Free is unlisted until prod sign-in works (#1833, #1834).',
+    );
   }
 
   if (!html.includes(PLACEHOLDER_FOUNDING_URL)) {

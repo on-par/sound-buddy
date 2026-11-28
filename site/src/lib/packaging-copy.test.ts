@@ -4,10 +4,11 @@ import { describe, expect, it } from 'vitest';
 import {
   FREE_MONTHLY_UPLOADS,
   FREE_TIER_FEATURES,
+  FREE_TIER_LISTED,
   PRO_TIER_FEATURES,
   findGlobalPrivacyClaims,
 } from './packaging-copy';
-import { FAQ_ENTRIES, WAITLIST_FAQ_ENTRIES } from './faq';
+import { FAQ_ENTRIES, FREE_TIER_FAQ_ENTRY, WAITLIST_FAQ_ENTRIES } from './faq';
 import { resolveSiteMode } from './site-mode';
 
 const indexAstroSource = readFileSync(fileURLToPath(new URL('../pages/index.astro', import.meta.url)), 'utf8');
@@ -86,11 +87,23 @@ describe('AC1: Free tier', () => {
   });
 
   it('the FAQ free-tier entry mentions account and the upload cap', () => {
-    const entry = FAQ_ENTRIES.find((e) => e.id === 'free-tier');
-    expect(entry).toBeDefined();
-    const text = entry!.answer.join(' ');
+    const text = FREE_TIER_FAQ_ENTRY.answer.join(' ');
     expect(text).toContain('account');
     expect(text).toContain('5');
+  });
+});
+
+describe('Free tier is unlisted until prod sign-in works (#1833, #1834)', () => {
+  it('FREE_TIER_LISTED is off', () => {
+    expect(FREE_TIER_LISTED).toBe(false);
+  });
+
+  it('index.astro adds the Free tier only when FREE_TIER_LISTED is on', () => {
+    expect(indexAstroSource).toContain('...(FREE_TIER_LISTED ? [freeTier] : [])');
+  });
+
+  it('index.astro adds the Browser Lite proof card only when FREE_TIER_LISTED is on', () => {
+    expect(indexAstroSource).toContain('...(FREE_TIER_LISTED ? [browserLiteProofCard] : [])');
   });
 });
 
