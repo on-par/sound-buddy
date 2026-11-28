@@ -793,8 +793,8 @@ describe('flag mixerCloudAssistLogin on: Cloud uses the user\'s own Claude Code 
 describe('flag mixerAssistFeatures: derived summary and Check narration', () => {
   const SUMMARY: MixerAssistFeatureSummary = {
     channels: [{ channel: 3, peakToAverageDb: 4.5 }],
-    listen: [{ source: 'main', position: 0, crestDb: 11, psrDb: 9, plrDb: 13, lraDb: 4, spectralFlatness: 0.2, presenceToBodyDb: -2, lowToBodyDb: 1, mudToBodyDb: 0.5, transientDensityPerSec: 3 }],
-    labels: [],
+    listen: [{ source: 'main', position: 0, role: 'speech', crestDb: 11, psrDb: 9, plrDb: 13, lraDb: 4, spectralFlatness: 0.2, presenceToBodyDb: -2, lowToBodyDb: 1, mudToBodyDb: 0.5, transientDensityPerSec: 3 }],
+    labels: [{ channel: null, source: 'main', position: 0, role: 'speech', label: 'harsh', confidence: 'low' }],
   };
   const FORGED = { audio: [0.31, -0.62], samples: [0.31], filePath: '/Users/op/Music/take.wav', sceneName: 'Easter AM', name: 'Pastor lav' };
 
@@ -846,7 +846,8 @@ describe('flag mixerAssistFeatures: derived summary and Check narration', () => 
     expect(prompt).toContain(SUMMARY_HEADER);
     expect(prompt).toContain(SUMMARY_GR_LINE);
     expect(prompt).toContain('- Ch 03 input meter peak-to-average: 4.5 dB');
-    expect(prompt).toContain('- Capture input 1: crest 11.0 dB');
+    expect(prompt).toContain('- Capture input 1 (speech role): crest 11.0 dB');
+    expect(prompt).toContain('- Capture input 1 (speech role): harsh, low confidence');
     expect(prompt).toContain('Rule alert (Check): over-compression on Ch 03');
     for (const leaked of ['/Users/op', 'take.wav', 'Easter', 'Pastor', '0.31', '-0.62', 'samples', 'filePath', 'sceneName']) expect(prompt).not.toContain(leaked);
     expect(h.spawns[0].args.join(' ')).not.toContain('peak-to-average');

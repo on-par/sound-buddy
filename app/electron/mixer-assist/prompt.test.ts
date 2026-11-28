@@ -10,13 +10,15 @@ import {
   MAX_PROMPT_CHARS,
   MAX_QUESTION_CHARS,
   MAX_SUMMARY_ENTRIES,
+  COMPRESSION_FIRST_LINE,
+  LABELS_HEADER,
   SUMMARY_GR_LINE,
   SUMMARY_HEADER,
   buildPrompt,
   capAnswer,
   parseAssistRequest,
 } from './prompt';
-import type { MixerAssistChannelContext, MixerAssistFeatureSummary, MixerAssistListenFeature, MixerAssistRequest } from '../ipc/api';
+import type { MixerAssistChannelContext, MixerAssistFeatureLabel, MixerAssistFeatureSummary, MixerAssistListenFeature, MixerAssistRequest } from '../ipc/api';
 
 const VOX: MixerAssistChannelContext = {
   channel: 2,
@@ -177,6 +179,7 @@ describe('capAnswer', () => {
 const LISTEN_MAIN: MixerAssistListenFeature = {
   source: 'main',
   position: 0,
+  role: 'speech',
   crestDb: 12,
   psrDb: 10.5,
   plrDb: 14,
@@ -190,9 +193,17 @@ const LISTEN_MAIN: MixerAssistListenFeature = {
 
 const SUMMARY: MixerAssistFeatureSummary = {
   channels: [{ channel: 2, peakToAverageDb: 9 }],
-  listen: [LISTEN_MAIN, { ...LISTEN_MAIN, source: 'room', position: 1, crestDb: null, spectralFlatness: null, transientDensityPerSec: null }],
-  labels: [{ channel: 2, label: 'over-compressed', confidence: 'low' }, { channel: null, label: 'harsh', confidence: 'medium' }],
+  listen: [LISTEN_MAIN, { ...LISTEN_MAIN, source: 'room', position: 1, role: null, crestDb: null, spectralFlatness: null, transientDensityPerSec: null }],
+  labels: [
+    { channel: null, source: 'main', position: 1, role: 'speech', label: 'over-compressed', confidence: 'low' },
+    { channel: null, source: 'main', position: 1, role: 'speech', label: 'harsh-from-over-compression', confidence: 'low' },
+    { channel: 2, source: null, position: null, role: null, label: 'harsh', confidence: 'medium' },
+  ],
 };
+
+function label(over: Partial<MixerAssistFeatureLabel>): MixerAssistFeatureLabel {
+  return { channel: null, source: 'main', position: 0, role: 'speech', label: 'harsh', confidence: 'low', ...over };
+}
 
 const ANOMALY_ISSUE = { key: 'clipping:2', kind: 'clipping', severity: 'issue', channel: 2, diagnosis: 'Input is clipping.' } as const;
 
@@ -217,7 +228,7 @@ const SECRETS = ['sk-ant-api03-ZZZZsecretZZZZ', 'Bearer abc.def.ghi-secret', 'CL
 const PRIVATE = ['/Users/x/y.wav', 'Easter Sunday AM', 'Pastor Dave lav', 'C:\\Users\\x\\take.wav', 'file:///Users/x/y.wav'];
 
 function forgedSummary(value: unknown): Record<string, unknown> {
-  const listenKeys = ['source', 'position', 'crestDb', 'psrDb', 'plrDb', 'lraDb', 'spectralFlatness', 'presenceToBodyDb', 'lowToBodyDb', 'mudToBodyDb', 'transientDensityPerSec'];
+  const listenKeys = ['source', 'position', 'role', 'crestDb', 'psrDb', 'plrDb', 'lraDb', 'spectralFlatness', 'presenceToBodyDb', 'lowToBodyDb', 'mudToBodyDb', 'transientDensityPerSec'];
   const forged = { audio: value, samples: value, filePath: value, scene: value, sceneName: value, name: value, path: value };
   return {
     ...forged,
@@ -233,7 +244,11 @@ function forgedSummary(value: unknown): Record<string, unknown> {
       { channel: value, label: 'harsh', confidence: 'low', ...forged },
       { channel: 4, label: value, confidence: 'low', ...forged },
       { channel: 4, label: 'harsh', confidence: value, ...forged },
+      { channel: null, source: value, position: 0, role: 'speech', label: 'harsh', confidence: 'low', ...forged },
+      { channel: null, source: 'main', position: value, role: 'speech', label: 'harsh', confidence: 'low', ...forged },
+      { channel: null, source: 'main', position: 0, role: value, label: 'harsh', confidence: 'low', ...forged },
       { channel: 5, label: 'harsh', confidence: 'high', ...forged },
+      { channel: null, source: 'main', position: 2, role: 'music', label: 'harsh-from-over-compression', confidence: 'low', ...forged },
     ],
   };
 }
@@ -356,6 +371,7 @@ describe('flag mixerAssistFeatures on: the derived feature summary', () => {
     expect(parsed?.summary?.listen[1]).toEqual({
       source: 'main',
       position: 63,
+      role: 'speech',
       crestDb: null,
       psrDb: null,
       plrDb: null,
@@ -378,11 +394,14 @@ describe('flag mixerAssistFeatures on: the derived feature summary', () => {
     expect(lines.slice(start)).toEqual([
       SUMMARY_HEADER,
       SUMMARY_GR_LINE,
-      '- Label: over-compressed on Ch 02 (confidence low)',
-      '- Label: harsh, not tied to a console channel (confidence medium)',
+      'Rule-based labels (provisional thresholds from synthetic clips, low confidence):',
+      '- Capture input 2 (speech role): over-compressed, low confidence',
+      '- Capture input 2 (speech role): harsh, possibly from over-compression, low confidence',
+      '- Ch 02 (role unknown): harsh, medium confidence',
+      'Harsh on a low-crest signal is often a side effect of over-compression: check the compressor before EQ.',
       '- Ch 02 input meter peak-to-average: 9.0 dB (from input meters, not gain reduction)',
-      '- Capture input 1: crest 12.0 dB, PSR 10.5 dB, PLR 14.0 dB, loudness range 5.0 dB, spectral flatness 0.12, presence vs body -3.0 dB, low vs body 2.0 dB, mud vs body 1.0 dB, transients 2.0 per second',
-      '- Room mic (input 2): crest unavailable, PSR 10.5 dB, PLR 14.0 dB, loudness range 5.0 dB, spectral flatness unavailable, presence vs body -3.0 dB, low vs body 2.0 dB, mud vs body 1.0 dB, transients unavailable',
+      '- Capture input 1 (speech role): crest 12.0 dB, PSR 10.5 dB, PLR 14.0 dB, loudness range 5.0 dB, spectral flatness 0.12, presence vs body -3.0 dB, low vs body 2.0 dB, mud vs body 1.0 dB, transients 2.0 per second',
+      '- Room mic (input 2) (role unknown): crest unavailable, PSR 10.5 dB, PLR 14.0 dB, loudness range 5.0 dB, spectral flatness unavailable, presence vs body -3.0 dB, low vs body 2.0 dB, mud vs body 1.0 dB, transients unavailable',
       'Operator question: Why is Vox 1 flagged?',
     ]);
     expect(SUMMARY_GR_LINE).toContain('gain reduction is unavailable on this console build');
@@ -410,6 +429,7 @@ describe('flag mixerAssistFeatures on: the derived feature summary', () => {
     const listen: MixerAssistListenFeature[] = Array.from({ length: MAX_SUMMARY_ENTRIES }, (_, i) => ({
       source: 'room',
       position: 56 + i,
+      role: null,
       crestDb: 99.9,
       psrDb: -99.9,
       plrDb: -99.9,
@@ -423,7 +443,7 @@ describe('flag mixerAssistFeatures on: the derived feature summary', () => {
     const summary: MixerAssistFeatureSummary = {
       channels: Array.from({ length: MAX_SUMMARY_ENTRIES }, (_, i) => ({ channel: 57 + i, peakToAverageDb: 99.9 })),
       listen,
-      labels: Array.from({ length: MAX_SUMMARY_ENTRIES }, (_, i) => ({ channel: i % 2 === 0 ? null : 57 + i, label: 'over-compressed', confidence: 'medium' })),
+      labels: Array.from({ length: MAX_SUMMARY_ENTRIES }, (_, i) => ({ channel: 57 + i, source: 'room', position: 56 + i, role: null, label: 'harsh-from-over-compression', confidence: 'medium' })),
     };
     const question = `${'q'.repeat(MAX_QUESTION_CHARS - 4)}END?`;
     const diagnosis = `${'a'.repeat(MAX_DIAGNOSIS_CHARS - 5)}ALERT`;
@@ -444,9 +464,15 @@ describe('flag mixerAssistFeatures on: the derived feature summary', () => {
         expect(combined).toContain(`Rule alert (Check): over-compression on Ch 64 — ${diagnosis}`);
         expect(combined.endsWith('Explain in plain words what this likely means and the first thing to check.')).toBe(true);
       }
-      const kept = user.split('\n').filter((l) => l.startsWith('- Label') || l.includes('peak-to-average') || l.startsWith('- Room mic'));
+      const lines = user.split('\n');
+      const labelLines = lines.filter((l) => l.includes('possibly from over-compression'));
+      const kept = lines.filter((l) => l.includes('possibly from over-compression') || l.includes('peak-to-average') || l.includes(', PSR '));
       expect(kept.length).toBeLessThan(MAX_SUMMARY_ENTRIES * 3);
-      expect(user.split('\n').filter((l) => l.startsWith('- Label'))).toHaveLength(MAX_SUMMARY_ENTRIES);
+      expect(labelLines).toHaveLength(MAX_SUMMARY_ENTRIES);
+      expect(labelLines[0]).toBe('- Room mic (input 57) (role unknown): harsh, possibly from over-compression, medium confidence');
+      expect(lines).toContain(LABELS_HEADER);
+      expect(lines.filter((l) => l === COMPRESSION_FIRST_LINE)).toHaveLength(1);
+      expect(lines.indexOf(COMPRESSION_FIRST_LINE)).toBe(lines.indexOf(labelLines.at(-1)!) + 1);
     }
   });
 
@@ -459,7 +485,7 @@ describe('flag mixerAssistFeatures on: the derived feature summary', () => {
     const lastLine = roomy.user.split('\n').at(-2)!;
     const squeezed = buildPrompt({ trigger: 'question', question: `Why?${'q'.repeat(roomFor + 1)}`, channels: [], summary: SUMMARY });
     expect(squeezed.user).not.toContain(lastLine);
-    expect(squeezed.user).toContain('- Label: over-compressed on Ch 02 (confidence low)');
+    expect(squeezed.user).toContain('- Capture input 2 (speech role): over-compressed, low confidence');
     expect(squeezed.combined.length).toBeLessThanOrEqual(MAX_PROMPT_CHARS);
     expect(squeezed.combined.endsWith(`Why?${'q'.repeat(roomFor + 1)}`)).toBe(true);
   });
@@ -501,5 +527,122 @@ describe('flag mixerAssistFeatures on: the derived feature summary', () => {
       expect(text).toContain(SUMMARY_HEADER);
       for (const fragment of [secret, 'sk-ant', 'Bearer', 'OAUTH', 'secret', 'leak']) expect(text).not.toContain(fragment);
     }
+  });
+});
+
+describe('flag mixerAssistFeatures on: rule-based labels in the prompt', () => {
+  function promptFor(labels: MixerAssistFeatureLabel[]): string[] {
+    return buildPrompt({ trigger: 'question', question: 'Why?', channels: [], summary: { channels: [], listen: [], labels } }).user.split('\n');
+  }
+
+  it('pins the provisional labels header and the compression-first line', () => {
+    expect(LABELS_HEADER).toBe('Rule-based labels (provisional thresholds from synthetic clips, low confidence):');
+    expect(COMPRESSION_FIRST_LINE).toBe('Harsh on a low-crest signal is often a side effect of over-compression: check the compressor before EQ.');
+  });
+
+  it('over-compressed plus harsh-from-over-compression: labels in order, then exactly one compression-first line', () => {
+    const lines = promptFor([label({ position: 1, label: 'over-compressed' }), label({ position: 1, label: 'harsh-from-over-compression' }), label({ position: 3, role: 'music', label: 'harsh-from-over-compression' })]);
+    expect(lines.slice(lines.indexOf(LABELS_HEADER))).toEqual([
+      LABELS_HEADER,
+      '- Capture input 2 (speech role): over-compressed, low confidence',
+      '- Capture input 2 (speech role): harsh, possibly from over-compression, low confidence',
+      '- Capture input 4 (music role): harsh, possibly from over-compression, low confidence',
+      COMPRESSION_FIRST_LINE,
+      'Operator question: Why?',
+    ]);
+  });
+
+  it('plain harsh gets no compression-first line and no EQ-first or compression-first claim', () => {
+    const lines = promptFor([label({ position: 0, label: 'harsh' })]);
+    expect(lines).toContain('- Capture input 1 (speech role): harsh, low confidence');
+    const text = lines.join('\n');
+    for (const claim of [COMPRESSION_FIRST_LINE, 'possibly from over-compression', 'check the compressor', 'before EQ', 'EQ first', 'cut ']) expect(text).not.toContain(claim);
+  });
+
+  it('over-compressed alone gets no compression-first line', () => {
+    const lines = promptFor([label({ label: 'over-compressed', role: 'music' })]);
+    expect(lines).toContain('- Capture input 1 (music role): over-compressed, low confidence');
+    expect(lines).not.toContain(COMPRESSION_FIRST_LINE);
+  });
+
+  it('names the room mic, an unknown role and an input that is not identified', () => {
+    const lines = promptFor([label({ source: 'room', position: 0, role: null }), label({ source: null, position: null, role: null, confidence: 'high' }), label({ source: 'main', position: null, channel: 7 })]);
+    expect(lines).toContain('- Room mic (input 1) (role unknown): harsh, low confidence');
+    expect(lines).toContain('- Input not identified (role unknown): harsh, high confidence');
+    expect(lines).toContain('- Ch 07 (speech role): harsh, low confidence');
+  });
+
+  it('no labels: no labels header and no compression-first line', () => {
+    const { user } = buildPrompt({ trigger: 'question', question: 'Why?', channels: [], summary: { ...SUMMARY, labels: [] } });
+    expect(user).not.toContain(LABELS_HEADER);
+    expect(user).not.toContain(COMPRESSION_FIRST_LINE);
+    expect(user).toContain('- Capture input 1 (speech role): crest 12.0 dB');
+  });
+
+  it('claims no gain reduction value anywhere in the labels block', () => {
+    const text = promptFor(SUMMARY.labels).join('\n');
+    expect(text).not.toMatch(/gain reduction (of )?-?\d/);
+    expect(text).not.toMatch(/\bGR\b/);
+  });
+
+  it('never leaves a labels header with no label under it when the budget is tight', () => {
+    const one = { channels: [], listen: [], labels: [label({ label: 'over-compressed' })] };
+    const roomy = buildPrompt({ trigger: 'question', question: 'Why?', channels: [], summary: one });
+    const slack = MAX_PROMPT_CHARS - roomy.combined.length;
+    const question = `Why?${'q'.repeat(slack + 1)}`;
+    const squeezed = buildPrompt({ trigger: 'question', question, channels: [], summary: one });
+    expect(squeezed.user).toContain(SUMMARY_HEADER);
+    expect(squeezed.user).toContain(SUMMARY_GR_LINE);
+    expect(squeezed.user).not.toContain(LABELS_HEADER);
+    expect(squeezed.combined.endsWith(`Operator question: ${question}`)).toBe(true);
+    expect(squeezed.combined.length).toBeLessThanOrEqual(MAX_PROMPT_CHARS);
+  });
+
+  it('parses every label field with its bounds and enums, dropping a label with any invalid field and every unknown key', () => {
+    const kept = [
+      { channel: null, source: 'main', position: 0, role: 'speech', label: 'over-compressed', confidence: 'low' },
+      { channel: 64, source: 'room', position: 63, role: 'music', label: 'harsh-from-over-compression', confidence: 'high' },
+      { channel: 1, source: null, position: null, role: null, label: 'harsh', confidence: 'medium' },
+    ];
+    const parsed = parseAssistRequest(
+      {
+        trigger: 'question',
+        question: 'Why?',
+        channels: [],
+        summary: {
+          labels: [
+            { ...kept[0], name: 'Pastor lav', filePath: '/Users/x/y.wav' },
+            kept[1],
+            { label: 'harsh', confidence: 'medium', channel: 1 },
+            label({ channel: 65 }),
+            label({ source: 'aux' as never }),
+            label({ position: 64 }),
+            label({ position: -1 }),
+            label({ position: 1.5 }),
+            label({ role: 'main' as never }),
+            label({ role: 'Speech' as never }),
+            label({ label: 'harsh-from-compression' as never }),
+          ],
+        },
+      },
+      true
+    );
+    expect(parsed?.summary?.labels).toEqual(kept);
+    expect(JSON.stringify(parsed?.summary)).not.toMatch(/name|filePath|Pastor/);
+  });
+
+  it('parses the listen role as speech or music, null for anything else and always null on the room mic', () => {
+    const parsed = parseAssistRequest(
+      {
+        trigger: 'question',
+        question: 'Why?',
+        channels: [],
+        summary: {
+          listen: [{ ...LISTEN_MAIN, role: 'music' }, { ...LISTEN_MAIN, role: 'main' }, { ...LISTEN_MAIN, role: 'Pastor lav' }, { ...LISTEN_MAIN, role: undefined }, LISTEN_MAIN, { ...LISTEN_MAIN, source: 'room', role: 'speech' }],
+        },
+      },
+      true
+    );
+    expect(parsed?.summary?.listen.map((l) => l.role)).toEqual(['music', null, null, null, 'speech', null]);
   });
 });

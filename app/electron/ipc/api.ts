@@ -1048,9 +1048,12 @@ export interface MixerAssistChannelFeature {
   peakToAverageDb: number | null;
 }
 
+export type MixerAssistListenRole = 'speech' | 'music';
+
 export interface MixerAssistListenFeature {
   source: 'main' | 'room';
   position: number;
+  role: MixerAssistListenRole | null;
   crestDb: number | null;
   psrDb: number | null;
   plrDb: number | null;
@@ -1064,7 +1067,10 @@ export interface MixerAssistListenFeature {
 
 export interface MixerAssistFeatureLabel {
   channel: number | null;
-  label: 'over-compressed' | 'harsh';
+  source: 'main' | 'room' | null;
+  position: number | null;
+  role: MixerAssistListenRole | null;
+  label: 'over-compressed' | 'harsh' | 'harsh-from-over-compression';
   confidence: 'low' | 'medium' | 'high';
 }
 

@@ -32,6 +32,7 @@ import { createMockSoundBuddy, DEFAULT_MIXER_ASSIST_STATUS } from '../mock-sound
 import { ALL_FEATURE_FLAGS_OFF } from '../../../electron/feature-flags';
 import { GR_DIRECTION_ESTABLISHED, OVER_COMP_GR_DB_THRESHOLD, decodeGrDb, grDbFromMeters } from '../mixer/rules';
 import { EMPTY_PEAK_AVG, appendPeakAvgFrame } from '../mixer/peak-average';
+import { buildPrompt, parseAssistRequest } from '../../../electron/mixer-assist/prompt';
 
 const FAKE_TOKEN = 'fake-renderer-token-0000';
 
@@ -60,8 +61,8 @@ const OVER_COMP: MixerIssue = { key: 'over-compression:2', kind: 'over-compressi
 
 const FEATURES: MixerAssistFeatureSummary = {
   channels: [{ channel: 2, peakToAverageDb: 6 }],
-  listen: [{ source: 'main', position: 0, crestDb: 12, psrDb: 9, plrDb: 14, lraDb: 5, spectralFlatness: 0.2, presenceToBodyDb: -3, lowToBodyDb: 2, mudToBodyDb: 1, transientDensityPerSec: 2 }],
-  labels: [],
+  listen: [{ source: 'main', position: 0, role: 'speech', crestDb: 12, psrDb: 9, plrDb: 14, lraDb: 5, spectralFlatness: 0.2, presenceToBodyDb: -3, lowToBodyDb: 2, mudToBodyDb: 1, transientDensityPerSec: 2 }],
+  labels: [{ channel: null, source: 'main', position: 0, role: 'speech', label: 'harsh', confidence: 'low' }],
 };
 
 function fakeApi(over: Partial<MixerAssistApi> = {}) {
@@ -509,6 +510,7 @@ describe('the app-wide assist store wiring', () => {
     useMixerListenStore.setState({
       snapshots: {
         'main:0': { source: 'main', position: 0, name: 'Pastor lav', at: now - 500, features: { crestDb: 12, psrDb: 9, plrDb: 14, lraDb: 5, spectralFlatness: 0.2, presenceToBodyDb: -3, lowToBodyDb: 2, mudToBodyDb: 1, transientDensityPerSec: 2 } },
+        'main:1': { source: 'main', position: 1, name: 'Kick', at: now - 500, features: { crestDb: 12, psrDb: 9, plrDb: 9.5, lraDb: 5, spectralFlatness: 0.2, presenceToBodyDb: -3, lowToBodyDb: 2, mudToBodyDb: 1, transientDensityPerSec: 2 } },
       },
     });
     useMixerAssistStore.setState({ status: null, pending: null });
@@ -540,9 +542,19 @@ describe('the app-wide assist store wiring', () => {
     await useMixerAssistStore.getState().ask('What now?');
     const summary = live.asked().at(-1)?.summary;
     expect(summary?.channels).toEqual([{ channel: 2, peakToAverageDb: expect.any(Number) }]);
-    expect(summary?.listen).toEqual([expect.objectContaining({ source: 'main', position: 0, crestDb: 12 })]);
-    expect(summary?.labels).toEqual([]);
-    expect(JSON.stringify(summary)).not.toContain('Pastor');
+    expect(summary?.listen).toEqual([
+      expect.objectContaining({ source: 'main', position: 0, role: 'speech', crestDb: 12 }),
+      expect.objectContaining({ source: 'main', position: 1, role: 'music', plrDb: 9.5 }),
+    ]);
+    expect(summary?.labels).toEqual([
+      { channel: null, source: 'main', position: 0, role: 'speech', label: 'harsh', confidence: 'low' },
+      { channel: null, source: 'main', position: 1, role: 'music', label: 'over-compressed', confidence: 'low' },
+    ]);
+    expect(JSON.stringify(summary)).not.toMatch(/Pastor|lav|Kick/);
+    const prompt = buildPrompt(parseAssistRequest(live.asked().at(-1), true)!).combined;
+    expect(prompt).toContain('- Capture input 1 (speech role): harsh, low confidence');
+    expect(prompt).toContain('- Capture input 2 (music role): over-compressed, low confidence');
+    for (const name of ['Pastor', 'lav', 'Kick']) expect(prompt).not.toContain(name);
     resetLive();
   });
 

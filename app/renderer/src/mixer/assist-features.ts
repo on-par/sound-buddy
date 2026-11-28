@@ -4,10 +4,12 @@
 import type { MixerAssistChannelFeature, MixerAssistFeatureSummary, MixerAssistListenFeature } from '../../../electron/ipc/api';
 import type { MixerListenSnapshot } from '../stores/mixerListenStore';
 import { peakToAverageDb, type PeakAvgHistory } from './peak-average';
+import { listenLabels, roleForName } from './listen-labels';
 
 export const LISTEN_STALE_MS = 10_000;
 export const MAX_SUMMARY_CHANNELS = 8;
 export const MAX_SUMMARY_LISTEN = 8;
+export const MAX_SUMMARY_LABELS = 8;
 const SOURCE_ORDER: Record<MixerListenSnapshot['source'], number> = { main: 0, room: 1 };
 
 export interface FeatureSummaryInput {
@@ -31,6 +33,7 @@ function listenFeature(snap: MixerListenSnapshot): MixerAssistListenFeature {
   return {
     source: snap.source,
     position: snap.position,
+    role: roleForName(snap.name, snap.source),
     crestDb: finite(f.crestDb),
     psrDb: finite(f.psrDb),
     plrDb: finite(f.plrDb),
@@ -54,5 +57,6 @@ export function buildFeatureSummary(input: FeatureSummaryInput): MixerAssistFeat
     .map(listenFeature);
   const anyMeter = channels.some((c) => c.peakToAverageDb !== null);
   if (!anyMeter && listen.length === 0) return null;
-  return { channels, listen, labels: [] };
+  const labels = listen.flatMap(listenLabels).slice(0, MAX_SUMMARY_LABELS);
+  return { channels, listen, labels };
 }

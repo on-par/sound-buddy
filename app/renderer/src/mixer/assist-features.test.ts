@@ -3,7 +3,7 @@
 
 import { describe, it, expect } from 'vitest';
 import type { ListenFeatures } from '@sound-buddy/audio-engine/dist/analyze/listen-features.js';
-import { LISTEN_STALE_MS, MAX_SUMMARY_CHANNELS, MAX_SUMMARY_LISTEN, buildFeatureSummary } from './assist-features';
+import { LISTEN_STALE_MS, MAX_SUMMARY_CHANNELS, MAX_SUMMARY_LABELS, MAX_SUMMARY_LISTEN, buildFeatureSummary } from './assist-features';
 import { EMPTY_PEAK_AVG, appendPeakAvgFrame, peakToAverageDb, type PeakAvgHistory } from './peak-average';
 import type { MixerListenSnapshot } from '../stores/mixerListenStore';
 
@@ -23,6 +23,10 @@ const FEATURES: ListenFeatures = {
 
 function snap(source: 'main' | 'room', position: number, at = NOW - 1000, features: Partial<ListenFeatures> = {}): MixerListenSnapshot {
   return { source, position, name: `Pastor lav /Users/op/${source}${position}.wav`, at, features: { ...FEATURES, ...features } };
+}
+
+function named(source: 'main' | 'room', position: number, name: string, features: Partial<ListenFeatures>): MixerListenSnapshot {
+  return { source, position, name, at: NOW - 1000, features: { ...FEATURES, ...features } };
 }
 
 function keyed(...snaps: MixerListenSnapshot[]): Record<string, MixerListenSnapshot> {
@@ -63,17 +67,52 @@ describe('buildFeatureSummary', () => {
     expect(summary?.channels.map((c) => c.channel)).toEqual([3, 1, 2, 4, 5, 6, 7, 8]);
   });
 
-  it('copies capture-input listen numbers keyed by source and position only, never a name and never a console channel', () => {
+  it('copies capture-input listen numbers keyed by source, position and role only, never a name and never a console channel', () => {
     const summary = buildFeatureSummary({ channels: [], peakAvg: EMPTY_PEAK_AVG, listen: keyed(snap('room', 0), snap('main', 1)), now: NOW });
     expect(summary).toEqual({
       channels: [],
       listen: [
-        { source: 'main', position: 1, ...FEATURES },
-        { source: 'room', position: 0, ...FEATURES },
+        { source: 'main', position: 1, role: 'speech', ...FEATURES },
+        { source: 'room', position: 0, role: null, ...FEATURES },
       ],
-      labels: [],
+      labels: [{ channel: null, source: 'main', position: 1, role: 'speech', label: 'harsh', confidence: 'low' }],
     });
     expect(JSON.stringify(summary)).not.toMatch(/Pastor|Users|wav|name|channel":\s*\d/);
+  });
+
+  it('picks the role from the capture name and labels by role, with the name never in the summary', () => {
+    const listen = keyed(
+      named('main', 0, 'Pastor lav', { plrDb: 9.5, presenceToBodyDb: -5 }),
+      named('main', 1, 'Kick', { plrDb: 9.5, presenceToBodyDb: -5 }),
+      named('main', 2, 'Vocal Keys', { plrDb: 1, presenceToBodyDb: 30 }),
+      named('main', 3, '', { plrDb: 1, presenceToBodyDb: 30 }),
+      named('room', 0, 'Pastor lav', { plrDb: 1, presenceToBodyDb: 30 })
+    );
+    const summary = buildFeatureSummary({ channels: [], peakAvg: EMPTY_PEAK_AVG, listen, now: NOW });
+    expect(summary?.listen.map((l) => [l.source, l.position, l.role])).toEqual([
+      ['main', 0, 'speech'],
+      ['main', 1, 'music'],
+      ['main', 2, null],
+      ['main', 3, null],
+      ['room', 0, null],
+    ]);
+    expect(summary?.labels).toEqual([
+      { channel: null, source: 'main', position: 0, role: 'speech', label: 'harsh', confidence: 'low' },
+      { channel: null, source: 'main', position: 1, role: 'music', label: 'over-compressed', confidence: 'low' },
+    ]);
+    expect(JSON.stringify(summary)).not.toMatch(/Pastor|lav|Kick|Keys|name/i);
+  });
+
+  it('routes harsh on a low-crest capture through compression and caps labels at 8', () => {
+    const snaps = Array.from({ length: MAX_SUMMARY_LISTEN }, (_, i) => named('main', i, `Vox ${i}`, { plrDb: 4, presenceToBodyDb: 0 }));
+    const summary = buildFeatureSummary({ channels: [], peakAvg: EMPTY_PEAK_AVG, listen: keyed(...snaps), now: NOW });
+    expect(MAX_SUMMARY_LABELS).toBe(8);
+    expect(summary?.labels).toHaveLength(MAX_SUMMARY_LABELS);
+    expect(summary?.labels.slice(0, 2).map((l) => [l.position, l.label])).toEqual([
+      [0, 'over-compressed'],
+      [0, 'harsh-from-over-compression'],
+    ]);
+    expect(summary?.labels.some((l) => l.label === 'harsh')).toBe(false);
   });
 
   it('turns missing or non-finite listen numbers into null', () => {

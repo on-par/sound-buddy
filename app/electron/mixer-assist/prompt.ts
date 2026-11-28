@@ -9,6 +9,7 @@ import type {
   MixerAssistFeatureSummary,
   MixerAssistIssueContext,
   MixerAssistListenFeature,
+  MixerAssistListenRole,
   MixerAssistRequest,
 } from '../ipc/api';
 
@@ -22,6 +23,8 @@ export const MAX_ANSWER_CHARS = 2000;
 export const MAX_SUMMARY_ENTRIES = 8;
 export const SUMMARY_HEADER = 'Derived features (computed on this Mac, no audio):';
 export const SUMMARY_GR_LINE = '- Compressor gain reduction is unavailable on this console build and must not be inferred from these numbers.';
+export const LABELS_HEADER = 'Rule-based labels (provisional thresholds from synthetic clips, low confidence):';
+export const COMPRESSION_FIRST_LINE = 'Harsh on a low-crest signal is often a side effect of over-compression: check the compressor before EQ.';
 const MAX_CHANNEL_NUMBER = 64;
 const LEVEL_RANGE_DB = { min: -200, max: 20 } as const;
 const GR_RANGE_DB = { min: 0, max: 100 } as const;
@@ -41,7 +44,13 @@ const CHANNEL_DIGITS = 2;
 const ISSUE_KINDS: ReadonlySet<string> = new Set(['clipping', 'over-compression', 'feedback-risk', 'harsh']);
 const FEATURE_ONLY_KINDS: ReadonlySet<string> = new Set(['harsh']);
 const LISTEN_SOURCES: ReadonlySet<string> = new Set(['main', 'room']);
-const LABEL_KINDS: ReadonlySet<string> = new Set(['over-compressed', 'harsh']);
+const LABEL_KINDS: ReadonlySet<string> = new Set(['over-compressed', 'harsh', 'harsh-from-over-compression']);
+const LISTEN_ROLES: ReadonlySet<string> = new Set(['speech', 'music']);
+const LABEL_TEXT: Record<MixerAssistFeatureLabel['label'], string> = {
+  'over-compressed': 'over-compressed',
+  harsh: 'harsh',
+  'harsh-from-over-compression': 'harsh, possibly from over-compression',
+};
 const CONFIDENCES: ReadonlySet<string> = new Set(['low', 'medium', 'high']);
 const SEVERITIES: ReadonlySet<string> = new Set(['issue', 'check', 'info']);
 const SEVERITY_LABELS: Record<MixerAssistIssueContext['severity'], string> = { issue: 'Issue', check: 'Check', info: 'Info' };
@@ -139,13 +148,23 @@ function listenPosition(v: unknown): number | null {
   return typeof v === 'number' && Number.isInteger(v) && v >= 0 && v <= MAX_LISTEN_POSITION ? v : null;
 }
 
+function listenSource(v: unknown): MixerAssistListenFeature['source'] | null {
+  return typeof v === 'string' && LISTEN_SOURCES.has(v) ? (v as MixerAssistListenFeature['source']) : null;
+}
+
+function listenRole(v: unknown): MixerAssistListenRole | null {
+  return typeof v === 'string' && LISTEN_ROLES.has(v) ? (v as MixerAssistListenRole) : null;
+}
+
 function parseListenFeature(v: unknown): MixerAssistListenFeature | null {
-  if (!isRecord(v) || typeof v.source !== 'string' || !LISTEN_SOURCES.has(v.source)) return null;
+  if (!isRecord(v)) return null;
+  const source = listenSource(v.source);
   const position = listenPosition(v.position);
-  if (position === null) return null;
+  if (source === null || position === null) return null;
   return {
-    source: v.source as MixerAssistListenFeature['source'],
+    source,
     position,
+    role: source === 'main' ? listenRole(v.role) : null,
     crestDb: inRange(v.crestDb, CREST_RANGE_DB),
     psrDb: inRange(v.psrDb, PEAK_TO_LOUDNESS_RANGE_DB),
     plrDb: inRange(v.plrDb, PEAK_TO_LOUDNESS_RANGE_DB),
@@ -162,10 +181,18 @@ function parseLabel(v: unknown): MixerAssistFeatureLabel | null {
   if (!isRecord(v) || typeof v.label !== 'string' || !LABEL_KINDS.has(v.label) || typeof v.confidence !== 'string' || !CONFIDENCES.has(v.confidence)) {
     return null;
   }
-  const unset = v.channel === null || v.channel === undefined;
-  const channel = unset ? null : channelNumber(v.channel);
-  if (!unset && channel === null) return null;
-  return { channel, label: v.label as MixerAssistFeatureLabel['label'], confidence: v.confidence as MixerAssistFeatureLabel['confidence'] };
+  const channel = channelNumber(v.channel);
+  const source = listenSource(v.source);
+  const position = listenPosition(v.position);
+  const role = listenRole(v.role);
+  const fields: Array<[unknown, unknown]> = [
+    [v.channel, channel],
+    [v.source, source],
+    [v.position, position],
+    [v.role, role],
+  ];
+  if (fields.some(([raw, parsed]) => raw !== null && raw !== undefined && parsed === null)) return null;
+  return { channel, source, position, role, label: v.label as MixerAssistFeatureLabel['label'], confidence: v.confidence as MixerAssistFeatureLabel['confidence'] };
 }
 
 function parseSummary(v: unknown): MixerAssistFeatureSummary | null {
@@ -215,17 +242,31 @@ function channelLine(c: MixerAssistChannelContext): string {
   return `- ${channelTag(c.channel)} "${c.name}": ${reading}.${note}`;
 }
 
+function listenTag(source: MixerAssistListenFeature['source'], position: number): string {
+  return source === 'main' ? `Capture input ${position + 1}` : `Room mic (input ${position + 1})`;
+}
+
+function roleTag(role: MixerAssistListenRole | null): string {
+  return role === null ? '(role unknown)' : `(${role} role)`;
+}
+
+function labelTag(l: MixerAssistFeatureLabel): string {
+  if (l.source !== null && l.position !== null) return listenTag(l.source, l.position);
+  return l.channel === null ? 'Input not identified' : channelTag(l.channel);
+}
+
 function labelLine(l: MixerAssistFeatureLabel): string {
-  const where = l.channel === null ? ', not tied to a console channel' : ` on ${channelTag(l.channel)}`;
-  return `- Label: ${l.label}${where} (confidence ${l.confidence})`;
+  return `- ${labelTag(l)} ${roleTag(l.role)}: ${LABEL_TEXT[l.label]}, ${l.confidence} confidence`;
+}
+
+function labelLines(labels: readonly MixerAssistFeatureLabel[]): string[] {
+  if (labels.length === 0) return [];
+  const compressionFirst = labels.some((l) => l.label === 'harsh-from-over-compression') ? [COMPRESSION_FIRST_LINE] : [];
+  return [LABELS_HEADER, ...labels.map(labelLine), ...compressionFirst];
 }
 
 function channelFeatureLine(c: MixerAssistChannelFeature): string {
   return `- ${channelTag(c.channel)} input meter peak-to-average: ${db(c.peakToAverageDb, 'dB')} (from input meters, not gain reduction)`;
-}
-
-function listenTag(l: MixerAssistListenFeature): string {
-  return l.source === 'main' ? `Capture input ${l.position + 1}` : `Room mic (input ${l.position + 1})`;
 }
 
 function listenLine(l: MixerAssistListenFeature): string {
@@ -240,11 +281,11 @@ function listenLine(l: MixerAssistListenFeature): string {
     `mud vs body ${db(l.mudToBodyDb, 'dB')}`,
     `transients ${db(l.transientDensityPerSec, 'per second')}`,
   ].join(', ');
-  return `- ${listenTag(l)}: ${reading}`;
+  return `- ${listenTag(l.source, l.position)} ${roleTag(l.role)}: ${reading}`;
 }
 
 function summaryLines(summary: MixerAssistFeatureSummary): string[] {
-  return [SUMMARY_HEADER, SUMMARY_GR_LINE, ...summary.labels.map(labelLine), ...summary.channels.map(channelFeatureLine), ...summary.listen.map(listenLine)];
+  return [SUMMARY_HEADER, SUMMARY_GR_LINE, ...labelLines(summary.labels), ...summary.channels.map(channelFeatureLine), ...summary.listen.map(listenLine)];
 }
 
 function fitLines(lines: readonly string[], room: number): string[] {
@@ -255,6 +296,7 @@ function fitLines(lines: readonly string[], room: number): string[] {
     if (used > room) break;
     kept.push(line);
   }
+  if (kept.at(-1) === LABELS_HEADER) kept.pop();
   return kept.length < MIN_SUMMARY_LINES ? [] : kept;
 }
 
