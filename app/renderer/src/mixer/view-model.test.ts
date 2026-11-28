@@ -436,6 +436,23 @@ describe('calm checks', () => {
     ]);
     expect(CALM_TITLE).toBe('No urgent issues detected');
   });
+
+  it('flag off (dynamics false or absent) keeps today\'s copy exactly', () => {
+    const base = { channelCount: 32, metersAvailable: true, roomListening: true };
+    expect(calmChecks({ ...base, dynamics: false })).toEqual(calmChecks(base));
+  });
+
+  it('flag mixerDynamics on: over-compression stays off until a desk capture proves GR direction, and peak-to-average is named as meter-based', () => {
+    expect(calmChecks({ channelCount: 32, metersAvailable: true, roomListening: false, dynamics: true })).toEqual([
+      'Clipping: watching 32 inputs on the console meters',
+      'Over-compression: off until a desk capture proves the GR meter direction',
+      'Input meter peak-to-average: shown per channel in the inspector, not gain reduction',
+      'Room ring: off, the room mic is not listening',
+    ]);
+    expect(calmChecks({ channelCount: 32, metersAvailable: false, roomListening: false, dynamics: true })[2]).toBe(
+      'Input meter peak-to-average: paused while console meters are unavailable'
+    );
+  });
 });
 
 describe('Sermon Quiet banner', () => {

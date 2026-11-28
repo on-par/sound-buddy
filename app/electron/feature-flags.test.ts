@@ -34,7 +34,7 @@ describe('resolveFeatureFlags', () => {
     const flags = resolveFeatureFlags({ [FEATURE_FLAGS_ENV]: 'console, ringOut' });
     expect(flags).toEqual({
       reportCard: false, directory: false, session: false,
-      console: true, buildGuide: false, ringOut: true, mixer: false, mixerCloudAssistLogin: false,
+      console: true, buildGuide: false, ringOut: true, mixer: false, mixerCloudAssistLogin: false, mixerDynamics: false,
     });
   });
 
@@ -42,7 +42,7 @@ describe('resolveFeatureFlags', () => {
     const flags = resolveFeatureFlags({ [FEATURE_FLAGS_ENV]: 'session buildguide' });
     expect(flags).toEqual({
       reportCard: false, directory: false, session: true,
-      console: false, buildGuide: true, ringOut: false, mixer: false, mixerCloudAssistLogin: false,
+      console: false, buildGuide: true, ringOut: false, mixer: false, mixerCloudAssistLogin: false, mixerDynamics: false,
     });
   });
 
@@ -63,6 +63,16 @@ describe('resolveFeatureFlags', () => {
     expect([flags.console, flags.mixer, flags.mixerCloudAssistLogin]).toEqual([true, true, true]);
     expect(resolveFeatureFlags({ [FEATURE_FLAGS_ENV]: 'mixercloudassistlogin' }).mixerCloudAssistLogin).toBe(true);
     expect(ALL_FEATURE_FLAGS_OFF.mixerCloudAssistLogin).toBe(false);
+  });
+
+  it('mixerDynamics is off unless named, even with console and mixer on, and is not a mode tab', () => {
+    expect(resolveFeatureFlags({ [FEATURE_FLAGS_ENV]: 'console,mixer' }).mixerDynamics).toBe(false);
+    const flags = resolveFeatureFlags({ [FEATURE_FLAGS_ENV]: 'console,mixer,mixerDynamics' });
+    expect([flags.console, flags.mixer, flags.mixerDynamics, flags.mixerCloudAssistLogin]).toEqual([true, true, true, false]);
+    expect(resolveFeatureFlags({ [FEATURE_FLAGS_ENV]: 'mixerdynamics' }).mixerDynamics).toBe(true);
+    expect(resolveFeatureFlags({ [FEATURE_FLAGS_ENV]: 'all' }).mixerDynamics).toBe(true);
+    expect(ALL_FEATURE_FLAGS_OFF.mixerDynamics).toBe(false);
+    expect(FEATURE_FLAG_IDS).toContain('mixerDynamics');
   });
 
   it('ignores unknown tokens', () => {

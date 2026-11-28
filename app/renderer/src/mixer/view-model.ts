@@ -537,12 +537,20 @@ export function toolbarView(args: {
   };
 }
 
-export function calmChecks(args: { channelCount: number; metersAvailable: boolean; roomListening: boolean }): string[] {
+export function calmChecks(args: { channelCount: number; metersAvailable: boolean; roomListening: boolean; dynamics?: boolean }): string[] {
+  const dynamics = args.dynamics
+    ? [
+        'Over-compression: off until a desk capture proves the GR meter direction',
+        args.metersAvailable
+          ? 'Input meter peak-to-average: shown per channel in the inspector, not gain reduction'
+          : 'Input meter peak-to-average: paused while console meters are unavailable',
+      ]
+    : ['Over-compression: off until the GR meter scale is established'];
   return [
     args.metersAvailable
       ? `Clipping: watching ${args.channelCount} inputs on the console meters`
       : 'Clipping: paused while console meters are unavailable',
-    'Over-compression: off until the GR meter scale is established',
+    ...dynamics,
     args.roomListening ? 'Room ring: watching the room mic' : 'Room ring: off, the room mic is not listening',
   ];
 }

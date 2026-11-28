@@ -10,6 +10,8 @@ import { appendFaderSamples, type FaderHistory } from '../mixer/view-model';
 import { reconcileMoves, type ProposedMoves } from '../mixer/proposed-moves';
 import { useConsoleStore, type ConsoleLiveStateStatus } from './consoleStore';
 import { useLiveCaptureStore } from './liveCaptureStore';
+import { useSettingsStore } from './settingsStore';
+import { appendPeakAvgFrame, EMPTY_PEAK_AVG, type PeakAvgHistory } from '../mixer/peak-average';
 import { ANALYZER_GRID_FREQS } from '../live-capture-panel';
 import type { RoomCurve } from '../mixer/inspector';
 import { NO_ROOM_RING, roomRingIssue, trackRoomRing, type RoomRingState } from '../mixer/room-ring';
@@ -52,8 +54,9 @@ export interface MixerState {
   ring: RoomRingState;
   lastChannels: readonly ConsoleChannelStateDto[];
   metersDegraded: boolean;
+  peakAvg: PeakAvgHistory;
   ingestRoom(curve: readonly number[] | null, now: number): void;
-  ingestConsole(input: MixerConsoleInput, now: number): void;
+  ingestConsole(input: MixerConsoleInput, now: number, dynamics?: boolean): void;
   showView(view: MixerViewFilter): void;
   inspectChannel(channel: number | null): void;
   toggleSermonQuiet(): void;
@@ -82,6 +85,7 @@ export const INITIAL_MIXER_STATE = {
   ring: NO_ROOM_RING,
   lastChannels: [] as readonly ConsoleChannelStateDto[],
   metersDegraded: false,
+  peakAvg: EMPTY_PEAK_AVG,
 };
 
 const WATCH_RUNNING: ReadonlySet<ConsoleLiveStateStatus> = new Set(['starting', 'watching']);
@@ -105,7 +109,7 @@ export function createMixerStore(): UseBoundStore<StoreApi<MixerState>> {
   return create<MixerState>()((set, get) => ({
     ...INITIAL_MIXER_STATE,
 
-    ingestConsole(input, now) {
+    ingestConsole(input, now, dynamics = false) {
       const s = get();
       if (watchEnded(input)) {
         const cleared = { ...s, moves: {}, lastChannels: [], metersDegraded: false };
@@ -113,6 +117,7 @@ export function createMixerStore(): UseBoundStore<StoreApi<MixerState>> {
           ...recompute(cleared, EMPTY_RULE_HISTORY, s.ring, now),
           lastChannels: [],
           metersDegraded: false,
+          peakAvg: EMPTY_PEAK_AVG,
           faderHistory: {},
           lastMeters: null,
           lastChannelsReadAt: null,
@@ -129,6 +134,12 @@ export function createMixerStore(): UseBoundStore<StoreApi<MixerState>> {
       const history = freshMeters
         ? ingestMeterFrame(s.history, input.liveMeters, grDbFromMeters(input.liveDynamicsGainReduction), now)
         : s.history;
+      const peakAvg =
+        !dynamics || input.link.metersDegraded
+          ? EMPTY_PEAK_AVG
+          : freshMeters
+            ? appendPeakAvgFrame(s.peakAvg, input.liveMeters, now)
+            : s.peakAvg;
       const freshChannels = input.liveChannelsReadAt !== null && input.liveChannelsReadAt !== s.lastChannelsReadAt;
       const faderHistory = freshChannels
         ? appendFaderSamples(s.faderHistory, input.liveChannels, input.liveChannelsReadAt as number)
@@ -138,6 +149,7 @@ export function createMixerStore(): UseBoundStore<StoreApi<MixerState>> {
         ...recompute(next, history, s.ring, now),
         lastChannels: input.liveChannels,
         metersDegraded: input.link.metersDegraded,
+        peakAvg,
         faderHistory,
         lastMeters: input.liveMeters,
         lastChannelsReadAt: input.liveChannelsReadAt,
@@ -190,9 +202,10 @@ export function createMixerStore(): UseBoundStore<StoreApi<MixerState>> {
 export function bindMixerIngest(
   mixer: UseBoundStore<StoreApi<MixerState>>,
   source: { subscribe(listener: (state: MixerConsoleInput) => void): () => void },
-  now: () => number
+  now: () => number,
+  dynamics: () => boolean = () => false
 ): () => void {
-  return source.subscribe((state) => mixer.getState().ingestConsole(state, now()));
+  return source.subscribe((state) => mixer.getState().ingestConsole(state, now(), dynamics()));
 }
 
 export function roomCurveOf(state: MixerRoomInput): readonly number[] | null {
@@ -209,5 +222,5 @@ export function bindMixerRoom(
 }
 
 export const useMixerStore = createMixerStore();
-bindMixerIngest(useMixerStore, useConsoleStore, Date.now);
+bindMixerIngest(useMixerStore, useConsoleStore, Date.now, () => useSettingsStore.getState().featureFlags.mixerDynamics);
 bindMixerRoom(useMixerStore, useLiveCaptureStore, Date.now);

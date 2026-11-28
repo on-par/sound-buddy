@@ -2,6 +2,7 @@
 // Licensed under the Sound Buddy Desktop Application License (app/LICENSE).
 
 import { describe, it, expect } from 'vitest';
+import { peakAvgFact } from './peak-average';
 import {
   signalChain,
   rtaPath,
@@ -144,6 +145,15 @@ describe('inspectorView', () => {
     expect(view.spectrum.kind).toBe('unavailable');
     expect(view.masking).toBe(MASKING_UNAVAILABLE);
     expect(view.share).toBe(SHARE_OF_MAIN_UNAVAILABLE);
+  });
+
+  it('carries no peak-to-average fact unless one is passed in (flag mixerDynamics off)', () => {
+    expect(inspectorView({ index: 1, channels: [CH], stripDetail: [DETAIL], surfaces: SURFACES, moves: {}, room: null, ring: null, now: NOW, live: LIVE }).peakAvg).toBeNull();
+  });
+
+  it('carries the labelled peak-to-average fact when one is passed in', () => {
+    const fact = peakAvgFact(7, true);
+    expect(inspectorView({ index: 1, channels: [CH], stripDetail: [DETAIL], surfaces: SURFACES, moves: {}, room: null, ring: null, now: NOW, live: LIVE, peakAvg: fact }).peakAvg).toEqual(fact);
   });
 
   it('passes the link state through so an offline inspector shows the Comp read age', () => {

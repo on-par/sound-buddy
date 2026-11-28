@@ -8,10 +8,13 @@ export const CLIP_HOLD_MS = 10_000;
 export const OVER_COMP_GR_DB_THRESHOLD = 10;
 export const OVER_COMP_SUSTAIN_MS = 5_000;
 export const GR_DIRECTION_ESTABLISHED = false;
+export const GR_DIRECTION_HYPOTHESES = ['zero-is-full-reduction', 'one-is-full-reduction'] as const;
 export const GR_UNAVAILABLE_LABEL = 'GR unavailable';
 export const METERS_UNAVAILABLE_LABEL = 'Meters unavailable';
 const DB_PER_AMPLITUDE_DECADE = 20;
 const DB_DECIMALS = 1;
+
+export type GrDirectionHypothesis = (typeof GR_DIRECTION_HYPOTHESES)[number];
 
 export interface RuleHistory {
   lastClipAt: Readonly<Record<number, number>>;
@@ -38,6 +41,13 @@ export function formatDbfs(linear: number): string {
   const db = linearToDbfs(linear);
   if (!Number.isFinite(db)) return '-∞ dBFS';
   return `${db > 0 ? '+' : ''}${db.toFixed(DB_DECIMALS)} dBFS`;
+}
+
+export function decodeGrDb(raw: number, direction: GrDirectionHypothesis): number | null {
+  if (!(raw >= 0 && raw <= 1)) return null;
+  const gain = direction === 'zero-is-full-reduction' ? raw : 1 - raw;
+  if (!(gain > 0)) return null;
+  return Math.abs(DB_PER_AMPLITUDE_DECADE * Math.log10(gain));
 }
 
 export function grDbFromMeters(raw: readonly number[]): Array<number | null> {

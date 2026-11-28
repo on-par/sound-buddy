@@ -56,6 +56,13 @@ export function MixerInspector({ view }: { view: InspectorView | null }): JSX.El
             <span className="mx-step-age">{row.age}</span>
           </div>
         ))}
+        {view.peakAvg && (
+          <div className="mx-fact mx-peak-avg" id="mixer-peak-avg">
+            <span className="mx-fact-k">{view.peakAvg.label}</span>
+            <span className="mx-fact-v">{view.peakAvg.value}</span>
+            <span className="mx-fact-n">{view.peakAvg.note}</span>
+          </div>
+        )}
         <div className="mx-placard mx-placard-sm" id="mixer-share-unavailable">
           {view.share}
         </div>

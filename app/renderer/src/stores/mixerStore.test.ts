@@ -16,6 +16,9 @@ import {
 } from './mixerStore';
 import { useLiveCaptureStore } from './liveCaptureStore';
 import { useConsoleStore } from './consoleStore';
+import { useSettingsStore } from './settingsStore';
+import { ALL_FEATURE_FLAGS_OFF } from '../../../electron/feature-flags';
+import { EMPTY_PEAK_AVG, PEAK_AVG_MIN_SPAN_MS, PEAK_AVG_WINDOW_MS, peakToAverageDb } from '../mixer/peak-average';
 import { CLIP_HOLD_MS } from '../mixer/rules';
 import { DISMISS_MUTE_MS } from '../mixer/attention';
 import { ROOM_RING_SUSTAIN_MS } from '../mixer/room-ring';
@@ -214,6 +217,105 @@ describe('bindMixerIngest', () => {
   it('the app singleton listens to consoleStore', () => {
     useConsoleStore.setState({ liveChannels: [channel(1)], liveMeters: [1.5], link: ONLINE });
     expect(useMixerStore.getState().issues.map((i) => i.key)).toEqual(['clipping:1']);
+    useConsoleStore.setState({ liveChannels: [], liveMeters: [], link: { status: 'unknown', metersDegraded: false } });
+  });
+});
+
+describe('mixerStore meter peak-to-average (flag mixerDynamics)', () => {
+  const STEP_MS = 250;
+  const FRAMES = PEAK_AVG_MIN_SPAN_MS / STEP_MS + 1;
+  const peaky = (i: number) => [i % 2 === 0 ? 0.8 : 0.1, 0.2];
+
+  function feed(store: ReturnType<typeof createMixerStore>, dynamics: boolean | undefined, frames = FRAMES): number {
+    let t = 10_000;
+    for (let i = 0; i < frames; i++) {
+      t = 10_000 + i * STEP_MS;
+      if (dynamics === undefined) store.getState().ingestConsole(input({ liveMeters: peaky(i) }), t);
+      else store.getState().ingestConsole(input({ liveMeters: peaky(i) }), t, dynamics);
+    }
+    return t;
+  }
+
+  it('flag off: keeps no meter history, so nothing new is computed on the live path', () => {
+    const store = createMixerStore();
+    feed(store, undefined);
+    expect(store.getState().peakAvg).toBe(EMPTY_PEAK_AVG);
+    feed(store, false);
+    expect(store.getState().peakAvg).toBe(EMPTY_PEAK_AVG);
+    expect(INITIAL_MIXER_STATE.peakAvg).toBe(EMPTY_PEAK_AVG);
+  });
+
+  it('flag on: keeps a rolling window of input meter frames and yields a per-channel peak-to-average', () => {
+    const store = createMixerStore();
+    const last = feed(store, true);
+    const { peakAvg } = store.getState();
+    expect(peakAvg).toHaveLength(FRAMES);
+    expect(peakToAverageDb(peakAvg, 1, last)).toBeGreaterThan(3);
+    expect(peakToAverageDb(peakAvg, 2, last)).toBeCloseTo(0, 9);
+  });
+
+  it('flag on: evicts frames older than the window', () => {
+    const store = createMixerStore();
+    const last = feed(store, true, (PEAK_AVG_WINDOW_MS / STEP_MS) * 2);
+    expect(store.getState().peakAvg.every((f) => last - f.t < PEAK_AVG_WINDOW_MS)).toBe(true);
+  });
+
+  it('flag on: adds no frame when the meter array has not changed', () => {
+    const store = createMixerStore();
+    const meters = [0.2, 0.2];
+    store.getState().ingestConsole(input({ liveMeters: meters }), 1000, true);
+    store.getState().ingestConsole(input({ liveMeters: meters }), 1250, true);
+    expect(store.getState().peakAvg).toHaveLength(1);
+  });
+
+  it('flag on: drops the history while meters are degraded and when the watch ends', () => {
+    const store = createMixerStore();
+    feed(store, true);
+    store.getState().ingestConsole(input({ link: { status: 'online', metersDegraded: true } }), 20_000, true);
+    expect(store.getState().peakAvg).toBe(EMPTY_PEAK_AVG);
+    feed(store, true);
+    store.getState().ingestConsole(input({ liveStateStatus: 'idle', liveChannels: [] }), 30_000, true);
+    expect(store.getState().peakAvg).toBe(EMPTY_PEAK_AVG);
+  });
+
+  it('flag on: keeps the history untouched while the link is offline', () => {
+    const store = createMixerStore();
+    feed(store, true);
+    const before = store.getState().peakAvg;
+    store.getState().ingestConsole(input({ link: { status: 'offline', metersDegraded: false }, liveMeters: [0.5, 0.5] }), 20_000, true);
+    expect(store.getState().peakAvg).toBe(before);
+  });
+
+  it('flag on: GR still decodes to nothing, so no over-compression issue appears from live meters', () => {
+    const store = createMixerStore();
+    for (let t = 0; t <= 12_000; t += 500) {
+      store.getState().ingestConsole(input({ liveMeters: [0.2 + (t % 1000) / 10_000, 0.2], liveDynamicsGainReduction: [1, 0] }), t, true);
+    }
+    expect(store.getState().history.overCompSince).toEqual({});
+    expect(store.getState().issues.filter((i) => i.kind === 'over-compression')).toEqual([]);
+  });
+
+  it('bindMixerIngest passes the injected flag reader on every change, defaulting to off', () => {
+    const on = createMixerStore();
+    const off = createMixerStore();
+    const source = createStore<MixerConsoleInput>(() => input());
+    const stopOn = bindMixerIngest(on, source, () => 4242, () => true);
+    const stopOff = bindMixerIngest(off, source, () => 4242);
+    source.setState({ liveMeters: [0.3, 0.1] });
+    expect(on.getState().peakAvg).toHaveLength(1);
+    expect(off.getState().peakAvg).toBe(EMPTY_PEAK_AVG);
+    stopOn();
+    stopOff();
+  });
+
+  it('the app singleton reads mixerDynamics from the settings store', () => {
+    useSettingsStore.setState({ featureFlags: { ...ALL_FEATURE_FLAGS_OFF, console: true, mixer: true } });
+    useConsoleStore.setState({ liveChannels: [channel(1)], liveMeters: [0.3], link: ONLINE });
+    expect(useMixerStore.getState().peakAvg).toBe(EMPTY_PEAK_AVG);
+    useSettingsStore.setState({ featureFlags: { ...ALL_FEATURE_FLAGS_OFF, console: true, mixer: true, mixerDynamics: true } });
+    useConsoleStore.setState({ liveMeters: [0.4] });
+    expect(useMixerStore.getState().peakAvg).toHaveLength(1);
+    useSettingsStore.setState({ featureFlags: ALL_FEATURE_FLAGS_OFF });
     useConsoleStore.setState({ liveChannels: [], liveMeters: [], link: { status: 'unknown', metersDegraded: false } });
   });
 });
