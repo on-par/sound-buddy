@@ -7,10 +7,12 @@ import { FREE_TIER_LISTED } from './packaging-copy';
 
 const indexAstroPath = fileURLToPath(new URL('../pages/index.astro', import.meta.url));
 const indexAstroSource = readFileSync(indexAstroPath, 'utf8');
+const supportAstroSource = readFileSync(fileURLToPath(new URL('../pages/support.astro', import.meta.url)), 'utf8');
 
 function resolveHref(href: string) {
   if (href.startsWith('#')) return true;
-  const pagePath = fileURLToPath(new URL(`../pages${href}.astro`, import.meta.url));
+  const [pathPart] = href.split('#');
+  const pagePath = fileURLToPath(new URL(`../pages${pathPart}.astro`, import.meta.url));
   return existsSync(pagePath);
 }
 
@@ -61,14 +63,14 @@ describe('refund entry', () => {
 });
 
 describe('install entry (signed, #1234)', () => {
-  it('mentions Developer ID and notarized, never Gatekeeper/Open Anyway/xattr, and links to #install-walkthrough', () => {
+  it('mentions Developer ID and notarized, never Gatekeeper/Open Anyway/xattr, and links to /support#install-walkthrough', () => {
     const entry = FAQ_ENTRIES.find((e) => e.id === 'unsigned-install');
     expect(entry).toBeDefined();
     const text = entry!.answer.join(' ');
     expect(text).toContain('Developer ID');
     expect(text).toContain('notarized');
     expect(text).not.toMatch(/Open Anyway|Gatekeeper|xattr/);
-    expect(entry!.link?.href).toBe('#install-walkthrough');
+    expect(entry!.link?.href).toBe('/support#install-walkthrough');
   });
 });
 
@@ -126,10 +128,15 @@ describe('offline entry', () => {
 });
 
 describe('index.astro anchors referenced by the FAQ', () => {
-  it('#pricing, #faq, and #install-walkthrough exist in the source', () => {
+  it('#pricing and #faq exist in the source, and the walkthrough link points at /support', () => {
     expect(indexAstroSource).toContain('id="pricing"');
     expect(indexAstroSource).toContain('id="faq"');
-    expect(indexAstroSource).toContain('id="install-walkthrough"');
+    expect(indexAstroSource).toContain('href="/support#install-walkthrough"');
+    expect(indexAstroSource).not.toContain('id="install-walkthrough"');
+  });
+
+  it('the moved #install-walkthrough lives on /support', () => {
+    expect(supportAstroSource).toContain('id="install-walkthrough"');
   });
 });
 

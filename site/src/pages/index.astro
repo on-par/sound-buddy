@@ -4,6 +4,7 @@ import BrandMark from '../components/BrandMark.astro';
 import ReportCard from '../components/ReportCard.astro';
 import BrowserLitePreview from '../components/BrowserLitePreview.astro';
 import WaitlistHome from '../components/WaitlistHome.astro';
+import IosSection from '../components/IosSection.astro';
 import liveCaptureScreenshot from '../assets/screenshots/live-capture.png';
 import reportCardShot from '../assets/screenshots/report-card.png';
 import { GUARANTEE_BADGE, REFUND_PATH } from '../lib/guarantee';
@@ -155,6 +156,7 @@ const tiers: Tier[] = [
         <a href="#how">How it works</a>
         {FREE_TIER_LISTED && <a href={BROWSER_URL}>Browser Lite</a>}
         <a href="#proof">App proof</a>
+        <a href="#ios">iPhone &amp; iPad</a>
         <a href="#faq">FAQ</a>
         <a href="#pricing">Pricing</a>
       </nav>
@@ -321,6 +323,8 @@ const tiers: Tier[] = [
     </div>
   </section>
 
+  <IosSection />
+
   <!-- ── Browser Lite vs. desktop app ─────────────────────────────── -->
   {FREE_TIER_LISTED && (
   <section id="browser-lite" class="section tight browser-compare">
@@ -453,13 +457,7 @@ const tiers: Tier[] = [
         <a class="btn btn-primary btn-lg" href={DOWNLOAD_URL} rel="noopener">Grade this Sunday's mix</a>
         <a class="btn btn-ghost btn-lg" href="#how">See how it works</a>
         <p class="req-fine mono">{REQUIREMENT_LINE}</p>
-        <details class="install-walkthrough" id="install-walkthrough">
-          <summary>First launch on macOS — the signed-install flow</summary>
-          <ol>
-            <li>Download the <code>.zip</code>, unzip, and drag <strong>Sound Buddy.app</strong> to <strong>/Applications</strong>.</li>
-            <li>Double-click <strong>Sound Buddy</strong>. The build is signed with an Apple Developer ID and notarized by Apple, so it opens straight away — no security override, nothing to approve in System Settings.</li>
-          </ol>
-        </details>
+        <a class="install-link" href="/support#install-walkthrough">First launch on macOS: install steps and help →</a>
       </div>
     </div>
   </section>
@@ -483,7 +481,7 @@ const tiers: Tier[] = [
         <a href={REFUND_PATH}>Refunds</a>
         <a href="/terms">Terms</a>
         <a href="/privacy">Privacy</a>
-        <a href={`mailto:support@soundbuddy.online`}>Support</a>
+        <a href="/support">Support</a>
       </nav>
       <p class="footer-meta mono">© {new Date().getFullYear()} <a href="https://onpardev.com" rel="noopener">On PAR Dev</a> · Built for worship teams</p>
     </div>
@@ -697,12 +695,8 @@ const tiers: Tier[] = [
   .sysreq-cta { padding: 36px 32px; display: flex; flex-direction: column; gap: 14px; align-items: flex-start; }
   .sysreq-cta h3 { font: var(--fw-semibold) var(--fs-h2)/var(--lh-snug) var(--font-sans); color: var(--text-primary); }
   .sysreq-cta p { font: var(--fw-regular) var(--fs-body-sm)/var(--lh-normal) var(--font-sans); color: var(--text-tertiary); }
-  .install-walkthrough { width: 100%; margin-top: 6px; border-top: 1px solid var(--border-subtle); padding-top: 14px; }
-  .install-walkthrough summary { font: var(--fw-medium) var(--fs-body-sm)/var(--lh-normal) var(--font-sans); color: var(--text-secondary); cursor: pointer; }
-  .install-walkthrough summary:hover { color: var(--text-primary); }
-  .install-walkthrough ol { margin: 14px 0 0; padding-left: 20px; display: flex; flex-direction: column; gap: 8px; }
-  .install-walkthrough ol li { font: var(--fw-regular) var(--fs-body-sm)/var(--lh-normal) var(--font-sans); color: var(--text-secondary); }
-  .install-walkthrough code { font-family: var(--font-mono); font-size: 0.9em; }
+  .install-link { width: 100%; margin-top: 6px; border-top: 1px solid var(--border-subtle); padding-top: 14px; font: var(--fw-medium) var(--fs-body-sm)/var(--lh-normal) var(--font-sans); color: var(--text-secondary); }
+  .install-link:hover { color: var(--text-primary); }
 
   /* ── Footer ── */
   .site-footer { border-top: 1px solid var(--border-subtle); background: var(--neutral-1000); padding: 36px 0; }

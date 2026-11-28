@@ -4,8 +4,27 @@
 import { readFile, readdir } from 'node:fs/promises';
 import { join, extname, normalize } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { MUST_404_PATHS, check404Page, checkRedirects, checkWranglerAssets } from './lib/routing-invariants.mjs';
+import { checkIosSectionInvariants } from './lib/ios-section-invariants.mjs';
 
 const root = fileURLToPath(new URL('../dist/', import.meta.url));
+const wranglerPath = fileURLToPath(new URL('../wrangler.jsonc', import.meta.url));
+const HOMEPAGE_H1 = "Get a clear answer from last Sunday's mix.";
+const SUPPORT_MAILTO = 'href="mailto:support@soundbuddy.online"';
+
+async function readOrNull(path) {
+  try {
+    return await readFile(path, 'utf8');
+  } catch {
+    return null;
+  }
+}
+
+function fail(header, lines) {
+  console.error(`✖ ${header}`);
+  for (const line of lines) console.error('  ' + line);
+  process.exit(1);
+}
 
 /** Recursively collect files under dir. */
 async function walk(dir) {
@@ -115,4 +134,64 @@ if (missingGuideLink.length) {
   process.exit(1);
 }
 
-console.log(`✓ ${files.length} files, ${htmlFiles.length} page(s), internal links OK, /download CTA present, recording-guide link present on every page.`);
+const htmlForPath = (p) => {
+  const clean = p.replace(/\/$/, '') || '/';
+  const candidates = clean === '/' ? ['index.html'] : [`${clean.slice(1)}/index.html`, `${clean.slice(1)}.html`];
+  for (const c of candidates) {
+    const html = htmlByFile.get(join(root, c));
+    if (html !== undefined) return html;
+  }
+  return null;
+};
+
+const anchorProblems = [];
+for (const file of htmlFiles) {
+  for (const raw of hrefs(htmlByFile.get(file))) {
+    if (external.test(raw) || raw.startsWith('#') || !raw.includes('#')) continue;
+    const [pathPart, fragment] = raw.split('#');
+    const target = htmlForPath(pathPart || '/');
+    if (target !== null && fragment && !target.includes(`id="${fragment}"`)) {
+      anchorProblems.push(`${file.slice(root.length)}: "${raw}" points at #${fragment}, which ${pathPart || '/'} does not define`);
+    }
+  }
+}
+if (anchorProblems.length) fail(`${anchorProblems.length} dead cross-page anchor(s):`, anchorProblems);
+
+const missingSupportLink = htmlFiles
+  .filter((file) => !htmlByFile.get(file).includes('href="/support"'))
+  .map((file) => `${file.slice(root.length)}: add <a href="/support">Support</a> to this page's footer nav (#1835)`);
+if (missingSupportLink.length) fail(`${missingSupportLink.length} page(s) missing the /support footer link:`, missingSupportLink);
+
+const supportHtml = htmlForPath('/support');
+const supportProblems = [];
+if (supportHtml === null) {
+  supportProblems.push('dist/support/index.html was not built — add site/src/pages/support.astro (#1835).');
+} else {
+  if (!supportHtml.includes(SUPPORT_MAILTO)) supportProblems.push('/support must keep the mailto:support@soundbuddy.online link (#1835).');
+  if (!supportHtml.includes('id="install-walkthrough"')) supportProblems.push('/support must hold the moved #install-walkthrough section (#1835).');
+  if (!supportHtml.includes('href="/refund"')) supportProblems.push('/support must link the refund policy (#1835).');
+}
+if (supportProblems.length) fail('/support page problems:', supportProblems);
+
+const builtMust404 = MUST_404_PATHS.filter((p) => htmlForPath(p) !== null);
+if (builtMust404.length) {
+  fail('Paths that must return 404 have built pages:', builtMust404.map((p) => `${p}: remove the page so it falls through to dist/404.html (#1835)`));
+}
+
+const routingProblems = [
+  ...checkWranglerAssets(await readFile(wranglerPath, 'utf8')),
+  ...checkRedirects((await readOrNull(join(root, '_redirects'))) ?? ''),
+  ...check404Page(await readOrNull(join(root, '404.html')), HOMEPAGE_H1),
+];
+if ((await readOrNull(join(root, 'robots.txt'))) === null) {
+  routingProblems.push('dist/robots.txt is missing — keep site/public/robots.txt; with 404-page handling there is no homepage fallback for it.');
+}
+if (routingProblems.length) fail(`${routingProblems.length} routing problem(s):`, routingProblems);
+
+const iosProblems = checkIosSectionInvariants(indexHtml);
+if (iosProblems.length) fail(`${iosProblems.length} iPhone/iPad section problem(s):`, iosProblems);
+
+console.log(
+  `✓ ${files.length} files, ${htmlFiles.length} page(s), internal links and cross-page anchors OK, /download CTA present, ` +
+    'recording-guide and /support links on every page, real 404 + redirects configured, robots.txt present, #ios section clean.',
+);

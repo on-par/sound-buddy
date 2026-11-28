@@ -1,0 +1,7 @@
+# Deliberate redirects (#1835). Every other unknown path gets dist/404.html
+# with HTTP 404 (wrangler.jsonc assets.not_found_handling = "404-page").
+# /about, /faq, /account and /login stay 404 on purpose. Never add rules for
+# /api/* (API worker route) or /download (site worker, run_worker_first).
+/contact   /support  301
+/help      /support  301
+/waitlist  /#ios     302

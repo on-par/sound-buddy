@@ -36,7 +36,7 @@ function buildHtml({ faqSection = goodFaqSection(), extraTail = '' } = {}) {
   return `
     <div id="pricing">Pricing block</div>
     ${faqSection}
-    <div id="install-walkthrough">Walkthrough: drag it over and double-click.</div>
+    <a class="install-link" href="/support#install-walkthrough">Install steps</a>
     ${extraTail}
   `;
 }
@@ -47,13 +47,13 @@ describe('checkFaqInvariants', () => {
   });
 
   it('flags a FAQ section that renders before #pricing', () => {
-    const html = `${goodFaqSection()}<div id="pricing">Pricing block</div><div id="install-walkthrough"></div>`;
+    const html = `${goodFaqSection()}<div id="pricing">Pricing block</div><a href="/support#install-walkthrough"></a>`;
     const problems = checkFaqInvariants(html);
     expect(problems.some((p) => /after #pricing/.test(p))).toBe(true);
   });
 
-  it('flags a FAQ section that renders after #install-walkthrough', () => {
-    const html = `<div id="pricing"></div><div id="install-walkthrough">notarized Developer ID</div>${goodFaqSection()}`;
+  it('flags a FAQ section that renders after the /support install link', () => {
+    const html = `<div id="pricing"></div><a href="/support#install-walkthrough">notarized Developer ID</a>${goodFaqSection()}`;
     const problems = checkFaqInvariants(html);
     expect(problems.some((p) => /before the sysreq/.test(p))).toBe(true);
   });
@@ -85,13 +85,25 @@ describe('checkFaqInvariants', () => {
     expect(problems.some((p) => /real <h3>/.test(p))).toBe(true);
   });
 
-  it('flags signed-install copy that only appears after #install-walkthrough', () => {
+  it('uses the last /support install link, so the FAQ answer\'s own link does not count as the sysreq link', () => {
+    const faqSection = goodFaqSection().replace('</div></section>', '<a href="/support#install-walkthrough">walkthrough</a></div></section>');
+    const html = `<div id="pricing"></div><a href="/support#install-walkthrough">early</a>${faqSection}`;
+    expect(checkFaqInvariants(html)).toEqual([]);
+  });
+
+  it('flags a homepage with no link to the moved /support install walkthrough', () => {
+    const html = `<div id="pricing"></div>${goodFaqSection()}`;
+    const problems = checkFaqInvariants(html);
+    expect(problems.some((p) => /\/support#install-walkthrough/.test(p))).toBe(true);
+  });
+
+  it('flags signed-install copy that only appears after the /support install link', () => {
     const items = FAQ_IDS.map((id) => faqItem(id, `Question ${id}?`)).join('');
     const faqSection = `<section id="faq" class="section faq"><div class="container">${items}</div></section>`;
     const html = `
       <div id="pricing"></div>
       ${faqSection}
-      <div id="install-walkthrough">Signed with an Apple Developer ID and notarized.</div>
+      <a href="/support#install-walkthrough">Signed with an Apple Developer ID and notarized.</a>
     `;
     const problems = checkFaqInvariants(html);
     expect(problems.some((p) => /buried only in the footer/.test(p))).toBe(true);
@@ -117,7 +129,7 @@ describe('checkFaqInvariants', () => {
   });
 
   it('flags entirely missing FAQ section', () => {
-    const html = '<div id="pricing"></div><div id="install-walkthrough"></div>';
+    const html = '<div id="pricing"></div><a href="/support#install-walkthrough"></a>';
     const problems = checkFaqInvariants(html);
     expect(problems.some((p) => /FAQ section \(id="faq"\) not found/.test(p))).toBe(true);
   });

@@ -3,6 +3,8 @@ import { readFileSync, rmSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { expect, it } from 'vitest';
 import { findGlobalPrivacyClaims } from '../lib/packaging-copy';
+import { check404Page, checkRedirects } from '../../scripts/lib/routing-invariants.mjs';
+import { checkIosSectionInvariants } from '../../scripts/lib/ios-section-invariants.mjs';
 
 const STALE_AI_CLAIMS = /Ollama|AI analyst|(?<!no )API key|AI you already have/i;
 const FREE_TIER_CLAIMS = /uploads a month|Browser Lite|href="\/browser|Start free|Try it free|free in your browser|\$0|free account/i;
@@ -50,6 +52,20 @@ it('renders all live checkout links and only shipped features', () => {
     expect(terms).toContain('Sound Buddy: the Mac app and the iPhone/iPad app, made by On PAR Dev');
     expect(terms).toMatch(/The Mac app is free to download and starts with a 14-day Pro trial\.\s+Pro features need a license\s+key\./);
     expect(terms).not.toMatch(/free to download and use on the free tier|Browser Lite/);
+
+    expect(checkIosSectionInvariants(html)).toEqual([]);
+    expect(html).toContain('href="/support#install-walkthrough"');
+    expect(html).not.toContain('href="mailto:support@soundbuddy.online">Support');
+
+    const support = readFileSync(`${root}/${outDir}/support/index.html`, 'utf8');
+    expect(support).toContain('href="mailto:support@soundbuddy.online"');
+    expect(support).toContain('id="install-walkthrough"');
+    expect(support).not.toMatch(STALE_AI_CLAIMS);
+
+    const notFound = readFileSync(`${root}/${outDir}/404.html`, 'utf8');
+    expect(check404Page(notFound, "Get a clear answer from last Sunday's mix.")).toEqual([]);
+    expect(checkRedirects(readFileSync(`${root}/${outDir}/_redirects`, 'utf8'))).toEqual([]);
+    expect(readFileSync(`${root}/${outDir}/robots.txt`, 'utf8')).toContain('User-agent: *');
   } finally {
     rmSync(`${root}/${outDir}`, { recursive: true, force: true });
   }
