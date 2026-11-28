@@ -8,7 +8,6 @@ const FAQ_IDS = [
   'faq-refund',
   'faq-requirements',
   'faq-offline',
-  'faq-free-tier',
   'faq-trial',
 ];
 
@@ -59,12 +58,12 @@ describe('checkFaqInvariants', () => {
     expect(problems.some((p) => /before the sysreq/.test(p))).toBe(true);
   });
 
-  it('flags a count other than 8 faq-item entries', () => {
-    const shortIds = FAQ_IDS.slice(0, 7);
+  it('flags a count other than 7 faq-item entries', () => {
+    const shortIds = FAQ_IDS.slice(0, 6);
     const items = shortIds.map((id) => faqItem(id, `Question ${id}?`)).join('');
     const faqSection = `<section id="faq" class="section faq"><div class="container">${items}</div></section>`;
     const problems = checkFaqInvariants(buildHtml({ faqSection }));
-    expect(problems.some((p) => /Expected exactly 8/.test(p))).toBe(true);
+    expect(problems.some((p) => /Expected exactly 7/.test(p))).toBe(true);
   });
 
   it('flags a missing expected FAQ id', () => {

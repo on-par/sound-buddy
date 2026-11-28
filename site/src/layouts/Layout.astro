@@ -8,12 +8,14 @@ interface Props {
   description?: string;
   /** Absolute canonical URL for this page. Defaults to the site root. */
   canonical?: string;
+  noindex?: boolean;
 }
 const {
   title = 'Sound Buddy — Know what to fix before next Sunday.',
   description =
-    'Sound Buddy grades your recorded service and names exactly what to fix before next Sunday — loudness, dynamics, spectral balance, and speech clarity. Free in your browser; Pro live on your Mac.',
+    'Sound Buddy grades your recorded service and names exactly what to fix before next Sunday — loudness, dynamics, spectral balance, and speech clarity. Use the Mac app at the desk for live listening and EQ curves.',
   canonical = 'https://soundbuddy.online/',
+  noindex = false,
 } = Astro.props;
 
 ---
@@ -31,6 +33,7 @@ const {
     <meta name="theme-color" content="#0B0C0F" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="canonical" href={canonical} />
+    {noindex && <meta name="robots" content="noindex" />}
   </head>
   <body>
     <slot />

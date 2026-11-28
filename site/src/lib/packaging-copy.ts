@@ -8,6 +8,8 @@
 // #1518 product lock: Free web accounts get this many uploads per calendar month.
 export const FREE_MONTHLY_UPLOADS = 5;
 
+export const FREE_TIER_LISTED: boolean = false;
+
 export const FREE_TIER_FEATURES: readonly string[] = [
   'Free account — sign in with your email',
   `${FREE_MONTHLY_UPLOADS} uploads a month`,

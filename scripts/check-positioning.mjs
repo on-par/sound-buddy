@@ -18,7 +18,6 @@ const LOCKED = [
   {
     phrase: 'Works with the AI you already have',
     required: [
-      'site/src/pages/index.astro', // landing — trust section
       'README.md',                  // docs — architecture overview
       // app/renderer/src/SettingsPanel.tsx dropped the AI provider settings pane
       // entirely (#657). The phrase is back in the app through the Mixer assist

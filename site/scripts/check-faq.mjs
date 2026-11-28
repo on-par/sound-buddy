@@ -1,5 +1,5 @@
 // Smoke-check the built FAQ / objection-handling section (#558): it must
-// render near pricing, cover all eight entries with real <h3> headings inside
+// render near pricing, cover all seven entries with real <h3> headings inside
 // each disclosure, and surface the unsigned-install answer up top rather than
 // only in the footer walkthrough.
 import { readFile } from 'node:fs/promises';
@@ -17,4 +17,4 @@ if (problems.length) {
   process.exit(1);
 }
 
-console.log('✓ FAQ section renders near pricing with all 8 entries and accessible disclosures.');
+console.log('✓ FAQ section renders near pricing with all 7 entries and accessible disclosures.');

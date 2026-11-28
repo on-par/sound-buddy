@@ -64,7 +64,7 @@ describe('checkRequirementsAtCtas', () => {
     expect(problems.some((p) => /requirement text drifted/.test(p))).toBe(true);
   });
 
-  it('flags a missing req-fine on the browser-compare download CTA', () => {
+  it('flags a missing req-fine on the lower-page desktop download CTA', () => {
     const html = compliantHtml().replace(`<p class="req-fine mono">${REQUIREMENT_LINE}</p>`, '');
     const problems = checkRequirementsAtCtas(html);
     expect(problems.some((p) => /req-fine/.test(p))).toBe(true);

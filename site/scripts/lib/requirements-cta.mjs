@@ -41,10 +41,10 @@ export function checkRequirementsAtCtas(html) {
     }
   }
 
-  // Browser-compare "Get the Mac app" download CTA.
+  // Lower-page desktop download CTAs (browser-compare card when listed, sysreq card).
   const compareReq = [...html.matchAll(/<p class="req-fine mono"[^>]*>([^<]*)<\/p>/g)];
   if (compareReq.length === 0) {
-    problems.push('Browser-compare desktop download CTA must state the requirement (req-fine) (#154).');
+    problems.push('Lower-page desktop download CTA must state the requirement (req-fine) (#154).');
   }
   for (const m of compareReq) {
     if (m[1] !== REQUIREMENT_LINE) {

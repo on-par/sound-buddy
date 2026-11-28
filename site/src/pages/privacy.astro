@@ -4,18 +4,20 @@ import LegalLayout from '../layouts/LegalLayout.astro';
 
 <LegalLayout
   title="Privacy Policy"
-  description="Sound Buddy is local-first. Your audio never leaves your machine. Here's exactly what the app sends — update checks, license refresh, and opt-in diagnostics that are off by default — and what it never sends."
-  updated="August 27, 2026"
+  description="What the Sound Buddy Mac app and the iPhone/iPad app send, and what they don't."
+  updated="November 28, 2026"
 >
   <p>
-    Sound Buddy is built local-first, and privacy is the whole point. This policy explains — in plain
-    English — exactly what stays on your Mac and the little that leaves it.
+    Sound Buddy does its analysis on your own device, and privacy is the whole point. This policy
+    explains — in plain English — exactly what stays on your Mac, iPhone or iPad, and the little that
+    leaves it.
   </p>
 
   <div class="callout">
-    <p><strong>No audio data leaves your machine.</strong> Sound Buddy analyzes your recordings
-    entirely on your Mac. We never upload, collect, or transmit your audio, and it never touches our
-    servers — because we don't run any.</p>
+    <p><strong>The Mac app never sends your audio to us.</strong> Sound Buddy analyzes your
+    recordings on your Mac. We never upload, collect, or transmit your audio. Our website runs a small
+    service for licenses and the waitlist, plus a browser sign-in that is paused. None of it receives
+    your Mac recordings.</p>
   </div>
 
   <h2>What stays on your Mac</h2>
@@ -28,28 +30,47 @@ import LegalLayout from '../layouts/LegalLayout.astro';
       It isn't shared or synced anywhere by the app.</li>
   </ul>
 
-  <h2>AI is optional — and yours</h2>
+  <h2>AI</h2>
   <p>
-    If you turn on the AI analyst, you choose the provider: a local model through Ollama, or your own
-    API key for a provider you control. Either way, Sound Buddy does not store your AI prompts or the
-    responses, and it never proxies AI requests through us. Whatever you send goes directly to the
-    provider you picked, under that provider's own terms.
+    The Mac app has no AI features turned on. Experimental assist features exist behind a launch flag.
+    If you turn one on, it sends a short text summary of console readings — channel names, fader and
+    meter levels, compressor settings, and a rule alert or any question you type — never audio, to the
+    provider you choose: a <code>claude</code> login on your Mac (Anthropic's command-line tool, under your own
+    account), or a model you host on your Mac or local network. If you also turn on the
+    <code>mixerAssistFeatures</code> launch flag, that text can include derived measurements and
+    provisional labels computed on your Mac (for example crest, band ratios, and over-compression or
+    harsh labels). Still never audio.
+    It goes straight to that provider, under that provider's own terms, and never through us.
+  </p>
+
+  <h2>iPhone and iPad</h2>
+  <p>
+    The Sound Buddy iOS app listens through the device microphone, or another input you pick in its
+    settings, to draw a live spectrum. The audio is processed on the device. The app does not record,
+    save or upload it. Your settings, such as target curves and a saved console address, stay on the
+    device. It has no accounts, no ads, no analytics and no tracking, and it works without a network
+    connection.
+  </p>
+  <p>
+    The optional console link, which is still in beta and only turned on in TestFlight builds, asks
+    before it connects. It then talks to your X32 or M32 over your local Wi-Fi network to read channel
+    names, EQ and levels, and changes EQ only when you arm it. It sends nothing to us. If you test the
+    app through Apple's TestFlight, Apple may share crash reports and any feedback you choose to send,
+    under Apple's own terms.
   </p>
 
   <h2>What the app sends — and what it never does</h2>
   <p>
-    Sound Buddy is local-first, but it is not offline. Here is every outbound connection the app
-    makes, what it carries, and what turns it on. If you watch it with Little Snitch, this list
-    should match what you see — if it doesn't, tell us and we'll fix the list.
+    Sound Buddy analyzes on your Mac, but the Mac app is not offline. Here is every outbound
+    connection the app makes, what it carries, and what turns it on. If you watch it with Little
+    Snitch, this list should match what you see — if it doesn't, tell us and we'll fix the list.
   </p>
   <h3>Always on</h3>
   <ul>
     <li><strong>Update check.</strong> On launch, and when you pick Help ▸ Check for Updates…,
-      the app asks GitHub whether a newer build exists by reading the public release feed for
-      <a href="https://github.com/on-par/sound-buddy-releases" rel="noopener"
-        >on-par/sound-buddy-releases</a>. It sends no identifiers of any kind — it's the same
+      the app asks GitHub whether a newer build exists by reading the public release feed for <a href="https://github.com/on-par/sound-buddy-releases" rel="noopener">on-par/sound-buddy-releases</a>. It sends no identifiers of any kind — it's the same
       request your browser would make.</li>
-    <li><strong>License refresh.</strong> If you hold a monthly Pro subscription, the app posts
+    <li><strong>License refresh.</strong> If you hold a monthly or annual Pro subscription, the app posts
       your already-signed license key — and nothing else — to
       <code>https://soundbuddy.online/api/license/refresh</code> so your key renews without you
       re-pasting it. It runs at launch, when a Pro feature is evaluated, and when you click
@@ -78,7 +99,9 @@ import LegalLayout from '../layouts/LegalLayout.astro';
   <ul>
     <li>None of these ever carries your audio. Recordings, stems, analysis results, and report
       cards stay on your Mac, always, with every setting on.</li>
-    <li>There are no accounts to create and no profiles to track you across the web.</li>
+    <li>The Mac app has no account, and we keep no profiles to track you across the web.</li>
+    <li>Browser sign-in on this website is paused and not offered right now, so the website does not
+      ask you to sign in.</li>
     <li>This website uses Cloudflare Web Analytics, which is cookieless: it sets no cookies,
       stores no device identifiers, and cannot follow you to other sites. It records aggregate
       page views and referrers only — and it runs on the website, not in the app.</li>
@@ -86,21 +109,23 @@ import LegalLayout from '../layouts/LegalLayout.astro';
 
   <h2>The waitlist</h2>
   <p>
-    If you join the waitlist, we store the email address you enter, the church or ministry name if
-    you choose to give one, the date you signed up, and the IP address the signup came from. The IP
-    is kept only to rate-limit the form against abuse.
+    If you join the waitlist — for early access or a Founding license, or to hear when the iPhone and
+    iPad app or its TestFlight beta opens — we store the email address you enter, the church or
+    ministry name if you choose to give one, the date you signed up, and the IP address the signup
+    came from. The IP is kept only to rate-limit the form against abuse.
   </p>
   <p>
-    We use that address to confirm your signup, to tell you when early access opens, and to send the
-    occasional note about what we're building. That's all. It is never sold, never shared with
-    advertisers, and never used to track you anywhere else. Every message has an unsubscribe link,
+    We use that address to confirm your signup, to tell you when early access, the iPhone and iPad
+    app, or its TestFlight beta opens, and to send the occasional note about what we're building.
+    That's all. It is never sold, never shared with advertisers, and never used to track you anywhere
+    else. Every message has an unsubscribe link,
     and unsubscribing removes you from the list. Email <a href="mailto:support@soundbuddy.online"
       >support@soundbuddy.online</a
     > any time and we'll delete your entry outright.
   </p>
   <p>
     Waitlist email is delivered by <a href="https://resend.com" rel="noopener">Resend</a>, which
-    processes your address for that purpose only.
+    processes your address and church name for that purpose only.
   </p>
 
   <h2>Payments and your email</h2>
@@ -126,6 +151,6 @@ import LegalLayout from '../layouts/LegalLayout.astro';
   <h2>Changes to this policy</h2>
   <p>
     If we ever change what we collect, we'll update this page and the "last updated" date above. Because
-    Sound Buddy is local-first by design, our goal is for this policy to stay short.
+    Sound Buddy does its analysis on your device, our goal is for this policy to stay short.
   </p>
 </LegalLayout>

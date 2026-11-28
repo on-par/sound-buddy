@@ -15,10 +15,11 @@ const indexSrc = readFileSync(fileURLToPath(new URL('./index.astro', import.meta
 const privacySrc = readFileSync(fileURLToPath(new URL('./privacy.astro', import.meta.url)), 'utf8');
 const headers = readFileSync(fileURLToPath(new URL('../../public/_headers', import.meta.url)), 'utf8');
 
-describe('Live landing page describes Free vs Pro tiers (#1193 AC1)', () => {
-  it('names a Free tier at $0', () => {
+describe('Live landing page describes the paid tiers, Free kept behind FREE_TIER_LISTED (#1193 AC1, #1834)', () => {
+  it('keeps the $0 Free tier defined but gated on FREE_TIER_LISTED for #1833 to restore', () => {
     expect(indexSrc).toContain("name: 'Free'");
     expect(indexSrc).toContain("price: '$0'");
+    expect(indexSrc).toContain('...(FREE_TIER_LISTED ? [freeTier] : [])');
   });
 
   it('names both Pro tiers', () => {
@@ -26,7 +27,7 @@ describe('Live landing page describes Free vs Pro tiers (#1193 AC1)', () => {
     expect(indexSrc).toContain("name: 'Pro Annual'");
   });
 
-  it('publishes a Pro price alongside the Free tier', () => {
+  it('publishes both Pro prices', () => {
     expect(indexSrc).toContain("price: '$9'");
     expect(indexSrc).toContain("price: '$79'");
   });

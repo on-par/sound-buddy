@@ -41,20 +41,10 @@ if (pricingIdx === -1) {
   problems.push('Expected a #pricing section.');
 }
 
-// Browser Lite must be reachable (as a link) before the #proof and #how
-// sections — it's part of the above-the-fold pitch, not buried mid-page.
-const browserLiteLinkRe = /<a[^>]*href="\/browser"[^>]*>[^<]*Browser Lite[^<]*<\/a>/;
-const browserLiteMatch = html.match(browserLiteLinkRe);
-if (!browserLiteMatch) {
-  problems.push('Expected a href="/browser" link with visible text containing "Browser Lite".');
-} else {
-  const browserLiteIdx = browserLiteMatch.index ?? -1;
-  if (proofIdx !== -1 && browserLiteIdx >= proofIdx) {
-    problems.push('The Browser Lite CTA must appear before #proof (above the fold).');
-  }
-  if (howIdx !== -1 && browserLiteIdx >= howIdx) {
-    problems.push('The Browser Lite CTA must appear before #how (above the fold).');
-  }
+if (/href="\/browser/.test(html)) {
+  problems.push(
+    'The homepage links to /browser, but Browser Lite is paused until prod sign-in works (#1833, #1834). Gate the link on FREE_TIER_LISTED.',
+  );
 }
 
 if (proofIdx !== -1 && pricingIdx !== -1 && !(proofIdx < pricingIdx)) {

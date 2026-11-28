@@ -96,7 +96,6 @@ describe('checkLiveHomeStructure', () => {
         <div class="tier"><h3>Founding Lifetime</h3><a href="${PLACEHOLDER_FOUNDING_URL}">Become a Founding Member</a></div>
         <div class="tier"><h3>Pro Monthly</h3></div>
         <div class="tier"><h3>Pro Annual</h3></div>
-        <div class="tier"><h3>Free</h3></div>
       </section>
       <footer class="site-footer"></footer>
     </body></html>
@@ -141,9 +140,12 @@ describe('checkLiveHomeStructure', () => {
     expect(checkLiveHomeStructure(html).some((p) => p.includes('Pro Annual'))).toBe(true);
   });
 
-  it('flags a missing Free tier name', () => {
-    const html = completeHtml.replace('>Free<', '>Complimentary<');
-    expect(checkLiveHomeStructure(html).some((p) => p.includes('Free'))).toBe(true);
+  it('flags a rendered Free tier while Free is unlisted', () => {
+    const html = completeHtml.replace(
+      '<div class="tier"><h3>Pro Annual</h3></div>',
+      '<div class="tier"><h3>Pro Annual</h3></div><div class="tier"><h3 data-astro-cid-x>Free</h3></div>',
+    );
+    expect(checkLiveHomeStructure(html).some((p) => p.includes('Free pricing tier'))).toBe(true);
   });
 
   it('flags a missing placeholder Founding checkout href', () => {
