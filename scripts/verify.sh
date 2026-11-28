@@ -114,6 +114,8 @@ if [[ -n "$PYTHON" ]]; then
   "$PYTHON" packages/audio-engine/scripts/test_waveform_peaks.py
   echo "==> python tests (spectrum.py) via $PYTHON"
   "$PYTHON" packages/audio-engine/scripts/test_spectrum.py
+  echo "==> python tests (spike_1826_label_harness.py) via $PYTHON"
+  "$PYTHON" packages/audio-engine/scripts/test_spike_1826_label_harness.py
 else
   echo "==> python tests skipped (no interpreter with numpy+soundfile)"
 fi
