@@ -34,7 +34,7 @@ describe('resolveFeatureFlags', () => {
     const flags = resolveFeatureFlags({ [FEATURE_FLAGS_ENV]: 'console, ringOut' });
     expect(flags).toEqual({
       reportCard: false, directory: false, session: false,
-      console: true, buildGuide: false, ringOut: true, mixer: false, mixerListen: false,
+      console: true, buildGuide: false, ringOut: true, mixer: false, mixerCloudAssistLogin: false, mixerListen: false,
     });
   });
 
@@ -42,7 +42,7 @@ describe('resolveFeatureFlags', () => {
     const flags = resolveFeatureFlags({ [FEATURE_FLAGS_ENV]: 'session buildguide' });
     expect(flags).toEqual({
       reportCard: false, directory: false, session: true,
-      console: false, buildGuide: true, ringOut: false, mixer: false, mixerListen: false,
+      console: false, buildGuide: true, ringOut: false, mixer: false, mixerCloudAssistLogin: false, mixerListen: false,
     });
   });
 
@@ -62,11 +62,21 @@ describe('resolveFeatureFlags', () => {
     expect(flags.mixerListen).toBe(true);
     expect(flags.mixer).toBe(false);
     expect(flags.console).toBe(false);
+    expect(flags.mixerCloudAssistLogin).toBe(false);
   });
 
   it('mixerListen stays off unless named, even with console and mixer on', () => {
     expect(resolveFeatureFlags({ [FEATURE_FLAGS_ENV]: 'console,mixer' }).mixerListen).toBe(false);
     expect(resolveFeatureFlags({}).mixerListen).toBe(false);
+  });
+
+  it('mixerCloudAssistLogin is off unless named, even with console and mixer on, and is not a mode tab', () => {
+    expect(resolveFeatureFlags({ [FEATURE_FLAGS_ENV]: 'console,mixer' }).mixerCloudAssistLogin).toBe(false);
+    const flags = resolveFeatureFlags({ [FEATURE_FLAGS_ENV]: 'console,mixer,mixerCloudAssistLogin' });
+    expect([flags.console, flags.mixer, flags.mixerCloudAssistLogin]).toEqual([true, true, true]);
+    expect(flags.mixerListen).toBe(false);
+    expect(resolveFeatureFlags({ [FEATURE_FLAGS_ENV]: 'mixercloudassistlogin' }).mixerCloudAssistLogin).toBe(true);
+    expect(ALL_FEATURE_FLAGS_OFF.mixerCloudAssistLogin).toBe(false);
   });
 
   it('ignores unknown tokens', () => {
