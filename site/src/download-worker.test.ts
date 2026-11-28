@@ -109,4 +109,17 @@ describe('default export fetch handler', () => {
     expect(assetsFetch).toHaveBeenCalledWith(request);
     expect(response).toBe(assetsResponse);
   });
+
+  it.each(['/about', '/no-such-page', '/download/extra', '/api/waitlist'])(
+    'passes %s to the assets layer and keeps its 404 status instead of answering 200 itself',
+    async (path) => {
+      const notFound = new Response('<h1>Page not found</h1>', { status: 404 });
+      const env = { ASSETS: { fetch: vi.fn(async () => notFound) } };
+
+      const response = await downloadWorker.fetch(new Request(`https://soundbuddy.online${path}`), env);
+
+      expect(response.status).toBe(404);
+      expect(env.ASSETS.fetch).toHaveBeenCalledOnce();
+    },
+  );
 });

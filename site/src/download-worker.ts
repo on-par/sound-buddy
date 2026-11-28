@@ -47,6 +47,6 @@ export async function handleDownload(fetchImpl: typeof fetch): Promise<Response>
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     if (new URL(request.url).pathname === DOWNLOAD_PATH) return handleDownload(fetch);
-    return env.ASSETS.fetch(request); // preserve static site + SPA fallback
+    return env.ASSETS.fetch(request);
   },
 };

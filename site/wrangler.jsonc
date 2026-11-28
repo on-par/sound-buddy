@@ -12,8 +12,10 @@
   "assets": {
     "directory": "./dist",
     "binding": "ASSETS",
-    // Single-page marketing site — unknown paths fall back to the landing page.
-    "not_found_handling": "single-page-application",
+    // Unknown paths get dist/404.html with HTTP 404 (src/pages/404.astro),
+    // never the homepage with 200 (#1835). Deliberate redirects live in
+    // public/_redirects (/contact, /help -> /support; /waitlist -> /#ios).
+    "not_found_handling": "404-page",
     "run_worker_first": ["/download"]
   }
 }
