@@ -7,6 +7,7 @@ import type {
   ConsoleChannelStateDto,
   MixerAssistAnswer,
   MixerAssistApi,
+  MixerAssistFeatureSummary,
   MixerAssistRequest,
   MixerAssistStatusDto,
   SetMixerAssistTokenResult,
@@ -25,8 +26,12 @@ import { useMixerAssistStore } from './mixerAssistStore';
 import { useSettingsStore } from './settingsStore';
 import { useLiveCaptureStore } from './liveCaptureStore';
 import { useConsoleStore } from './consoleStore';
-import { useMixerStore } from './mixerStore';
+import { createMixerStore, useMixerStore, type MixerConsoleInput } from './mixerStore';
+import { useMixerListenStore } from './mixerListenStore';
 import { createMockSoundBuddy, DEFAULT_MIXER_ASSIST_STATUS } from '../mock-sound-buddy';
+import { ALL_FEATURE_FLAGS_OFF } from '../../../electron/feature-flags';
+import { GR_DIRECTION_ESTABLISHED, OVER_COMP_GR_DB_THRESHOLD, decodeGrDb, grDbFromMeters } from '../mixer/rules';
+import { EMPTY_PEAK_AVG, appendPeakAvgFrame } from '../mixer/peak-average';
 
 const FAKE_TOKEN = 'fake-renderer-token-0000';
 
@@ -49,7 +54,15 @@ const CH: ConsoleChannelStateDto = {
 
 const ISSUE: MixerIssue = { key: 'clipping:2', kind: 'clipping', channel: 2, severity: 'issue', magnitude: 2, activeSince: 0, diagnosis: 'Input is clipping.' };
 
-const CONTEXT: AssistContextSnapshot = { channels: [CH], meters: [0, 1], visible: [ISSUE], issues: [ISSUE], inspected: 2, sermonQuiet: false };
+const CONTEXT: AssistContextSnapshot = { channels: [CH], meters: [0, 1], visible: [ISSUE], issues: [ISSUE], inspected: 2, sermonQuiet: false, features: null };
+
+const OVER_COMP: MixerIssue = { key: 'over-compression:2', kind: 'over-compression', channel: 2, severity: 'check', magnitude: 12, activeSince: 0, diagnosis: 'Compressor is holding heavy gain reduction' };
+
+const FEATURES: MixerAssistFeatureSummary = {
+  channels: [{ channel: 2, peakToAverageDb: 6 }],
+  listen: [{ source: 'main', position: 0, crestDb: 12, psrDb: 9, plrDb: 14, lraDb: 5, spectralFlatness: 0.2, presenceToBodyDb: -3, lowToBodyDb: 2, mudToBodyDb: 1, transientDensityPerSec: 2 }],
+  labels: [],
+};
 
 function fakeApi(over: Partial<MixerAssistApi> = {}) {
   const asked: MixerAssistRequest[] = [];
@@ -259,6 +272,36 @@ describe('mixerAssistStore', () => {
     expect(quiet.getState().lastFailure?.reason).toBe('endpoint-down');
   });
 
+  it('with no derived features (flag mixerAssistFeatures off) neither request carries a summary key', async () => {
+    const f = fakeApi();
+    const store = makeStore(f);
+    await store.getState().ask('Why?');
+    await store.getState().narrate(ISSUE);
+    expect(f.asked.map((r) => Object.keys(r).sort())).toEqual([
+      ['channels', 'question', 'trigger'],
+      ['channels', 'issue', 'sermonQuiet', 'trigger'],
+    ]);
+  });
+
+  it('with derived features both the question and the narration carry them as the summary', async () => {
+    const f = fakeApi();
+    const store = makeStore(f, { ...CONTEXT, features: FEATURES });
+    await store.getState().ask('Why?');
+    await store.getState().narrate(OVER_COMP);
+    expect(f.asked[0]).toEqual({ trigger: 'question', question: 'Why?', channels: [expect.objectContaining({ channel: 2 })], summary: FEATURES });
+    expect(f.asked[1]).toMatchObject({ trigger: 'anomaly', issue: { key: 'over-compression:2', kind: 'over-compression', severity: 'check' }, summary: FEATURES });
+  });
+
+  it('a quiet refusal of a narrated Check (cooldown, hourly-cap, sermon-quiet, not-issue) stays silent', async () => {
+    const f = fakeApi();
+    const store = makeStore(f, { ...CONTEXT, features: FEATURES });
+    for (const reason of ['cooldown', 'hourly-cap', 'sermon-quiet', 'not-issue'] as const) {
+      f.setAnswer(() => Promise.resolve({ ok: false, trigger: 'anomaly', issueKey: 'over-compression:2', reason, attempts: [] }));
+      await store.getState().narrate(OVER_COMP);
+      expect(store.getState().lastFailure).toBeNull();
+    }
+  });
+
   it('model text never reaches anything but the answers list', async () => {
     const f = fakeApi();
     f.setAnswer(() => Promise.resolve({ ok: true, trigger: 'question', issueKey: null, source: 'cloud', text: 'Set ratio 2:1 on channel 2 now.', attempts: [] }));
@@ -323,8 +366,8 @@ describe('bindAssistNarration', () => {
     return create<Record<string, unknown>>()(() => ({ issues, dismissals: {}, sermonQuiet: false, frozenIssues: null, ...over }));
   }
 
-  function source(m: ReturnType<typeof mixer>, ready = true, open = true): NarrationSource {
-    return { mixer: m as unknown as NarrationSource['mixer'], cap: () => 3 as const, ready: () => ready, mixerOpen: () => open, now: () => 1000 };
+  function source(m: ReturnType<typeof mixer>, ready = true, open = true, checks = false): NarrationSource {
+    return { mixer: m as unknown as NarrationSource['mixer'], cap: () => 3 as const, ready: () => ready, mixerOpen: () => open, now: () => 1000, checks: () => checks };
   }
 
   it('narrates only an Issue card that newly becomes visible, once, while assist is ready and the Mixer is open', () => {
@@ -361,6 +404,46 @@ describe('bindAssistNarration', () => {
     expect(narrated).toEqual(['clipping:2']);
     m.setState({ issues: [ISSUE, { ...ISSUE, key: 'clipping:5', channel: 5 }] });
     expect(narrated).toEqual(['clipping:2', 'clipping:5']);
+  });
+
+  it('checks off (flag mixerAssistFeatures off): a Check over-compression card is never narrated', () => {
+    const m = mixer([]);
+    const narrated: string[] = [];
+    bindAssistNarration((issue) => narrated.push(issue.key), source(m));
+    m.setState({ issues: [OVER_COMP] });
+    m.setState({ issues: [OVER_COMP, ISSUE] });
+    expect(narrated).toEqual(['clipping:2']);
+  });
+
+  it('checks on: a Check over-compression card is narrated once, a clipping Check never, and an Issue still is', () => {
+    const m = mixer([]);
+    const narrated: string[] = [];
+    bindAssistNarration((issue) => narrated.push(issue.key), source(m, true, true, true));
+    m.setState({ issues: [OVER_COMP] });
+    m.setState({ issues: [OVER_COMP] });
+    m.setState({ issues: [OVER_COMP, { ...ISSUE, key: 'clipping:7', channel: 7, severity: 'check' }] });
+    m.setState({ issues: [OVER_COMP, ISSUE] });
+    expect(narrated).toEqual(['over-compression:2', 'clipping:2']);
+  });
+
+  it('checks on: the seen set follows the same predicate, so a Check card that stays visible is narrated once even across turning checks on', () => {
+    const m = mixer([]);
+    let checks = false;
+    const narrated: string[] = [];
+    bindAssistNarration((issue) => narrated.push(issue.key), { ...source(m), checks: () => checks });
+    m.setState({ issues: [OVER_COMP] });
+    checks = true;
+    m.setState({ issues: [OVER_COMP] });
+    m.setState({ issues: [OVER_COMP] });
+    expect(narrated).toEqual(['over-compression:2']);
+  });
+
+  it('checks on: Sermon Quiet still holds a Check over-compression card back', () => {
+    const m = mixer([], { sermonQuiet: true });
+    const narrated: string[] = [];
+    bindAssistNarration((issue) => narrated.push(issue.key), source(m, true, true, true));
+    m.setState({ issues: [OVER_COMP] });
+    expect(narrated).toEqual([]);
   });
 
   it('during Sermon Quiet only the visible feedback-risk card can be narrated', () => {
@@ -415,5 +498,117 @@ describe('the app-wide assist store wiring', () => {
     useMixerStore.setState({ issues: [{ ...ISSUE, key: 'clipping:9', channel: 9 }] });
     await flush();
     expect(bridge.calls.filter((c) => c.method === 'askMixerAssist')).toHaveLength(3);
+  });
+
+  function liveFixture() {
+    const bridge = createMockSoundBuddy();
+    vi.stubGlobal('window', { soundBuddy: bridge.api });
+    const now = Date.now();
+    let peakAvg = EMPTY_PEAK_AVG;
+    for (let i = 0; i < 9; i++) peakAvg = appendPeakAvgFrame(peakAvg, [0, i % 2 === 0 ? 0.8 : 0.1], now - 2000 + i * 250);
+    useMixerListenStore.setState({
+      snapshots: {
+        'main:0': { source: 'main', position: 0, name: 'Pastor lav', at: now - 500, features: { crestDb: 12, psrDb: 9, plrDb: 14, lraDb: 5, spectralFlatness: 0.2, presenceToBodyDb: -3, lowToBodyDb: 2, mudToBodyDb: 1, transientDensityPerSec: 2 } },
+      },
+    });
+    useMixerAssistStore.setState({ status: null, pending: null });
+    useLiveCaptureStore.setState({ appMode: 'mixer' });
+    useConsoleStore.setState({ liveChannels: [CH], liveMeters: [0, 0.5] });
+    useMixerStore.setState({ issues: [], frozenIssues: null, dismissals: {}, sermonQuiet: false, inspected: 2, peakAvg });
+    const asked = () => bridge.calls.filter((c) => c.method === 'askMixerAssist').map((c) => c.args[0] as MixerAssistRequest);
+    return { asked };
+  }
+
+  function resetLive() {
+    useSettingsStore.setState({ featureFlags: ALL_FEATURE_FLAGS_OFF });
+    useMixerListenStore.setState({ snapshots: {} });
+    useMixerStore.setState({ issues: [], inspected: null, peakAvg: EMPTY_PEAK_AVG });
+    useMixerAssistStore.setState({ status: null, pending: null });
+  }
+
+  it('flag mixerAssistFeatures off: live questions carry no summary even with meter history and listen snapshots present', async () => {
+    useSettingsStore.setState({ featureFlags: { ...ALL_FEATURE_FLAGS_OFF, console: true, mixer: true, mixerDynamics: true, mixerListen: true } });
+    const live = liveFixture();
+    await useMixerAssistStore.getState().ask('What now?');
+    expect(live.asked().at(-1)).not.toHaveProperty('summary');
+    resetLive();
+  });
+
+  it('flag mixerAssistFeatures on: a live question carries peak-to-average for the inspected channel and fresh listen numbers, never the listen name', async () => {
+    useSettingsStore.setState({ featureFlags: { ...ALL_FEATURE_FLAGS_OFF, console: true, mixer: true, mixerAssistFeatures: true } });
+    const live = liveFixture();
+    await useMixerAssistStore.getState().ask('What now?');
+    const summary = live.asked().at(-1)?.summary;
+    expect(summary?.channels).toEqual([{ channel: 2, peakToAverageDb: expect.any(Number) }]);
+    expect(summary?.listen).toEqual([expect.objectContaining({ source: 'main', position: 0, crestDb: 12 })]);
+    expect(summary?.labels).toEqual([]);
+    expect(JSON.stringify(summary)).not.toContain('Pastor');
+    resetLive();
+  });
+
+  it('flag mixerAssistFeatures on: a newly visible Check over-compression card is narrated once; off it is not', async () => {
+    useSettingsStore.setState({ featureFlags: { ...ALL_FEATURE_FLAGS_OFF, console: true, mixer: true } });
+    const live = liveFixture();
+    useMixerAssistStore.setState({ status: READY });
+    useMixerStore.setState({ issues: [OVER_COMP] });
+    await flush();
+    expect(live.asked()).toEqual([]);
+    useMixerStore.setState({ issues: [] });
+    useSettingsStore.setState({ featureFlags: { ...ALL_FEATURE_FLAGS_OFF, console: true, mixer: true, mixerAssistFeatures: true } });
+    useMixerAssistStore.setState({ status: READY, pending: null });
+    useMixerStore.setState({ issues: [OVER_COMP] });
+    await flush();
+    useMixerAssistStore.setState({ status: READY, pending: null });
+    useMixerStore.setState({ issues: [OVER_COMP] });
+    await flush();
+    expect(live.asked()).toHaveLength(1);
+    expect(live.asked()[0]).toMatchObject({ trigger: 'anomaly', issue: { key: 'over-compression:2', severity: 'check' }, summary: { channels: [{ channel: 2 }] } });
+    resetLive();
+  });
+});
+
+describe('replay: GR direction is unproven, so a Check over-compression narration cannot fire on the live path', () => {
+  const FRAME_MS = 100;
+  const REPLAY_MS = 120_000;
+  const HEAVY_RAW = [0.05, 0.95];
+
+  function frame(t: number): MixerConsoleInput {
+    return {
+      liveChannels: [{ ...CH, index: 1 }, CH],
+      liveChannelsReadAt: t,
+      liveMeters: [0.5 + (t % 1000) / 10_000, 0.5],
+      liveDynamicsGainReduction: HEAVY_RAW,
+      link: { status: 'online', metersDegraded: false },
+      liveStateStatus: 'watching',
+    };
+  }
+
+  it('pins GR_DIRECTION_ESTABLISHED false and production grDbFromMeters to all-null', () => {
+    expect(GR_DIRECTION_ESTABLISHED).toBe(false);
+    expect(grDbFromMeters(HEAVY_RAW)).toEqual([null, null]);
+  });
+
+  it('two minutes of meters that read as heavy gain reduction under either hypothesis yield no over-compression card and no assist call, with checks on', () => {
+    expect(decodeGrDb(HEAVY_RAW[0], 'zero-is-full-reduction')).toBeGreaterThan(OVER_COMP_GR_DB_THRESHOLD);
+    expect(decodeGrDb(HEAVY_RAW[1], 'one-is-full-reduction')).toBeGreaterThan(OVER_COMP_GR_DB_THRESHOLD);
+    const store = createMixerStore();
+    let now = 0;
+    const narrated: string[] = [];
+    bindAssistNarration((issue) => narrated.push(issue.key), {
+      mixer: store,
+      cap: () => 3,
+      ready: () => true,
+      mixerOpen: () => true,
+      now: () => now,
+      checks: () => true,
+    });
+    const kinds = new Set<string>();
+    for (now = 0; now <= REPLAY_MS; now += FRAME_MS) {
+      store.getState().ingestConsole(frame(now), now, true);
+      for (const issue of store.getState().issues) kinds.add(issue.kind);
+    }
+    expect(kinds.has('over-compression')).toBe(false);
+    expect(store.getState().history.overCompSince).toEqual({});
+    expect(narrated).toEqual([]);
   });
 });

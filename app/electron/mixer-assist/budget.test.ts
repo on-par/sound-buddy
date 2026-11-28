@@ -5,6 +5,7 @@ import { describe, it, expect } from 'vitest';
 import {
   ANOMALY_COOLDOWN_MS,
   ANOMALY_WINDOW_MS,
+  CHECK_RESERVED_CALLS,
   MAX_ANOMALY_CALLS_PER_WINDOW,
   EMPTY_BUDGET,
   anomalyKey,
@@ -14,6 +15,7 @@ import {
   refundCall,
   type BudgetRequest,
 } from './budget';
+import { MIXER_ASSIST_CHECK_KINDS, type MixerAssistIssueContext } from '../ipc/api';
 
 const MIN = 60_000;
 const T0 = 1_000_000;
@@ -123,5 +125,95 @@ describe('refundCall', () => {
     }
     expect(state).toEqual(EMPTY_BUDGET);
     expect(decideCall(state, anomaly(99), T0 + MAX_ANOMALY_CALLS_PER_WINDOW)).toEqual({ run: true, preempt: null });
+  });
+});
+
+describe('budget with flag mixerAssistFeatures', () => {
+  const KINDS: Array<MixerAssistIssueContext['kind']> = ['clipping', 'over-compression', 'feedback-risk', 'harsh'];
+  const SEVERITIES: Array<MixerAssistIssueContext['severity']> = ['issue', 'check', 'info'];
+  const check = (channel: number | null, kind: MixerAssistIssueContext['kind'] = 'over-compression', over: Partial<Extract<BudgetRequest, { trigger: 'anomaly' }>> = {}) =>
+    anomaly(channel, { kind, severity: 'check', ...over });
+
+  function spend(requests: BudgetRequest[], start = T0): ReturnType<typeof beginCall> {
+    let s = EMPTY_BUDGET;
+    requests.forEach((r, i) => (s = endCall(beginCall(s, r, i + 1, start + i * MIN), i + 1)));
+    return s;
+  }
+
+  it('pins the shared Check allow-list and the reserve: only over-compression and harsh, 2 of 6 slots kept for Issues', () => {
+    expect(MIXER_ASSIST_CHECK_KINDS).toEqual(['over-compression', 'harsh']);
+    expect(CHECK_RESERVED_CALLS).toBe(2);
+    expect(MAX_ANOMALY_CALLS_PER_WINDOW - CHECK_RESERVED_CALLS).toBe(4);
+  });
+
+  it('flag off: every decision is exactly what it was, and a Check is never narrated', () => {
+    const states = [EMPTY_BUDGET, spend([anomaly(1), anomaly(2), anomaly(3), anomaly(4)]), spend([anomaly(9)])];
+    for (const s of states) {
+      for (const kind of KINDS) {
+        for (const severity of SEVERITIES) {
+          for (const sermonQuiet of [false, true]) {
+            const r = anomaly(9, { kind, severity, sermonQuiet });
+            expect(decideCall(s, r, T0 + 5 * MIN, false)).toEqual(decideCall(s, r, T0 + 5 * MIN));
+          }
+        }
+      }
+    }
+    expect(decideCall(EMPTY_BUDGET, check(2), T0)).toEqual({ run: false, reason: 'not-issue' });
+    expect(decideCall(EMPTY_BUDGET, check(2, 'harsh'), T0, false)).toEqual({ run: false, reason: 'not-issue' });
+  });
+
+  it('flag on: a Check card runs only for over-compression and harsh', () => {
+    expect(decideCall(EMPTY_BUDGET, check(2), T0, true)).toEqual({ run: true, preempt: null });
+    expect(decideCall(EMPTY_BUDGET, check(3, 'harsh'), T0, true)).toEqual({ run: true, preempt: null });
+    expect(decideCall(EMPTY_BUDGET, check(null, 'harsh'), T0, true)).toEqual({ run: true, preempt: null });
+  });
+
+  it('flag on: Info never runs, and a clipping or feedback-risk Check never runs', () => {
+    for (const kind of KINDS) expect(decideCall(EMPTY_BUDGET, anomaly(2, { kind, severity: 'info' }), T0, true)).toEqual({ run: false, reason: 'not-issue' });
+    expect(decideCall(EMPTY_BUDGET, check(2, 'clipping'), T0, true)).toEqual({ run: false, reason: 'not-issue' });
+    expect(decideCall(EMPTY_BUDGET, check(null, 'feedback-risk'), T0, true)).toEqual({ run: false, reason: 'not-issue' });
+  });
+
+  it('flag on: a narrated Check holds the same 10-minute cooldown per kind and channel', () => {
+    const s = spend([check(2)]);
+    expect(decideCall(s, check(2), T0 + 10 * MIN - 1, true)).toEqual({ run: false, reason: 'cooldown' });
+    expect(decideCall(s, check(2), T0 + 10 * MIN, true)).toEqual({ run: true, preempt: null });
+    expect(decideCall(s, check(2, 'harsh'), T0 + 1, true)).toEqual({ run: true, preempt: null });
+    expect(decideCall(s, check(3), T0 + 1, true)).toEqual({ run: true, preempt: null });
+  });
+
+  it('flag on: Sermon Quiet holds a Check back, since neither kind is feedback-risk', () => {
+    expect(decideCall(EMPTY_BUDGET, check(2, 'over-compression', { sermonQuiet: true }), T0, true)).toEqual({ run: false, reason: 'sermon-quiet' });
+    expect(decideCall(EMPTY_BUDGET, check(null, 'harsh', { sermonQuiet: true }), T0, true)).toEqual({ run: false, reason: 'sermon-quiet' });
+    expect(decideCall(EMPTY_BUDGET, anomaly(null, { kind: 'feedback-risk', sermonQuiet: true }), T0, true)).toEqual({ run: true, preempt: null });
+  });
+
+  it('flag on: a Check behind an in-flight call is busy, like any anomaly', () => {
+    expect(decideCall(beginCall(EMPTY_BUDGET, QUESTION, 1, T0), check(2), T0, true)).toEqual({ run: false, reason: 'busy' });
+  });
+
+  it('flag on: Checks may not take the last 2 hourly slots, so an Issue still runs after 4 starts', () => {
+    const fourChecks = spend([check(1), check(2), check(3), check(4)]);
+    const at = T0 + 30 * MIN;
+    expect(decideCall(fourChecks, check(5), at, true)).toEqual({ run: false, reason: 'hourly-cap' });
+    expect(decideCall(fourChecks, check(5, 'harsh'), at, true)).toEqual({ run: false, reason: 'hourly-cap' });
+    expect(decideCall(fourChecks, anomaly(5), at, true)).toEqual({ run: true, preempt: null });
+    const fiveStarts = spend([check(1), check(2), check(3), check(4), anomaly(5)]);
+    expect(decideCall(fiveStarts, anomaly(6), at, true)).toEqual({ run: true, preempt: null });
+    const sixStarts = spend([check(1), check(2), check(3), check(4), anomaly(5), anomaly(6)]);
+    expect(decideCall(sixStarts, anomaly(7), at, true)).toEqual({ run: false, reason: 'hourly-cap' });
+  });
+
+  it('flag on: three Issue starts leave room for exactly one more Check, and the window still caps Issues at 6', () => {
+    const threeIssues = spend([anomaly(1), anomaly(2), anomaly(3)]);
+    expect(decideCall(threeIssues, check(4), T0 + 10 * MIN, true)).toEqual({ run: true, preempt: null });
+    const plusCheck = spend([anomaly(1), anomaly(2), anomaly(3), check(4)]);
+    expect(decideCall(plusCheck, check(5), T0 + 10 * MIN, true)).toEqual({ run: false, reason: 'hourly-cap' });
+  });
+
+  it('flag on: starts older than the rolling hour free the reserve again for Checks', () => {
+    const fourChecks = spend([check(1), check(2), check(3), check(4)]);
+    expect(decideCall(fourChecks, check(5), T0 + 60 * MIN - 1, true)).toEqual({ run: false, reason: 'hourly-cap' });
+    expect(decideCall(fourChecks, check(5), T0 + 60 * MIN, true)).toEqual({ run: true, preempt: null });
   });
 });

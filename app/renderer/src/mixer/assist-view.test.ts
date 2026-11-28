@@ -17,6 +17,7 @@ import {
   RULES_FALLBACK_LINE,
   STORED_TOKEN_LINE,
   assistChannels,
+  isNarratable,
   newlyVisibleIssues,
   questionChannelIndexes,
   railAssistView,
@@ -241,5 +242,31 @@ describe('assist context builders', () => {
   it('newlyVisibleIssues returns only Issue-severity cards that were not visible before', () => {
     const prev = new Set(['clipping:2']);
     expect(newlyVisibleIssues(prev, [ISSUE(2), ISSUE(3), ISSUE(4, 'check'), ISSUE(null, 'issue', 'feedback-risk')]).map((i) => i.key)).toEqual(['clipping:3', 'feedback-risk:room']);
+  });
+
+  it('flag mixerAssistFeatures off: a Check over-compression card is never newly visible, as today', () => {
+    const cards = [ISSUE(4, 'check', 'over-compression'), ISSUE(5)];
+    expect(newlyVisibleIssues(new Set(), cards).map((i) => i.key)).toEqual(['clipping:5']);
+    expect(newlyVisibleIssues(new Set(), cards, false).map((i) => i.key)).toEqual(['clipping:5']);
+  });
+
+  it('flag mixerAssistFeatures on: a Check over-compression card is newly visible too, but never a clipping or feedback-risk Check, or any Info', () => {
+    const cards = [
+      ISSUE(4, 'check', 'over-compression'),
+      ISSUE(5, 'check', 'clipping'),
+      ISSUE(null, 'check', 'feedback-risk'),
+      ISSUE(6, 'info', 'over-compression'),
+      ISSUE(7),
+    ];
+    expect(newlyVisibleIssues(new Set(['clipping:7']), cards, true).map((i) => i.key)).toEqual(['over-compression:4']);
+    expect(newlyVisibleIssues(new Set(['over-compression:4', 'clipping:7']), cards, true)).toEqual([]);
+  });
+
+  it('isNarratable is the one predicate for both the fresh list and the seen set', () => {
+    expect(isNarratable(ISSUE(2), false)).toBe(true);
+    expect(isNarratable(ISSUE(2, 'check', 'over-compression'), false)).toBe(false);
+    expect(isNarratable(ISSUE(2, 'check', 'over-compression'), true)).toBe(true);
+    expect(isNarratable(ISSUE(2, 'check', 'clipping'), true)).toBe(false);
+    expect(isNarratable(ISSUE(2, 'info', 'over-compression'), true)).toBe(false);
   });
 });
