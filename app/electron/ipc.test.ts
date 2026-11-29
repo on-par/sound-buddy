@@ -13,6 +13,7 @@ const mocks = vi.hoisted(() => ({
   registerLiveCaptureHandlers: vi.fn(),
   registerMeasurementSourceHandlers: vi.fn(),
   registerRecordTakeHandlers: vi.fn(),
+  registerRecordMonitorHandlers: vi.fn(),
   registerPlaybackHandlers: vi.fn(),
   registerLicensingHandlers: vi.fn(),
   registerSettingsHandlers: vi.fn(),
@@ -36,6 +37,9 @@ vi.mock('./ipc/measurement-source', () => ({
 }));
 vi.mock('./ipc/record-take', () => ({
   registerRecordTakeHandlers: mocks.registerRecordTakeHandlers,
+}));
+vi.mock('./ipc/record-monitor', () => ({
+  registerRecordMonitorHandlers: mocks.registerRecordMonitorHandlers,
 }));
 vi.mock('./ipc/playback', () => ({
   registerPlaybackHandlers: mocks.registerPlaybackHandlers,
@@ -78,6 +82,7 @@ describe('registerIpcHandlers', () => {
     mocks.registerLiveCaptureHandlers.mockName('registerLiveCaptureHandlers');
     mocks.registerMeasurementSourceHandlers.mockName('registerMeasurementSourceHandlers');
     mocks.registerRecordTakeHandlers.mockName('registerRecordTakeHandlers');
+    mocks.registerRecordMonitorHandlers.mockName('registerRecordMonitorHandlers');
     mocks.registerPlaybackHandlers.mockName('registerPlaybackHandlers');
     mocks.registerLicensingHandlers.mockName('registerLicensingHandlers');
     mocks.registerSettingsHandlers.mockName('registerSettingsHandlers');
@@ -91,6 +96,7 @@ describe('registerIpcHandlers', () => {
       'registerLiveCaptureHandlers',
       'registerMeasurementSourceHandlers',
       'registerRecordTakeHandlers',
+      'registerRecordMonitorHandlers',
       'registerPlaybackHandlers',
       'registerLicensingHandlers',
       'registerSettingsHandlers',

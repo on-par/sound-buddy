@@ -897,6 +897,123 @@ class MonitorPathWritesNothing(unittest.TestCase):
             shutil.rmtree(d)
 
 
+class FoldToStereo(unittest.TestCase):
+    """#1844: the monitor feed folds the configured strips to one stereo pair."""
+
+    def _block(self):
+        # 3 frames x 4 device channels with per-channel constants 0.1..0.4.
+        return np.tile(np.array([0.1, 0.2, 0.3, 0.4], dtype=np.float32), (3, 1))
+
+    def test_mono_strip_feeds_both_sides(self):
+        groups = stream.parse_channel_groups("1", 4)
+        out = stream.fold_to_stereo(self._block(), groups)
+        self.assertEqual(out.shape, (3, 2))
+        np.testing.assert_allclose(out[0], [0.2, 0.2], atol=1e-6)
+
+    def test_stereo_strip_keeps_left_and_right(self):
+        groups = stream.parse_channel_groups("2-3", 4)
+        out = stream.fold_to_stereo(self._block(), groups)
+        np.testing.assert_allclose(out[0], [0.3, 0.4], atol=1e-6)
+
+    def test_several_strips_are_scaled_so_the_sum_stays_below_full_scale(self):
+        groups = stream.parse_channel_groups("0,2-3", 4)
+        out = stream.fold_to_stereo(self._block(), groups)
+        # (0.1 + 0.3) / 2 left, (0.1 + 0.4) / 2 right.
+        np.testing.assert_allclose(out[0], [0.2, 0.25], atol=1e-6)
+        full = np.ones((2, 4), dtype=np.float32)
+        self.assertLessEqual(float(np.max(np.abs(stream.fold_to_stereo(full, groups)))), 1.0 + 1e-6)
+
+    def test_no_strips_is_silence(self):
+        out = stream.fold_to_stereo(self._block(), [])
+        np.testing.assert_allclose(out, np.zeros((3, 2)), atol=1e-6)
+
+
+class MonitorFifo(unittest.TestCase):
+    """#1844: the bounded hand-off between the input writer and the output callback."""
+
+    def test_pull_returns_pushed_frames_in_order(self):
+        fifo = stream.MonitorFifo(max_frames=10)
+        fifo.push(np.array([[0.1, 0.1], [0.2, 0.2]], dtype=np.float32))
+        fifo.push(np.array([[0.3, 0.3]], dtype=np.float32))
+        np.testing.assert_allclose(fifo.pull(3)[:, 0], [0.1, 0.2, 0.3], atol=1e-6)
+
+    def test_underrun_pads_with_silence(self):
+        fifo = stream.MonitorFifo(max_frames=10)
+        fifo.push(np.array([[0.5, 0.5]], dtype=np.float32))
+        out = fifo.pull(3)
+        self.assertEqual(out.shape, (3, 2))
+        np.testing.assert_allclose(out[:, 0], [0.5, 0.0, 0.0], atol=1e-6)
+
+    def test_overrun_drops_the_oldest_frames_to_bound_latency(self):
+        fifo = stream.MonitorFifo(max_frames=2)
+        fifo.push(np.array([[0.1, 0.1], [0.2, 0.2], [0.3, 0.3]], dtype=np.float32))
+        np.testing.assert_allclose(fifo.pull(2)[:, 0], [0.2, 0.3], atol=1e-6)
+        np.testing.assert_allclose(fifo.pull(1)[:, 0], [0.0], atol=1e-6)
+
+    def test_a_partial_pull_keeps_the_rest_of_a_block(self):
+        fifo = stream.MonitorFifo(max_frames=10)
+        fifo.push(np.array([[0.1, 0.1], [0.2, 0.2], [0.3, 0.3]], dtype=np.float32))
+        np.testing.assert_allclose(fifo.pull(1)[:, 0], [0.1], atol=1e-6)
+        np.testing.assert_allclose(fifo.pull(2)[:, 0], [0.2, 0.3], atol=1e-6)
+
+
+@unittest.skipUnless(HAVE_SOUNDFILE, "soundfile not installed")
+class MonitorOutIntegration(unittest.TestCase):
+    """#1844: --monitor-out opens an output stream and feeds it the armed strips;
+    without the flag no output stream is opened."""
+
+    def _run(self, extra_args):
+        work = tempfile.mkdtemp()
+        fake_dir = os.path.join(work, "fake")
+        os.makedirs(fake_dir)
+        marker = os.path.join(work, "output-peak.txt")
+        with open(os.path.join(fake_dir, "sounddevice.py"), "w") as f:
+            f.write(_FAKE_SOUNDDEVICE)
+        env = dict(os.environ)
+        env["PYTHONPATH"] = fake_dir + os.pathsep + env.get("PYTHONPATH", "")
+        env["FAKE_SD_OUTPUT_MARKER"] = marker
+        proc = subprocess.Popen(
+            [sys.executable, os.path.join(_HERE, "stream.py"), "", "0.5", "1", "--interval", "0.05", *extra_args],
+            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=env, text=True,
+        )
+        lines = []
+        try:
+            deadline = time.monotonic() + 5.0
+            while time.monotonic() < deadline:
+                line = proc.stdout.readline()
+                if not line:
+                    break
+                lines.append(json.loads(line))
+                if sum(1 for l in lines if l.get("type") == "meter") >= 3 and (
+                    "--monitor-out" not in extra_args or os.path.exists(marker)
+                ):
+                    break
+            proc.send_signal(signal.SIGTERM)
+            proc.wait(timeout=5)
+            peak = None
+            if os.path.exists(marker):
+                with open(marker) as fh:
+                    peak = float(fh.read().strip() or "0")
+            return lines, peak
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+            shutil.rmtree(work, ignore_errors=True)
+
+    def test_monitor_out_announces_itself_and_plays_the_strip(self):
+        lines, peak = self._run(["--monitor-out"])
+        self.assertIn({"type": "monitor", "active": True}, lines)
+        self.assertTrue(any(l.get("type") == "meter" for l in lines))
+        # Device channel 1 carries a constant 0.2 in the fake input.
+        self.assertIsNotNone(peak)
+        self.assertAlmostEqual(peak, 0.2, places=3)
+
+    def test_without_monitor_out_no_output_stream_opens(self):
+        lines, peak = self._run([])
+        self.assertFalse(any(l.get("type") == "monitor" for l in lines))
+        self.assertIsNone(peak)
+
+
 @unittest.skipUnless(HAVE_SOUNDFILE, "soundfile not installed")
 class SigtermFinalizesSession(unittest.TestCase):
     """End-to-end: a real stream.py subprocess (fed by a fake sounddevice) must
@@ -977,6 +1094,39 @@ class InputStream:
                 block[:, c] = (c + 1) * 0.1
             while not self._stop.is_set():
                 self.callback(block.copy(), n, None, None)
+                time.sleep(0.01)
+        self._thread = threading.Thread(target=run, daemon=True)
+        self._thread.start()
+        return self
+
+    def __exit__(self, *a):
+        self._stop.set()
+        self._thread.join(timeout=1)
+        return False
+
+
+class OutputStream:
+    """Pulls blocks from the callback and records the loudest sample it was
+    handed into $FAKE_SD_OUTPUT_MARKER (#1844 monitor-out test)."""
+
+    def __init__(self, device=None, channels=2, samplerate=48000, dtype="float32", callback=None):
+        import os
+        self.channels, self.callback = channels, callback
+        self.marker = os.environ.get("FAKE_SD_OUTPUT_MARKER")
+        self._stop = threading.Event()
+        self._thread = None
+
+    def __enter__(self):
+        def run():
+            n = 512
+            peak = 0.0
+            while not self._stop.is_set():
+                out = np.zeros((n, self.channels), dtype=np.float32)
+                self.callback(out, n, None, None)
+                peak = max(peak, float(np.max(np.abs(out))))
+                if self.marker and peak > 0:
+                    with open(self.marker, "w") as f:
+                        f.write(str(peak))
                 time.sleep(0.01)
         self._thread = threading.Thread(target=run, daemon=True)
         self._thread.start()

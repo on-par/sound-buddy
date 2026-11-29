@@ -24,6 +24,7 @@ vi.mock('./shared', () => ({
   pythonBin: () => 'python3',
   childEnv: () => ({}),
   STREAM_SCRIPT: '/fake/stream.py',
+  PLAYBACK_SCRIPT: '/fake/playback.py',
 }));
 // The TCC gate and the take-folder naming are live-capture.ts's (reused, not
 // duplicated) — mock them so this suite drives granted/blocked and a fixed
@@ -47,8 +48,11 @@ vi.mock('./engine-loader', async () => {
   const { readNdjsonLines } = await vi.importActual<typeof import('@sound-buddy/audio-engine/dist/ndjson.js')>(
     '@sound-buddy/audio-engine/dist/ndjson.js',
   );
+  const { buildPlaybackArgs } = await vi.importActual<typeof import('@sound-buddy/audio-engine/dist/playback/index.js')>(
+    '@sound-buddy/audio-engine/dist/playback/index.js',
+  );
   return {
-    loadEngineParsers: () => ({ buildStreamArgs }),
+    loadEngineParsers: () => ({ buildStreamArgs, buildPlaybackArgs }),
     loadEngineUtils: () => ({ readNdjsonLines }),
   };
 });
@@ -92,11 +96,42 @@ function stopTake() {
   return (handlers.get('stop-record-take') as Handler)();
 }
 
-// What stream.py leaves in a finalized --session-dir: a stem + session.json.
-function writeFinalizedSession(dir: string, stem: string) {
+// What stream.py leaves in a finalized --session-dir: stems + session.json.
+function writeFinalizedSession(dir: string, stem: string, more: string[] = [], sampleRate = 48000) {
   fs.mkdirSync(dir, { recursive: true });
-  fs.writeFileSync(path.join(dir, stem), 'RIFF');
-  fs.writeFileSync(path.join(dir, 'session.json'), JSON.stringify({ tracks: [{ file: stem }] }));
+  const stems = [stem, ...more];
+  for (const f of stems) fs.writeFileSync(path.join(dir, f), 'RIFF');
+  fs.writeFileSync(
+    path.join(dir, 'session.json'),
+    JSON.stringify({
+      name: path.basename(dir),
+      createdAt: '2026-11-29T15:00:00Z',
+      sampleRate,
+      tracks: stems.map((f, i) => ({ id: `t${i + 1}`, label: f.replace(/\.wav$/, ''), kind: 'mono', sourceChannels: [i], file: f, frames: 4800 })),
+    }),
+  );
+}
+
+function readTakeManifest(dir: string) {
+  return JSON.parse(fs.readFileSync(path.join(dir, 'session.json'), 'utf8')) as {
+    name: string;
+    sampleRate: number;
+    tracks: { label: string; kind: string; file: string }[];
+  };
+}
+
+const ARMED = [
+  { device: '7', channels: '2', label: 'Kick' },
+  { device: '7', channels: '4-5', label: 'Keys' },
+  { device: '9', channels: '0', label: 'Pastor' },
+];
+
+function startPlayback(dir: unknown = takeDir) {
+  return (handlers.get('start-take-playback') as Handler)({ sender }, dir);
+}
+
+function stopPlayback() {
+  return (handlers.get('stop-take-playback') as Handler)();
 }
 
 type RecordTake = typeof import('./record-take');
@@ -243,6 +278,9 @@ describe('stop-record-take handler (#1648)', () => {
         main: path.join(takeDir, 'main', '01-main.wav'),
         measurement: path.join(takeDir, 'measurement', '01-measurement.wav'),
       },
+      armed: [],
+      playable: true,
+      playbackSkipped: [],
     });
     for (const call of spawnMock.mock.results) expect(call.value.kill).toHaveBeenCalled();
   });
@@ -257,17 +295,24 @@ describe('stop-record-take handler (#1648)', () => {
       success: true,
       takeDir,
       files: { main: path.join(takeDir, 'main', '01-main.wav'), measurement: null },
+      armed: [],
+      playable: true,
+      playbackSkipped: [],
     });
   });
 
   it('offers no take folder when neither source wrote a stem', async () => {
     await startTake();
 
-    expect(await stopTake()).toEqual({ success: true, takeDir: null, files: { main: null, measurement: null } });
+    expect(await stopTake()).toEqual({
+      success: true, takeDir: null, files: { main: null, measurement: null }, armed: [], playable: false, playbackSkipped: [],
+    });
   });
 
   it('is a no-op success when nothing is recording', async () => {
-    expect(await stopTake()).toEqual({ success: true, takeDir: null, files: { main: null, measurement: null } });
+    expect(await stopTake()).toEqual({
+      success: true, takeDir: null, files: { main: null, measurement: null }, armed: [], playable: false, playbackSkipped: [],
+    });
     expect(spawnMock).not.toHaveBeenCalled();
   });
 
@@ -277,5 +322,337 @@ describe('stop-record-take handler (#1648)', () => {
 
     expect(await startTake()).toEqual({ success: true });
     expect(spawnMock).toHaveBeenCalledTimes(4);
+  });
+});
+
+describe('groupInputsByDevice (#1844)', () => {
+  it('groups armed inputs by device in first-seen order, keeping channel order', () => {
+    expect(mod.groupInputsByDevice(ARMED)).toEqual([
+      { device: '7', inputs: [ARMED[0], ARMED[1]] },
+      { device: '9', inputs: [ARMED[2]] },
+    ]);
+  });
+
+  it('drops a repeat of the same device + channel token', () => {
+    expect(mod.groupInputsByDevice([ARMED[0], { ...ARMED[0], label: 'Kick again' }])).toEqual([
+      { device: '7', inputs: [ARMED[0]] },
+    ]);
+  });
+
+  it('treats a missing device as the system default input', () => {
+    expect(mod.groupInputsByDevice([{ channels: '0', label: 'Mic' }])).toEqual([
+      { device: '', inputs: [{ channels: '0', label: 'Mic' }] },
+    ]);
+  });
+
+  it('is empty for no inputs', () => {
+    expect(mod.groupInputsByDevice([])).toEqual([]);
+  });
+});
+
+describe('stemsFromManifest (#1844)', () => {
+  it('resolves every track of a finalized session to absolute paths', () => {
+    writeFinalizedSession(path.join(tmp, 'inputs-1'), '01-kick.wav', ['02-keys.wav']);
+    expect(mod.stemsFromManifest(path.join(tmp, 'inputs-1'), (p) => fs.readFileSync(p, 'utf8'))).toEqual([
+      path.join(tmp, 'inputs-1', '01-kick.wav'),
+      path.join(tmp, 'inputs-1', '02-keys.wav'),
+    ]);
+  });
+
+  it('is empty when no manifest was written or it is malformed', () => {
+    expect(mod.stemsFromManifest(path.join(tmp, 'none'), (p) => fs.readFileSync(p, 'utf8'))).toEqual([]);
+    expect(mod.stemsFromManifest('/x', () => '{bad')).toEqual([]);
+  });
+
+  it('is empty for a manifest with no tracks list', () => {
+    expect(mod.stemsFromManifest('/x', () => JSON.stringify({}))).toEqual([]);
+  });
+
+  it('skips tracks without a file name', () => {
+    expect(mod.stemsFromManifest('/x', () => JSON.stringify({ tracks: [{ file: '' }, {}, { file: 'a.wav' }] }))).toEqual([
+      path.join('/x', 'a.wav'),
+    ]);
+  });
+});
+
+describe('buildTakeManifest (#1844)', () => {
+  const part = (subdir: string, sampleRate: number, labels: string[], kind = 'mono') => ({
+    subdir,
+    manifest: {
+      createdAt: '2026-11-29T15:00:00Z',
+      sampleRate,
+      tracks: labels.map((label, i) => ({ id: `t${i + 1}`, label, kind, file: `0${i + 1}-${label}.wav`, frames: 10 })),
+    },
+  });
+
+  it('merges every part into one take manifest with take-relative stem paths', () => {
+    const { manifest, skipped } = mod.buildTakeManifest('take-1', [part('main', 48000, ['Main'], 'stereo'), part('inputs-1', 48000, ['Kick', 'Keys'])]);
+    expect(skipped).toEqual([]);
+    expect(manifest).toEqual({
+      name: 'take-1',
+      createdAt: '2026-11-29T15:00:00Z',
+      sampleRate: 48000,
+      tracks: [
+        { id: 't1', label: 'Main', kind: 'stereo', file: path.join('main', '01-Main.wav'), frames: 10 },
+        { id: 't2', label: 'Kick', kind: 'mono', file: path.join('inputs-1', '01-Kick.wav'), frames: 10 },
+        { id: 't3', label: 'Keys', kind: 'mono', file: path.join('inputs-1', '02-Keys.wav'), frames: 10 },
+      ],
+    });
+  });
+
+  it('leaves out (and names) stems at a different sample rate than the first', () => {
+    const { manifest, skipped } = mod.buildTakeManifest('t', [part('main', 48000, ['Main']), part('measurement', 44100, ['Measurement'])]);
+    expect(manifest?.tracks.map((t) => t.label)).toEqual(['Main']);
+    expect(skipped).toEqual(['Measurement']);
+  });
+
+  it('ignores a part with no usable manifest', () => {
+    const { manifest } = mod.buildTakeManifest('t', [
+      { subdir: 'main', manifest: null },
+      { subdir: 'measurement', manifest: { sampleRate: 'x', tracks: [] } },
+      { subdir: 'odd', manifest: { sampleRate: 48000, tracks: [{ label: 'x', kind: 'weird', file: 'a.wav' }, { kind: 'mono', file: 'b.wav' }] } },
+      part('inputs-1', 48000, ['Kick']),
+    ]);
+    expect(manifest?.tracks.map((t) => t.label)).toEqual(['Kick']);
+  });
+
+  it('tolerates a part without createdAt or per-track frames', () => {
+    const { manifest } = mod.buildTakeManifest('t', [
+      { subdir: 'main', manifest: { sampleRate: 44100, tracks: [{ label: 'Main', kind: 'mono', file: '01-main.wav' }] } },
+    ]);
+    expect(manifest).toEqual({
+      name: 't',
+      sampleRate: 44100,
+      tracks: [{ id: 't1', label: 'Main', kind: 'mono', file: path.join('main', '01-main.wav') }],
+    });
+  });
+
+  it('is null when no part holds a track', () => {
+    expect(mod.buildTakeManifest('t', [{ subdir: 'main', manifest: null }])).toEqual({ manifest: null, skipped: [] });
+  });
+});
+
+describe('start-record-take with armed inputs (#1844)', () => {
+  it('records Main + Measurement plus one process per armed device into <take>/inputs-<n>', async () => {
+    expect(await startTake({ ...OPTS, armed: ARMED })).toEqual({ success: true });
+
+    expect(spawnMock).toHaveBeenCalledTimes(4);
+    expect(spawnMock.mock.calls[2][1]).toEqual([
+      '/fake/stream.py', '7', '5', '2,4-5', '--interval', '0.1',
+      '--session-dir', path.join(takeDir, 'inputs-1'), '--arm', '2,4-5', '--labels', '["Kick","Keys"]',
+    ]);
+    expect(spawnMock.mock.calls[3][1]).toEqual([
+      '/fake/stream.py', '9', '5', '0', '--interval', '0.1',
+      '--session-dir', path.join(takeDir, 'inputs-2'), '--arm', '0', '--labels', '["Pastor"]',
+    ]);
+  });
+
+  it('never adds a monitor output to a record process', async () => {
+    await startTake({ ...OPTS, armed: ARMED });
+    for (const call of spawnMock.mock.calls) expect(call[1]).not.toContain('--monitor-out');
+  });
+
+  it('an empty armed list is the plain Main + Measurement take', async () => {
+    await startTake({ ...OPTS, armed: [] });
+    expect(spawnMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('stops a running take playback before recording (playback never overlaps a take)', async () => {
+    writeFinalizedSession(path.join(takeDir, 'main'), '01-main.wav');
+    fs.writeFileSync(path.join(takeDir, 'session.json'), JSON.stringify({ sampleRate: 48000, tracks: [] }));
+    await startPlayback();
+    const player = spawnMock.mock.results[0].value as ReturnType<typeof fakeProc>;
+
+    await startTake();
+
+    expect(player.kill).toHaveBeenCalled();
+    expect(spawnMock).toHaveBeenCalledTimes(3);
+  });
+});
+
+describe('stop-record-take with armed inputs (#1844)', () => {
+  it('returns the armed stems and writes a take-level session.json covering every stem', async () => {
+    await startTake({ ...OPTS, armed: ARMED });
+    writeFinalizedSession(path.join(takeDir, 'main'), '01-main.wav');
+    writeFinalizedSession(path.join(takeDir, 'measurement'), '01-measurement.wav');
+    writeFinalizedSession(path.join(takeDir, 'inputs-1'), '01-kick.wav', ['02-keys.wav']);
+    writeFinalizedSession(path.join(takeDir, 'inputs-2'), '01-pastor.wav');
+
+    const result = await stopTake();
+
+    expect(result).toMatchObject({
+      success: true,
+      takeDir,
+      armed: [
+        path.join(takeDir, 'inputs-1', '01-kick.wav'),
+        path.join(takeDir, 'inputs-1', '02-keys.wav'),
+        path.join(takeDir, 'inputs-2', '01-pastor.wav'),
+      ],
+      playable: true,
+      playbackSkipped: [],
+    });
+    expect(readTakeManifest(takeDir).tracks.map((t) => t.file)).toEqual([
+      path.join('main', '01-main.wav'),
+      path.join('measurement', '01-measurement.wav'),
+      path.join('inputs-1', '01-kick.wav'),
+      path.join('inputs-1', '02-keys.wav'),
+      path.join('inputs-2', '01-pastor.wav'),
+    ]);
+    for (const call of spawnMock.mock.results) expect(call.value.kill).toHaveBeenCalled();
+  });
+
+  it('keeps a take where only an armed input wrote audio', async () => {
+    await startTake({ ...OPTS, armed: [ARMED[2]] });
+    writeFinalizedSession(path.join(takeDir, 'inputs-1'), '01-pastor.wav');
+
+    const result = await stopTake();
+
+    expect(result).toMatchObject({ takeDir, files: { main: null, measurement: null }, playable: true });
+  });
+
+  it('reports stems left out of playback for a different sample rate', async () => {
+    await startTake({ ...OPTS, armed: [ARMED[2]] });
+    writeFinalizedSession(path.join(takeDir, 'main'), '01-main.wav');
+    writeFinalizedSession(path.join(takeDir, 'inputs-1'), '01-pastor.wav', [], 44100);
+
+    expect(await stopTake()).toMatchObject({ playable: true, playbackSkipped: ['01-pastor'] });
+  });
+
+  it('keeps a take whose stems carry no sample rate, but cannot play it', async () => {
+    await startTake();
+    writeFinalizedSession(path.join(takeDir, 'main'), '01-main.wav');
+    fs.writeFileSync(path.join(takeDir, 'main', 'session.json'), JSON.stringify({ tracks: [{ file: '01-main.wav' }] }));
+
+    expect(await stopTake()).toMatchObject({ takeDir, files: { main: path.join(takeDir, 'main', '01-main.wav') }, playable: false });
+    expect(fs.existsSync(path.join(takeDir, 'session.json'))).toBe(false);
+  });
+
+  it('logs an armed device whose stream.py dies before Stop', async () => {
+    await startTake({ ...OPTS, armed: [ARMED[2]] });
+    const armed = spawnMock.mock.results[2].value as ReturnType<typeof fakeProc>;
+
+    armed.emit('close', 1, null);
+
+    expect(logWarnMock).toHaveBeenCalledWith('record-take:inputs-1: stream.py ended before Stop (code 1)');
+  });
+
+  it('is not playable when the take-level session.json cannot be written', async () => {
+    await startTake();
+    writeFinalizedSession(path.join(takeDir, 'main'), '01-main.wav');
+    fs.mkdirSync(path.join(takeDir, 'session.json'));
+
+    expect(await stopTake()).toMatchObject({ takeDir, playable: false });
+  });
+});
+
+describe('take playback (#1844)', () => {
+  function writePlayableTake() {
+    writeFinalizedSession(path.join(takeDir, 'main'), '01-main.wav');
+    fs.writeFileSync(path.join(takeDir, 'session.json'), JSON.stringify({ sampleRate: 48000, tracks: [] }));
+  }
+
+  it('plays the whole take from the start, folded to the stereo master on the default output', async () => {
+    writePlayableTake();
+
+    expect(await startPlayback()).toEqual({ success: true });
+    expect(spawnMock).toHaveBeenCalledTimes(1);
+    expect(spawnMock.mock.calls[0][1]).toEqual(['/fake/playback.py', takeDir, '--master']);
+  });
+
+  it('forwards progress, end and errors on take-playback-event', async () => {
+    writePlayableTake();
+    await startPlayback();
+    const player = spawnMock.mock.results[0].value as ReturnType<typeof fakeProc>;
+
+    player.stdout.emit('data', Buffer.from('{"type":"progress","elapsed":1,"duration":4}\n{"type":"level","tracks":[]}\n{"type":"ended"}\n{"error":"boom"}\n'));
+    await new Promise((r) => setTimeout(r, 0));
+    player.emit('close', 1, null);
+
+    expect(sender.send.mock.calls).toEqual([
+      ['take-playback-event', { type: 'progress', elapsed: 1, duration: 4 }],
+      ['take-playback-event', { type: 'ended' }],
+      ['take-playback-event', { type: 'error', error: 'boom' }],
+      ['take-playback-event', { type: 'error', error: 'Playback stopped unexpectedly (code 1) — press Play to try again.' }],
+    ]);
+  });
+
+  it('reports a clean end of the child as ended', async () => {
+    writePlayableTake();
+    await startPlayback();
+    const player = spawnMock.mock.results[0].value as ReturnType<typeof fakeProc>;
+
+    player.emit('close', 0, null);
+
+    expect(sender.send).toHaveBeenCalledWith('take-playback-event', { type: 'ended' });
+  });
+
+  it('does not send to a destroyed window', async () => {
+    writePlayableTake();
+    const gone = { send: vi.fn(), isDestroyed: () => true };
+    await (handlers.get('start-take-playback') as Handler)({ sender: gone }, takeDir);
+    const player = spawnMock.mock.results[0].value as ReturnType<typeof fakeProc>;
+
+    player.stdout.emit('data', Buffer.from('{"type":"ended"}\n'));
+    await new Promise((r) => setTimeout(r, 0));
+    player.emit('close', 0, null);
+
+    expect(gone.send).not.toHaveBeenCalled();
+  });
+
+  it('pressing Play again restarts from the start (the old child is stopped)', async () => {
+    writePlayableTake();
+    await startPlayback();
+    await startPlayback();
+
+    expect((spawnMock.mock.results[0].value as ReturnType<typeof fakeProc>).kill).toHaveBeenCalled();
+    expect(spawnMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('refuses while a take is recording — playback never starts or stops a recording', async () => {
+    writePlayableTake();
+    await startTake();
+
+    expect(await startPlayback()).toEqual({
+      success: false,
+      error: 'A recording is running — press Stop first, then play the take.',
+    });
+    expect(spawnMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('requires Pro', async () => {
+    writePlayableTake();
+    isEntitledMock.mockReturnValue(false);
+
+    expect(await startPlayback()).toEqual({ success: false, error: 'Playing back a take requires a Pro license.' });
+    expect(spawnMock).not.toHaveBeenCalled();
+  });
+
+  it('refuses a folder without a take-level session.json', async () => {
+    const result = await startPlayback(path.join(tmp, 'nope'));
+    expect(result.success).toBe(false);
+    expect(result.error).toMatch(/Record a new take/);
+    expect(spawnMock).not.toHaveBeenCalled();
+  });
+
+  it('refuses a missing path', async () => {
+    expect((await startPlayback('')).success).toBe(false);
+    expect((await startPlayback(42)).success).toBe(false);
+  });
+
+  it('stop ends playback, and is a no-op when nothing plays', async () => {
+    expect(await stopPlayback()).toEqual({ success: true });
+    writePlayableTake();
+    await startPlayback();
+
+    expect(await stopPlayback()).toEqual({ success: true });
+    expect((spawnMock.mock.results[0].value as ReturnType<typeof fakeProc>).kill).toHaveBeenCalled();
+  });
+
+  it('a stopped playback reports no error and no end', async () => {
+    writePlayableTake();
+    await startPlayback();
+    await stopPlayback();
+
+    expect(sender.send).not.toHaveBeenCalled();
   });
 });

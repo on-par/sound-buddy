@@ -22,6 +22,7 @@ import { registerAnalysisHandlers } from './ipc/analysis';
 import { registerLiveCaptureHandlers } from './ipc/live-capture';
 import { registerMeasurementSourceHandlers } from './ipc/measurement-source';
 import { registerRecordTakeHandlers } from './ipc/record-take';
+import { registerRecordMonitorHandlers } from './ipc/record-monitor';
 import { registerPlaybackHandlers } from './ipc/playback';
 import { registerLicensingHandlers } from './ipc/licensing';
 import { registerSettingsHandlers } from './ipc/settings';
@@ -36,6 +37,7 @@ export function registerIpcHandlers(): void {
   registerLiveCaptureHandlers();
   registerMeasurementSourceHandlers();
   registerRecordTakeHandlers();
+  registerRecordMonitorHandlers();
   registerPlaybackHandlers();
   registerLicensingHandlers();
   registerSettingsHandlers();

@@ -8,8 +8,13 @@
 // ▸ Audio's Input Device) and the Measurement input (the secondary measurement
 // device) — never a multitrack rig, and never "whatever the RTA is listening
 // to". See ADR-0160.
+//
+// #1844 adds the inputs armed on Analyze (recorded alongside Main +
+// Measurement, and monitored — meters, plus speaker output when Hear is on)
+// and one overall playback of the finished take. No Session, no timeline.
+// State diagram: docs/analyze-record-monitor-states.md.
 
-import type { RecordTakeFiles, RecordTakeSource } from '../../electron/ipc/api';
+import type { ArmedRecordInput, RecordTakeFiles, RecordTakeSource } from '../../electron/ipc/api';
 import type { LiveDevice } from './live-capture-panel';
 import { formatRecordElapsed } from './analyze-record';
 import { deviceIndexForName, secondaryDeviceLabel } from './measurement-device-state';
@@ -19,6 +24,11 @@ export type RecordTakePhase = 'idle' | 'starting' | 'recording' | 'stopping';
 export interface RecordTake {
   dir: string;
   files: RecordTakeFiles;
+  // #1844: stems the armed inputs wrote; whether the take plays back as one;
+  // stem labels playback leaves out. Absent on a take that predates them.
+  armed?: string[];
+  playable?: boolean;
+  playbackSkipped?: string[];
 }
 
 export const RECORD_MAIN_NOT_FOUND_ERROR =
@@ -144,6 +154,13 @@ export interface RecordTakeViewInput {
   startedAt: number | null;
   lastTake: RecordTake | null;
   error: string | null;
+  // #1844: inputs armed on Analyze beyond Main + Measurement.
+  armedCount?: number;
+}
+
+function takeSubject(armedCount: number): string {
+  if (armedCount <= 0) return 'Main + Measurement';
+  return `Main + Measurement + ${armedCount} armed input${armedCount === 1 ? '' : 's'}`;
 }
 
 export interface RecordTakeViewModel {
@@ -156,13 +173,14 @@ export interface RecordTakeViewModel {
 
 export function recordTakeView(input: RecordTakeViewInput, nowMs: number): RecordTakeViewModel {
   const { phase, error } = input;
+  const subject = takeSubject(input.armedCount ?? 0);
   if (phase === 'starting') {
     return { button: { phase: 'idle', disabled: true, ariaLabel: 'Starting recording' }, statusText: 'Starting…', saved: null, error };
   }
   if (phase === 'recording') {
     const elapsed = input.startedAt === null ? 0 : nowMs - input.startedAt;
     return {
-      button: { phase: 'recording', disabled: false, ariaLabel: 'Recording Main + Measurement — press to stop' },
+      button: { phase: 'recording', disabled: false, ariaLabel: `Recording ${subject} — press to stop` },
       statusText: `Recording · ${formatRecordElapsed(elapsed)}`,
       saved: null,
       error,
@@ -172,7 +190,7 @@ export function recordTakeView(input: RecordTakeViewInput, nowMs: number): Recor
     return { button: { phase: 'stopping', disabled: true, ariaLabel: 'Stopping recording' }, statusText: 'Saving…', saved: null, error };
   }
   return {
-    button: { phase: 'idle', disabled: false, ariaLabel: 'Record Main + Measurement — press to start' },
+    button: { phase: 'idle', disabled: false, ariaLabel: `Record ${subject} — press to start` },
     statusText: null,
     saved: input.lastTake,
     error,
@@ -187,7 +205,7 @@ export function takeName(dir: string): string {
 }
 
 function savedFiles(take: RecordTake): string[] {
-  return [take.files.main, take.files.measurement].filter((f): f is string => f !== null);
+  return [take.files.main, take.files.measurement, ...(take.armed ?? [])].filter((f): f is string => f !== null);
 }
 
 // The saved stems' file names, Main first — short enough for the header.
@@ -198,4 +216,147 @@ export function savedFileNames(take: RecordTake): string {
 // The saved stems' full paths, one per line (the header line's title).
 export function savedFilePaths(take: RecordTake): string {
   return savedFiles(take).join('\n');
+}
+
+// ─── #1844: armed inputs, monitoring, take playback ──────────────────────────
+
+// More stems than this from one take is a multitrack rig, not Analyze's job.
+export const MAX_ARMED_INPUTS = 16;
+export const ARM_LIMIT_ERROR = `Up to ${MAX_ARMED_INPUTS} inputs can be armed. Disarm an input first, then arm the new one.`;
+
+// The devices an input can be armed on: every device with inputs.
+export function armDeviceOptions(devices: LiveDevice[]): ChannelOption[] {
+  return devices.filter((d) => d.channels > 0).map((d) => ({ value: String(d.index), label: d.name }));
+}
+
+const UNKNOWN_DEVICE_NAME = 'Input';
+
+// "X32 USB Ch 17" / "X32 USB Ch 17–18": the stem's label and file name.
+export function armedInputLabel(devices: LiveDevice[], device: string, channels: string): string {
+  const name = devices.find((d) => String(d.index) === device)?.name ?? UNKNOWN_DEVICE_NAME;
+  const chans = channels.split('-').map((c) => Number(c) + 1);
+  return `${name} Ch ${chans.join('–')}`;
+}
+
+// Identity of an armed input: device + channel token.
+export function armedKey(input: RecordTakeSource): string {
+  return `${input.device ?? ''}|${input.channels}`;
+}
+
+export function armInput(
+  armed: readonly ArmedRecordInput[],
+  input: ArmedRecordInput,
+): { ok: true; armed: ArmedRecordInput[] } | { ok: false; error: string } {
+  const key = armedKey(input);
+  if (armed.some((a) => armedKey(a) === key)) return { ok: true, armed: [...armed] };
+  if (armed.length >= MAX_ARMED_INPUTS) return { ok: false, error: ARM_LIMIT_ERROR };
+  return { ok: true, armed: [...armed, input] };
+}
+
+export function disarmInput(armed: readonly ArmedRecordInput[], key: string): ArmedRecordInput[] {
+  return armed.filter((a) => armedKey(a) !== key);
+}
+
+export type TakePlaybackPhase = 'stopped' | 'starting' | 'playing';
+export type RecordSurfacePhase = 'idle' | 'monitoring' | 'recording' | 'stopping' | 'playback';
+
+// The one phase the Analyze record surface is in — see
+// docs/analyze-record-monitor-states.md. Recording outranks playback (they
+// never overlap; main enforces it), playback outranks monitoring (Hear is
+// turned off while the take plays).
+export function recordSurfacePhase(input: {
+  takePhase: RecordTakePhase;
+  armedCount: number;
+  playback: TakePlaybackPhase;
+}): RecordSurfacePhase {
+  if (input.takePhase === 'starting' || input.takePhase === 'recording') return 'recording';
+  if (input.takePhase === 'stopping') return 'stopping';
+  if (input.playback !== 'stopped') return 'playback';
+  return input.armedCount > 0 ? 'monitoring' : 'idle';
+}
+
+// Armed-input meter range: METER_FLOOR_DB → 0 %, 0 dBFS → 100 %.
+const METER_FLOOR_DB = -60;
+const PERCENT = 100;
+
+export function meterPercent(rmsDb: number): number {
+  if (!Number.isFinite(rmsDb)) return 0;
+  const clamped = Math.min(0, Math.max(METER_FLOOR_DB, rmsDb));
+  return ((clamped - METER_FLOOR_DB) / -METER_FLOOR_DB) * PERCENT;
+}
+
+export interface TakePlaybackView {
+  visible: boolean;
+  canPlay: boolean;
+  playLabel: string;
+  canStop: boolean;
+  note: string | null;
+}
+
+export const TAKE_NOT_PLAYABLE_NOTE = 'This take cannot be played back here — open its folder in Finder.';
+
+// Play / Stop for the last finished take. Play always starts from the top, so
+// while playing it reads "Play from start". Nothing plays while a take runs.
+export function takePlaybackView(input: {
+  takePhase: RecordTakePhase;
+  playback: TakePlaybackPhase;
+  lastTake: RecordTake | null;
+}): TakePlaybackView {
+  const { lastTake, playback } = input;
+  const playing = playback === 'playing';
+  const hidden: TakePlaybackView = { visible: false, canPlay: false, playLabel: 'Play take', canStop: false, note: null };
+  if (!lastTake) return hidden;
+  const idle = input.takePhase === 'idle';
+  const playable = lastTake.playable === true;
+  const skipped = lastTake.playbackSkipped ?? [];
+  let note: string | null = null;
+  if (!playable) note = TAKE_NOT_PLAYABLE_NOTE;
+  else if (skipped.length > 0) note = `Playback leaves out ${skipped.join(', ')} (different sample rate).`;
+  return {
+    visible: true,
+    canPlay: idle && playable && playback !== 'starting',
+    playLabel: playing ? 'Play from start' : 'Play take',
+    canStop: idle && playing,
+    note,
+  };
+}
+
+export interface ArmPicker {
+  deviceOptions: ChannelOption[];
+  device: string;
+  channelOptions: ChannelOption[];
+  channels: string;
+}
+
+const FIRST_CHANNEL = '0';
+
+// The Arm row's two pickers: a device with inputs (the first one by default)
+// and one of its mono channels / stereo pairs (mono channel 1 by default).
+export function armPicker(devices: LiveDevice[], deviceChoice: string, channelChoice: string | null): ArmPicker {
+  const deviceOptions = armDeviceOptions(devices);
+  const device = deviceOptions.find((o) => o.value === deviceChoice)?.value ?? deviceOptions[0]?.value ?? '';
+  const dev = devices.find((d) => String(d.index) === device);
+  if (!dev) return { deviceOptions, device: '', channelOptions: [], channels: '' };
+  const options = channelOptions(dev.channels);
+  const channels = options.some((o) => o.value === channelChoice) ? (channelChoice as string) : FIRST_CHANNEL;
+  return { deviceOptions, device, channelOptions: options, channels };
+}
+
+export function recordSurfaceStatus(phase: RecordSurfacePhase, armedCount: number, hear: boolean): string {
+  switch (phase) {
+    case 'monitoring':
+      return `Monitoring ${armedCount} input${armedCount === 1 ? '' : 's'} · Hear ${hear ? 'on' : 'off'}`;
+    case 'recording':
+      return 'Recording — Analyze keeps listening';
+    case 'stopping':
+      return 'Saving the take…';
+    case 'playback':
+      return 'Playing the take';
+    default:
+      return 'Arm an input to monitor and record it with Main + Measurement.';
+  }
+}
+
+export function showRecordInputs(input: { live: boolean; armedCount: number; hasTake: boolean }): boolean {
+  return input.live || input.armedCount > 0 || input.hasTake;
 }

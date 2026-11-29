@@ -12,6 +12,18 @@ import {
   savedFileNames,
   savedFilePaths,
   takeName,
+  armDeviceOptions,
+  armedInputLabel,
+  armInput,
+  disarmInput,
+  armedKey,
+  recordSurfacePhase,
+  meterPercent,
+  takePlaybackView,
+  armPicker,
+  recordSurfaceStatus,
+  showRecordInputs,
+  MAX_ARMED_INPUTS,
   RECORD_MAIN_NOT_FOUND_ERROR,
   RECORD_MEASUREMENT_NOT_FOUND_ERROR,
 } from './record-take';
@@ -203,5 +215,188 @@ describe('recordSourceRows (#1648)', () => {
   it('labels unset devices as the system default input', () => {
     const rows = recordSourceRows({ devices: [], selectedDevice: '', measurementDeviceName: '', mainChannels: null, measurementChannels: null });
     expect(rows.map((r) => r.deviceLabel)).toEqual(['System default input', 'System default input']);
+  });
+});
+
+// ─── #1844: armed inputs, monitoring and take playback ────────────────────────
+
+describe('armDeviceOptions (#1844)', () => {
+  it('lists every device with inputs, by index', () => {
+    expect(armDeviceOptions([...DEVICES, { index: 8, name: 'Speakers', channels: 0, default_sr: 48000 }])).toEqual([
+      { value: '3', label: 'X32 USB' },
+      { value: '5', label: 'UMIK-1' },
+      { value: '6', label: 'Zoom H2n' },
+    ]);
+  });
+});
+
+describe('armedInputLabel (#1844)', () => {
+  it('names the input by device and channel(s)', () => {
+    expect(armedInputLabel(DEVICES, '3', '16')).toBe('X32 USB Ch 17');
+    expect(armedInputLabel(DEVICES, '3', '16-17')).toBe('X32 USB Ch 17–18');
+  });
+
+  it('falls back to a generic name for an unknown device', () => {
+    expect(armedInputLabel(DEVICES, '99', '0')).toBe('Input Ch 1');
+  });
+});
+
+describe('armInput / disarmInput (#1844)', () => {
+  const kick = { device: '3', channels: '0', label: 'X32 USB Ch 1' };
+  const keys = { device: '3', channels: '4-5', label: 'X32 USB Ch 5–6' };
+
+  it('adds a new input to the end of the list', () => {
+    expect(armInput([kick], keys)).toEqual({ ok: true, armed: [kick, keys] });
+  });
+
+  it('is a no-op for an input that is already armed', () => {
+    expect(armInput([kick], { ...kick, label: 'other' })).toEqual({ ok: true, armed: [kick] });
+  });
+
+  it('refuses past the cap with an actionable error', () => {
+    const full = Array.from({ length: MAX_ARMED_INPUTS }, (_, i) => ({ device: '3', channels: String(i), label: `Ch ${i + 1}` }));
+    const result = armInput(full, { device: '3', channels: '31', label: 'Ch 32' });
+    expect(result.ok).toBe(false);
+    expect(result.ok === false && result.error).toMatch(/Disarm an input first/);
+  });
+
+  it('removes an input by its key and leaves the rest', () => {
+    expect(disarmInput([kick, keys], armedKey(kick))).toEqual([keys]);
+    expect(armedKey({ channels: '0' })).toBe('|0');
+  });
+});
+
+describe('recordSurfacePhase (#1844)', () => {
+  const base = { takePhase: 'idle' as const, armedCount: 0, playback: 'stopped' as const };
+
+  it('is idle with nothing armed, recording or playing', () => {
+    expect(recordSurfacePhase(base)).toBe('idle');
+  });
+
+  it('is monitoring once an input is armed', () => {
+    expect(recordSurfacePhase({ ...base, armedCount: 2 })).toBe('monitoring');
+  });
+
+  it('is recording while a take starts or runs, even with inputs armed', () => {
+    expect(recordSurfacePhase({ ...base, takePhase: 'starting', armedCount: 1 })).toBe('recording');
+    expect(recordSurfacePhase({ ...base, takePhase: 'recording' })).toBe('recording');
+  });
+
+  it('is stopping while the take finalizes', () => {
+    expect(recordSurfacePhase({ ...base, takePhase: 'stopping', armedCount: 1 })).toBe('stopping');
+  });
+
+  it('is playback while the finished take plays, armed or not', () => {
+    expect(recordSurfacePhase({ ...base, playback: 'playing', armedCount: 3 })).toBe('playback');
+    expect(recordSurfacePhase({ ...base, playback: 'starting' })).toBe('playback');
+  });
+});
+
+describe('meterPercent (#1844)', () => {
+  it('maps the meter floor to 0 and 0 dBFS to 100, clamped', () => {
+    expect(meterPercent(-60)).toBe(0);
+    expect(meterPercent(-90)).toBe(0);
+    expect(meterPercent(0)).toBe(100);
+    expect(meterPercent(6)).toBe(100);
+    expect(meterPercent(-30)).toBeCloseTo(50, 6);
+  });
+
+  it('treats a non-finite level as silence', () => {
+    expect(meterPercent(Number.NEGATIVE_INFINITY)).toBe(0);
+    expect(meterPercent(Number.NaN)).toBe(0);
+  });
+});
+
+describe('takePlaybackView (#1844)', () => {
+  const take = { dir: '/m/take', files: { main: '/m/take/main/01-main.wav', measurement: null }, armed: [], playable: true, playbackSkipped: [] };
+  const idle = { takePhase: 'idle' as const, playback: 'stopped' as const, lastTake: take };
+
+  it('offers Play for a playable take while idle', () => {
+    expect(takePlaybackView(idle)).toEqual({ visible: true, canPlay: true, playLabel: 'Play take', canStop: false, note: null });
+  });
+
+  it('turns Play into Play from start and enables Stop while playing', () => {
+    expect(takePlaybackView({ ...idle, playback: 'playing' })).toMatchObject({ canPlay: true, playLabel: 'Play from start', canStop: true });
+  });
+
+  it('disables both buttons while playback is starting', () => {
+    expect(takePlaybackView({ ...idle, playback: 'starting' })).toMatchObject({ canPlay: false, canStop: false });
+  });
+
+  it('cannot play while a take records or stops (playback never starts a recording)', () => {
+    expect(takePlaybackView({ ...idle, takePhase: 'recording' })).toMatchObject({ canPlay: false, canStop: false });
+    expect(takePlaybackView({ ...idle, takePhase: 'stopping' })).toMatchObject({ canPlay: false });
+  });
+
+  it('is hidden without a take, and explains a take that cannot be played', () => {
+    expect(takePlaybackView({ ...idle, lastTake: null }).visible).toBe(false);
+    expect(takePlaybackView({ ...idle, lastTake: { ...take, playable: false } })).toMatchObject({
+      visible: true,
+      canPlay: false,
+      note: 'This take cannot be played back here — open its folder in Finder.',
+    });
+    expect(takePlaybackView({ ...idle, lastTake: { dir: '/m/take', files: take.files } })).toMatchObject({ canPlay: false });
+  });
+
+  it('names stems left out of playback', () => {
+    expect(takePlaybackView({ ...idle, lastTake: { ...take, playbackSkipped: ['Pastor', 'Keys'] } }).note)
+      .toBe('Playback leaves out Pastor, Keys (different sample rate).');
+  });
+});
+
+describe('recordTakeView / saved files with armed inputs (#1844)', () => {
+  const idle = { phase: 'idle' as const, startedAt: null, lastTake: null, error: null };
+
+  it('counts the armed inputs in the Record and Stop labels', () => {
+    expect(recordTakeView({ ...idle, armedCount: 3 }, 0).button.ariaLabel).toBe('Record Main + Measurement + 3 armed inputs — press to start');
+    expect(recordTakeView({ ...idle, phase: 'recording', armedCount: 1 }, 0).button.ariaLabel)
+      .toBe('Recording Main + Measurement + 1 armed input — press to stop');
+  });
+
+  it('lists the armed stems after Main and Measurement', () => {
+    const take = { dir: '/m/take', files: { main: '/m/take/main/01-main.wav', measurement: null }, armed: ['/m/take/inputs-1/01-kick.wav'] };
+    expect(savedFileNames(take)).toBe('01-main.wav · 01-kick.wav');
+  });
+});
+
+describe('armPicker (#1844)', () => {
+  it('defaults to the first device with inputs and its mono channel 1', () => {
+    expect(armPicker(DEVICES, '', null)).toMatchObject({ device: '3', channels: '0' });
+  });
+
+  it('keeps a valid choice and offers that device\'s channels', () => {
+    const picker = armPicker(DEVICES, '6', '0-1');
+    expect(picker).toMatchObject({ device: '6', channels: '0-1' });
+    expect(picker.channelOptions.map((o) => o.value)).toEqual(['0', '1', '0-1']);
+    expect(picker.deviceOptions).toHaveLength(3);
+  });
+
+  it('falls back when the chosen device or channel is gone', () => {
+    expect(armPicker(DEVICES, '99', '40')).toMatchObject({ device: '3', channels: '0' });
+    expect(armPicker(DEVICES, '5', '0-1')).toMatchObject({ device: '5', channels: '0' });
+  });
+
+  it('has nothing to arm without input devices', () => {
+    expect(armPicker([], '', null)).toEqual({ deviceOptions: [], device: '', channelOptions: [], channels: '' });
+  });
+});
+
+describe('recordSurfaceStatus (#1844)', () => {
+  it('describes each phase in plain words', () => {
+    expect(recordSurfaceStatus('idle', 0, false)).toBe('Arm an input to monitor and record it with Main + Measurement.');
+    expect(recordSurfaceStatus('monitoring', 1, false)).toBe('Monitoring 1 input · Hear off');
+    expect(recordSurfaceStatus('monitoring', 3, true)).toBe('Monitoring 3 inputs · Hear on');
+    expect(recordSurfaceStatus('recording', 3, true)).toBe('Recording — Analyze keeps listening');
+    expect(recordSurfaceStatus('stopping', 0, false)).toBe('Saving the take…');
+    expect(recordSurfaceStatus('playback', 2, false)).toBe('Playing the take');
+  });
+});
+
+describe('showRecordInputs (#1844)', () => {
+  it('shows in Live mode, or whenever something is armed or a take is waiting', () => {
+    expect(showRecordInputs({ live: true, armedCount: 0, hasTake: false })).toBe(true);
+    expect(showRecordInputs({ live: false, armedCount: 1, hasTake: false })).toBe(true);
+    expect(showRecordInputs({ live: false, armedCount: 0, hasTake: true })).toBe(true);
+    expect(showRecordInputs({ live: false, armedCount: 0, hasTake: false })).toBe(false);
   });
 });
