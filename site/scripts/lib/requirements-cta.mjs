@@ -3,7 +3,7 @@
 // canonical floor string is caught because this guard hardcodes the expected
 // literal and asserts the built dist/index.html against it.
 
-export const REQUIREMENT_LINE = 'Apple Silicon · macOS 26+';
+export const REQUIREMENT_LINE = 'Apple Silicon · macOS 15+';
 export const REQUIREMENT_TOOLTIP = `Requires ${REQUIREMENT_LINE}`;
 
 function sliceTag(html, tag) {
@@ -60,9 +60,12 @@ export function checkRequirementsAtCtas(html) {
     problems.push('Footer download link must carry the requirement tooltip (#154).');
   }
 
-  // Drift guard: an outdated macOS floor must never appear anywhere on the page.
-  if (/macOS 1[0-9]\+/.test(html)) {
-    problems.push('An outdated macOS floor (e.g. "macOS 15+") appears — requirements must read "macOS 26+" everywhere (#154).');
+  // Drift guard: the retired macOS 26 (Tahoe) floor must never appear anywhere
+  // on the page. The shipped app's real floor is macOS 15 (Sequoia) since
+  // v0.9.17 (#1840), so a leftover "macOS 26+" / "26 (Tahoe)" would turn away
+  // Sequoia users the app supports.
+  if (/macOS 26\b|\bTahoe\b/.test(html)) {
+    problems.push('An outdated macOS floor (e.g. "macOS 26+" or "26 (Tahoe)") appears — requirements must read "macOS 15+" everywhere (#154, #1840).');
   }
 
   return problems;

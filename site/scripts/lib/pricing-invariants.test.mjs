@@ -71,18 +71,18 @@ describe('checkFoundingUrgencyInvariants', () => {
 
 describe('checkHeroVersionInvariant', () => {
   it('no problems when the hero spec line carries no version', () => {
-    const html = '<p class="hero-fine mono">Apple Silicon · macOS 26+</p>';
+    const html = '<p class="hero-fine mono">Apple Silicon · macOS 15+</p>';
     expect(checkHeroVersionInvariant(html)).toEqual([]);
   });
 
   it('one problem when the hero spec line carries a version', () => {
-    const html = '<p class="hero-fine mono">Apple Silicon · macOS 26+ · v0.8.3</p>';
+    const html = '<p class="hero-fine mono">Apple Silicon · macOS 15+ · v0.8.3</p>';
     const problems = checkHeroVersionInvariant(html);
     expect(problems).toHaveLength(1);
   });
 
   it('no problems when a different element elsewhere mentions a version', () => {
-    const html = '<p class="hero-fine mono">Apple Silicon · macOS 26+</p><p class="footer-meta">v0.8.3</p>';
+    const html = '<p class="hero-fine mono">Apple Silicon · macOS 15+</p><p class="footer-meta">v0.8.3</p>';
     expect(checkHeroVersionInvariant(html)).toEqual([]);
   });
 });
