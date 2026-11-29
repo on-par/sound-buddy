@@ -310,23 +310,33 @@ describe('Mixer tab', () => {
     expect(mixerButton(html)).not.toContain('hidden=""');
   });
 
-  it('is hidden when only mixer is on', () => {
-    useSettingsStore.setState({ settings: settings(), featureFlags: resolveFeatureFlags({ SOUND_BUDDY_FEATURES: 'mixer' }) });
-    expect(mixerButton(renderMarkup())).toContain('hidden=""');
-  });
-
-  it('is hidden when only console is on', () => {
-    useSettingsStore.setState({ settings: settings(), featureFlags: resolveFeatureFlags({ SOUND_BUDDY_FEATURES: 'console' }) });
-    expect(mixerButton(renderMarkup())).toContain('hidden=""');
-  });
-
-  it('is visible when console and mixer are both on', () => {
-    useSettingsStore.setState({ settings: settings(), featureFlags: resolveFeatureFlags({ SOUND_BUDDY_FEATURES: 'console,mixer' }) });
+  it('is visible in Advanced with no SOUND_BUDDY_FEATURES and the Mixer tab setting on (#1843)', () => {
+    useSettingsStore.setState({ settings: settings({ mixerTabEnabled: true }), featureFlags: ALL_FEATURE_FLAGS_OFF });
     expect(mixerButton(renderMarkup())).not.toContain('hidden=""');
   });
 
-  it('is hidden in Simple mode even with both flags on', () => {
-    useSettingsStore.setState({ settings: settings({ advancedFeaturesEnabled: false }), featureFlags: ALL_FEATURE_FLAGS_ON });
+  it('is visible by default when the setting is absent (fresh setting defaults on) (#1843)', () => {
+    useSettingsStore.setState({ settings: settings(), featureFlags: ALL_FEATURE_FLAGS_OFF });
+    expect(mixerButton(renderMarkup())).not.toContain('hidden=""');
+  });
+
+  it('is hidden when the Mixer tab setting is off, even with console,mixer on (#1843)', () => {
+    useSettingsStore.setState({ settings: settings({ mixerTabEnabled: false }), featureFlags: ALL_FEATURE_FLAGS_OFF });
+    expect(mixerButton(renderMarkup())).toContain('hidden=""');
+    useSettingsStore.setState({ settings: settings({ mixerTabEnabled: false }), featureFlags: resolveFeatureFlags({ SOUND_BUDDY_FEATURES: 'console,mixer' }) });
+    expect(mixerButton(renderMarkup())).toContain('hidden=""');
+  });
+
+  it('keeps the Console tab hidden without the console flag while Mixer is visible (#1843)', () => {
+    useSettingsStore.setState({ settings: settings({ mixerTabEnabled: true }), featureFlags: resolveFeatureFlags({ SOUND_BUDDY_FEATURES: 'mixer' }) });
+    const html = renderMarkup();
+    const start = html.indexOf('data-mode="console"');
+    expect(html.slice(start, html.indexOf('</button>', start))).toContain('hidden=""');
+    expect(mixerButton(html)).not.toContain('hidden=""');
+  });
+
+  it('is hidden in Simple mode even with both flags on and the setting on', () => {
+    useSettingsStore.setState({ settings: settings({ advancedFeaturesEnabled: false, mixerTabEnabled: true }), featureFlags: ALL_FEATURE_FLAGS_ON });
     expect(mixerButton(renderMarkup())).toContain('hidden=""');
   });
 });

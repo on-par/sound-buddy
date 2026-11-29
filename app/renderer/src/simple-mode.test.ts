@@ -2,7 +2,7 @@
 // Licensed under the Sound Buddy Desktop Application License (app/LICENSE).
 
 import { describe, it, expect } from 'vitest';
-import { ALL_TAB_MODES, clampBootMode, isModeFlagEnabled, isSimpleMode, visibleTabModes } from './simple-mode';
+import { ALL_TAB_MODES, clampBootMode, isMixerAgentEnabled, isMixerTabEnabled, isModeFlagEnabled, isSimpleMode, visibleTabModes } from './simple-mode';
 import type { AppSettings } from '../../electron/ipc/api';
 import { ALL_FEATURE_FLAGS_OFF, resolveFeatureFlags } from '../../electron/feature-flags';
 
@@ -60,7 +60,7 @@ describe('simple-mode', () => {
 });
 
 describe('isModeFlagEnabled (#1520)', () => {
-  const GATED_MODES = ['reportcard', 'dir', 'live', 'console', 'mixer', 'guide', 'ringout'];
+  const GATED_MODES = ['reportcard', 'dir', 'live', 'console', 'guide', 'ringout'];
 
   it.each(GATED_MODES)('%s is disabled with all flags off', (mode) => {
     expect(isModeFlagEnabled(mode, ALL_FEATURE_FLAGS_OFF)).toBe(false);
@@ -85,10 +85,13 @@ describe('isModeFlagEnabled (#1520)', () => {
     expect(isModeFlagEnabled(mode, resolveFeatureFlags({ SOUND_BUDDY_FEATURES: 'mixerListen' }))).toBe(false);
   });
 
-  it('mixer needs both its own flag and console', () => {
-    expect(isModeFlagEnabled('mixer', resolveFeatureFlags({ SOUND_BUDDY_FEATURES: 'mixer' }))).toBe(false);
-    expect(isModeFlagEnabled('mixer', resolveFeatureFlags({ SOUND_BUDDY_FEATURES: 'console' }))).toBe(false);
-    expect(isModeFlagEnabled('mixer', resolveFeatureFlags({ SOUND_BUDDY_FEATURES: 'console mixer' }))).toBe(true);
+  it('mixer is no longer env-flagged: it is enabled with all flags off (#1843)', () => {
+    expect(isModeFlagEnabled('mixer', ALL_FEATURE_FLAGS_OFF)).toBe(true);
+  });
+
+  it('console still needs its own flag (#1843 keeps the Console tab flagged)', () => {
+    expect(isModeFlagEnabled('console', ALL_FEATURE_FLAGS_OFF)).toBe(false);
+    expect(isModeFlagEnabled('console', resolveFeatureFlags({ SOUND_BUDDY_FEATURES: 'mixer' }))).toBe(false);
   });
 
   it('clampBootMode keeps mixer in Advanced mode and folds it to analyze in Simple mode', () => {
@@ -99,9 +102,60 @@ describe('isModeFlagEnabled (#1520)', () => {
   // Byte-stability regression (#1520): visibleTabModes/clampBootMode are pure
   // functions of AppSettings only — adding the flags gate elsewhere must not
   // change their output for any settings shape.
-  it('does not change visibleTabModes output for Simple/Advanced/null settings', () => {
+  it('does not change visibleTabModes output for Simple/Advanced/null settings (mixerTabEnabled default)', () => {
     expect(visibleTabModes(null)).toEqual(ALL_TAB_MODES);
     expect(visibleTabModes(settings())).toEqual(ALL_TAB_MODES);
     expect(visibleTabModes(settings({ advancedFeaturesEnabled: false }))).toEqual(['analyze', 'history']);
+  });
+});
+
+describe('Mixer tab visibility (#1843)', () => {
+  const WITHOUT_MIXER = ALL_TAB_MODES.filter((m) => m !== 'mixer');
+
+  it('shows Mixer in Advanced with no SOUND_BUDDY_FEATURES when the setting is on or absent', () => {
+    expect(isMixerTabEnabled(settings({ mixerTabEnabled: true }))).toBe(true);
+    expect(isMixerTabEnabled(settings())).toBe(true);
+    expect(isMixerTabEnabled(null)).toBe(true);
+    expect(visibleTabModes(settings({ mixerTabEnabled: true }))).toContain('mixer');
+    expect(isModeFlagEnabled('mixer', ALL_FEATURE_FLAGS_OFF)).toBe(true);
+  });
+
+  it('hides Mixer when the setting is off, leaving every other Advanced tab in place', () => {
+    const off = settings({ mixerTabEnabled: false });
+    expect(isMixerTabEnabled(off)).toBe(false);
+    expect(visibleTabModes(off)).toEqual(WITHOUT_MIXER);
+  });
+
+  it('env flags do not override the setting: mixer,console on with the toggle off stays hidden', () => {
+    const off = settings({ mixerTabEnabled: false });
+    expect(visibleTabModes(off)).not.toContain('mixer');
+    expect(isModeFlagEnabled('mixer', resolveFeatureFlags({ SOUND_BUDDY_FEATURES: 'mixer,console' }))).toBe(true);
+  });
+
+  it('hides Mixer in Simple mode even with the setting on', () => {
+    const simple = settings({ advancedFeaturesEnabled: false, mixerTabEnabled: true });
+    expect(isMixerTabEnabled(simple)).toBe(false);
+    expect(visibleTabModes(simple)).toEqual(['analyze', 'history']);
+  });
+
+  it('clampBootMode folds a restored mixer to analyze once the setting is off', () => {
+    expect(clampBootMode('mixer', settings({ mixerTabEnabled: true }))).toBe('mixer');
+    expect(clampBootMode('mixer', settings({ mixerTabEnabled: false }))).toBe('analyze');
+  });
+});
+
+describe('isMixerAgentEnabled (#1843): the rail, Apply, and assist stay on the old env gate', () => {
+  it('is off with no flags, even though the Mixer tab is visible', () => {
+    expect(isMixerAgentEnabled(ALL_FEATURE_FLAGS_OFF)).toBe(false);
+  });
+
+  it('needs both mixer and console, exactly like the old tab gate', () => {
+    expect(isMixerAgentEnabled(resolveFeatureFlags({ SOUND_BUDDY_FEATURES: 'mixer' }))).toBe(false);
+    expect(isMixerAgentEnabled(resolveFeatureFlags({ SOUND_BUDDY_FEATURES: 'console' }))).toBe(false);
+    expect(isMixerAgentEnabled(resolveFeatureFlags({ SOUND_BUDDY_FEATURES: 'console mixer' }))).toBe(true);
+  });
+
+  it('assist-only flags do not turn it on', () => {
+    expect(isMixerAgentEnabled(resolveFeatureFlags({ SOUND_BUDDY_FEATURES: 'mixerAssistFeatures,mixerCloudAssistLogin,mixerListen,mixerDynamics' }))).toBe(false);
   });
 });

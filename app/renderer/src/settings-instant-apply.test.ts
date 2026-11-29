@@ -37,6 +37,7 @@ const FULL_SETTINGS: AppSettings = {
   consoleNetworkConsentGranted: false,
   soundcheckBuses: [],
   splCalibrationOffsetDb: null, mixerAttentionCap: 3, mixerCloudAssistEnabled: false, mixerLocalAssistEnabled: false, mixerCloudAssistBinaryPath: '', mixerLocalAssistEndpoint: '', mixerLocalAssistModel: '', lastAppMode: '',
+  mixerTabEnabled: false,
 };
 
 describe('instantSettingValues', () => {
@@ -50,6 +51,7 @@ describe('instantSettingValues', () => {
       crashReportingEnabled: false,
       liveAdjustmentsEnabled: false,
       lineCheckCalibrationEnabled: false,
+      mixerTabEnabled: true,
     });
   });
 
@@ -63,7 +65,15 @@ describe('instantSettingValues', () => {
       crashReportingEnabled: true,
       liveAdjustmentsEnabled: true,
       lineCheckCalibrationEnabled: false,
+      mixerTabEnabled: false,
     });
+  });
+
+  it('defaults mixerTabEnabled to true when the key is missing (#1843)', () => {
+    const withoutKey: Partial<AppSettings> = { ...FULL_SETTINGS };
+    delete withoutKey.mixerTabEnabled;
+    expect(instantSettingValues(withoutKey as AppSettings).mixerTabEnabled).toBe(true);
+    expect(instantSettingValues({ ...FULL_SETTINGS, mixerTabEnabled: true }).mixerTabEnabled).toBe(true);
   });
 
   it('falls back to casual for an unrecognized gradingProfile value', () => {
@@ -106,6 +116,7 @@ describe('commitInstantSetting', () => {
     { key: 'crashReportingEnabled', value: true },
     { key: 'liveAdjustmentsEnabled', value: true },
     { key: 'lineCheckCalibrationEnabled', value: true },
+    { key: 'mixerTabEnabled', value: false },
   ];
 
   for (const { key, value } of CASES) {

@@ -23,7 +23,7 @@ import { SPECTRUM_TITLE } from './spectrum-chrome';
 import { decideLiveAutoStart } from './live-auto-start';
 import { startLiveCapture, runtime } from './LiveControls';
 import { captureOptsFromCadence } from './measurement-device-state';
-import { clampBootMode, isModeFlagEnabled, isSimpleMode } from './simple-mode';
+import { clampBootMode, isMixerTabEnabled, isModeFlagEnabled, isSimpleMode } from './simple-mode';
 import { decideAnalyzeHomeAutoListen } from './analyze-entry';
 import type { AppSettings } from '../../electron/ipc/api';
 
@@ -233,6 +233,13 @@ export function switchMode(mode: WorkspaceMode, opts?: { boot?: boolean }): void
     return;
   }
 
+  // #1843: Mixer is gated by the persisted mixerTabEnabled setting (and
+  // Simple mode), not by an env flag — same redirect as a flagged-off mode.
+  if (mode === 'mixer' && !isMixerTabEnabled(useSettingsStore.getState().settings)) {
+    showAnalyzeStage(opts);
+    return;
+  }
+
   // #1510: Report Card is no longer a visible Simple-mode tab (#1512) and its
   // results now live in Analyze's results rail (#1505) — every request to
   // switch to it while in Simple mode (the hidden tab's own programmatic
@@ -282,6 +289,15 @@ export function switchMode(mode: WorkspaceMode, opts?: { boot?: boolean }): void
     applySpectrumForMode(mode);
   }
   applySingleColumnSync();
+}
+
+// #1843: turning the Mixer tab setting off (or switching to Simple mode)
+// while Mixer is the active workspace would leave a hidden tab on screen.
+// Land on the Analyze stage instead. Returns the unsubscribe.
+export function installMixerTabGuard(): () => void {
+  return useSettingsStore.subscribe((state) => {
+    if (useLiveCaptureStore.getState().appMode === 'mixer' && !isMixerTabEnabled(state.settings)) showAnalyzeStage();
+  });
 }
 
 // #1508: the one programmatic path to Report Card that does not click the

@@ -441,6 +441,48 @@ describe('lineCheckCalibrationEnabled (#1463 — dark feature flag for epic #146
   });
 });
 
+describe('mixerTabEnabled (#1843 — persisted Mixer tab toggle, default on)', () => {
+  it('defaults to true on a fresh install with no settings.json', () => {
+    expect(getSettings().mixerTabEnabled).toBe(true);
+  });
+
+  it('defaults to true when an existing settings.json predates the key', () => {
+    writeFile({ shareChurchName: 'Grace Chapel' });
+    expect(getSettings().mixerTabEnabled).toBe(true);
+  });
+
+  it('persists false across a fresh read (stays hidden after relaunch) and flips back to true', () => {
+    expect(updateSettings({ mixerTabEnabled: false }).mixerTabEnabled).toBe(false);
+    expect(readFile().mixerTabEnabled).toBe(false);
+    expect(getSettings().mixerTabEnabled).toBe(false);
+
+    expect(updateSettings({ mixerTabEnabled: true }).mixerTabEnabled).toBe(true);
+    expect(readFile().mixerTabEnabled).toBe(true);
+  });
+
+  it('repairs a non-boolean stored value to the default (true)', () => {
+    // Deliberate corrupt-file fixture: a hand-edited non-boolean must not
+    // coerce, it repairs to the default.
+    writeFile({ mixerTabEnabled: 'no' } as unknown as Partial<AppSettings>);
+    expect(getSettings().mixerTabEnabled).toBe(true);
+  });
+
+  it('drops a non-boolean patch', () => {
+    expect(SETTING_SPECS.mixerTabEnabled.sanitizePatch?.('nope')).toBeUndefined();
+    expect(SETTING_SPECS.mixerTabEnabled.sanitizePatch?.(false)).toBe(false);
+  });
+
+  it('has no env layer — SOUND_BUDDY_FEATURES does not change it', () => {
+    writeFile({ mixerTabEnabled: false });
+    process.env.SOUND_BUDDY_FEATURES = 'mixer,console';
+    try {
+      expect(getSettings().mixerTabEnabled).toBe(false);
+    } finally {
+      delete process.env.SOUND_BUDDY_FEATURES;
+    }
+  });
+});
+
 describe('weeklyReminderEnabled / weeklyReminderServiceDay (#268 — opt-in local weekly reminder, default off)', () => {
   it('defaults to disabled and Sunday when settings.json is absent', () => {
     const s = getSettings();
@@ -1246,6 +1288,7 @@ describe('SETTING_SPECS — the single owner of every field invariant (#747)', (
     mixerCloudAssistBinaryPath: '',
     mixerLocalAssistEndpoint: '',
     mixerLocalAssistModel: '',
+    mixerTabEnabled: true,
   };
 
   it('covers every AppSettings key — and no extras (compile-time + runtime set equality)', () => {
@@ -1267,6 +1310,7 @@ describe('SETTING_SPECS — the single owner of every field invariant (#747)', (
     expect(SETTING_SPECS.advancedFeaturesEnabled.default).toBe(false);
     expect(SETTING_SPECS.consoleNetworkConsentGranted.default).toBe(false);
     expect(SETTING_SPECS.lineCheckCalibrationEnabled.default).toBe(false);
+    expect(SETTING_SPECS.mixerTabEnabled.default).toBe(true);
   });
 });
 
