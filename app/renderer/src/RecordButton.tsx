@@ -35,7 +35,7 @@ export default function RecordButton(): JSX.Element {
     stopping: s.stopping,
     demoting: s.demoting,
   }));
-  const takePhase = useStoreShallow(useRecordTakeStore, (s) => s.phase);
+  const { takePhase, armedCount } = useStoreShallow(useRecordTakeStore, (s) => ({ takePhase: s.phase, armedCount: s.armed.length }));
 
   const sessionPhase = window.liveTransitionState.capturePhase({ liveRunning: isCapturing, liveMode, promoting, stopping, demoting });
   if (takePhase === 'idle' && SESSION_OWNED_PHASES.has(sessionPhase)) {
@@ -61,7 +61,8 @@ export default function RecordButton(): JSX.Element {
   // Record/stop only (#1650 follow-up): the header shows the circle or the
   // square. Elapsed, Saving, the saved take, the error, and Show in Finder
   // are not rendered beside it.
-  const view = recordTakeView({ phase: takePhase, startedAt: null, lastTake: null, error: null }, 0);
+  // #1844: inputs armed on Analyze record with Main + Measurement; the label says so.
+  const view = recordTakeView({ phase: takePhase, startedAt: null, lastTake: null, error: null, armedCount }, 0);
   const { button } = view;
 
   /* c8 ignore start -- click dispatch, no jsdom; the store transitions are recordTakeStore.test.ts */

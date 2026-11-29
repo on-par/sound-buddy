@@ -19,6 +19,7 @@ import { useSoundcheckStore } from './soundcheckStore';
 import { useRingoutStore } from './ringoutStore';
 import { useFeedbackDialogStore } from './feedbackDialogStore';
 import { useSkillTreeStore } from './skillTreeStore';
+import { useRecordTakeStore } from './recordTakeStore';
 import { useDirectoryStore } from './directoryStore';
 import { useMixerStore } from './mixerStore';
 import { installMixerListen } from './mixerListenStore';
@@ -151,6 +152,9 @@ export function installStoreBridge(
     // Same guard for skillTreeStore's SkillTreeApi.onOpenSkillTreeDialog
     // listener — the Help ▸ "Skill Tree…" push channel (#382).
     useSkillTreeStore.getState().bindIpcEvents();
+    // Same guard for recordTakeStore's record-monitor / take-playback
+    // listeners — Analyze's armed-input meters and take playback (#1844).
+    useRecordTakeStore.getState().bindIpcEvents();
     installMixerListen();
 
     // Ideal-profile selection glue (TD-001 slice 6b, #700), replacing

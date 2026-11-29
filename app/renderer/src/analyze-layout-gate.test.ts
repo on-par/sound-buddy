@@ -15,6 +15,9 @@ const recordControlSrc = fs.readFileSync(fileURLToPath(new URL('./AnalyzeRecordC
 const analyzeRecordSrc = fs.readFileSync(fileURLToPath(new URL('./analyze-record.ts', import.meta.url)), 'utf8');
 const analyzeLiveEqSrc = fs.readFileSync(fileURLToPath(new URL('./analyze-live-eq.ts', import.meta.url)), 'utf8');
 const analyzeRecordStoreSrc = fs.readFileSync(fileURLToPath(new URL('./stores/analyzeRecordStore.ts', import.meta.url)), 'utf8');
+// #1844: Analyze's record inputs (arm / monitor / take playback).
+const recordInputsSrc = fs.readFileSync(fileURLToPath(new URL('./AnalyzeRecordInputs.tsx', import.meta.url)), 'utf8');
+const recordTakeStoreSrc = fs.readFileSync(fileURLToPath(new URL('./stores/recordTakeStore.ts', import.meta.url)), 'utf8');
 
 // #1640: strips comments before scanning source for forbidden Session
 // references, so a file that merely *mentions* LiveEqPane/#live-island in a
@@ -135,6 +138,8 @@ describe('#1640 Analyze Live routing never reaches Session DAW chrome or LiveEqP
     ['analyze-live-eq.ts', analyzeLiveEqSrc],
     ['stores/analyzeRecordStore.ts', analyzeRecordStoreSrc],
     ['stores/analyzeEntryStore.ts', analyzeEntryStoreSrc],
+    ['AnalyzeRecordInputs.tsx', recordInputsSrc],
+    ['stores/recordTakeStore.ts', recordTakeStoreSrc],
   ];
 
   it.each(ANALYZE_LIVE_MODULES)('%s never names a Session DAW chrome selector', (_n, src) => {

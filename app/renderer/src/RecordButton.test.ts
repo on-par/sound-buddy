@@ -87,6 +87,15 @@ describe('RecordButton — Main + Measurement take (#1648)', () => {
     expectRecordStopOnly(html);
   });
 
+  it('counts inputs armed on Analyze in its label, still a circle only (#1844)', () => {
+    useLiveCaptureStore.setState({ appMode: 'analyze', isCapturing: false });
+    useRecordTakeStore.setState({ armed: [{ device: '3', channels: '0', label: 'X32 USB Ch 1' }, { device: '3', channels: '1', label: 'X32 USB Ch 2' }] });
+    const html = renderMarkup();
+    expect(html).toContain('aria-label="Record Main + Measurement + 2 armed inputs — press to start"');
+    expectNoVisibleText(html);
+    expectCircleIcon(html);
+  });
+
   it('stays the take Record while a Session monitor runs in the background (never promotes Session)', () => {
     useLiveCaptureStore.setState({ appMode: 'console', isCapturing: true, liveMode: 'monitor' });
     const html = renderMarkup();
