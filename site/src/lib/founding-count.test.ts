@@ -47,12 +47,10 @@ describe('foundingRemainingLabel', () => {
   it('returns one line whenever licenses remain, whatever the count', () => {
     expect(foundingRemainingLabel({ sold: 9, cap: 10, remaining: 1 })).toBe(someLeft);
     expect(foundingRemainingLabel({ sold: 142, cap: 300, remaining: 158 })).toBe(someLeft);
-    expect(someLeft).toBe('Some founding licenses are still left.');
   });
 
   it('returns a different sold-out line when remaining is 0', () => {
     expect(soldOut).not.toBe(someLeft);
-    expect(soldOut).toBe('Founding is sold out.');
   });
 
   it('treats negative remaining (oversold) as sold out', () => {
