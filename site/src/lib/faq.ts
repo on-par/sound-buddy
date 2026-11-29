@@ -102,7 +102,7 @@ const WAITLIST_ONLY_FAQ_ENTRIES: FaqEntry[] = [
     id: 'cost',
     question: 'What will it cost?',
     answer: [
-      "Founding Lifetime is $199 for the first 10 churches. Pro is $9/month or $79/year, with a 14-day Pro trial.",
+      'Founding Lifetime is $199 once, for the life of the app. Pro is $9/month or $79/year, with a 14-day Pro trial.',
       'Download the Mac app to start the trial.',
     ],
   },

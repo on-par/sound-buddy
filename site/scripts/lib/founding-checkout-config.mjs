@@ -11,7 +11,7 @@ const RUNBOOK = 'worker/docs/live-provisioning.md §8';
 
 /**
  * Preflight the live-mode Founding checkout config. Live-mode `npm run
- * build` refuses to ship a $199 "Become a Founding Member" CTA that points
+ * build` refuses to ship a $199 "Buy Founding Lifetime" CTA that points
  * at a dead link (#1528) — this mirrors the app's fail-closed packaging gate
  * (ADR-0093) for the site's deploy path.
  *

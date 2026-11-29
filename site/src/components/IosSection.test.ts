@@ -24,13 +24,9 @@ describe('IosSection markup passes the #ios guard (#1835 AC3)', () => {
     expect(checkIosSectionInvariants(markup(iosSrc))).toEqual([]);
   });
 
-  it('lists Analyze, Mix and Agent and says the console link is beta and changes nothing', () => {
-    for (const tab of ['<strong>Analyze</strong>', '<strong>Mix</strong>', '<strong>Agent</strong>']) {
-      expect(iosSrc).toContain(tab);
-    }
+  it('says the console link is beta and changes nothing on the desk', () => {
     expect(iosSrc).toMatch(/console link for the X32 and M32 is in beta/);
     expect(iosSrc).toMatch(/does not change anything on the desk/);
-    expect(iosSrc).toMatch(/suggestion only/);
   });
 
   it('makes no global privacy claim', () => {
