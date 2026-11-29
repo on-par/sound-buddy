@@ -23,8 +23,14 @@ const MIXER_FILES: Record<string, string> = Object.fromEntries(
 const WRITE_VERB_PATTERN =
   /\/set\/|\/recall|\bsaveScene\b|\bstoreScene\b|\bwriteConsole\b|\bsetFader\b|\bmuteChannel\b|\bunmuteChannel\b|\brecallScene\b/i;
 
+// #1843: the Mixer owns its own connect path now (the Console tab stays
+// flagged), so it may call the same read-only discovery actions ConsolePanel
+// does (console-read-only-gate.test.ts), plus disconnect, which only stops the
+// read and forgets the selection.
+const MIXER_CONSOLE_READ_ACTIONS = ['startLiveState', 'scan', 'selectConsole', 'setManualIp', 'submitManualIp', 'disconnect'];
+
 const ALLOWED_STORE_CALLS = new Set([
-  'startLiveState',
+  ...MIXER_CONSOLE_READ_ACTIONS,
   'updateSettings',
   'inspectChannel',
   'dismissCard',
@@ -71,11 +77,18 @@ describe('Mixer is read-only by construction', () => {
     for (const call of calls) expect(ALLOWED_STORE_CALLS.has(call), `unexpected store call ${call}`).toBe(true);
   });
 
-  it('the only console action the Mixer triggers is the existing start-live-state read', () => {
+  it('the Mixer triggers only console read actions: discover, identify, watch, and disconnect (#1843)', () => {
     const consoleCalls = Object.values(MIXER_FILES).flatMap((source) =>
       [...source.matchAll(/useConsoleStore\.getState\(\)\.(\w+)\(/g)].map((m) => m[1])
     );
-    expect(new Set(consoleCalls)).toEqual(new Set(['startLiveState']));
+    expect(new Set(consoleCalls)).toEqual(new Set(MIXER_CONSOLE_READ_ACTIONS));
+  });
+
+  it('never triggers a scene capture or any other non-read console action', () => {
+    const consoleCalls = Object.values(MIXER_FILES).flatMap((source) =>
+      [...source.matchAll(/useConsoleStore\.getState\(\)\.(\w+)\(/g)].map((m) => m[1])
+    );
+    for (const forbidden of ['startSceneCapture', 'cancelSceneCapture', 'compareLastSceneCaptures']) expect(consoleCalls).not.toContain(forbidden);
   });
 
   it('Apply to Board carries disabled and no handler', () => {

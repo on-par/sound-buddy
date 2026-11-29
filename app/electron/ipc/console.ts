@@ -21,7 +21,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { log, logWarn } from '../logger';
 import { getSettings } from '../settings';
-import { resolveFeatureFlags } from '../feature-flags';
+import { resolveFeatureFlags, type FeatureFlags } from '../feature-flags';
 import { discoverConsoles } from './console-discovery';
 import type { ConsoleDiscoverySocket } from './console-discovery';
 import { fetchConsoleIdentity, startConsoleHeartbeat } from './console-connection';
@@ -35,6 +35,7 @@ import type {
   StartConsoleLiveStateResult,
   StartConsoleSceneCaptureResult,
   OperationResult,
+  AppSettings,
 } from './api';
 
 const IPV4_PATTERN = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/;
@@ -54,6 +55,16 @@ export function isValidConsoleIp(ip: unknown): ip is string {
     if (octet.length > 1 && octet.startsWith('0')) return false;
     return Number(octet) <= MAX_OCTET;
   });
+}
+
+/** Whether the live-state poll also reads the slow tier (strip detail: trim,
+ *  HPF, gate, PEQ, sends, and the bus/main surfaces) the Mixer inspector
+ *  shows. #1843: the Mixer tab is visible by default via the persisted
+ *  mixerTabEnabled setting, so the slow tier follows that setting; the legacy
+ *  SOUND_BUDDY_FEATURES `mixer` flag still forces it on. Fails closed on a
+ *  missing setting — getSettings() always backfills it. */
+export function shouldReadMixerDetail(flags: FeatureFlags, settings: Partial<Pick<AppSettings, 'mixerTabEnabled'>>): boolean {
+  return flags.mixer || settings.mixerTabEnabled === true;
 }
 
 function actionableError(err: unknown, fallback: string): string {
@@ -139,7 +150,7 @@ export function registerConsoleHandlers(): void {
         (error) => {
           if (!wc.isDestroyed()) wc.send('console-live-state', { error });
         },
-        resolveFeatureFlags(process.env).mixer
+        shouldReadMixerDetail(resolveFeatureFlags(process.env), getSettings())
           ? {
               onSlowTier: ({ stripDetail, surfaces }) => {
                 if (wc.isDestroyed()) return;

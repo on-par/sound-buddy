@@ -4,7 +4,22 @@
 import { describe, it, expect, afterEach, beforeEach } from 'vitest';
 import { createElement } from 'react';
 import { renderToString } from 'react-dom/server';
-import MixerPanel, { MIXER_NO_CONSOLE_TITLE, MIXER_RANKED_COPY } from './MixerPanel';
+import MixerPanel, {
+  MIXER_CHANGE_CONSOLE,
+  MIXER_CHOOSE_ANOTHER,
+  MIXER_IDENTITY_LOADING,
+  MIXER_MANUAL_IP_LABEL,
+  MIXER_NO_CONSOLE_BODY,
+  MIXER_NO_CONSOLE_TITLE,
+  MIXER_NOT_SUPPORTED_TAG,
+  MIXER_RANKED_COPY,
+  MIXER_SCAN_EMPTY,
+  MIXER_SCAN_LABEL,
+  MIXER_UNSUPPORTED_TITLE,
+  mixerScreen,
+  mixerUnsupportedBody,
+} from './MixerPanel';
+import { LOCKED_WRITES_COPY, type ProposedMove } from './mixer/proposed-moves';
 import { useConsoleStore } from './stores/consoleStore';
 import { useLiveCaptureStore } from './stores/liveCaptureStore';
 import { useMixerStore, INITIAL_MIXER_STATE } from './stores/mixerStore';
@@ -33,14 +48,28 @@ function render(): string {
   return renderToString(createElement(MixerPanel, { now: NOW }));
 }
 
+// The pre-#1843 Mixer always ran with console+mixer on; those flags now gate
+// only the agent parts (rail, Apply, proposed moves, assist). Tests below that
+// exercise the rail keep them on; the '#1843' blocks override per-test.
+const AGENT_FLAGS_ON = { ...ALL_FEATURE_FLAGS_OFF, console: true, mixer: true };
+
 beforeEach(() => {
   useLiveCaptureStore.setState({ appMode: 'mixer' });
+  useSettingsStore.setState({ featureFlags: AGENT_FLAGS_ON });
 });
 
 afterEach(() => {
   useLiveCaptureStore.setState({ appMode: 'reportcard' });
   useConsoleStore.setState({
     selectedIp: null,
+    identity: null,
+    identityStatus: 'idle',
+    identityError: null,
+    scanStatus: 'idle',
+    scanError: null,
+    found: [],
+    manualIp: '',
+    liveStateStatus: 'idle',
     liveChannels: [],
     liveMeters: [],
     liveChannelsReadAt: null,
@@ -49,7 +78,7 @@ afterEach(() => {
     link: { status: 'unknown', metersDegraded: false },
   });
   useMixerStore.setState({ ...INITIAL_MIXER_STATE });
-  useSettingsStore.setState({ settings: null });
+  useSettingsStore.setState({ settings: null, featureFlags: ALL_FEATURE_FLAGS_OFF });
 });
 
 describe('MixerPanel shell', () => {
@@ -58,19 +87,190 @@ describe('MixerPanel shell', () => {
     expect(render()).toBe('');
   });
 
-  it('points at the Console tab when no console is selected', () => {
+  it('offers its own connect path when no console is selected, never a Console-tab hop (#1843)', () => {
     const html = render();
     expect(html).toContain(MIXER_NO_CONSOLE_TITLE);
-    expect(html).toContain('id="mixer-goto-console"');
+    expect(html).toContain('id="mixer-scan"');
+    expect(html).toContain(MIXER_SCAN_LABEL);
+    expect(html).toContain('id="mixer-manual-ip"');
+    expect(html).toContain('id="mixer-manual-submit"');
+    expect(html).not.toContain('id="mixer-goto-console"');
+    expect(html).not.toContain('Console tab');
     expect(html).not.toContain('id="mixer-root"');
   });
 
-  it('renders the mixer once a console is selected, with no console picker of its own', () => {
+  it('renders the board once a supported console is selected, with no scan picker on it', () => {
     useConsoleStore.setState({ selectedIp: '10.0.0.5' });
     const html = renderToString(createElement(MixerPanel));
     expect(html).toContain('id="mixer-root"');
+    expect(html).not.toContain('id="mixer-scan"');
     expect(html).not.toContain('console-scan');
     expect(html).not.toContain('console-manual-ip');
+  });
+});
+
+describe('mixerScreen (#1843)', () => {
+  it('connect while nothing is selected, or while the identity read is loading or failed', () => {
+    expect(mixerScreen({ selectedIp: null, identityStatus: 'idle', identity: null })).toBe('connect');
+    expect(mixerScreen({ selectedIp: '10.0.0.5', identityStatus: 'loading', identity: null })).toBe('connect');
+    expect(mixerScreen({ selectedIp: '10.0.0.5', identityStatus: 'error', identity: null })).toBe('connect');
+  });
+
+  it('unsupported when the console names a model the Mixer cannot read', () => {
+    expect(mixerScreen({ selectedIp: '10.0.0.9', identityStatus: 'loaded', identity: { model: 'WING' } })).toBe('unsupported');
+  });
+
+  it('board for a supported model, or a selection whose identity was never read', () => {
+    expect(mixerScreen({ selectedIp: '10.0.0.5', identityStatus: 'loaded', identity: { model: 'M32R' } })).toBe('board');
+    expect(mixerScreen({ selectedIp: '10.0.0.5', identityStatus: 'idle', identity: null })).toBe('board');
+  });
+});
+
+describe('MixerPanel connect path without the Console tab (#1843)', () => {
+  beforeEach(() => {
+    useSettingsStore.setState({ featureFlags: ALL_FEATURE_FLAGS_OFF });
+  });
+
+  it('lists scan results by the model each console reported, and tags one it cannot read yet', () => {
+    useConsoleStore.setState({
+      scanStatus: 'done',
+      found: [
+        { ip: '10.0.0.5', model: 'M32R', firmware: '4.0' },
+        { ip: '10.0.0.9', model: 'WING', firmware: '3.0' },
+      ],
+    });
+    const html = render();
+    expect(html).toContain('id="mixer-found"');
+    expect(html).toContain(`WING · 10.0.0.9 · ${MIXER_NOT_SUPPORTED_TAG}`);
+    expect(html).toMatch(/data-console-ip="10\.0\.0\.5"[^>]*>M32R · 10\.0\.0\.5<\/button>/);
+  });
+
+  it('says plainly when the scan found nothing', () => {
+    useConsoleStore.setState({ scanStatus: 'done', found: [] });
+    const html = render();
+    expect(html).toContain(MIXER_SCAN_EMPTY);
+    expect(html).not.toContain('id="mixer-found"');
+  });
+
+  it('shows a scanning state, then a scan error, from the shared console store', () => {
+    useConsoleStore.setState({ scanStatus: 'scanning' });
+    expect(render()).toMatch(/id="mixer-scan"[^>]*disabled=""[^>]*>Scanning…/);
+    useConsoleStore.setState({ scanStatus: 'error', scanError: 'Check this Mac is on the same network as the console.' });
+    expect(render()).toContain('id="mixer-scan-error" role="alert">Check this Mac is on the same network as the console.');
+  });
+
+  it('shows the identity read in progress, then its error, on the connect screen', () => {
+    useConsoleStore.setState({ selectedIp: '10.0.0.5', identityStatus: 'loading' });
+    expect(render()).toContain(MIXER_IDENTITY_LOADING);
+    useConsoleStore.setState({ identityStatus: 'error', identityError: 'No reply from 10.0.0.5.' });
+    const html = render();
+    expect(html).toContain('id="mixer-identity-error" role="alert">No reply from 10.0.0.5.');
+    expect(html).not.toContain('id="mixer-root"');
+  });
+
+  it('disables Connect until an IP is typed', () => {
+    expect(render()).toMatch(/id="mixer-manual-submit"[^>]*disabled=""/);
+    useConsoleStore.setState({ manualIp: '10.0.0.5' });
+    expect(render()).not.toMatch(/id="mixer-manual-submit"[^>]*disabled=""/);
+  });
+
+  it('unsupported model: names what was detected, says it is not supported yet, never shows the board', () => {
+    useConsoleStore.setState({ selectedIp: '10.0.0.9', identityStatus: 'loaded', identity: { ip: '10.0.0.9', model: 'WING', firmware: '3.0' } });
+    const html = render();
+    expect(html).toContain(MIXER_UNSUPPORTED_TITLE);
+    expect(html).toContain(mixerUnsupportedBody('WING'));
+    expect(html).toContain('id="mixer-choose-another"');
+    expect(html).not.toContain('id="mixer-root"');
+    expect(html).not.toContain('id="mixer-start-watching"');
+  });
+
+  it('connected to a supported console: the board names the model the app detected', () => {
+    useConsoleStore.setState({
+      selectedIp: '10.0.0.5',
+      identityStatus: 'loaded',
+      identity: { ip: '10.0.0.5', model: 'M32R', firmware: '4.0', name: 'FOH' },
+      liveStateStatus: 'watching',
+      liveChannels: [1, 2].map((i) => channel(i)),
+      link: { status: 'online', metersDegraded: false },
+    });
+    const html = render();
+    expect(html).toContain('Connected: M32R · 2 ch');
+    expect(html).not.toContain('X32');
+    expect(html).toContain('id="mixer-change-console"');
+    expect(html).toContain(MIXER_CHANGE_CONSOLE);
+  });
+
+  it('connect and unsupported copy talks about a digital mixer / console, not an X32', () => {
+    expect(MIXER_NO_CONSOLE_BODY).toMatch(/digital mixer/);
+    for (const copy of [
+      MIXER_NO_CONSOLE_TITLE,
+      MIXER_NO_CONSOLE_BODY,
+      MIXER_SCAN_LABEL,
+      MIXER_SCAN_EMPTY,
+      MIXER_MANUAL_IP_LABEL,
+      MIXER_IDENTITY_LOADING,
+      MIXER_NOT_SUPPORTED_TAG,
+      MIXER_UNSUPPORTED_TITLE,
+      MIXER_CHOOSE_ANOTHER,
+      MIXER_CHANGE_CONSOLE,
+    ]) {
+      expect(copy).not.toMatch(/X32|M32|Midas|Behringer|Console tab/i);
+    }
+    expect(render()).not.toMatch(/X32|M32/);
+  });
+
+  it('the unsupported body leads with the detected model and never calls it an X32', () => {
+    const body = mixerUnsupportedBody('SQ-5');
+    expect(body.startsWith('Sound Buddy found a SQ-5')).toBe(true);
+    expect(body).not.toMatch(/SQ-5 (is|as) an? X32/i);
+  });
+});
+
+describe('MixerPanel agent features stay behind their flags (#1843)', () => {
+  const MOVE: ProposedMove = {
+    key: 'over-compression:1:comp-ratio', issueKey: 'over-compression:1', channel: 1, parameter: 'comp-ratio',
+    from: 8, to: 4, why: 'why', expected: 'expected', status: 'pending',
+  };
+
+  beforeEach(() => {
+    useConsoleStore.setState({
+      selectedIp: '10.0.0.5',
+      identityStatus: 'loaded',
+      identity: { ip: '10.0.0.5', model: 'M32R', firmware: '4.0' },
+      liveStateStatus: 'watching',
+      liveChannels: [1, 2].map((i) => channel(i)),
+      link: { status: 'online', metersDegraded: false },
+    });
+    useMixerStore.setState({ issues: [], view: 'all', inspected: 1, moves: { [MOVE.key]: MOVE } });
+  });
+
+  it('with no SOUND_BUDDY_FEATURES: board and inspector only — no rail, no Apply, no proposed moves, no assist', () => {
+    useSettingsStore.setState({ featureFlags: ALL_FEATURE_FLAGS_OFF });
+    const html = render();
+    expect(html).toContain('id="mixer-root"');
+    expect(html).toContain('id="mixer-inspector"');
+    expect(html).not.toContain('id="mixer-rail"');
+    expect(html).not.toContain('Apply to Board');
+    expect(html).not.toContain('Suggest &amp; Approve');
+    expect(html).not.toContain('id="mixer-assist"');
+    expect(html).not.toContain('mx-step-proposed');
+    expect(html).not.toContain('1 proposed');
+  });
+
+  it('assist-only flags without console+mixer still show no rail or Apply', () => {
+    useSettingsStore.setState({ featureFlags: { ...ALL_FEATURE_FLAGS_OFF, mixerAssistFeatures: true, mixerCloudAssistLogin: true } });
+    const html = render();
+    expect(html).not.toContain('id="mixer-rail"');
+    expect(html).not.toContain('Apply to Board');
+  });
+
+  it('with console+mixer on: the rail and proposed move come back, and Apply still says writes are locked', () => {
+    useSettingsStore.setState({ featureFlags: AGENT_FLAGS_ON });
+    const html = render();
+    expect(html).toContain('id="mixer-rail"');
+    expect(html).toContain('mx-step-proposed');
+    expect(html).toMatch(/class="btn btn-primary mx-apply" disabled=""[^>]*>Apply to Board/);
+    expect(html).toContain(LOCKED_WRITES_COPY);
   });
 });
 
