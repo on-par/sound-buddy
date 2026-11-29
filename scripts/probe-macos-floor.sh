@@ -116,18 +116,26 @@ main() {
   printf '%-40s %-8s %s\n' "BINARY" "ARCH" "minos"
   printf '%-40s %-8s %s\n' "------" "----" "-----"
 
-  # Walk every Mach-O under the bundle; report each one's minos + arch.
-  while IFS= read -r f; do
-    file "$f" 2>/dev/null | grep -q 'Mach-O' || continue
-    minos="$(otool -l "$f" 2>/dev/null | awk '/LC_BUILD_VERSION/{v=1} v&&/minos/{print $2; exit}' || true)"
-    [[ -z "$minos" ]] && minos="$(otool -l "$f" 2>/dev/null | awk '/LC_VERSION_MIN_MACOSX/{v=1} v&&/version/{print $2; exit}' || true)"
+  # Walk every Mach-O under the bundle; report each one's minos + arch. The file
+  # list arrives on fd 3 and every tool gets </dev/null, so nothing in the loop
+  # body can swallow the remaining paths from the loop's input; tool output is
+  # captured whole (no early-exit pipes) so pipefail/SIGPIPE can't drop a binary.
+  local count=0 desc loads
+  while IFS= read -r f <&3; do
+    desc="$(file -b "$f" </dev/null 2>/dev/null || true)"
+    [[ "$desc" == *Mach-O* ]] || continue
+    loads="$(otool -l "$f" </dev/null 2>/dev/null || true)"
+    minos="$(awk '/LC_BUILD_VERSION/{v=1} v&&/minos/{print $2; exit}' <<<"$loads")"
+    [[ -z "$minos" ]] && minos="$(awk '/LC_VERSION_MIN_MACOSX/{v=1} v&&/version/{print $2; exit}' <<<"$loads")"
     [[ -z "$minos" ]] && continue
-    arch="$(lipo -archs "$f" 2>/dev/null || echo '?')"
-    printf '%-40s %-8s %s\n' "$(basename "$f")" "$arch" "$minos"
+    arch="$(lipo -archs "$f" </dev/null 2>/dev/null || echo '?')"
+    printf '%-40s %-8s %s\n' "${f#"$APP/Contents/"}" "$arch" "$minos"
+    count=$((count + 1))
     if [[ -z "$max_minos" ]] || [[ "$(version_cmp "$minos" "$max_minos" || echo 1)" == "1" ]]; then
       max_minos="$minos"
     fi
-  done < <(find "$APP/Contents" -type f \( -name '*.dylib' -o -name '*.so' -o -perm -u+x \) 2>/dev/null)
+  done 3< <(find "$APP/Contents" -type f \( -name '*.dylib' -o -name '*.so' -o -perm -u+x \) 2>/dev/null)
+  echo "== Mach-O binaries inspected: $count"
 
   echo
   echo "== Info.plist LSMinimumSystemVersion (the gate users hit): $gate"
