@@ -18,6 +18,9 @@ export interface LiveOptions {
   // `channels`; '' = unlabeled. Emitted only when at least one label is
   // non-blank (#482 parity).
   labels?: string[];
+  // #1844: play the configured strips, folded to stereo, on the default output
+  // device so the input can be heard (forwarded as --monitor-out).
+  monitorOut?: boolean;
 }
 
 // Map live options to stream.py's CLI argv. Pure (no spawn) so the arg mapping —
@@ -48,6 +51,9 @@ export function buildStreamArgs(opts: LiveOptions): string[] {
   }
   if (opts.labels && opts.labels.some((l) => typeof l === "string" && l.trim() !== "")) {
     args.push("--labels", JSON.stringify(opts.labels));
+  }
+  if (opts.monitorOut) {
+    args.push("--monitor-out");
   }
   return args;
 }
