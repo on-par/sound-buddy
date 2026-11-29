@@ -354,6 +354,19 @@ describe('Header pins Record in a fixed center slot (#1650)', () => {
     expect(css).toMatch(/#header-center \{[^}]*-webkit-app-region:no-drag/);
   });
 
+  it('collapses the wordmark, not the tabs, so a wider tab bar (the Mixer tab) keeps Record centered', () => {
+    // The 1fr tracks grow to #header-left's min-content. #logo contributes
+    // only the 22px mark to it and grows back up to its natural width when
+    // there is room; the wordmark wraps onto a clipped second line (all or
+    // nothing, never truncated, never two-line) when there is not.
+    expect(css).toMatch(/#logo \{[^}]*width:22px;/);
+    expect(css).toMatch(/#logo \{[^}]*flex:1 0 auto;/);
+    expect(css).toMatch(/#logo \{[^}]*max-width:max-content;/);
+    expect(css).toMatch(/#logo \{[^}]*flex-wrap:wrap;/);
+    expect(css).toMatch(/#logo \{[^}]*height:22px;/);
+    expect(css).toMatch(/#logo \{[^}]*overflow:clip;/);
+  });
+
   it('keeps the header padding symmetric so the center slot is the middle of the window', () => {
     // The traffic-light clearance moved from #header onto #header-left; on
     // #header it would offset the grid's center by half of it.
