@@ -8,7 +8,7 @@ import IosSection from '../components/IosSection.astro';
 import liveCaptureScreenshot from '../assets/screenshots/live-capture.png';
 import reportCardShot from '../assets/screenshots/report-card.png';
 import { GUARANTEE_BADGE, REFUND_PATH } from '../lib/guarantee';
-import { FOUNDING_CAP, foundingCheckoutUrl, foundingUrgency, isCheckoutLive } from '../lib/founding-urgency';
+import { foundingCheckoutUrl, foundingUrgency, isCheckoutLive } from '../lib/founding-urgency';
 import { monthlyCheckoutUrl, annualCheckoutUrl } from '../lib/pro-checkout';
 import { FAQ_ENTRIES } from '../lib/faq';
 import { resolveSiteMode } from '../lib/site-mode';
@@ -107,12 +107,12 @@ const tiers: Tier[] = [
     name: 'Founding Lifetime',
     price: '$199',
     cadence: 'one-time',
-    blurb: 'Pay once. Everything in Pro, for the life of the product. A one-time purchase your church can expense — no recurring vendor approval, no annual budget re-justification.',
-    cta: 'Become a Founding Member',
+    blurb: 'Pay once. Everything in Pro, for the life of the app.',
+    cta: 'Buy Founding Lifetime',
     ctaHref: FOUNDING_URL,
     ctaVariant: 'primary',
     founding: true,
-    features: ['Everything in Pro, for the life of the product', 'One payment — no subscription', 'Lifetime license key (offline, never expires)', 'All future Pro features included', `Limited founding run — ${FOUNDING_CAP} church licenses`],
+    features: ['Everything in Pro, for the life of the app', 'One payment — no subscription', 'Lifetime license key (offline, never expires)', 'All future Pro features included'],
   },
   {
     name: 'Pro Monthly',
@@ -368,24 +368,20 @@ const tiers: Tier[] = [
   <section id="pricing" class="section pricing">
     <div class="container">
       <span class="eyebrow">Pricing</span>
-      <h2 class="h2">Founding Lifetime — pay $199 once. Everything in Pro, for the life of the product.</h2>
-      <p class="lede">First {FOUNDING_CAP} churches only. Prefer to pay as you go? $9/mo or $79/yr below — 14-day Pro trial on first launch, no card.</p>
+      <h2 class="h2">Founding Lifetime — pay $199 once. Everything in Pro, for the life of the app.</h2>
+      <p class="lede">Prefer to pay as you go? $9/mo or $79/yr below — 14-day Pro trial on first launch, no card.</p>
       {urgency.mode === 'countdown' && (
         <div class="founding-countdown" data-drop-deadline={dropDeadlineIso}>
           <span class="fc-pulse" aria-hidden="true"></span>
           <p class="fc-copy">
             Founding pricing locks with the demo video drop —
             <time datetime={dropDeadlineIso}>{dropLabel}</time>.
-            <strong data-fc-remaining>{urgency.remainingLabel}</strong>{' '}
-            to claim one of {FOUNDING_CAP}.
+            <strong data-fc-remaining>{urgency.remainingLabel}</strong>.
           </p>
         </div>
       )}
-      {urgency.mode === 'cap' && (
-        <div class="founding-cap">
-          <p class="fc-copy">Limited to {FOUNDING_CAP} founding licenses — one-time $199, then Founding closes.</p>
-        </div>
-      )}
+      {/* Past the deadline ('cap' mode) nothing numbered renders here: the
+          some-left / sold-out line below, from the count API, is the scarcity copy. */}
       <p class="founding-remaining" data-founding-remaining hidden></p>
       <a class="guarantee" href={REFUND_PATH}>
         <span class="guarantee-icon" aria-hidden="true">✓</span>
@@ -394,7 +390,7 @@ const tiers: Tier[] = [
       <div class="tiers">
         {tiers.map((t) => (
           <div class={`tier card ${t.founding ? 'founding' : ''}`}>
-            {t.founding && <span class="tier-flag">Founding &middot; first {FOUNDING_CAP} churches</span>}
+            {t.founding && <span class="tier-flag">Founding</span>}
             <h3>{t.name}</h3>
             <div class="tier-price"><span class="price">{t.price}</span><span class="cadence">{t.cadence}</span></div>
             <p class="tier-blurb">{t.blurb}</p>
@@ -408,7 +404,7 @@ const tiers: Tier[] = [
       </div>
       <p class="pricing-note">
         See our <a href={REFUND_PATH}>Refund Policy</a>, <a href="/terms">Terms</a> &amp; <a
-          href="/privacy">Privacy Policy</a>. Pricing set with the church budget cycle in mind.
+          href="/privacy">Privacy Policy</a>.
       </p>
     </div>
   </section>
@@ -497,7 +493,7 @@ const tiers: Tier[] = [
 )}
 
 <script>
-  import { FOUNDING_CAP, remainingLabel } from '../lib/founding-urgency';
+  import { remainingLabel } from '../lib/founding-urgency';
   const MINUTE_MS = 60_000;
   const el = document.querySelector<HTMLElement>('[data-drop-deadline]');
   const out = el?.querySelector<HTMLElement>('[data-fc-remaining]');
@@ -508,8 +504,9 @@ const tiers: Tier[] = [
       const diff = deadline - Date.now();
       if (diff <= 0) {
         // Deadline passed in an open tab: drop the timer entirely rather than
-        // freeze on "0m left" or assert a claim we can't back (#560).
-        el.textContent = `Limited to ${FOUNDING_CAP} founding licenses — one-time $199, then Founding closes.`;
+        // freeze on "0m left" or assert a claim we can't back (#560). No
+        // numbered cap line replaces it.
+        el.remove();
         return;
       }
       out.textContent = remainingLabel(diff);
@@ -637,9 +634,6 @@ const tiers: Tier[] = [
   .tier-req, .req-fine { margin-top: 4px; color: var(--text-muted); font-size: var(--fs-label); }
   .pricing { background: var(--bg-app); }
   .founding-countdown { display: flex; align-items: center; gap: 10px; justify-content: center;
-    margin: 18px auto 0; padding: 10px 16px; max-width: max-content;
-    background: var(--info-tint); border: 1px solid var(--info-border); border-radius: var(--radius-pill); }
-  .founding-cap { display: flex; align-items: center; justify-content: center;
     margin: 18px auto 0; padding: 10px 16px; max-width: max-content;
     background: var(--info-tint); border: 1px solid var(--info-border); border-radius: var(--radius-pill); }
   .fc-copy { font: var(--fw-medium) var(--fs-body-sm)/var(--lh-snug) var(--font-sans); color: var(--info-text); }

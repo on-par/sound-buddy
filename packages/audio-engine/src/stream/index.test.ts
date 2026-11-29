@@ -104,4 +104,14 @@ describe("buildStreamArgs", () => {
   it("emits an empty positional when channels is an empty array", () => {
     expect(buildStreamArgs({ ...base, channels: [] })).toEqual(["", "3", ""]);
   });
+
+  // #1844: hear the armed inputs on the default output.
+  it("appends --monitor-out when monitorOut is set", () => {
+    expect(buildStreamArgs({ ...base, channels: ["0"], monitorOut: true })).toEqual(["", "3", "0", "--monitor-out"]);
+  });
+
+  it("omits --monitor-out when monitorOut is false or unset", () => {
+    expect(buildStreamArgs({ ...base, monitorOut: false })).not.toContain("--monitor-out");
+    expect(buildStreamArgs(base)).not.toContain("--monitor-out");
+  });
 });

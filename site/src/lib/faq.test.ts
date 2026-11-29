@@ -180,7 +180,7 @@ describe('WAITLIST_FAQ_ENTRIES', () => {
 
   it('states the current prices and trial', () => {
     const text = WAITLIST_FAQ_ENTRIES.find((e) => e.id === 'cost')!.answer.join(' ');
-    for (const phrase of ['$199', '10 churches', '$9/month', '$79/year', '14-day']) expect(text).toContain(phrase);
+    for (const phrase of ['$199', '$9/month', '$79/year', '14-day']) expect(text).toContain(phrase);
   });
 
   it('drops the Free-in-the-browser line from the cost answer', () => {

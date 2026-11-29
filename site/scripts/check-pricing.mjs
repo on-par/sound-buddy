@@ -37,16 +37,6 @@ if (featuredCard) {
   );
 }
 
-if (!/expense/i.test(html) || !/no recurring vendor approval/i.test(html)) {
-  problems.push(
-    'Church-expense copy missing — must convey "one-time purchase — easy to expense, no recurring vendor approval."',
-  );
-}
-
-if (!html.includes('10')) {
-  problems.push('10-cap framing missing from the built HTML.');
-}
-
 const downloadCtaIdx = html.indexOf('href="/download"');
 const pricingSectionIdx = html.indexOf('id="pricing"');
 if (downloadCtaIdx === -1) {

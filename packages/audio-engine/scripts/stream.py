@@ -28,6 +28,11 @@ Options:
   --labels JSON JSON array of per-strip display labels aligned with the channels
                 config (e.g. '["Kick","",""]'); "" = unlabeled. Used for stem
                 filenames and session.json track labels.
+  --monitor-out play the configured strips, folded to stereo, on the default
+                output device so the input can be heard (#1844). Emits
+                {"type":"monitor","active":true} once the output opens, or
+                {"type":"monitor","active":false,"error":…} if it cannot (the
+                meters and any recording keep running either way).
 
 Channel configuration grammar (comma-separated groups):
   N        a mono strip on device channel N
@@ -63,6 +68,7 @@ import base64
 import queue
 import signal
 import threading
+import contextlib
 import numpy as np
 from collections import deque
 from datetime import datetime, timezone
@@ -104,6 +110,12 @@ CLIP_HOLD_SECS = 1.5
 WAVEFORM_BUCKETS_PER_SEC = 50
 # u8 quantization of a peak value in [-1.0, 1.0] for the peak transport (ADR 0004).
 QUANT_LEVELS = 256
+
+# --monitor-out (#1844): the most audio the input→output monitor hand-off may
+# hold before it drops the oldest frames. Bounds how far the monitor can lag
+# the input when the two devices' clocks drift.
+MONITOR_MAX_LATENCY_SECS = 0.25
+MONITOR_CHANNELS = 2
 
 
 def _enumerate_devices(channel_key: str) -> list[dict]:
@@ -549,10 +561,77 @@ def compute_masking(channels_out: list[dict]) -> list[dict]:
     return masking
 
 
+def fold_to_stereo(block: np.ndarray, groups: list[dict]) -> np.ndarray:
+    """
+    Fold the configured strips of a device block into one stereo monitor feed
+    (#1844): a mono strip feeds both sides, a stereo strip keeps L→L and R→R.
+    The sum is divided by the strip count so it never exceeds full scale.
+    """
+    out = np.zeros((block.shape[0], 2), dtype=np.float32)
+    if not groups:
+        return out
+    for g in groups:
+        idx = g["indices"]
+        if g["kind"] == "stereo":
+            out[:, 0] += block[:, idx[0]]
+            out[:, 1] += block[:, idx[1]]
+        else:
+            out[:, 0] += block[:, idx[0]]
+            out[:, 1] += block[:, idx[0]]
+    out /= float(len(groups))
+    return out
+
+
+class MonitorFifo:
+    """
+    Bounded stereo hand-off between the input writer thread and the monitor
+    output callback (#1844). Input and output run on separate device clocks, so
+    an overrun drops the OLDEST frames (bounding monitor latency to max_frames)
+    and an underrun pads with silence. Thread-safe.
+    """
+
+    def __init__(self, max_frames: int):
+        self.max_frames = max(1, int(max_frames))
+        self._blocks: deque[np.ndarray] = deque()
+        self._frames = 0
+        self._lock = threading.Lock()
+
+    def push(self, stereo: np.ndarray) -> None:
+        with self._lock:
+            self._blocks.append(stereo)
+            self._frames += stereo.shape[0]
+            while self._frames > self.max_frames:
+                excess = self._frames - self.max_frames
+                head = self._blocks[0]
+                if head.shape[0] <= excess:
+                    self._blocks.popleft()
+                    self._frames -= head.shape[0]
+                else:
+                    self._blocks[0] = head[excess:]
+                    self._frames -= excess
+
+    def pull(self, n: int) -> np.ndarray:
+        out = np.zeros((n, 2), dtype=np.float32)
+        filled = 0
+        with self._lock:
+            while filled < n and self._blocks:
+                head = self._blocks[0]
+                take = min(n - filled, head.shape[0])
+                out[filled:filled + take] = head[:take]
+                filled += take
+                if take == head.shape[0]:
+                    self._blocks.popleft()
+                else:
+                    self._blocks[0] = head[take:]
+                self._frames -= take
+        return out
+
+
 def stream_live(device_index, window_secs: float, groups: list[dict],
                 interval_secs: float, record_path,
                 session_dir: str | None = None,
-                armed_groups: list[dict] | None = None):
+                armed_groups: list[dict] | None = None,
+                monitor_out: bool = False):
     dev_info = sd.query_devices(device_index)
     sample_rate = int(dev_info["default_samplerate"])
     n_device_channels = dev_info["max_input_channels"]
@@ -586,6 +665,11 @@ def stream_live(device_index, window_secs: float, groups: list[dict],
     if session_dir:
         armed = armed_groups if armed_groups is not None else groups
         session = SessionRecorder(session_dir, armed, sample_rate)
+
+    # --monitor-out (#1844): the configured strips, folded to stereo, are handed
+    # to an output stream on the default output device so the engineer can hear
+    # the input. Filled by the writer thread, drained by the output callback.
+    monitor_fifo = MonitorFifo(int(MONITOR_MAX_LATENCY_SECS * sample_rate)) if monitor_out else None
 
     stop = threading.Event()
 
@@ -625,6 +709,8 @@ def stream_live(device_index, window_secs: float, groups: list[dict],
                 print(json.dumps({"error": f"recording write failed: {e}"}), flush=True)
                 stop.set()
                 return
+            if monitor_fifo is not None:
+                monitor_fifo.push(fold_to_stereo(block, groups))
             with lock:
                 blocks.append(block)
                 buffered_samples += block.shape[0]
@@ -692,13 +778,30 @@ def stream_live(device_index, window_secs: float, groups: list[dict],
     # Hoisted out of the meter loop — groups don't change mid-capture (#520).
     mix_cols = mix_indices(groups)
 
-    with sd.InputStream(
-        device=device_index,
-        channels=n_device_channels,
-        samplerate=sample_rate,
-        dtype="float32",
-        callback=audio_callback,
-    ):
+    def monitor_callback(outdata, frames, time_info, status):
+        outdata[:] = monitor_fifo.pull(frames)
+
+    with contextlib.ExitStack() as streams:
+        streams.enter_context(sd.InputStream(
+            device=device_index,
+            channels=n_device_channels,
+            samplerate=sample_rate,
+            dtype="float32",
+            callback=audio_callback,
+        ))
+        if monitor_fifo is not None:
+            # A monitor output that will not open must not cost the meters or
+            # the recording: report it and keep going without it.
+            try:
+                streams.enter_context(sd.OutputStream(
+                    channels=MONITOR_CHANNELS,
+                    samplerate=sample_rate,
+                    dtype="float32",
+                    callback=monitor_callback,
+                ))
+                print(json.dumps({"type": "monitor", "active": True}), flush=True)
+            except Exception as e:
+                print(json.dumps({"type": "monitor", "active": False, "error": str(e)}), flush=True)
         window_counter = 0
         ticks_per_window = max(1, round(window_secs / interval_secs))
         tick = 0
@@ -780,6 +883,7 @@ def main():
     session_dir = None
     arm_arg = None
     labels_json = None
+    monitor_out = False
     positional: list[str] = []
     i = 0
     while i < len(args):
@@ -794,6 +898,8 @@ def main():
             arm_arg = args[i + 1]; i += 2
         elif a == "--labels" and i + 1 < len(args):
             labels_json = args[i + 1]; i += 2
+        elif a == "--monitor-out":
+            monitor_out = True; i += 1
         else:
             positional.append(a); i += 1
 
@@ -843,7 +949,7 @@ def main():
 
     try:
         stream_live(device_index, window_secs, groups, interval_secs, record_path,
-                    session_dir, armed_groups)
+                    session_dir, armed_groups, monitor_out)
     except KeyboardInterrupt:
         sys.exit(0)
 

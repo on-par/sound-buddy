@@ -96,6 +96,10 @@ describe('AnalyzeLiveEqPanel (#1469, lc-06)', () => {
     expect(html).not.toMatch(/>(Record|Stop recording)</);
     expect(html).toContain('analyze-live-eq-stop');
     expect(html).toContain('Stop listening');
+    // #1844: the record inputs (arm / monitor / take playback) sit under the
+    // room EQ in Live mode — the room EQ above stays the primary section.
+    expect(html).toContain('aria-label="Record inputs"');
+    expect(html.indexOf('eq-pane-primary')).toBeLessThan(html.indexOf('aria-label="Record inputs"'));
     expect(html).toContain('id="analyze-live-eq-choose-file"');
     expect(html).toContain('Load file');
   });

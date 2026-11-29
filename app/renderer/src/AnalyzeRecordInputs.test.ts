@@ -1,0 +1,103 @@
+// Copyright (c) 2026 Patrick Robinson (on-par). All rights reserved.
+// Licensed under the Sound Buddy Desktop Application License (app/LICENSE).
+
+import { describe, it, expect, afterEach } from 'vitest';
+import { createElement } from 'react';
+import { renderToString } from 'react-dom/server';
+import AnalyzeRecordInputs from './AnalyzeRecordInputs';
+import { useLiveCaptureStore } from './stores/liveCaptureStore';
+import { useRecordTakeStore } from './stores/recordTakeStore';
+
+const INITIAL_LIVE_CAPTURE_STATE = useLiveCaptureStore.getInitialState();
+const INITIAL_RECORD_TAKE_STATE = useRecordTakeStore.getInitialState();
+const DEVICES = [
+  { index: 3, name: 'X32 USB', channels: 4, default_sr: 48000 },
+  { index: 5, name: 'UMIK-1', channels: 1, default_sr: 48000 },
+];
+const KICK = { device: '3', channels: '0', label: 'X32 USB Ch 1' };
+const TAKE = {
+  dir: '/Music/Sound Buddy/sound-buddy-20261129-150000-000',
+  files: { main: '/t/main/01-main.wav', measurement: null },
+  armed: ['/t/inputs-1/01-kick.wav'],
+  playable: true,
+  playbackSkipped: [],
+};
+
+afterEach(() => {
+  useLiveCaptureStore.setState({ devices: INITIAL_LIVE_CAPTURE_STATE.devices });
+  useRecordTakeStore.setState(INITIAL_RECORD_TAKE_STATE);
+});
+
+function render(live = true): string {
+  useLiveCaptureStore.setState({ devices: DEVICES });
+  return renderToString(createElement(AnalyzeRecordInputs, { live }));
+}
+
+describe('AnalyzeRecordInputs (#1844)', () => {
+  it('offers an Arm row (device + channel) and an idle hint, with no Session or timeline chrome', () => {
+    const html = render();
+    expect(html).toContain('id="analyze-arm-device"');
+    expect(html).toMatch(/id="analyze-arm-channels"[\s\S]*Ch 1 \(mono\)/);
+    expect(html).toContain('id="analyze-arm-add"');
+    expect(html).toContain('Arm an input to monitor and record it with Main + Measurement.');
+    expect(html).not.toMatch(/session-tab|session-timeline|timeline|ruler/i);
+  });
+
+  it('is not rendered in File mode with nothing armed and no take', () => {
+    expect(render(false)).toBe('');
+  });
+
+  it('lists each armed input with a live meter, a Disarm, and the Hear toggle', () => {
+    useRecordTakeStore.setState({ armed: [KICK], hear: true });
+    const html = render();
+    expect(html).toContain('X32 USB Ch 1');
+    expect(html).toContain('data-armed-key="3|0"');
+    expect(html).toMatch(/id="analyze-record-hear"[^>]*aria-pressed="true"/);
+    expect(html).toContain('Monitoring 1 input · Hear on');
+    expect(html).toMatch(/aria-label="Disarm X32 USB Ch 1"/);
+  });
+
+  it('locks arming while a take records, and says Analyze keeps listening', () => {
+    useRecordTakeStore.setState({ armed: [KICK], phase: 'recording' });
+    const html = render();
+    expect(html).toMatch(/id="analyze-arm-add"[^>]*disabled=""/);
+    expect(html).toMatch(/aria-label="Disarm X32 USB Ch 1"[^>]*disabled=""|disabled=""[^>]*aria-label="Disarm X32 USB Ch 1"/);
+    expect(html).toContain('Recording — Analyze keeps listening');
+  });
+
+  it('offers Play and Stop for the finished take — one overall playback', () => {
+    useRecordTakeStore.setState({ lastTake: TAKE });
+    const html = render(false);
+    expect(html).toMatch(/id="analyze-take-play"[^>]*>Play take</);
+    expect(html).toMatch(/id="analyze-take-stop"[^>]*disabled=""/);
+    expect(html).toContain('sound-buddy-20261129-150000-000');
+  });
+
+  it('reads Play from start while the take plays', () => {
+    useRecordTakeStore.setState({ lastTake: TAKE, playback: 'playing' });
+    const html = render();
+    expect(html).toMatch(/id="analyze-take-play"[^>]*>Play from start</);
+    expect(html).not.toMatch(/id="analyze-take-stop"[^>]*disabled=""/);
+    expect(html).toContain('Playing the take');
+  });
+
+  it('shows monitor, record and playback errors', () => {
+    useRecordTakeStore.setState({ monitorError: 'Mic denied', playbackError: 'Pro only', error: 'Main input wrote no audio', lastTake: TAKE });
+    const html = render();
+    expect(html).toContain('Mic denied');
+    expect(html).toContain('Pro only');
+    expect(html).toContain('Main input wrote no audio');
+  });
+
+  it('explains a take it cannot play', () => {
+    useRecordTakeStore.setState({ lastTake: { ...TAKE, playable: false } });
+    expect(render()).toContain('This take cannot be played back here');
+  });
+
+  it('has no Arm row without input devices', () => {
+    useRecordTakeStore.setState({});
+    useLiveCaptureStore.setState({ devices: [] });
+    const html = renderToString(createElement(AnalyzeRecordInputs, { live: true }));
+    expect(html).not.toContain('id="analyze-arm-device"');
+  });
+});

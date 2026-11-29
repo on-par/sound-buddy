@@ -8,12 +8,37 @@
 // or retarget the live analyzer. Sources are resolved from Settings ▸ Audio
 // at the moment of the press (record-take.ts). Factory pattern with injected
 // deps, mirroring analyzeRecordStore.ts. See ADR-0160.
+//
+// #1844: it also holds the inputs armed on Analyze and their monitor (meters,
+// plus speaker output when Hear is on — start-record-monitor, never the Live
+// RTA stream), and one overall playback of the last finished take. Recording
+// never restarts or stops the monitor; playback and Hear never share the
+// speakers; playback never starts a recording. State diagram:
+// docs/analyze-record-monitor-states.md.
 
 import { create } from 'zustand';
 import type { StoreApi, UseBoundStore } from 'zustand';
-import type { StartRecordTakeOpts, StartRecordTakeResult, StopRecordTakeResult } from '../../../electron/ipc/api';
+import type {
+  ArmedRecordInput,
+  OperationResult,
+  RecordMonitorEvent,
+  StartRecordMonitorOpts,
+  StartRecordTakeOpts,
+  StartRecordTakeResult,
+  StopRecordTakeResult,
+  TakePlaybackEvent,
+} from '../../../electron/ipc/api';
 import type { LiveDevice } from '../live-capture-panel';
-import { resolveRecordSources, type RecordTake, type RecordTakePhase } from '../record-take';
+import {
+  resolveRecordSources,
+  armInput,
+  armedKey,
+  armedInputLabel,
+  disarmInput,
+  type RecordTake,
+  type RecordTakePhase,
+  type TakePlaybackPhase,
+} from '../record-take';
 import { captureOptsFromCadence } from '../measurement-device-state';
 import { getSoundBuddy } from '../useElectron';
 import { useLiveCaptureStore } from './liveCaptureStore';
@@ -22,8 +47,25 @@ export const RECORD_TAKE_START_FAILED_ERROR = 'Could not start recording — che
 export const RECORD_TAKE_STOP_FAILED_ERROR = 'Could not stop the recording — press Stop again; if it keeps running, quit and reopen Sound Buddy.';
 export const RECORD_TAKE_NO_FILE_ERROR = 'Recording stopped but no audio was written — check both inputs are connected in Settings ▸ Audio, then record again.';
 
+export const RECORD_MONITOR_FAILED_ERROR = 'Could not monitor the armed inputs — check the interface is connected, then disarm and arm the input again.';
+export const TAKE_PLAYBACK_FAILED_ERROR = 'Could not play the take — press Play again; if it still fails, open the take folder in Finder.';
+
 function missingSourceError(source: 'Main' | 'Measurement'): string {
   return `${source} input wrote no audio — check it is connected and selected in Settings ▸ Audio, then record again.`;
+}
+
+function missingArmedError(count: number): string {
+  return `${count} armed input${count === 1 ? '' : 's'} wrote no audio — check the interface is connected, then record again.`;
+}
+
+function hearFailedError(detail: string): string {
+  return `Could not open the speaker output (${detail}) — check the Mac's sound output, then turn Hear on again.`;
+}
+
+export interface ArmedLevel {
+  rms: number;
+  peak: number;
+  clipping: boolean;
 }
 
 export interface RecordTakeDeps {
@@ -34,6 +76,12 @@ export interface RecordTakeDeps {
   getCadence(): { windowSecs: number; meterIntervalMs: number };
   getRecordDir(): string;
   now(): number;
+  startRecordMonitor(opts: StartRecordMonitorOpts): Promise<StartRecordTakeResult>;
+  stopRecordMonitor(): Promise<unknown>;
+  onRecordMonitorEvent(cb: (e: RecordMonitorEvent) => void): void;
+  startTakePlayback(takeDir: string): Promise<OperationResult>;
+  stopTakePlayback(): Promise<unknown>;
+  onTakePlaybackEvent(cb: (e: TakePlaybackEvent) => void): void;
 }
 
 export interface RecordTakeState {
@@ -46,11 +94,65 @@ export interface RecordTakeState {
   // Per-source channel token; null = mono/stereo as the device presents.
   mainChannels: string | null;
   measurementChannels: string | null;
+  // #1844: inputs armed on Analyze, their monitor, and take playback.
+  armed: ArmedRecordInput[];
+  hear: boolean;
+  // Latest level per armed input (armedKey). Meter rate — components patch the
+  // DOM from a subscription instead of selecting this (ADR-0005).
+  levels: Record<string, ArmedLevel>;
+  monitorError: string | null;
+  playback: TakePlaybackPhase;
+  playbackError: string | null;
   start(): Promise<void>;
   stop(): Promise<void>;
   reveal(): Promise<void>;
   setMainChannels(token: string | null): void;
   setMeasurementChannels(token: string | null): void;
+  arm(device: string, channels: string): Promise<void>;
+  disarm(key: string): Promise<void>;
+  setHear(on: boolean): Promise<void>;
+  playTake(): Promise<void>;
+  stopPlayback(): Promise<void>;
+  onMonitorEvent(e: RecordMonitorEvent): void;
+  onPlaybackEvent(e: TakePlaybackEvent): void;
+  bindIpcEvents(): void;
+}
+
+type SetState = StoreApi<RecordTakeState>['setState'];
+type GetState = StoreApi<RecordTakeState>['getState'];
+
+function captureOpts(deps: RecordTakeDeps): { windowSecs: number; intervalSecs?: number } {
+  const cadence = deps.getCadence();
+  return captureOptsFromCadence(cadence.windowSecs, cadence.meterIntervalMs);
+}
+
+// #1844: point the monitor at the current armed inputs + Hear choice: meters
+// for every armed input, speaker output only when hearing. Nothing armed = no
+// monitor.
+async function syncMonitor(deps: RecordTakeDeps, set: SetState, get: GetState): Promise<void> {
+  const { armed, hear } = get();
+  if (armed.length === 0) {
+    set({ levels: {} });
+    await deps.stopRecordMonitor();
+    return;
+  }
+  let result: StartRecordTakeResult | undefined;
+  try {
+    result = await deps.startRecordMonitor({ inputs: armed, hear, ...captureOpts(deps) });
+  } catch {
+    result = undefined;
+  }
+  if (!result?.success) {
+    set({ hear: false, monitorError: result?.error ?? RECORD_MONITOR_FAILED_ERROR });
+    return;
+  }
+  set({ monitorError: null });
+}
+
+async function haltPlayback(deps: RecordTakeDeps, set: SetState, get: GetState): Promise<void> {
+  if (get().playback === 'stopped') return;
+  set({ playback: 'stopped' });
+  await deps.stopTakePlayback();
 }
 
 export function createRecordTakeStore(deps: RecordTakeDeps): UseBoundStore<StoreApi<RecordTakeState>> {
@@ -62,6 +164,12 @@ export function createRecordTakeStore(deps: RecordTakeDeps): UseBoundStore<Store
     error: null,
     mainChannels: null,
     measurementChannels: null,
+    armed: [],
+    hear: false,
+    levels: {},
+    monitorError: null,
+    playback: 'stopped',
+    playbackError: null,
 
     async start() {
       if (get().phase !== 'idle') return;
@@ -74,10 +182,12 @@ export function createRecordTakeStore(deps: RecordTakeDeps): UseBoundStore<Store
         set({ error: resolved.error });
         return;
       }
-      set({ phase: 'starting', error: null, lastTake: null, sources: resolved.labels });
-      const cadence = deps.getCadence();
-      const { windowSecs, intervalSecs } = captureOptsFromCadence(cadence.windowSecs, cadence.meterIntervalMs);
+      set({ phase: 'starting', error: null, lastTake: null, sources: resolved.labels, playbackError: null });
+      // A take never overlaps playback of the previous one.
+      await haltPlayback(deps, set, get);
+      const { windowSecs, intervalSecs } = captureOpts(deps);
       const recordDir = deps.getRecordDir();
+      const armed = get().armed;
       let result: StartRecordTakeResult | undefined;
       try {
         result = await deps.startRecordTake({
@@ -86,6 +196,7 @@ export function createRecordTakeStore(deps: RecordTakeDeps): UseBoundStore<Store
           windowSecs,
           intervalSecs,
           recordDir: recordDir || undefined,
+          ...(armed.length > 0 ? { armed } : {}),
         });
       } catch {
         result = undefined;
@@ -111,15 +222,20 @@ export function createRecordTakeStore(deps: RecordTakeDeps): UseBoundStore<Store
         return;
       }
       const { takeDir, files } = result;
+      const armedFiles = result.armed ?? [];
+      const missingArmed = get().armed.length - armedFiles.length;
       let error: string | null = null;
       if (takeDir === null) error = RECORD_TAKE_NO_FILE_ERROR;
       else if (files.main === null) error = missingSourceError('Main');
       else if (files.measurement === null) error = missingSourceError('Measurement');
+      else if (missingArmed > 0) error = missingArmedError(missingArmed);
       set({
         phase: 'idle',
         startedAt: null,
         sources: null,
-        lastTake: takeDir === null ? null : { dir: takeDir, files },
+        lastTake: takeDir === null
+          ? null
+          : { dir: takeDir, files, armed: armedFiles, playable: result.playable ?? false, playbackSkipped: result.playbackSkipped ?? [] },
         error,
       });
     },
@@ -136,6 +252,77 @@ export function createRecordTakeStore(deps: RecordTakeDeps): UseBoundStore<Store
 
     setMeasurementChannels(token) {
       set({ measurementChannels: token });
+    },
+
+    async arm(device, channels) {
+      if (get().phase !== 'idle') return;
+      const label = armedInputLabel(deps.getSources().devices, device, channels);
+      const result = armInput(get().armed, { device, channels, label });
+      if (!result.ok) {
+        set({ monitorError: result.error });
+        return;
+      }
+      set({ armed: result.armed });
+      await syncMonitor(deps, set, get);
+    },
+
+    async disarm(key) {
+      if (get().phase !== 'idle') return;
+      const levels = { ...get().levels };
+      delete levels[key];
+      set({ armed: disarmInput(get().armed, key), levels });
+      await syncMonitor(deps, set, get);
+    },
+
+    async setHear(on) {
+      // The speakers carry the armed inputs or the take, never both.
+      if (on) await haltPlayback(deps, set, get);
+      set({ hear: on });
+      if (get().armed.length > 0) await syncMonitor(deps, set, get);
+    },
+
+    async playTake() {
+      const take = get().lastTake;
+      if (get().phase !== 'idle' || !take || take.playable !== true) return;
+      if (get().hear) await get().setHear(false);
+      set({ playback: 'starting', playbackError: null });
+      let result: OperationResult | undefined;
+      try {
+        result = await deps.startTakePlayback(take.dir);
+      } catch {
+        result = undefined;
+      }
+      if (!result?.success) {
+        set({ playback: 'stopped', playbackError: result?.error ?? TAKE_PLAYBACK_FAILED_ERROR });
+        return;
+      }
+      set({ playback: 'playing' });
+    },
+
+    async stopPlayback() {
+      await haltPlayback(deps, set, get);
+    },
+
+    onMonitorEvent(e) {
+      if (e.type === 'levels') {
+        const levels = { ...get().levels };
+        for (const l of e.levels) levels[armedKey(l)] = { rms: l.rms, peak: l.peak, clipping: l.clipping };
+        set({ levels });
+      } else if (e.type === 'hear') {
+        if (!e.active && e.error) set({ hear: false, monitorError: hearFailedError(e.error) });
+      } else {
+        set({ monitorError: e.error });
+      }
+    },
+
+    onPlaybackEvent(e) {
+      if (e.type === 'ended') set({ playback: 'stopped' });
+      else if (e.type === 'error') set({ playback: 'stopped', playbackError: e.error });
+    },
+
+    bindIpcEvents() {
+      deps.onRecordMonitorEvent((e) => get().onMonitorEvent(e));
+      deps.onTakePlaybackEvent((e) => get().onPlaybackEvent(e));
     },
   }));
 }
@@ -155,5 +342,11 @@ export const useRecordTakeStore = createRecordTakeStore({
   },
   getRecordDir: () => useLiveCaptureStore.getState().recordDir,
   now: () => Date.now(),
+  startRecordMonitor: (opts) => getSoundBuddy().startRecordMonitor(opts),
+  stopRecordMonitor: () => getSoundBuddy().stopRecordMonitor(),
+  onRecordMonitorEvent: (cb) => getSoundBuddy().onRecordMonitorEvent(cb),
+  startTakePlayback: (takeDir) => getSoundBuddy().startTakePlayback(takeDir),
+  stopTakePlayback: () => getSoundBuddy().stopTakePlayback(),
+  onTakePlaybackEvent: (cb) => getSoundBuddy().onTakePlaybackEvent(cb),
 });
 /* c8 ignore stop */

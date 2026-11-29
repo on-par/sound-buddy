@@ -188,6 +188,9 @@
        workspace owns the active in-tab Record control, so the header copy is
        hidden while Live/Session is active. */
     body.not-pro #record-button-island { display:none !important; }
+    /* #1844: Analyze's record inputs (arm / monitor / take playback) are Pro,
+       like the header Record they feed. */
+    body.not-pro .analyze-record-inputs { display:none !important; }
     body.not-pro #live-mix-alert-island { display:none !important; }
     body.live-active #record-button-island { display:none !important; }
 
@@ -876,6 +879,17 @@
     .analyze-record-status { font:var(--fw-medium) var(--fs-label)/1 var(--font-mono); color:var(--issue-text); }
     .analyze-record-saved { font:var(--fw-regular) var(--fs-micro)/1 var(--font-mono); color:var(--text-muted); }
     .analyze-record-error { font:var(--fw-regular) var(--fs-label)/1.3 var(--font-sans); color:var(--issue-text); }
+    /* #1844: Analyze record inputs — an Arm row, one meter row per armed input,
+       and Play/Stop for the finished take. No timeline, no clips. */
+    .analyze-record-inputs { display:flex; flex-direction:column; gap:6px; margin-top:8px; padding-top:8px; border-top:1px solid var(--border-subtle); flex-shrink:0; }
+    .analyze-record-inputs-header { display:flex; align-items:baseline; gap:8px; flex-wrap:wrap; }
+    .analyze-record-inputs[data-phase="recording"] #analyze-record-inputs-status { color:var(--issue-text); }
+    .analyze-armed-list { list-style:none; margin:0; padding:0; display:flex; flex-direction:column; gap:4px; }
+    .analyze-armed-row { display:grid; grid-template-columns:minmax(0, 12rem) 1fr auto; align-items:center; gap:8px; }
+    .analyze-armed-label { font:var(--fw-regular) var(--fs-label)/1.2 var(--font-mono); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+    .analyze-armed-meter { height:6px; border-radius:3px; background:var(--surface-inset); overflow:hidden; }
+    .analyze-armed-meter-fill { display:block; height:100%; background:var(--good-500); }
+    .analyze-armed-row.clipping .analyze-armed-meter-fill { background:var(--issue-500); }
     .analyze-live-eq .spectrum-legend { margin-top:8px; flex-shrink:0; }
     /* #1487: the results rail — grade ring/pill/handoff-note/recommendations
        folded into Analyze chrome. Fixed width (not flex:1) so the room EQ

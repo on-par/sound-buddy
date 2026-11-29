@@ -37,6 +37,7 @@ import { analyzeLiveEqView } from './analyze-live-eq';
 import { analyzeModeOf, droppedAudioPath } from './analyze-entry';
 import { iconSvg } from './report-card';
 import AnalyzeResultsPanel from './AnalyzeResultsPanel';
+import AnalyzeRecordInputs from './AnalyzeRecordInputs';
 
 export default function AnalyzeLiveEqPanel(): JSX.Element | null {
   const sb = useElectron();
@@ -245,6 +246,9 @@ export default function AnalyzeLiveEqPanel(): JSX.Element | null {
             Load file…
           </button>
         </div>
+        {/* #1844: arm extra inputs, monitor them, play the finished take back.
+            Its own processes — Listen above keeps running untouched. */}
+        <AnalyzeRecordInputs live={mode === 'live'} />
       </div>
       <AnalyzeResultsPanel />
     </div>

@@ -16,6 +16,7 @@ import { useSoundcheckStore } from './soundcheckStore';
 import { useRingoutStore } from './ringoutStore';
 import { useAnalyzeEntryStore } from './analyzeEntryStore';
 import { useMixerListenStore } from './mixerListenStore';
+import { useRecordTakeStore } from './recordTakeStore';
 import { ALL_FEATURE_FLAGS_OFF } from '../../../electron/feature-flags';
 import { createMockSoundBuddy } from '../mock-sound-buddy';
 import { spectrumTransport, type SpectrumTransport } from '../spectrum-transport';
@@ -43,9 +44,11 @@ const grading = require('../../grading.js') as {
 // liveCapture store instance's IPC listeners exactly once — it reads
 // window.soundBuddy via getSoundBuddy(), so it must exist before the first
 // installStoreBridge() call in this file.
+const bridgeMock = createMockSoundBuddy();
+
 beforeAll(() => {
   (globalThis as { window?: unknown }).window = {
-    soundBuddy: createMockSoundBuddy().api,
+    soundBuddy: bridgeMock.api,
     idealCurves: curves,
     grading,
   };
@@ -208,6 +211,19 @@ describe('installStoreBridge', () => {
 
     expect(useSceneDiffStore.getState().status).toBe('one-loaded');
     expect(useSceneDiffStore.getState().scenePaths).toEqual(['/scenes/before.scn']);
+  });
+
+  it('binds the Analyze record inputs\' monitor and take-playback events once (#1844)', () => {
+    installStoreBridge({});
+    installStoreBridge({});
+    useRecordTakeStore.setState({ playback: 'playing', monitorError: null });
+
+    bridgeMock.emit('onRecordMonitorEvent', { type: 'error', device: '3', error: 'gone' });
+    bridgeMock.emit('onTakePlaybackEvent', { type: 'ended' });
+
+    expect(useRecordTakeStore.getState()).toMatchObject({ monitorError: 'gone', playback: 'stopped' });
+    expect(bridgeMock.calls.filter((c) => c.method === 'onRecordMonitorEvent')).toHaveLength(1);
+    useRecordTakeStore.setState(useRecordTakeStore.getInitialState());
   });
 
   it('installs the cross-store subscription at most once across repeated calls', () => {

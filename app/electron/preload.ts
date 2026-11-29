@@ -9,6 +9,9 @@ import type {
   StartLiveOpts,
   StartMeasurementOpts,
   StartRecordTakeOpts,
+  StartRecordMonitorOpts,
+  RecordMonitorEvent,
+  TakePlaybackEvent,
   StartPlaybackOpts,
   SetPlaybackRoutesOpts,
   UpdateSettingsPatch,
@@ -216,6 +219,23 @@ export function createBridge(ipc: IpcRendererLike, fileUtils: FilePathResolver) 
     startRecordTake: (opts: StartRecordTakeOpts) => ipc.invoke('start-record-take', opts),
 
     stopRecordTake: () => ipc.invoke('stop-record-take'),
+
+    // #1844: monitor the inputs armed on Analyze (meters, plus speaker output
+    // when hearing) on processes of their own; never the Live RTA stream.
+    startRecordMonitor: (opts: StartRecordMonitorOpts) => ipc.invoke('start-record-monitor', opts),
+
+    stopRecordMonitor: () => ipc.invoke('stop-record-monitor'),
+
+    onRecordMonitorEvent: (cb: (data: RecordMonitorEvent) => void) =>
+      ipc.on('record-monitor-event', (_event, d) => cb(d as RecordMonitorEvent)),
+
+    // #1844: play the last finished take back as one, always from the start.
+    startTakePlayback: (takeDir: string) => ipc.invoke('start-take-playback', takeDir),
+
+    stopTakePlayback: () => ipc.invoke('stop-take-playback'),
+
+    onTakePlaybackEvent: (cb: (data: TakePlaybackEvent) => void) =>
+      ipc.on('take-playback-event', (_event, d) => cb(d as TakePlaybackEvent)),
 
     // Reveal a captured session folder in the OS file manager (#43). Paves the way
     // for "Open in Virtual Soundcheck" (epic #35); for now it opens the folder.
