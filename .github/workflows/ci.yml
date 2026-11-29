@@ -345,3 +345,112 @@ jobs:
 
       - name: Scan for secrets
         run: ./gitleaks detect --source . --no-git --config .gitleaks.toml --redact -v
+
+  # Packaged macOS smoke on Sequoia (#1840). Builds an UNSIGNED, un-notarized
+  # Apple Silicon zip on the same GitHub-hosted macos-15 image release.yml
+  # ships from, then proves three things before a PR can merge:
+  #   1. Info.plist LSMinimumSystemVersion is exactly 15.0 (the advertised floor).
+  #   2. scripts/probe-macos-floor.sh exits 0 — no bundled Mach-O (sox, ffmpeg,
+  #      ffprobe, Python, numpy, Electron) has an LC_BUILD_VERSION minos above
+  #      that gate. A Homebrew bottle or toolchain from a newer Mac silently
+  #      raising the real floor fails here, not on a Sequoia user's first analyze.
+  #   3. app/tests/packaged.spec.ts launches the real .app with a clean PATH
+  #      (no Homebrew) and analyzes a file through the bundled tools.
+  # No signing identity, no APPLE_* secrets, no notarization, no publish. The
+  # only repo config read is the three public Stripe Payment Link vars that
+  # afterPack requires to package at all (same vars release.yml uses).
+  # Zip only (no dmg): the smoke needs the .app + zip, and skipping hdiutil
+  # keeps this job faster and less flaky; release.yml still builds the dmg.
+  macos-packaged:
+    runs-on: macos-15
+    # electron-builder + the one-time audio-only ffmpeg source build + Python
+    # runtime assembly are the slow parts on a cold cache; app/.build-cache is
+    # cached below so warm runs skip both.
+    timeout-minutes: 45
+    env:
+      CSC_IDENTITY_AUTO_DETECTION: 'false'
+      SOUND_BUDDY_CHECKOUT_MONTHLY_URL: ${{ vars.SOUND_BUDDY_CHECKOUT_MONTHLY_URL }}
+      SOUND_BUDDY_CHECKOUT_ANNUAL_URL: ${{ vars.SOUND_BUDDY_CHECKOUT_ANNUAL_URL }}
+      SOUND_BUDDY_CHECKOUT_FOUNDING_URL: ${{ vars.SOUND_BUDDY_CHECKOUT_FOUNDING_URL }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Runner macOS version
+        run: |
+          sw_vers
+          uname -m
+
+      # Same build-time tools release.yml installs for the afterPack hook.
+      - name: Install bundling tools (sox, ffmpeg, dylibbundler)
+        run: brew install sox ffmpeg dylibbundler
+
+      # afterPack caches the from-source audio-only ffmpeg and the assembled
+      # Python runtime in app/.build-cache, keyed internally by content hash.
+      - name: Cache app/.build-cache (audio-only ffmpeg + Python runtime)
+        uses: actions/cache@v6
+        with:
+          path: app/.build-cache
+          key: macos-15-sb-build-cache-${{ hashFiles('app/build/afterPack.js', 'packages/shared/src/**/*.ts', 'packages/audio-engine/scripts/requirements.txt') }}
+          restore-keys: |
+            macos-15-sb-build-cache-
+
+      - name: Install workspace dependencies
+        run: npm ci
+
+      - name: Install app dependencies
+        run: npm ci --prefix app
+
+      - name: Install renderer dependencies
+        run: npm ci --prefix app/renderer
+
+      - name: Build workspaces
+        run: npm run build
+
+      # `dist` = app build + electron-builder --publish never. identity: null in
+      # electron-builder.yml plus CSC_IDENTITY_AUTO_DETECTION=false keeps it
+      # unsigned (afterPack ad-hoc seals the bundle); notarize stays false.
+      - name: Build unsigned macOS zip (arm64)
+        run: npm run dist --prefix app -- --mac zip --arm64
+
+      - name: Assert Info.plist LSMinimumSystemVersion is 15.0
+        run: |
+          set -euo pipefail
+          APP_BUNDLE="app/release/mac-arm64/Sound Buddy.app"
+          test -d "$APP_BUNDLE" || { echo "missing $APP_BUNDLE"; ls -la app/release; exit 1; }
+          ls -la app/release/*-arm64-mac.zip
+          GATE="$(/usr/libexec/PlistBuddy -c 'Print :LSMinimumSystemVersion' "$APP_BUNDLE/Contents/Info.plist")"
+          echo "LSMinimumSystemVersion=$GATE"
+          case "$GATE" in
+            15.0|15.0.0) ;;
+            *) echo "expected LSMinimumSystemVersion 15.0, got '$GATE'"; exit 1 ;;
+          esac
+
+      - name: Probe bundled Mach-O floor (fail if any minos > plist gate)
+        run: bash scripts/probe-macos-floor.sh "app/release/mac-arm64/Sound Buddy.app"
+
+      # Runs ONLY the packaged spec (no SB_E2E_STUBBED_ONLY, which would exclude
+      # it). The spec skips itself when no zip exists, so the JSON report is
+      # checked afterwards: a skip must fail this job, never pass it silently.
+      - name: Packaged smoke (launch real .app, clean PATH, analyze a file)
+        working-directory: app
+        timeout-minutes: 15
+        env:
+          PLAYWRIGHT_JSON_OUTPUT_NAME: packaged-results.json
+        run: npx playwright test tests/packaged.spec.ts --config=playwright.config.ts --reporter=list,json
+
+      - name: Require the packaged spec to have actually run and passed
+        working-directory: app
+        run: |
+          node -e '
+            const s = require("./packaged-results.json").stats;
+            console.log(JSON.stringify(s));
+            if (s.expected + s.flaky < 1 || s.skipped > 0 || s.unexpected > 0) {
+              console.error("packaged.spec.ts did not run to a pass (skipped or failed)");
+              process.exit(1);
+            }
+          '

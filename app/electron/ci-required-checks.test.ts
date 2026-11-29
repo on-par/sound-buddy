@@ -18,7 +18,7 @@ const hasMonorepo = fs.existsSync(path.join(repoRoot, 'packages'));
 const CI_YML_PATH = path.join(repoRoot, '.github', 'workflows', 'ci.yml');
 const RULESET_PATH = path.join(repoRoot, '.github', 'rulesets', 'main.json');
 
-const EXPECTED_JOB_IDS = ['ci', 'e2e', 'site', 'worker', 'secrets'];
+const EXPECTED_JOB_IDS = ['ci', 'e2e', 'site', 'worker', 'secrets', 'macos-packaged'];
 const GITHUB_ACTIONS_APP_ID = 15368;
 
 /**

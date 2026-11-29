@@ -96,8 +96,15 @@ mac:
   # two names diverge and electron-updater 404s on every update (#625).
   artifactName: Sound.Buddy-${version}-${arch}-mac.${ext}
   category: public.app-category.music
-  # macOS 26 (Tahoe) or newer. Written to Info.plist as LSMinimumSystemVersion.
-  minimumSystemVersion: "26.0"
+  # macOS 15 (Sequoia) or newer (#1840). Written to Info.plist as
+  # LSMinimumSystemVersion. 15.0 is the REAL floor, not a guess: the bundled
+  # sox/ffmpeg/ffprobe (+ dylibs) built on the macos-15 runner carry
+  # LC_BUILD_VERSION minos 15.0.0 (Electron 44 itself needs 13, numpy 14), so
+  # never advertise lower than the highest bundled minos. CI's macos-packaged
+  # job and release.yml both run scripts/probe-macos-floor.sh, which fails if
+  # any bundled binary needs a newer macOS than this value (e.g. Homebrew
+  # bottles from a newer build Mac silently raising the floor).
+  minimumSystemVersion: "15.0"
   # Required for Core Audio microphone capture on the Live tab. Without this key
   # macOS silently denies input access (and won't show the permission prompt),
   # so attached microphones never appear / can't be recorded.

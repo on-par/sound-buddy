@@ -11,7 +11,7 @@ const ciManifest = readFileSync(
 const readme = readFileSync(fileURLToPath(new URL('../../../README.md', import.meta.url)), 'utf8');
 
 describe('buildReleaseNotes', () => {
-  it('unsigned build includes the macOS 26 Privacy & Security flow without xattr or right-click fallbacks', () => {
+  it('unsigned build includes the macOS 15+ Privacy & Security flow without xattr or right-click fallbacks', () => {
     const notes = buildReleaseNotes({ version: '0.4.2', signed: false });
     expect(notes).toContain('Privacy & Security');
     expect(notes).toContain('Open Anyway');
@@ -36,12 +36,13 @@ describe('buildReleaseNotes', () => {
     expect(signed).not.toContain('${version}');
   });
 
-  it('preserves the Apple Silicon / macOS 26 requirements in both variants', () => {
+  it('preserves the Apple Silicon / macOS 15 (Sequoia) requirements in both variants', () => {
     const unsigned = buildReleaseNotes({ version: '0.4.2', signed: false });
     const signed = buildReleaseNotes({ version: '0.4.2', signed: true });
     for (const notes of [unsigned, signed]) {
       expect(notes).toContain('Apple Silicon');
-      expect(notes).toContain('macOS 26');
+      expect(notes).toContain('macOS 15 (Sequoia) or newer');
+      expect(notes).not.toContain('macOS 26');
     }
   });
 

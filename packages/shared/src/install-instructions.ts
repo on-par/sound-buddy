@@ -8,7 +8,7 @@ export const INSTALL_INTRO =
   'Self-contained macOS build (Apple Silicon) — bundles the audio toolchain\n' +
   '(sox, ffmpeg/ffprobe) and a Python runtime, so there is no setup.'
 
-// macOS 26 (Tahoe+) removed the old right-click → Open Gatekeeper bypass; this
+// macOS 15 (Sequoia) and later removed the old right-click → Open Gatekeeper bypass; this
 // is the real flow, kept as the single source of truth for the generated
 // release notes (README.md and the site walkthrough hand-copy this wording —
 // keep them in sync manually since neither depends on this package).
@@ -36,6 +36,6 @@ ${installSteps}
 
 ## Requirements
 - **Apple Silicon (M1 or newer)** — arm64 only.
-- **macOS 26 (Tahoe) or newer.**
+- **macOS 15 (Sequoia) or newer.**
 `
 }
