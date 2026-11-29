@@ -17,6 +17,8 @@ import type {
   AnalysisPayloadDto,
   ConsoleLiveStateEvent,
   MixerAssistStatusDto,
+  RecordMonitorEvent,
+  TakePlaybackEvent,
 } from '../../electron/ipc/api';
 import { ALL_FEATURE_FLAGS_OFF } from '../../electron/feature-flags';
 
@@ -233,7 +235,15 @@ export function createMockSoundBuddy(overrides: Partial<SoundBuddyApi> = {}): Mo
     startMeasurement: invoke('startMeasurement', { success: true }),
     stopMeasurement: invoke('stopMeasurement', { success: true }),
     startRecordTake: invoke('startRecordTake', { success: true }),
-    stopRecordTake: invoke('stopRecordTake', { success: true, takeDir: null, files: { main: null, measurement: null } }),
+    stopRecordTake: invoke('stopRecordTake', {
+      success: true, takeDir: null, files: { main: null, measurement: null }, armed: [], playable: false, playbackSkipped: [],
+    }),
+    startRecordMonitor: invoke('startRecordMonitor', { success: true }),
+    stopRecordMonitor: invoke('stopRecordMonitor', { success: true }),
+    onRecordMonitorEvent: listen<[RecordMonitorEvent]>('onRecordMonitorEvent'),
+    startTakePlayback: invoke('startTakePlayback', { success: true }),
+    stopTakePlayback: invoke('stopTakePlayback', { success: true }),
+    onTakePlaybackEvent: listen<[TakePlaybackEvent]>('onTakePlaybackEvent'),
     onMeasurementEvent: listen<[unknown]>('onMeasurementEvent'),
     revealPath: invoke('revealPath', { success: true }),
     startPlayback: invoke('startPlayback', undefined),

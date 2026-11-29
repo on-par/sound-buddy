@@ -191,7 +191,49 @@ export interface StartRecordTakeOpts {
   intervalSecs?: number;
   // Parent folder for the take (defaults to ~/Music/Sound Buddy, like start-live).
   recordDir?: string;
+  // #1844: extra inputs armed on Analyze, recorded alongside Main +
+  // Measurement. Inputs on one device share one stream.py process writing
+  // `<take>/inputs-<n>/`. Omitted or empty = the Main + Measurement take.
+  armed?: ArmedRecordInput[];
 }
+
+/**
+ * #1844: one input armed on Analyze beyond Main + Measurement — a device the
+ * Mac can see plus ONE channel token ("N" mono / "N-M" stereo), with the label
+ * its stem is named after.
+ */
+export interface ArmedRecordInput extends RecordTakeSource {
+  label: string;
+}
+
+/** #1844: monitor the armed inputs — meters always, speaker output when `hear`. */
+export interface StartRecordMonitorOpts {
+  inputs: ArmedRecordInput[];
+  hear: boolean;
+  windowSecs: number;
+  intervalSecs?: number;
+}
+
+/** One armed input's live level, keyed by its device + channel token. */
+export interface RecordMonitorLevel {
+  device: string;
+  channels: string;
+  rms: number;
+  peak: number;
+  clipping: boolean;
+}
+
+/** `record-monitor-event` payloads: a meter tick or a monitor/process problem. */
+export type RecordMonitorEvent =
+  | { type: 'levels'; levels: RecordMonitorLevel[] }
+  | { type: 'hear'; device: string; active: boolean; error?: string }
+  | { type: 'error'; device: string; error: string };
+
+/** `take-playback-event` payloads from the take's playback.py child. */
+export type TakePlaybackEvent =
+  | { type: 'progress'; elapsed: number; duration: number }
+  | { type: 'ended' }
+  | { type: 'error'; error: string };
 
 export interface StartRecordTakeResult {
   success: boolean;
@@ -207,9 +249,16 @@ export interface RecordTakeFiles {
 
 export interface StopRecordTakeResult {
   success: boolean;
-  // The take folder, or null when neither source finalized a stem.
+  // The take folder, or null when no source finalized a stem.
   takeDir: string | null;
   files: RecordTakeFiles;
+  // #1844: absolute stem paths the armed inputs wrote (empty when none armed).
+  armed: string[];
+  // #1844: a take-level session.json was written, so the take plays back as one.
+  playable: boolean;
+  // #1844: stem labels left out of playback (a different sample rate than the
+  // first stem — playback.py does no sample-rate conversion).
+  playbackSkipped: string[];
 }
 
 export interface StartPlaybackOpts {
@@ -1181,6 +1230,17 @@ export interface LiveApi {
   // slots — never touches start-live or the measurement (Live RTA) stream.
   startRecordTake(opts: StartRecordTakeOpts): Promise<StartRecordTakeResult>;
   stopRecordTake(): Promise<StopRecordTakeResult>;
+  // #1844: monitor the armed inputs (meters, plus speaker output when `hear`)
+  // on processes of their own — never the Live RTA's stream. A new start
+  // replaces the running monitor; stop ends it.
+  startRecordMonitor(opts: StartRecordMonitorOpts): Promise<StartRecordTakeResult>;
+  stopRecordMonitor(): Promise<OperationResult>;
+  onRecordMonitorEvent(cb: (data: RecordMonitorEvent) => void): void;
+  // #1844: play the last finished take back as one (every stem folded to the
+  // stereo master on the default output). Always from the start.
+  startTakePlayback(takeDir: string): Promise<OperationResult>;
+  stopTakePlayback(): Promise<OperationResult>;
+  onTakePlaybackEvent(cb: (data: TakePlaybackEvent) => void): void;
 }
 
 // ─── Soundcheck waveform-peak DTOs (new — #734) ──────────────────────────────
