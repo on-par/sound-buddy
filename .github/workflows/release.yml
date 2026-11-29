@@ -123,6 +123,16 @@ jobs:
 
           codesign --verify --deep --strict "$APP_BUNDLE"
 
+          # Advertised macOS floor (#1840): the plist gate must be 15.0, and no
+          # bundled Mach-O may need a newer macOS than that gate (probe exits 1).
+          GATE="$(/usr/libexec/PlistBuddy -c 'Print :LSMinimumSystemVersion' "$APP_BUNDLE/Contents/Info.plist")"
+          echo "LSMinimumSystemVersion=$GATE"
+          case "$GATE" in
+            15.0|15.0.0) ;;
+            *) echo "error: expected LSMinimumSystemVersion 15.0, got '$GATE'" >&2; exit 1 ;;
+          esac
+          bash scripts/probe-macos-floor.sh "$APP_BUNDLE"
+
           STAPLER_OUT="$(xcrun stapler validate "$APP_BUNDLE" 2>&1 || true)"
           node --input-type=module -e '
             import { parseStaplerValidation } from "'"$GITHUB_WORKSPACE"'/packages/shared/dist/index.js";

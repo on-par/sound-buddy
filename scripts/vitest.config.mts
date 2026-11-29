@@ -8,7 +8,7 @@ import { defineConfig } from 'vitest/config';
 // under `npm test` without pulling it into either lint config.
 export default defineConfig({
   test: {
-    include: ['factory/**/*.test.mjs'],
+    include: ['factory/**/*.test.mjs', '*.test.mjs'],
     exclude: ['**/node_modules/**'],
     coverage: {
       provider: 'v8',

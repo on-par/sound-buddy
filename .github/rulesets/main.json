@@ -28,7 +28,8 @@
           { "context": "e2e", "integration_id": 15368 },
           { "context": "site", "integration_id": 15368 },
           { "context": "worker", "integration_id": 15368 },
-          { "context": "secrets", "integration_id": 15368 }
+          { "context": "secrets", "integration_id": 15368 },
+          { "context": "macos-packaged", "integration_id": 15368 }
         ]
       }
     }

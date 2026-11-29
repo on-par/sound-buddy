@@ -1,5 +1,6 @@
 import { test, expect, type ElectronApplication, type Page } from '@playwright/test';
 import { launchElectron } from './launch-electron';
+import { loadAndAnalyze } from './e2e/e2e-helpers';
 import { execSync } from 'child_process';
 import * as path from 'path';
 import * as fs from 'fs';
@@ -44,13 +45,16 @@ test('packaged app analyzes a file with no external tools on PATH', async () => 
   const win: Page = await app.firstWindow();
   await win.waitForLoadState('domcontentloaded');
 
+  // #analyze-btn lives in the Report Card workspace's #rc-empty, which is not
+  // the active view since #1507/#1521 (Analyze is the landing stage), so a
+  // click can never land; #1840 hit this the first time CI ran this spec. Use
+  // the canonical e2e path instead: loadFile + runFileAnalysis, the same calls
+  // File > Open File makes. runFileAnalysis resolves when the real bundled
+  // sox/ffprobe/python analysis finishes. Await boot hydration first.
   const fixture = path.join(__dirname, 'fixtures', 'silence.wav');
-  await win.evaluate((fp) => (window as unknown as { loadFile: (p: string) => void }).loadFile(fp), fixture);
-  await win.locator('#analyze-btn').click();
-
-  // Report card should populate with a grade — proves sox+ffprobe+python all ran.
-  await win.waitForSelector('#reportcard-grade, .grade-badge, [data-grade]', { timeout: 20_000 }).catch(() => {});
-  await win.waitForTimeout(3000);
+  await win.evaluate(() => (window as unknown as { rendererHydration: Promise<unknown> }).rendererHydration);
+  await loadAndAnalyze(win, fixture);
+  await win.waitForTimeout(1000);
 
   const joined = mainOut.join('');
   await app.close();
