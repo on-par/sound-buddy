@@ -25,7 +25,7 @@ const SITE_MODE = resolveSiteMode(process.env);
 // Single source of truth for the macOS/Apple-Silicon floor, restated at every
 // download/purchase CTA on the page (#154) so a visitor learns it without
 // scrolling to the mid-page "System requirements" section.
-const REQUIREMENT_LINE = 'Apple Silicon · macOS 26+';
+const REQUIREMENT_LINE = 'Apple Silicon · macOS 15+';
 const REQUIREMENT_TOOLTIP = `Requires ${REQUIREMENT_LINE}`;
 
 // ── Founding countdown, synced to the demo video drop (#377) ──────────────
@@ -447,7 +447,7 @@ const tiers: Tier[] = [
         <h2 class="h2">Runs on the Mac you already own.</h2>
         <ul class="sysreq-list">
           <li><strong>Mac</strong> — Apple Silicon (M1 or newer)</li>
-          <li><strong>macOS</strong> — 26 (Tahoe) or newer</li>
+          <li><strong>macOS</strong> — 15 (Sequoia) or newer</li>
           <li><strong>Audio interface</strong> — Core Audio device for live input</li>
         </ul>
       </div>

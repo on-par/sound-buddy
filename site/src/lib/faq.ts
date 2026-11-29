@@ -67,7 +67,7 @@ export const FAQ_ENTRIES: FaqEntry[] = [
     id: 'requirements',
     question: 'What do I need to run it?',
     answer: [
-      'An Apple Silicon Mac (M1 or newer) on macOS 26 (Tahoe) or newer.',
+      'An Apple Silicon Mac (M1 or newer) on macOS 15 (Sequoia) or newer.',
       "For live input, use a Core Audio interface. You can also analyze a recording without an interface.",
     ],
   },
