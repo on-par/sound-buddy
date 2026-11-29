@@ -58,7 +58,7 @@ describe('checkRequirementsAtCtas', () => {
   it('flags drifted tier-req text', () => {
     const html = compliantHtml().replace(
       `<p class="tier-req mono">${REQUIREMENT_LINE}</p>`,
-      '<p class="tier-req mono">Apple Silicon · macOS 15+</p>',
+      '<p class="tier-req mono">Apple Silicon · macOS 26+</p>',
     );
     const problems = checkRequirementsAtCtas(html);
     expect(problems.some((p) => /requirement text drifted/.test(p))).toBe(true);
@@ -86,9 +86,20 @@ describe('checkRequirementsAtCtas', () => {
   });
 
   it('flags an outdated macOS floor anywhere on the page', () => {
-    const html = `${compliantHtml()}<p>Requires macOS 15+ or newer</p>`;
+    const html = `${compliantHtml()}<p>Requires macOS 26+ or newer</p>`;
     const problems = checkRequirementsAtCtas(html);
     expect(problems.some((p) => /outdated macOS floor/.test(p))).toBe(true);
+  });
+
+  it('flags the retired "26 (Tahoe)" floor phrasing anywhere on the page', () => {
+    const html = `${compliantHtml()}<li><strong>macOS</strong> — 26 (Tahoe) or newer</li>`;
+    const problems = checkRequirementsAtCtas(html);
+    expect(problems.some((p) => /outdated macOS floor/.test(p))).toBe(true);
+  });
+
+  it('does not flag the current macOS 15 (Sequoia) floor', () => {
+    const html = `${compliantHtml()}<li><strong>macOS</strong> — 15 (Sequoia) or newer</li>`;
+    expect(checkRequirementsAtCtas(html)).toEqual([]);
   });
 
   it('derives REQUIREMENT_TOOLTIP from REQUIREMENT_LINE', () => {
