@@ -15,6 +15,7 @@ struct SmartMixingPanel: View {
     @Binding var selection: SmartMixingSelection
     var onClose: (() -> Void)? = nil
     @State private var applyError: String?
+    @Environment(\.consoleSurfaces) private var surfaces
 
     private var phase: ConsoleSessionPhase { console?.phase ?? .idle }
 
@@ -66,6 +67,7 @@ struct SmartMixingPanel: View {
                 Text(SmartMixingCopy.footer)
                     .font(.caption)
                     .foregroundStyle(Palette.tertiaryText)
+                    .shown(if: surfaces.showsUnreleasedFooter)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .accessibilityIdentifier("smartMixing.footer")
             }
@@ -102,7 +104,7 @@ struct SmartMixingPanel: View {
                     .font(.title3.weight(.bold))
                     .foregroundStyle(Palette.primaryText)
                     .accessibilityAddTraits(.isHeader)
-                Text(SmartMixingCopy.subtitle)
+                Text(surfaces.showsApplyCopy ? SmartMixingCopy.subtitle : ConsoleSurfaceCopy.moveSubtitleWithoutConsole)
                     .font(.footnote)
                     .foregroundStyle(Palette.secondaryText)
                     .fixedSize(horizontal: false, vertical: true)
@@ -187,12 +189,13 @@ struct SmartMixingPanel: View {
                 Text(SmartMixingCopy.previewUnavailable)
                     .font(.footnote)
                     .foregroundStyle(Palette.tertiaryText)
+                    .shown(if: surfaces.showsApplyCopy)
                     .frame(maxWidth: .infinity, minHeight: Layout.previewPlaceholderHeight)
                     .background(Palette.inset, in: RoundedRectangle(cornerRadius: ThemeMetrics.tileRadius))
                     .accessibilityIdentifier("smartMixing.previewUnavailable")
             }
             HStack(spacing: Layout.tileSpacing) {
-                SmartMixingTile(label: "PEQ", value: move.bandText)
+                SmartMixingTile(label: "PEQ", value: move.bandText).shown(if: surfaces.showsApplyCopy)
                 SmartMixingTile(label: "FREQ", value: move.freqText)
                 SmartMixingTile(label: "Q", value: move.qText)
                 SmartMixingTile(label: "GAIN", value: move.gainText, highlight: true)
@@ -217,6 +220,7 @@ struct SmartMixingPanel: View {
                 Label(SmartMixingCopy.noConsoleLink, systemImage: "link")
                     .font(.footnote.weight(.semibold))
                     .foregroundStyle(Palette.secondaryText)
+                    .shown(if: surfaces.showsApplyCopy)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("smartMixing.noConsoleLink")
             }

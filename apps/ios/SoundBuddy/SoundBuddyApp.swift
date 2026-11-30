@@ -258,6 +258,7 @@ struct SoundBuddyApp: App {
                 onRedoChannelSetup: openChannelSetup,
                 consoleEQWriter: consoleEQWriter
             )
+            .environment(\.consoleSurfaces, ConsoleSurfaces(flags: featureFlags))
             .task {
                 // Default (App Store) and Debug builds never ask StoreKit:
                 // their answer cannot depend on it (ADR-0161 §8 amendment).
