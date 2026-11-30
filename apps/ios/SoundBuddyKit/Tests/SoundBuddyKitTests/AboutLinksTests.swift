@@ -81,3 +81,13 @@ struct AboutVersionTests {
         #expect(AboutVersion.label(infoDictionary: nil, isConsolePreviewBuild: false).contains(AboutVersion.unknownPart))
     }
 }
+
+@Suite("Settings About launch option")
+struct SettingsAboutLaunchOptionTests {
+    @Test("-settingsAbout asks Settings to scroll to About; nothing else does")
+    func flag() {
+        #expect(DebugLaunchOptions.scrollsSettingsToAbout(["-openSettings", "-settingsAbout"]))
+        #expect(!DebugLaunchOptions.scrollsSettingsToAbout(["-openSettings"]))
+        #expect(!DebugLaunchOptions.scrollsSettingsToAbout([]))
+    }
+}

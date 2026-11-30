@@ -496,6 +496,11 @@ private struct SettingsButton: View {
 /// and the informational Mac page open in Safari; the Version row marks a
 /// console-preview build.
 private struct AboutSection: View {
+    static let scrollID = "settings.about"
+    #if DEBUG
+    static let debugScrollDelay = Duration.milliseconds(600)
+    #endif
+
     var body: some View {
         Section {
             ForEach(AboutLinks.all) { link in
@@ -549,6 +554,7 @@ private struct SettingsView: View {
 
     var body: some View {
         NavigationStack {
+            ScrollViewReader { proxy in
             Form {
                 Section {
                     Picker("View", selection: $rtaViewMode) {
@@ -646,6 +652,17 @@ private struct SettingsView: View {
                 }
 
                 AboutSection()
+                    .id(AboutSection.scrollID)
+            }
+            #if DEBUG
+            .task {
+                // Simulator proofs: -settingsAbout lands on About without a
+                // tap, once the Form has laid out its rows.
+                guard DebugLaunchOptions.scrollsSettingsToAbout(ProcessInfo.processInfo.arguments) else { return }
+                try? await Task.sleep(for: AboutSection.debugScrollDelay)
+                proxy.scrollTo(AboutSection.scrollID, anchor: .top)
+            }
+            #endif
             }
             .scrollContentBackground(.hidden)
             .background(Palette.background.ignoresSafeArea())

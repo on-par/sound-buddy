@@ -79,3 +79,13 @@ public enum AboutCopy {
     public static let macDetail = "A separate desktop app. Details at soundbuddy.online/mac."
     public static let versionTitle = "Version"
 }
+
+extension DebugLaunchOptions {
+    /// `-settingsAbout` (with `-openSettings`): Settings scrolls to About, so
+    /// a simulator proof can capture it without a tap. DEBUG only in the app.
+    public static let settingsAboutFlag = "-settingsAbout"
+
+    public static func scrollsSettingsToAbout(_ arguments: [String]) -> Bool {
+        arguments.contains(settingsAboutFlag)
+    }
+}
