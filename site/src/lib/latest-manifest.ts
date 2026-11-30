@@ -65,3 +65,19 @@ export function resolveDownloadRedirect(data: unknown): { location: string; heal
   }
   return { location: GITHUB_RELEASES_PAGE_URL, healthy: false };
 }
+
+// electron-builder names the two mac assets `Sound.Buddy-<version>-arm64-mac.zip`
+// and `Sound.Buddy-<version>-arm64.dmg` (app/electron-builder.yml), side by side
+// in the same release tag directory.
+const ZIP_ASSET_SUFFIX = '-arm64-mac.zip';
+const DMG_ASSET_SUFFIX = '-arm64.dmg';
+
+/**
+ * Derives the release's .dmg URL from a valid manifest's artifactUrl (the zip,
+ * which stays the manifest contract for auto-update and older app versions).
+ * Returns null when the artifactUrl is not the expected arm64 mac zip.
+ */
+export function deriveDmgUrl(artifactUrl: string): string | null {
+  if (!artifactUrl.endsWith(ZIP_ASSET_SUFFIX)) return null;
+  return artifactUrl.slice(0, -ZIP_ASSET_SUFFIX.length) + DMG_ASSET_SUFFIX;
+}

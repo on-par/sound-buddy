@@ -15,8 +15,17 @@ const validManifest = {
   publishedAt: '2026-07-01T12:00:00Z',
 };
 
+const dmgUrl = 'https://github.com/on-par/sound-buddy-releases/releases/download/v1.4.2/Sound.Buddy-1.4.2-arm64.dmg';
+
 function jsonResponse(body: unknown, init: ResponseInit = {}): Response {
   return new Response(JSON.stringify(body), { status: 200, ...init });
+}
+
+/** Fetch double: serves `manifest` for the manifest GET and delegates the dmg HEAD probe to `head`. */
+function fetchWith(manifest: unknown, head: () => Promise<Response>) {
+  return vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) =>
+    init?.method === 'HEAD' ? head() : jsonResponse(manifest),
+  );
 }
 
 afterEach(() => {
@@ -24,14 +33,48 @@ afterEach(() => {
 });
 
 describe('handleDownload', () => {
-  it('redirects to the artifactUrl for a valid manifest', async () => {
-    const fetchImpl = vi.fn(async () => jsonResponse(validManifest));
+  it.each([200, 302])('redirects to the dmg when its HEAD probe answers %i', async (status) => {
+    const fetchImpl = fetchWith(validManifest, async () => new Response(null, { status }));
+
+    const response = await handleDownload(fetchImpl);
+
+    expect(response.status).toBe(302);
+    expect(response.headers.get('Location')).toBe(dmgUrl);
+    expect(response.headers.get('Cache-Control')).toBe('no-store');
+    expect(fetchImpl).toHaveBeenCalledWith(dmgUrl, expect.objectContaining({ method: 'HEAD' }));
+  });
+
+  it.each([404, 500])('falls back to the zip when the dmg HEAD probe answers %i', async (status) => {
+    const fetchImpl = fetchWith(validManifest, async () => new Response(null, { status }));
 
     const response = await handleDownload(fetchImpl);
 
     expect(response.status).toBe(302);
     expect(response.headers.get('Location')).toBe(validManifest.artifactUrl);
     expect(response.headers.get('Cache-Control')).toBe('no-store');
+  });
+
+  it('falls back to the zip when the dmg HEAD probe throws (network error or timeout)', async () => {
+    const fetchImpl = fetchWith(validManifest, async () => {
+      throw new Error('timed out');
+    });
+
+    const response = await handleDownload(fetchImpl);
+
+    expect(response.status).toBe(302);
+    expect(response.headers.get('Location')).toBe(validManifest.artifactUrl);
+    expect(response.headers.get('Cache-Control')).toBe('no-store');
+  });
+
+  it('redirects to the artifactUrl without probing when no dmg URL can be derived', async () => {
+    const artifactUrl = 'https://github.com/on-par/sound-buddy-releases/releases/download/v1.4.2/Sound.Buddy-1.4.2-x64-mac.zip';
+    const fetchImpl = fetchWith({ ...validManifest, artifactUrl }, async () => new Response(null, { status: 200 }));
+
+    const response = await handleDownload(fetchImpl);
+
+    expect(response.status).toBe(302);
+    expect(response.headers.get('Location')).toBe(artifactUrl);
+    expect(fetchImpl).toHaveBeenCalledOnce();
   });
 
   it('falls back to the releases page when the manifest fetch is non-ok', async () => {
@@ -67,12 +110,13 @@ describe('handleDownload', () => {
   });
 
   it('falls back to the releases page when the manifest JSON fails validation', async () => {
-    const fetchImpl = vi.fn(async () => jsonResponse({ ...validManifest, sha256: 'bad' }));
+    const fetchImpl = fetchWith({ ...validManifest, sha256: 'bad' }, async () => new Response(null, { status: 200 }));
 
     const response = await handleDownload(fetchImpl);
 
     expect(response.status).toBe(302);
     expect(response.headers.get('Location')).toBe(GITHUB_RELEASES_PAGE_URL);
+    expect(fetchImpl).toHaveBeenCalledOnce();
     expect(response.headers.get('Cache-Control')).toBe('no-store');
   });
 });
@@ -87,14 +131,14 @@ describe('default export fetch handler', () => {
   it('routes /download through handleDownload using the global fetch', async () => {
     vi.stubGlobal(
       'fetch',
-      vi.fn(async () => jsonResponse(validManifest)),
+      fetchWith(validManifest, async () => new Response(null, { status: 302 })),
     );
     const env = { ASSETS: { fetch: vi.fn() } };
 
     const response = await downloadWorker.fetch(new Request('https://soundbuddy.online/download'), env);
 
     expect(response.status).toBe(302);
-    expect(response.headers.get('Location')).toBe(validManifest.artifactUrl);
+    expect(response.headers.get('Location')).toBe(dmgUrl);
     expect(env.ASSETS.fetch).not.toHaveBeenCalled();
   });
 
