@@ -492,6 +492,41 @@ private struct SettingsButton: View {
 /// AnalyzeView's @AppStorage, so flipping it here re-applies keep-awake
 /// through RootTabView's onChange. `onSelectMic` persists and routes the
 /// choice (nil = system default) and restarts listening.
+/// Settings > About (App Store guideline 5.1.1(i)): privacy, terms, support
+/// and the informational Mac page open in Safari; the Version row marks a
+/// console-preview build.
+private struct AboutSection: View {
+    var body: some View {
+        Section {
+            ForEach(AboutLinks.all) { link in
+                Link(destination: link.url) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(link.title)
+                            .foregroundStyle(Palette.primaryText)
+                        if link.kind == .mac {
+                            Text(AboutCopy.macDetail)
+                                .font(.footnote)
+                                .foregroundStyle(Palette.secondaryText)
+                        }
+                    }
+                }
+                .accessibilityIdentifier(link.accessibilityIdentifier)
+            }
+            LabeledContent(
+                AboutCopy.versionTitle,
+                value: AboutVersion.label(
+                    infoDictionary: Bundle.main.infoDictionary,
+                    isConsolePreviewBuild: SoundBuddyApp.isConsolePreviewBuild
+                )
+            )
+            .accessibilityIdentifier("settings.about.version")
+        } header: {
+            Text(AboutCopy.sectionTitle)
+        }
+        .listRowBackground(Palette.surface)
+    }
+}
+
 private struct SettingsView: View {
     @Binding var keepAwakeEnabled: Bool
     let micInputs: MicInputController
@@ -609,6 +644,8 @@ private struct SettingsView: View {
                         channelSetupSection(channelSetups)
                     }
                 }
+
+                AboutSection()
             }
             .scrollContentBackground(.hidden)
             .background(Palette.background.ignoresSafeArea())
