@@ -1,7 +1,7 @@
 import SoundBuddyKit
 import SwiftUI
 
-struct AgentPanel: View {
+struct SmartMixingPanel: View {
     enum Host {
         case tab
         case sheet
@@ -12,7 +12,7 @@ struct AgentPanel: View {
     let model: AnalyzeModel
     let console: ConsoleTargetModel?
     let writer: ConsoleEQWriter?
-    @Binding var selection: AgentSelection
+    @Binding var selection: SmartMixingSelection
     var onClose: (() -> Void)? = nil
     @State private var applyError: String?
 
@@ -23,8 +23,8 @@ struct AgentPanel: View {
         return console.eq
     }
 
-    private var agent: AgentModel {
-        AgentModel(
+    private var smartMixing: SmartMixingModel {
+        SmartMixingModel(
             events: model.coaching,
             selectedID: selection.selectedID,
             dismissedIDs: selection.dismissedIDs,
@@ -39,35 +39,35 @@ struct AgentPanel: View {
     }
 
     var body: some View {
-        let agent = self.agent
+        let smartMixing = self.smartMixing
         ScrollView {
             VStack(alignment: .leading, spacing: Layout.sectionSpacing) {
                 header
                 badges
                 if let console, let applied = console.appliedCoaching {
-                    AgentAppliedRow(applied: applied, isArmed: isArmed) { undo(on: console) }
+                    SmartMixingAppliedRow(applied: applied, isArmed: isArmed) { undo(on: console) }
                 }
                 if let error = applyError {
                     Label(error, systemImage: "exclamationmark.triangle.fill")
                         .font(.footnote.weight(.semibold))
                         .foregroundStyle(Palette.issueText)
                         .fixedSize(horizontal: false, vertical: true)
-                        .accessibilityIdentifier("agent.error")
+                        .accessibilityIdentifier("smartMixing.error")
                 }
-                if let event = agent.selected, let move = agent.move, let diagnosis = agent.diagnosis {
+                if let event = smartMixing.selected, let move = smartMixing.move, let diagnosis = smartMixing.diagnosis {
                     diagnosisCard(diagnosis)
-                    moveCard(event: event, move: move, applyState: agent.applyState)
-                    if let next = agent.next {
+                    moveCard(event: event, move: move, applyState: smartMixing.applyState)
+                    if let next = smartMixing.next {
                         nextRow(next)
                     }
                 } else {
                     emptyCard
                 }
-                Text(AgentCopy.footer)
+                Text(SmartMixingCopy.footer)
                     .font(.caption)
                     .foregroundStyle(Palette.tertiaryText)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .accessibilityIdentifier("agent.footer")
+                    .accessibilityIdentifier("smartMixing.footer")
             }
             .padding(host == .tab ? Layout.tabPadding : Layout.padding)
             .frame(maxWidth: host == .tab ? Layout.tabMaxWidth : .infinity, alignment: .leading)
@@ -78,7 +78,7 @@ struct AgentPanel: View {
                 Palette.background.ignoresSafeArea()
             }
         }
-        .accessibilityIdentifier("agent.\(hostIdentifier)")
+        .accessibilityIdentifier("smartMixing.\(hostIdentifier)")
     }
 
     private var hostIdentifier: String {
@@ -98,11 +98,11 @@ struct AgentPanel: View {
                 .background(Palette.accent.opacity(ThemeMetrics.pillTintOpacity), in: RoundedRectangle(cornerRadius: ThemeMetrics.tileRadius))
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: Layout.tightSpacing) {
-                Text(AgentCopy.title)
+                Text(SmartMixingCopy.title)
                     .font(.title3.weight(.bold))
                     .foregroundStyle(Palette.primaryText)
                     .accessibilityAddTraits(.isHeader)
-                Text(AgentCopy.subtitle)
+                Text(SmartMixingCopy.subtitle)
                     .font(.footnote)
                     .foregroundStyle(Palette.secondaryText)
                     .fixedSize(horizontal: false, vertical: true)
@@ -117,34 +117,34 @@ struct AgentPanel: View {
                         .background(Palette.panel2, in: host == .rail ? AnyShape(RoundedRectangle(cornerRadius: ThemeMetrics.tileRadius)) : AnyShape(Circle()))
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel(host == .rail ? "Hide Agent" : "Close")
-                .accessibilityIdentifier("agent.close")
+                .accessibilityLabel(host == .rail ? "Hide Smart Mixing" : "Close")
+                .accessibilityIdentifier("smartMixing.close")
             }
         }
     }
 
     private var badges: some View {
         HStack(spacing: Layout.rowSpacing) {
-            Label(AgentCopy.badge, systemImage: "checklist")
+            Label(SmartMixingCopy.badge, systemImage: "checklist")
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(Palette.goodText)
                 .padding(.horizontal, Layout.badgePaddingH)
                 .padding(.vertical, Layout.badgePaddingV)
                 .background(Palette.good.opacity(ThemeMetrics.pillTintOpacity), in: Capsule())
                 .overlay(Capsule().strokeBorder(Palette.good.opacity(ThemeMetrics.pillBorderOpacity), lineWidth: ThemeMetrics.hairline))
-            Text(AgentCopy.badgeDetail)
+            Text(SmartMixingCopy.badgeDetail)
                 .font(.caption.monospaced())
                 .foregroundStyle(Palette.tertiaryText)
                 .lineLimit(1)
                 .minimumScaleFactor(Layout.minScale)
             Spacer(minLength: 0)
             if writer != nil {
-                StatusPill(text: AgentCopy.armed, tone: .gold)
-                    .accessibilityIdentifier("agent.armed")
+                StatusPill(text: SmartMixingCopy.armed, tone: .gold)
+                    .accessibilityIdentifier("smartMixing.armed")
             }
         }
         .accessibilityElement(children: .combine)
-        .accessibilityIdentifier("agent.badge")
+        .accessibilityIdentifier("smartMixing.badge")
     }
 
     private func diagnosisCard(_ message: String) -> some View {
@@ -153,7 +153,7 @@ struct AgentPanel: View {
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(Palette.primaryText)
                 .fixedSize(horizontal: false, vertical: true)
-            Text(AgentCopy.diagnosisSource)
+            Text(SmartMixingCopy.diagnosisSource)
                 .font(.caption)
                 .foregroundStyle(Palette.tertiaryText)
         }
@@ -162,40 +162,40 @@ struct AgentPanel: View {
         .background(Palette.panel2, in: RoundedRectangle(cornerRadius: ThemeMetrics.cardRadius))
         .overlay(RoundedRectangle(cornerRadius: ThemeMetrics.cardRadius).strokeBorder(Palette.borderSubtle, lineWidth: ThemeMetrics.hairline))
         .accessibilityElement(children: .combine)
-        .accessibilityIdentifier("agent.diagnosis")
+        .accessibilityIdentifier("smartMixing.diagnosis")
     }
 
-    private func moveCard(event: CoachingEvent, move: AgentMove, applyState: AgentApplyState) -> some View {
+    private func moveCard(event: CoachingEvent, move: SmartMixingMove, applyState: SmartMixingApplyState) -> some View {
         VStack(alignment: .leading, spacing: Layout.rowSpacing) {
             HStack(spacing: Layout.rowSpacing) {
-                Text(AgentCopy.mainLRTag)
+                Text(SmartMixingCopy.mainLRTag)
                     .font(.caption.weight(.bold).monospaced())
                     .foregroundStyle(Palette.goldText)
                     .padding(.horizontal, Layout.tagPaddingH)
                     .padding(.vertical, Layout.badgePaddingV)
                     .background(Palette.accent.opacity(ThemeMetrics.pillTintOpacity), in: RoundedRectangle(cornerRadius: Layout.tagRadius))
-                Text(AgentCopy.moveTitle(gainDb: move.gainDb, band: event.band))
+                Text(SmartMixingCopy.moveTitle(gainDb: move.gainDb, band: event.band))
                     .font(.headline)
                     .foregroundStyle(Palette.primaryText)
                     .lineLimit(1)
                 Spacer(minLength: 0)
-                StatusPill(text: AgentCopy.proposed, tone: .gold)
+                StatusPill(text: SmartMixingCopy.proposed, tone: .gold)
             }
             if let preview = move.preview {
                 EQCurveView(eqPanel: preview, analyze: model, style: .proposal)
             } else {
-                Text(AgentCopy.previewUnavailable)
+                Text(SmartMixingCopy.previewUnavailable)
                     .font(.footnote)
                     .foregroundStyle(Palette.tertiaryText)
                     .frame(maxWidth: .infinity, minHeight: Layout.previewPlaceholderHeight)
                     .background(Palette.inset, in: RoundedRectangle(cornerRadius: ThemeMetrics.tileRadius))
-                    .accessibilityIdentifier("agent.previewUnavailable")
+                    .accessibilityIdentifier("smartMixing.previewUnavailable")
             }
             HStack(spacing: Layout.tileSpacing) {
-                AgentTile(label: "PEQ", value: move.bandText)
-                AgentTile(label: "FREQ", value: move.freqText)
-                AgentTile(label: "Q", value: move.qText)
-                AgentTile(label: "GAIN", value: move.gainText, highlight: true)
+                SmartMixingTile(label: "PEQ", value: move.bandText)
+                SmartMixingTile(label: "FREQ", value: move.freqText)
+                SmartMixingTile(label: "Q", value: move.qText)
+                SmartMixingTile(label: "GAIN", value: move.gainText, highlight: true)
             }
             if let retune = move.retuneNote {
                 Text(retune)
@@ -203,7 +203,7 @@ struct AgentPanel: View {
                     .foregroundStyle(Palette.checkText)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            Label(AgentCopy.safeStep, systemImage: "checkmark.shield")
+            Label(SmartMixingCopy.safeStep, systemImage: "checkmark.shield")
                 .font(.caption)
                 .foregroundStyle(Palette.goodText)
             if let undoNote = move.undoNote {
@@ -211,20 +211,20 @@ struct AgentPanel: View {
                     .font(.caption)
                     .foregroundStyle(Palette.tertiaryText)
                     .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityIdentifier("agent.undoNote")
+                    .accessibilityIdentifier("smartMixing.undoNote")
             }
             if applyState == .noConsoleLink {
-                Label(AgentCopy.noConsoleLink, systemImage: "link")
+                Label(SmartMixingCopy.noConsoleLink, systemImage: "link")
                     .font(.footnote.weight(.semibold))
                     .foregroundStyle(Palette.secondaryText)
                     .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityIdentifier("agent.noConsoleLink")
+                    .accessibilityIdentifier("smartMixing.noConsoleLink")
             }
             HStack(spacing: Layout.rowSpacing) {
                 switch applyState {
                 case .ready:
                     Button { apply(event) } label: {
-                        Label(AgentCopy.applyTitle(consoleModel: console?.console?.model), systemImage: "checkmark")
+                        Label(SmartMixingCopy.applyTitle(consoleModel: console?.console?.model), systemImage: "checkmark")
                             .font(.headline)
                             .foregroundStyle(Palette.onAccent)
                             .frame(maxWidth: .infinity, minHeight: ThemeMetrics.primaryActionHeight)
@@ -232,10 +232,10 @@ struct AgentPanel: View {
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .accessibilityIdentifier("agent.apply")
+                    .accessibilityIdentifier("smartMixing.apply")
                 case .locked:
                     Button {} label: {
-                        Label(AgentCopy.applyLocked, systemImage: "lock.fill")
+                        Label(SmartMixingCopy.applyLocked, systemImage: "lock.fill")
                             .font(.headline)
                             .foregroundStyle(Palette.tertiaryText)
                             .frame(maxWidth: .infinity, minHeight: ThemeMetrics.primaryActionHeight)
@@ -243,12 +243,12 @@ struct AgentPanel: View {
                     }
                     .buttonStyle(.plain)
                     .disabled(true)
-                    .accessibilityIdentifier("agent.apply.locked")
+                    .accessibilityIdentifier("smartMixing.apply.locked")
                 case .noConsoleLink:
                     EmptyView()
                 }
                 Button { dismiss(event) } label: {
-                    Text(AgentCopy.dismiss)
+                    Text(SmartMixingCopy.dismiss)
                         .font(.headline)
                         .foregroundStyle(Palette.primaryText)
                         .frame(maxWidth: applyState == .noConsoleLink ? .infinity : Layout.dismissWidth, minHeight: ThemeMetrics.primaryActionHeight)
@@ -257,20 +257,20 @@ struct AgentPanel: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .accessibilityIdentifier("agent.dismiss")
+                .accessibilityIdentifier("smartMixing.dismiss")
             }
         }
         .padding(Layout.cardPadding)
         .background(Palette.panel2, in: RoundedRectangle(cornerRadius: ThemeMetrics.cardRadius))
         .overlay(RoundedRectangle(cornerRadius: ThemeMetrics.cardRadius).strokeBorder(Palette.accent.opacity(ThemeMetrics.pillBorderOpacity), lineWidth: ThemeMetrics.hairline))
         .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("agent.move")
+        .accessibilityIdentifier("smartMixing.move")
     }
 
     private func nextRow(_ next: CoachingEvent) -> some View {
         Button { selection.select(next.id) } label: {
             HStack(spacing: Layout.rowSpacing) {
-                Text(AgentCopy.next.uppercased())
+                Text(SmartMixingCopy.next.uppercased())
                     .font(.caption2.weight(.bold))
                     .tracking(ThemeMetrics.pillTracking)
                     .foregroundStyle(Palette.tertiaryText)
@@ -297,18 +297,18 @@ struct AgentPanel: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityIdentifier("agent.next")
+        .accessibilityIdentifier("smartMixing.next")
     }
 
     private var emptyCard: some View {
-        Text(model.isMixOnTarget ? MixCopy.onTarget : AgentCopy.empty)
+        Text(model.isMixOnTarget ? MixCopy.onTarget : SmartMixingCopy.empty)
             .font(.subheadline)
             .foregroundStyle(Palette.secondaryText)
             .fixedSize(horizontal: false, vertical: true)
             .padding(Layout.cardPadding)
             .frame(maxWidth: .infinity, minHeight: Layout.emptyMinHeight, alignment: .leading)
             .background(Palette.panel2, in: RoundedRectangle(cornerRadius: ThemeMetrics.cardRadius))
-            .accessibilityIdentifier("agent.empty")
+            .accessibilityIdentifier("smartMixing.empty")
     }
 
     private func apply(_ event: CoachingEvent) {
@@ -322,7 +322,7 @@ struct AgentPanel: View {
             return
         }
         guard let after = console.appliedCoaching, after != before else {
-            applyError = AgentCopy.applyNothingSent
+            applyError = SmartMixingCopy.applyNothingSent
             return
         }
         applyError = nil
@@ -365,7 +365,7 @@ struct AgentPanel: View {
     }
 }
 
-private struct AgentTile: View {
+private struct SmartMixingTile: View {
     let label: String
     let value: String
     var highlight = false
@@ -395,7 +395,7 @@ private struct AgentTile: View {
     }
 }
 
-private struct AgentAppliedRow: View {
+private struct SmartMixingAppliedRow: View {
     let applied: ConsoleCoachingApplied
     let isArmed: Bool
     let onUndo: () -> Void
@@ -409,7 +409,7 @@ private struct AgentAppliedRow: View {
                 Text(applied.confirmation)
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(Palette.goodText)
-                Text(AgentCopy.undoSentence(for: applied))
+                Text(SmartMixingCopy.undoSentence(for: applied))
                     .font(.caption)
                     .foregroundStyle(Palette.secondaryText)
                     .fixedSize(horizontal: false, vertical: true)
@@ -426,13 +426,13 @@ private struct AgentAppliedRow: View {
             }
             .buttonStyle(.plain)
             .disabled(!isArmed)
-            .accessibilityIdentifier("agent.applied.undo")
+            .accessibilityIdentifier("smartMixing.applied.undo")
         }
         .padding(Layout.padding)
         .background(Palette.good.opacity(Layout.tintOpacity), in: RoundedRectangle(cornerRadius: ThemeMetrics.cardRadius))
         .overlay(RoundedRectangle(cornerRadius: ThemeMetrics.cardRadius).strokeBorder(Palette.good.opacity(ThemeMetrics.pillBorderOpacity), lineWidth: ThemeMetrics.hairline))
         .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("agent.applied")
+        .accessibilityIdentifier("smartMixing.applied")
     }
 
     private enum Layout {

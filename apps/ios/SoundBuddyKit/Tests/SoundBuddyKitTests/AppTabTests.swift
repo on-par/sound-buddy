@@ -4,8 +4,8 @@ import Testing
 
 @Suite("AppTab")
 struct AppTabTests {
-    @Test func tabsAreAnalyzeMixAgentInOrder() {
-        #expect(AppTab.allCases == [.analyze, .mix, .agent])
+    @Test func tabsAreAnalyzeMixSmartMixingInOrder() {
+        #expect(AppTab.allCases == [.analyze, .mix, .smartMixing])
     }
 
     @Test func launchDefaultIsAnalyze() {
@@ -13,41 +13,46 @@ struct AppTabTests {
     }
 
     @Test(
-        "titles and symbols",
+        "symbols",
         arguments: [
-            (AppTab.analyze, "Analyze", "waveform.path.ecg"),
-            (AppTab.mix, "Mix", "slider.vertical.3"),
-            (AppTab.agent, "Agent", "sparkles"),
+            (AppTab.analyze, "waveform.path.ecg"),
+            (AppTab.mix, "slider.vertical.3"),
+            (AppTab.smartMixing, "sparkles"),
         ]
     )
-    func titleAndSymbol(tab: AppTab, title: String, symbol: String) {
-        #expect(tab.title == title)
+    func symbol(tab: AppTab, symbol: String) {
         #expect(tab.symbolName == symbol)
+    }
+
+    @Test func everyTabHasADistinctNonEmptyTitle() {
+        let titles = AppTab.allCases.map(\.title)
+        #expect(titles.allSatisfy { !$0.isEmpty })
+        #expect(Set(titles).count == titles.count)
     }
 
     @Test func accessibilityIdentifiersAreStableAndDistinct() {
         let identifiers = AppTab.allCases.map(\.accessibilityIdentifier)
-        #expect(identifiers == ["tab.analyze", "tab.mix", "tab.agent"])
+        #expect(identifiers == ["tab.analyze", "tab.mix", "tab.smartMixing"])
     }
 }
 
-@Suite("AgentPresentation")
-struct AgentPresentationTests {
+@Suite("SmartMixingPresentation")
+struct SmartMixingPresentationTests {
     @Test(
-        "Review fix opens a sheet on compact width, the rail when Mix shows it, the Agent tab otherwise",
+        "Review fix opens a sheet on compact width, the rail when Mix shows it, the Smart Mixing tab otherwise",
         arguments: [
-            (false, false, AppTab.analyze, AgentPresentation.sheet),
-            (false, false, AppTab.mix, AgentPresentation.sheet),
-            (false, false, AppTab.agent, AgentPresentation.agentTab),
-            (true, false, AppTab.analyze, AgentPresentation.agentTab),
-            (true, false, AppTab.mix, AgentPresentation.agentTab),
-            (true, true, AppTab.mix, AgentPresentation.rail),
-            (true, true, AppTab.analyze, AgentPresentation.agentTab),
-            (true, true, AppTab.agent, AgentPresentation.agentTab),
+            (false, false, AppTab.analyze, SmartMixingPresentation.sheet),
+            (false, false, AppTab.mix, SmartMixingPresentation.sheet),
+            (false, false, AppTab.smartMixing, SmartMixingPresentation.smartMixingTab),
+            (true, false, AppTab.analyze, SmartMixingPresentation.smartMixingTab),
+            (true, false, AppTab.mix, SmartMixingPresentation.smartMixingTab),
+            (true, true, AppTab.mix, SmartMixingPresentation.rail),
+            (true, true, AppTab.analyze, SmartMixingPresentation.smartMixingTab),
+            (true, true, AppTab.smartMixing, SmartMixingPresentation.smartMixingTab),
         ]
     )
-    func reviewFix(isRegularWidth: Bool, mixShowsRail: Bool, tab: AppTab, expected: AgentPresentation) {
-        #expect(AgentPresentation.forReviewFix(isRegularWidth: isRegularWidth, mixShowsRail: mixShowsRail, from: tab) == expected)
+    func reviewFix(isRegularWidth: Bool, mixShowsRail: Bool, tab: AppTab, expected: SmartMixingPresentation) {
+        #expect(SmartMixingPresentation.forReviewFix(isRegularWidth: isRegularWidth, mixShowsRail: mixShowsRail, from: tab) == expected)
     }
 
     @Test func reviewFixIsOfferedOnlyOnBandDeviationCards() {
@@ -63,24 +68,24 @@ struct AgentPresentationTests {
             id: "c", ruleType: .harshness, severity: .warning, band: .presence,
             message: "m", data: nil, source: .phoneMicEstimate, sessionTime: 0
         )
-        #expect(AgentPresentation.offersReviewFix(for: band))
-        #expect(!AgentPresentation.offersReviewFix(for: noBand))
-        #expect(!AgentPresentation.offersReviewFix(for: other))
+        #expect(SmartMixingPresentation.offersReviewFix(for: band))
+        #expect(!SmartMixingPresentation.offersReviewFix(for: noBand))
+        #expect(!SmartMixingPresentation.offersReviewFix(for: other))
     }
 
-    @Test func showMoreAlwaysSelectsTheAgentTab() {
-        #expect(AgentPresentation.forShowMore == .agentTab)
+    @Test func showMoreAlwaysSelectsTheSmartMixingTab() {
+        #expect(SmartMixingPresentation.forShowMore == .smartMixingTab)
     }
 }
 
-@Suite("DebugLaunchOptions tabs and Agent proofs")
+@Suite("DebugLaunchOptions tabs and Smart Mixing proofs")
 struct DebugLaunchOptionsTabsTests {
     @Test(
         "-startTab picks a tab; anything else is nil",
         arguments: [
             (["-startTab", "analyze"], AppTab.analyze as AppTab?),
             (["-startTab", "mix"], .mix),
-            (["-startTab", "agent"], .agent),
+            (["-startTab", "smartMixing"], .smartMixing),
             (["-startTab", "settings"], nil),
             (["-startTab"], nil),
             (["-coachingDemo"], nil),
@@ -91,9 +96,9 @@ struct DebugLaunchOptionsTabsTests {
         #expect(DebugLaunchOptions.startTab(arguments) == expected)
     }
 
-    @Test func agentSheetFlag() {
-        #expect(DebugLaunchOptions.opensAgentSheet(["-coachingDemo", "-agentSheet"]))
-        #expect(!DebugLaunchOptions.opensAgentSheet(["-coachingDemo"]))
+    @Test func smartMixingSheetFlag() {
+        #expect(DebugLaunchOptions.opensSmartMixingSheet(["-coachingDemo", "-smartMixingSheet"]))
+        #expect(!DebugLaunchOptions.opensSmartMixingSheet(["-coachingDemo"]))
     }
 
     @Test func sermonQuietFlag() {
@@ -109,6 +114,6 @@ struct DebugLaunchOptionsTabsTests {
     }
 
     @Test func newProofFlagsNeverSkipTheMicPromptOnTheirOwn() {
-        #expect(!DebugLaunchOptions.skipsMicPermissionPrompt(["-startTab", "mix", "-agentSheet", "-sermonQuiet", "-consoleArmedDemo"]))
+        #expect(!DebugLaunchOptions.skipsMicPermissionPrompt(["-startTab", "mix", "-smartMixingSheet", "-sermonQuiet", "-consoleArmedDemo"]))
     }
 }

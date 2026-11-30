@@ -23,9 +23,9 @@ struct RootTabView: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @State private var tab = RootTabView.initialTab
-    @State private var agentSelection = AgentSelection()
-    @State private var agentSheetOpen = false
-    @State private var agentSheetDetent = PresentationDetent.medium
+    @State private var smartMixingSelection = SmartMixingSelection()
+    @State private var smartMixingSheetOpen = false
+    @State private var smartMixingSheetDetent = PresentationDetent.medium
     @State private var railOpen = true
     @AppStorage(KeepAwakePolicy.defaultsKey) private var keepAwakeEnabled = KeepAwakePolicy.defaultValue
     @AppStorage(RTABallisticsMode.defaultsKey) private var rtaBallistics = RTABallisticsMode.defaultValue
@@ -44,16 +44,16 @@ struct RootTabView: View {
         }
         .tint(Palette.accent)
         .preferredColorScheme(.dark)
-        .sheet(isPresented: $agentSheetOpen) {
-            AgentPanel(
+        .sheet(isPresented: $smartMixingSheetOpen) {
+            SmartMixingPanel(
                 host: .sheet,
                 model: model,
                 console: visibleConsole,
                 writer: consoleEQWriter,
-                selection: $agentSelection,
-                onClose: { agentSheetOpen = false }
+                selection: $smartMixingSelection,
+                onClose: { smartMixingSheetOpen = false }
             )
-            .presentationDetents([.medium, .large], selection: $agentSheetDetent)
+            .presentationDetents([.medium, .large], selection: $smartMixingSheetDetent)
             .presentationCornerRadius(ThemeMetrics.sheetRadius)
             .presentationBackground(Palette.panel)
             .preferredColorScheme(.dark)
@@ -62,9 +62,9 @@ struct RootTabView: View {
         .onAppear {
             applyKeepAwake()
             #if DEBUG
-            if DebugLaunchOptions.opensAgentSheet(ProcessInfo.processInfo.arguments) {
-                agentSheetDetent = .large
-                agentSheetOpen = true
+            if DebugLaunchOptions.opensSmartMixingSheet(ProcessInfo.processInfo.arguments) {
+                smartMixingSheetDetent = .large
+                smartMixingSheetOpen = true
             }
             #endif
         }
@@ -74,7 +74,7 @@ struct RootTabView: View {
         }
         .onChange(of: keepAwakeEnabled) { _, _ in applyKeepAwake() }
         .onChange(of: rtaBallistics, initial: true) { _, mode in model.rtaBallistics = mode }
-        .onChange(of: model.coaching.map(\.id)) { _, _ in agentSelection.prune(keeping: model.coaching) }
+        .onChange(of: model.coaching.map(\.id)) { _, _ in smartMixingSelection.prune(keeping: model.coaching) }
         // No background audio mode in P0: release the mic when the app leaves
         // the foreground instead of letting the OS cut the engine, and pick it
         // back up on return. .inactive (permission alert, Control Center) is
@@ -125,7 +125,7 @@ struct RootTabView: View {
                 onRedoChannelSetup: onRedoChannelSetup,
                 consoleEQWriter: consoleEQWriter,
                 onReviewFix: { reviewFix($0, mixLayout: mixLayout) },
-                onShowMore: { present(AgentPresentation.forShowMore) }
+                onShowMore: { present(SmartMixingPresentation.forShowMore) }
             )
             .modifier(TabChrome(tab: .analyze))
 
@@ -138,43 +138,43 @@ struct RootTabView: View {
                 railOpen: $railOpen,
                 onReviewFix: { reviewFix($0, mixLayout: mixLayout) }
             ) {
-                AgentPanel(
+                SmartMixingPanel(
                     host: .rail,
                     model: model,
                     console: visibleConsole,
                     writer: consoleEQWriter,
-                    selection: $agentSelection,
+                    selection: $smartMixingSelection,
                     onClose: { railOpen = false }
                 )
             }
             .modifier(TabChrome(tab: .mix))
             .badge(triage.badgeCount)
 
-            AgentPanel(
+            SmartMixingPanel(
                 host: .tab,
                 model: model,
                 console: visibleConsole,
                 writer: consoleEQWriter,
-                selection: $agentSelection
+                selection: $smartMixingSelection
             )
-            .modifier(TabChrome(tab: .agent))
+            .modifier(TabChrome(tab: .smartMixing))
         }
     }
 
     private func reviewFix(_ event: CoachingEvent, mixLayout: MixLayout) {
-        agentSelection.select(event.id)
-        present(AgentPresentation.forReviewFix(
+        smartMixingSelection.select(event.id)
+        present(SmartMixingPresentation.forReviewFix(
             isRegularWidth: horizontalSizeClass == .regular,
-            mixShowsRail: mixLayout.showsAgentRail,
+            mixShowsRail: mixLayout.showsSmartMixingRail,
             from: tab
         ))
     }
 
-    private func present(_ presentation: AgentPresentation) {
+    private func present(_ presentation: SmartMixingPresentation) {
         switch presentation {
-        case .sheet: agentSheetOpen = true
+        case .sheet: smartMixingSheetOpen = true
         case .rail: railOpen = true
-        case .agentTab: tab = .agent
+        case .smartMixingTab: tab = .smartMixing
         }
     }
 

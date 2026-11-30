@@ -28,7 +28,7 @@ public struct AttentionItem: Equatable, Identifiable, Sendable {
 
     public init?(event: CoachingEvent) {
         guard event.ruleType == .bandDeviation, let band = event.band,
-              let deviation = AgentFormat.deviationDb(of: event)
+              let deviation = SmartMixingFormat.deviationDb(of: event)
         else { return nil }
         id = event.id
         self.band = band
@@ -40,7 +40,7 @@ public struct AttentionItem: Equatable, Identifiable, Sendable {
 
     public var bandLabel: String { band.label }
     public var rangeLabel: String { band.rangeLabel }
-    public var deviationText: String { AgentFormat.signedDb(deviationDb) }
+    public var deviationText: String { SmartMixingFormat.signedDb(deviationDb) }
 }
 
 public enum SermonQuiet {
@@ -79,13 +79,13 @@ public struct MixLayout: Equatable, Sendable {
     public static let wideCardsAcross = 3
     public static let stackedCardsAcross = 1
 
-    public let showsAgentRail: Bool
+    public let showsSmartMixingRail: Bool
 
     public init(width: Double, height: Double) {
-        showsAgentRail = AnalyzeLayout(width: width, height: height) == .wide
+        showsSmartMixingRail = AnalyzeLayout(width: width, height: height) == .wide
     }
 
-    public var cardsAcross: Int { showsAgentRail ? Self.wideCardsAcross : Self.stackedCardsAcross }
+    public var cardsAcross: Int { showsSmartMixingRail ? Self.wideCardsAcross : Self.stackedCardsAcross }
 }
 
 public enum MixChannelList {

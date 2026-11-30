@@ -9,7 +9,7 @@ import { useMixerStore } from './stores/mixerStore';
 import { useSettingsStore } from './stores/settingsStore';
 import { useMixerAssistStore } from './stores/mixerAssistStore';
 import { railAssistView } from './mixer/assist-view';
-import { isMixerAgentEnabled } from './simple-mode';
+import { isSmartMixingEnabled } from './simple-mode';
 import { isSupportedConsoleModel, supportedConsolesLabel } from './mixer/console-support';
 import type { ProposedMoves } from './mixer/proposed-moves';
 import { selectAttention, attentionForLink } from './mixer/attention';
@@ -206,7 +206,7 @@ export default function MixerPanel({ now: nowProp }: { now?: number }): JSX.Elem
   }));
   const cap = useStoreShallow(useSettingsStore, (s) => s.settings?.mixerAttentionCap ?? DEFAULT_MIXER_ATTENTION_CAP);
   const dynamics = useStoreShallow(useSettingsStore, (s) => s.featureFlags.mixerDynamics);
-  const agentOn = useStoreShallow(useSettingsStore, (s) => isMixerAgentEnabled(s.featureFlags));
+  const smartMixingOn = useStoreShallow(useSettingsStore, (s) => isSmartMixingEnabled(s.featureFlags));
   const localModel = useStoreShallow(useSettingsStore, (s) => s.settings?.mixerLocalAssistModel ?? '');
   const assistState = useStoreShallow(useMixerAssistStore, (s) => ({ status: s.status, pending: s.pending, answers: s.answers, lastFailure: s.lastFailure }));
 
@@ -214,9 +214,9 @@ export default function MixerPanel({ now: nowProp }: { now?: number }): JSX.Elem
   const screen = mixerScreen(con);
   if (screen === 'connect') return <MixerConnect />;
   if (screen === 'unsupported') return <MixerUnsupported model={con.identity?.model ?? ''} />;
-  // #1843: proposed moves belong to the Suggest & Approve agent, which stays
+  // #1843: proposed moves belong to the Suggest & Approve smart mixing, which stays
   // behind console+mixer — without them the inspector shows no proposed rows.
-  const moves = agentOn ? mx.moves : NO_MOVES;
+  const moves = smartMixingOn ? mx.moves : NO_MOVES;
 
   const now = nowProp ?? Date.now();
   const roomListening = mx.roomCurve !== null;
@@ -385,7 +385,7 @@ export default function MixerPanel({ now: nowProp }: { now?: number }): JSX.Elem
         )}
         {mx.view === 'buses' && <MixerBuses routing={routing} />}
       </div>
-      {agentOn && <MixerRail rail={rail} assist={railAssistView({ ...assistState, localModel })} />}
+      {smartMixingOn && <MixerRail rail={rail} assist={railAssistView({ ...assistState, localModel })} />}
     </div>
   );
 }

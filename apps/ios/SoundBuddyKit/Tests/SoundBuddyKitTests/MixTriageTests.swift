@@ -281,7 +281,7 @@ struct MixLayoutTests {
     )
     func rail(width: Double, height: Double, expected: Bool) {
         let layout = MixLayout(width: width, height: height)
-        #expect(layout.showsAgentRail == expected)
+        #expect(layout.showsSmartMixingRail == expected)
         #expect(layout.cardsAcross == (expected ? 3 : 1))
     }
 

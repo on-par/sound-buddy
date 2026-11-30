@@ -49,13 +49,13 @@ function render(): string {
 }
 
 // The pre-#1843 Mixer always ran with console+mixer on; those flags now gate
-// only the agent parts (rail, Apply, proposed moves, assist). Tests below that
+// only the smart mixing parts (rail, Apply, proposed moves, assist). Tests below that
 // exercise the rail keep them on; the '#1843' blocks override per-test.
-const AGENT_FLAGS_ON = { ...ALL_FEATURE_FLAGS_OFF, console: true, mixer: true };
+const SMART_MIXING_FLAGS_ON = { ...ALL_FEATURE_FLAGS_OFF, console: true, mixer: true };
 
 beforeEach(() => {
   useLiveCaptureStore.setState({ appMode: 'mixer' });
-  useSettingsStore.setState({ featureFlags: AGENT_FLAGS_ON });
+  useSettingsStore.setState({ featureFlags: SMART_MIXING_FLAGS_ON });
 });
 
 afterEach(() => {
@@ -226,7 +226,7 @@ describe('MixerPanel connect path without the Console tab (#1843)', () => {
   });
 });
 
-describe('MixerPanel agent features stay behind their flags (#1843)', () => {
+describe('MixerPanel smart mixing features stay behind their flags (#1843)', () => {
   const MOVE: ProposedMove = {
     key: 'over-compression:1:comp-ratio', issueKey: 'over-compression:1', channel: 1, parameter: 'comp-ratio',
     from: 8, to: 4, why: 'why', expected: 'expected', status: 'pending',
@@ -265,7 +265,7 @@ describe('MixerPanel agent features stay behind their flags (#1843)', () => {
   });
 
   it('with console+mixer on: the rail and proposed move come back, and Apply still says writes are locked', () => {
-    useSettingsStore.setState({ featureFlags: AGENT_FLAGS_ON });
+    useSettingsStore.setState({ featureFlags: SMART_MIXING_FLAGS_ON });
     const html = render();
     expect(html).toContain('id="mixer-rail"');
     expect(html).toContain('mx-step-proposed');

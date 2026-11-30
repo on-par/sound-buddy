@@ -3,7 +3,7 @@ import Foundation
 public enum AppTab: String, CaseIterable, Hashable, Sendable {
     case analyze
     case mix
-    case agent
+    case smartMixing
 
     public static let launchDefault = AppTab.analyze
 
@@ -11,7 +11,7 @@ public enum AppTab: String, CaseIterable, Hashable, Sendable {
         switch self {
         case .analyze: "Analyze"
         case .mix: "Mix"
-        case .agent: "Agent"
+        case .smartMixing: "Smart Mixing"
         }
     }
 
@@ -19,25 +19,25 @@ public enum AppTab: String, CaseIterable, Hashable, Sendable {
         switch self {
         case .analyze: "waveform.path.ecg"
         case .mix: "slider.vertical.3"
-        case .agent: "sparkles"
+        case .smartMixing: "sparkles"
         }
     }
 
     public var accessibilityIdentifier: String { "tab.\(rawValue)" }
 }
 
-public enum AgentPresentation: Equatable, Sendable {
+public enum SmartMixingPresentation: Equatable, Sendable {
     case sheet
     case rail
-    case agentTab
+    case smartMixingTab
 
-    public static func forReviewFix(isRegularWidth: Bool, mixShowsRail: Bool, from tab: AppTab) -> AgentPresentation {
-        if tab == .agent { return .agentTab }
+    public static func forReviewFix(isRegularWidth: Bool, mixShowsRail: Bool, from tab: AppTab) -> SmartMixingPresentation {
+        if tab == .smartMixing { return .smartMixingTab }
         if tab == .mix, mixShowsRail { return .rail }
-        return isRegularWidth ? .agentTab : .sheet
+        return isRegularWidth ? .smartMixingTab : .sheet
     }
 
-    public static let forShowMore = AgentPresentation.agentTab
+    public static let forShowMore = SmartMixingPresentation.smartMixingTab
 
     public static func offersReviewFix(for event: CoachingEvent) -> Bool {
         event.ruleType == .bandDeviation && event.band != nil
@@ -46,7 +46,7 @@ public enum AgentPresentation: Equatable, Sendable {
 
 extension DebugLaunchOptions {
     public static let startTabFlag = "-startTab"
-    public static let agentSheetFlag = "-agentSheet"
+    public static let smartMixingSheetFlag = "-smartMixingSheet"
     public static let sermonQuietFlag = "-sermonQuiet"
     public static let consoleArmedDemoFlag = "-consoleArmedDemo"
     static let consoleDemoFlag = "-consoleDemo"
@@ -57,8 +57,8 @@ extension DebugLaunchOptions {
         return AppTab(rawValue: arguments[index + 1])
     }
 
-    public static func opensAgentSheet(_ arguments: [String]) -> Bool {
-        arguments.contains(agentSheetFlag)
+    public static func opensSmartMixingSheet(_ arguments: [String]) -> Bool {
+        arguments.contains(smartMixingSheetFlag)
     }
 
     public static func forcesSermonQuiet(_ arguments: [String]) -> Bool {

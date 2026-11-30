@@ -56,9 +56,9 @@ export function isModeFlagEnabled(mode: string, flags: FeatureFlags): boolean {
   return flag === undefined || flags[flag];
 }
 
-// #1843: what used to gate the whole Mixer tab now gates only the agent parts
+// #1843: what used to gate the whole Mixer tab now gates only the smart mixing parts
 // inside it: the Suggest & Approve rail (with its locked Apply to Board),
 // proposed moves, and the Mixer assist settings. Both env flags, as before.
-export function isMixerAgentEnabled(flags: FeatureFlags): boolean {
+export function isSmartMixingEnabled(flags: FeatureFlags): boolean {
   return flags.mixer && flags.console;
 }

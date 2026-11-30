@@ -1375,7 +1375,7 @@ private struct CoachingCard: View {
                     .font(.subheadline)
                     .lineLimit(Layout.coachingMaxLines)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                if let onReviewFix, AgentPresentation.offersReviewFix(for: event) {
+                if let onReviewFix, SmartMixingPresentation.offersReviewFix(for: event) {
                     Button { onReviewFix(event) } label: {
                         Label(MixCopy.reviewFix, systemImage: "sparkles")
                             .font(.subheadline.weight(.semibold))
@@ -1391,7 +1391,7 @@ private struct CoachingCard: View {
             }
         }
         .frame(minHeight: Layout.coachingSlotMinHeight)
-        .padding(.vertical, onReviewFix != nil && AgentPresentation.offersReviewFix(for: event) ? Layout.cardSpacing : 0)
+        .padding(.vertical, onReviewFix != nil && SmartMixingPresentation.offersReviewFix(for: event) ? Layout.cardSpacing : 0)
         .padding(.horizontal, Layout.cardPadding)
         .background(Palette.surface, in: RoundedRectangle(cornerRadius: Layout.cornerRadius))
         .accessibilityElement(children: .contain)

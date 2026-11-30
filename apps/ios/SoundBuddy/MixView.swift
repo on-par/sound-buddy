@@ -25,7 +25,7 @@ struct MixView<Rail: View>: View {
                 }
                 .padding(MixMetrics.screenPadding)
             }
-            if layout.showsAgentRail, railOpen {
+            if layout.showsSmartMixingRail, railOpen {
                 rail()
                     .frame(width: MixLayout.railWidth)
                     .background(Palette.panel, in: RoundedRectangle(cornerRadius: ThemeMetrics.cardRadius))
@@ -61,7 +61,7 @@ struct MixView<Rail: View>: View {
                 .accessibilityIdentifier("mix.subline")
             }
             Spacer(minLength: 0)
-            if layout.showsAgentRail, !railOpen {
+            if layout.showsSmartMixingRail, !railOpen {
                 Button { railOpen = true } label: {
                     Image(systemName: "sidebar.trailing")
                         .font(.body.weight(.semibold))
@@ -70,7 +70,7 @@ struct MixView<Rail: View>: View {
                         .background(Palette.panel2, in: RoundedRectangle(cornerRadius: ThemeMetrics.tileRadius))
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("Show Agent")
+                .accessibilityLabel("Show Smart Mixing")
                 .accessibilityIdentifier("mix.rail.open")
             }
         }
