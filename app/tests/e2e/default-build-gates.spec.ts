@@ -1,0 +1,99 @@
+import { test, expect, type ElectronApplication, type Page } from '@playwright/test';
+import { launchApp } from './e2e-helpers';
+
+// The default build (SOUND_BUDDY_FEATURES unset, every feature flag off) is the
+// v0.9.17 Analyze experience: no Mixer tab and no Analyze record. Mixer is
+// behind the `mixer` flag, and record (the header Record button, the Analyze
+// record inputs, Settings ▸ Audio ▸ Record, and the record / monitor / take
+// playback IPC) is behind the `record` flag. The flag-on paths are covered by
+// mixer-screens.spec.ts, record-without-session.spec.ts and
+// analyze-record-inputs.spec.ts. The record IPC here is the REAL main-process
+// handler (launchApp does not stub it): with the flag off it refuses before
+// any license, mic, folder or spawn work. Runs under SB_E2E_STUBBED_ONLY=1 CI.
+
+async function send(app: ElectronApplication, channel: string, payload: unknown): Promise<void> {
+  await app.evaluate(({ BrowserWindow }, { ch, data }) => {
+    BrowserWindow.getAllWindows()[0].webContents.send(ch, data);
+  }, { ch: channel, data: payload });
+}
+
+test.describe('Default build: Mixer and record stay behind their flags', () => {
+  let electronApp: ElectronApplication;
+  let window: Page;
+
+  test.beforeAll(async () => {
+    ({ electronApp, window } = await launchApp({ SOUND_BUDDY_FEATURES: '' }));
+    await window.evaluate(() => (window as unknown as { rendererHydration: Promise<unknown> }).rendererHydration);
+    await window.evaluate(async () => {
+      const w = window as unknown as { rendererStores: { liveCapture: { getState(): { loadDevices(): Promise<void> } } } };
+      await w.rendererStores.liveCapture.getState().loadDevices();
+    });
+  });
+
+  test.afterAll(async () => {
+    await electronApp.close();
+  });
+
+  test('the header shows no Mixer tab and no Record button', async () => {
+    await expect(window.locator('#nav-analyze')).toHaveClass(/\bactive\b/);
+    await expect(window.locator('.mode-tab[data-mode="mixer"]')).toBeHidden();
+    await expect(window.locator('#record-button')).toHaveCount(0);
+  });
+
+  test('a programmatic switch to Mixer lands on Analyze instead', async () => {
+    await window.evaluate(() => {
+      (window as unknown as { modeSwitch: { switchMode(mode: string): void } }).modeSwitch.switchMode('mixer');
+    });
+    const appMode = await window.evaluate(() => {
+      const w = window as unknown as { rendererStores: { liveCapture: { getState(): { appMode: string } } } };
+      return w.rendererStores.liveCapture.getState().appMode;
+    });
+    expect(appMode).toBe('analyze');
+    await expect(window.locator('body')).not.toHaveClass(/\bmixer-active\b/);
+  });
+
+  test('Analyze listens with no Record inputs section', async () => {
+    await expect(window.locator('body')).toHaveClass(/analyze-listening/);
+    await send(electronApp, 'measurement-event', {
+      type: 'meter', ts: 0, channels: [{
+        index: 0, name: 'Room', rms: -30, peak: -12, clipping: false, centroid: 1000, rolloff: 0,
+        bands: { sub_bass: -40, bass: -34, low_mid: -28, mid: -24, high_mid: -32, presence: -44, brilliance: -60 },
+        curve: new Array(48).fill(-30),
+      }],
+    });
+    await expect(window.locator('#analyze-live-island .eq-pane-primary')).toContainText('Room —');
+    await expect(window.locator('section[aria-label="Record inputs"]')).toHaveCount(0);
+  });
+
+  test('Settings has no Mixer tab toggle and no Audio ▸ Record picker', async () => {
+    await window.locator('#settings-btn').click();
+    await expect(window.locator('#settings-pane-general')).toBeVisible();
+    await expect(window.locator('#mixer-tab-toggle')).toHaveCount(0);
+    await window.locator('#settings-tab-btn-audio').click();
+    await expect(window.locator('#settings-pane-audio')).toBeVisible();
+    await expect(window.locator('#settings-pane-audio select[id^="record-"]')).toHaveCount(0);
+    await window.keyboard.press('Escape');
+  });
+
+  test('the record, monitor and take playback IPC refuse with how to turn record on', async () => {
+    const results = await window.evaluate(async () => {
+      const sb = (window as unknown as {
+        soundBuddy: {
+          startRecordTake(opts: unknown): Promise<{ success: boolean; error?: string }>;
+          startRecordMonitor(opts: unknown): Promise<{ success: boolean; error?: string }>;
+          startTakePlayback(dir: string): Promise<{ success: boolean; error?: string }>;
+        };
+      }).soundBuddy;
+      const source = { device: '0', channels: '0' };
+      return Promise.all([
+        sb.startRecordTake({ main: source, measurement: source, windowSecs: 5, intervalSecs: 0.1 }),
+        sb.startRecordMonitor({ inputs: [{ ...source, label: 'In 1' }], hear: false, windowSecs: 5, intervalSecs: 0.1 }),
+        sb.startTakePlayback('/nonexistent-take'),
+      ]);
+    });
+    for (const result of results) {
+      expect(result.success).toBe(false);
+      expect(result.error).toContain('SOUND_BUDDY_FEATURES=record');
+    }
+  });
+});

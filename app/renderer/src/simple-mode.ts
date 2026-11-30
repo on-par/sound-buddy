@@ -14,11 +14,12 @@ export function isSimpleMode(settings: AppSettings | null): boolean {
     && settings.advancedFeaturesEnabled === false;
 }
 
-// #1843: the Mixer tab (the read-only digital-mixer channel view) is gated by
-// the persisted mixerTabEnabled setting (default on), not by
-// SOUND_BUDDY_FEATURES. Simple mode still hides it. A null settings object
-// (store still loading) reads as Advanced with the default, like every other
-// tab here.
+// #1843: the settings layer of the Mixer tab (the read-only digital-mixer
+// channel view): the persisted mixerTabEnabled setting (default on) and Simple
+// mode. The tab also needs the SOUND_BUDDY_FEATURES `mixer` flag (MODE_FLAGS
+// below), which is off by default, so a default build never shows Mixer; with
+// the flag on, this setting can still hide it. A null settings object (store
+// still loading) reads as Advanced with the default, like every other tab here.
 export function isMixerTabEnabled(settings: AppSettings | null): boolean {
   return !isSimpleMode(settings) && settings?.mixerTabEnabled !== false;
 }
@@ -47,6 +48,9 @@ const MODE_FLAGS: Readonly<Partial<Record<ModeSwitchRequest, FeatureFlagId>>> = 
   dir: 'directory',
   live: 'session',
   console: 'console',
+  // The Mixer tab is env-flagged again (default off); the persisted
+  // mixerTabEnabled setting (isMixerTabEnabled above) only matters with it on.
+  mixer: 'mixer',
   guide: 'buildGuide',
   ringout: 'ringOut',
 };

@@ -394,9 +394,14 @@ describe('recordSurfaceStatus (#1844)', () => {
 
 describe('showRecordInputs (#1844)', () => {
   it('shows in Live mode, or whenever something is armed or a take is waiting', () => {
-    expect(showRecordInputs({ live: true, armedCount: 0, hasTake: false })).toBe(true);
-    expect(showRecordInputs({ live: false, armedCount: 1, hasTake: false })).toBe(true);
-    expect(showRecordInputs({ live: false, armedCount: 0, hasTake: true })).toBe(true);
-    expect(showRecordInputs({ live: false, armedCount: 0, hasTake: false })).toBe(false);
+    expect(showRecordInputs({ enabled: true, live: true, armedCount: 0, hasTake: false })).toBe(true);
+    expect(showRecordInputs({ enabled: true, live: false, armedCount: 1, hasTake: false })).toBe(true);
+    expect(showRecordInputs({ enabled: true, live: false, armedCount: 0, hasTake: true })).toBe(true);
+    expect(showRecordInputs({ enabled: true, live: false, armedCount: 0, hasTake: false })).toBe(false);
+  });
+
+  it('never shows with the record flag off (the default build), whatever the state', () => {
+    expect(showRecordInputs({ enabled: false, live: true, armedCount: 0, hasTake: false })).toBe(false);
+    expect(showRecordInputs({ enabled: false, live: true, armedCount: 2, hasTake: true })).toBe(false);
   });
 });

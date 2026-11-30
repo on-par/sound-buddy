@@ -3,6 +3,11 @@
 
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { EventEmitter } from 'events';
+import { ALL_FEATURE_FLAGS_OFF, resolveFeatureFlags } from '../feature-flags';
+
+// Monitoring is behind the SOUND_BUDDY_FEATURES `record` flag; the suites below
+// register the handlers with it on.
+const RECORD_ON = resolveFeatureFlags({ SOUND_BUDDY_FEATURES: 'record' });
 
 const handlers = new Map<string, (...args: unknown[]) => unknown>();
 
@@ -88,7 +93,7 @@ beforeEach(async () => {
   handlers.clear();
   vi.resetModules();
   mod = await import('./record-monitor');
-  mod.registerRecordMonitorHandlers();
+  mod.registerRecordMonitorHandlers(() => RECORD_ON);
   isEntitledMock.mockReturnValue(true);
   ensureMicrophoneAccessMock.mockResolvedValue('granted');
   spawnMock.mockImplementation(() => fakeProc());
@@ -117,6 +122,38 @@ describe('levelsFromMeter (#1844)', () => {
       type: 'meter',
       channels: [{ rms: 'x' }, { rms: -30, peak: -1 }, { rms: -1, peak: -1, clipping: false }],
     })).toEqual([{ device: '7', channels: '4-5', rms: -30, peak: -1, clipping: false }]);
+  });
+});
+
+describe('record monitor behind the record flag', () => {
+  it('refuses start-record-monitor with the record flag off, before the license or mic, without spawning', async () => {
+    handlers.clear();
+    mod.registerRecordMonitorHandlers(() => ALL_FEATURE_FLAGS_OFF);
+    const { RECORD_FLAG_OFF_ERROR } = await import('./record-take');
+
+    expect(await startMonitor()).toEqual({ success: false, error: RECORD_FLAG_OFF_ERROR });
+    expect(isEntitledMock).not.toHaveBeenCalled();
+    expect(ensureMicrophoneAccessMock).not.toHaveBeenCalled();
+    expect(spawnMock).not.toHaveBeenCalled();
+  });
+
+  it('keeps stop-record-monitor a harmless no-op with the flag off', async () => {
+    handlers.clear();
+    mod.registerRecordMonitorHandlers(() => ALL_FEATURE_FLAGS_OFF);
+    expect(await handlers.get('stop-record-monitor')!()).toEqual({ success: true });
+  });
+
+  it('defaults to SOUND_BUDDY_FEATURES from the environment', async () => {
+    vi.stubEnv('SOUND_BUDDY_FEATURES', '');
+    try {
+      handlers.clear();
+      mod.registerRecordMonitorHandlers();
+      expect((await startMonitor()).success).toBe(false);
+      vi.stubEnv('SOUND_BUDDY_FEATURES', 'record');
+      expect(await startMonitor()).toEqual({ success: true });
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 });
 
