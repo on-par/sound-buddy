@@ -34,7 +34,7 @@ export type {
 
 export {
   runReleaseSmoke, formatSmokeReport, checkManifestLayer, checkArtifactLayer,
-  checkSiteRouteLayer, checkAppUpdateLayer, isNewerVersion,
+  checkSiteRouteLayer, checkAppUpdateLayer, isNewerVersion, deriveDmgUrl,
   SMOKE_LAYERS, SITE_DOWNLOAD_URL, DEFAULT_BASELINE_APP_VERSION,
 } from './release-smoke.js'
 export type {
