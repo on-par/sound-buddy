@@ -103,7 +103,7 @@ const tiers: Tier[] = [
   },
   {
     name: 'Pro Monthly',
-    price: '$9',
+    price: '$19',
     cadence: '/ month',
     blurb: 'For the engineer who wants live listening and EQ curves, week to week.',
     cta: 'Buy Pro Monthly',
@@ -113,13 +113,13 @@ const tiers: Tier[] = [
   },
   {
     name: 'Pro Annual',
-    price: '$79',
+    price: '$159',
     cadence: '/ year',
-    blurb: 'Save about $29 a year. One receipt for finance.',
+    blurb: 'Save about $69 a year. One receipt for finance.',
     cta: 'Buy Pro Annual',
     ctaHref: ANNUAL_URL,
     ctaVariant: 'ghost',
-    features: ['Everything in Pro Monthly', 'Save ~$29 vs. monthly', 'Single PO / receipt for finance', 'All future Pro features included'],
+    features: ['Everything in Pro Monthly', 'Save ~$69 vs. monthly', 'Single PO / receipt for finance', 'All future Pro features included'],
   },
 ];
 ---
@@ -300,7 +300,7 @@ const tiers: Tier[] = [
     <div class="container">
       <span class="eyebrow">Pricing</span>
       <h2 class="h2">Founding Lifetime — pay $199 once. Everything in Pro, for the life of the app.</h2>
-      <p class="lede">Prefer to pay as you go? $9/mo or $79/yr below — 14-day Pro trial on first launch, no card.</p>
+      <p class="lede">Prefer to pay as you go? $19/mo or $159/yr below — 14-day Pro trial on first launch, no card.</p>
       {urgency.mode === 'countdown' && (
         <div class="founding-countdown" data-drop-deadline={dropDeadlineIso}>
           <span class="fc-pulse" aria-hidden="true"></span>
