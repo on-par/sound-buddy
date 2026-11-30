@@ -25,8 +25,8 @@ it('renders all live checkout links and only shipped features', () => {
     });
     const html = readFileSync(`${root}/${outDir}/index.html`, 'utf8');
     expect(html).toMatch(/<a\b[^>]*href="https:\/\/buy\.stripe\.com\/eVq28refH1f46VadbYawo00"/);
-    expect(html).toMatch(/<a\b[^>]*href="https:\/\/buy\.stripe\.com\/28EcN52wZ2j86Vab3Qawo02"[^>]*>\s*Buy Pro Monthly/);
-    expect(html).toMatch(/<a\b[^>]*href="https:\/\/buy\.stripe\.com\/8x24gz6Nfe1Q1AQdbYawo01"[^>]*>\s*Buy Pro Annual/);
+    expect(html).toMatch(/<a\b[^>]*href="https:\/\/buy\.stripe\.com\/aFacN52wZe1Q2EUc7Uawo03"[^>]*>\s*Buy Pro Monthly/);
+    expect(html).toMatch(/<a\b[^>]*href="https:\/\/buy\.stripe\.com\/eVqdR93B39LA1AQfk6awo04"[^>]*>\s*Buy Pro Annual/);
     expect(html).not.toMatch(/multitrack|8 to 32 channels|32-channel capture|per-strip stems|virtual soundcheck|AI analyst|channel groups|\brigs\b/i);
     expect(html).not.toMatch(STALE_AI_CLAIMS);
     expect(html).not.toMatch(FREE_TIER_CLAIMS);
