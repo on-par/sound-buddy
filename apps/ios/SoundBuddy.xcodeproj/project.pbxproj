@@ -27,6 +27,7 @@
 		B79F1ADC581064E384612AC3 /* ChannelSetupReviewView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D14BD1E233487865DA0C9A07 /* ChannelSetupReviewView.swift */; };
 		C3BAC85D9E127E2B2518C263 /* ConsoleConnectView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 12277FA4F7945523590FB8BF /* ConsoleConnectView.swift */; };
 		D3997E9745264F1A4A625BEA /* ConsoleConsentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3F17929D7DFCF7623DF965CE /* ConsoleConsentView.swift */; };
+		E01E834E8D733856D47122A4 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 7FB36713BFFC25B2B4277914 /* PrivacyInfo.xcprivacy */; };
 		F93EF366C81681CE5813C78E /* ConsoleNWTransport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7DF90837164C3F346F48B3B8 /* ConsoleNWTransport.swift */; };
 /* End PBXBuildFile section */
 
@@ -46,6 +47,7 @@
 		770C099101BBBDBF216FAB1C /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		7B3A06F042D250EFA8F6B42C /* ChannelSetupFlowView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChannelSetupFlowView.swift; sourceTree = "<group>"; };
 		7DF90837164C3F346F48B3B8 /* ConsoleNWTransport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConsoleNWTransport.swift; sourceTree = "<group>"; };
+		7FB36713BFFC25B2B4277914 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		CD9167A42EB03AB07149507D /* Theme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Theme.swift; sourceTree = "<group>"; };
 		D108D9CDAC13447AF712A950 /* SoundBuddyApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SoundBuddyApp.swift; sourceTree = "<group>"; };
 		D14BD1E233487865DA0C9A07 /* ChannelSetupReviewView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChannelSetupReviewView.swift; sourceTree = "<group>"; };
@@ -97,6 +99,7 @@
 				5156C524554BC91E2837D621 /* Info.plist */,
 				FFE5C6E8ED35B6519E4778A2 /* MicCapture.swift */,
 				E0CB8663743A1832E720C03F /* MixView.swift */,
+				7FB36713BFFC25B2B4277914 /* PrivacyInfo.xcprivacy */,
 				0B74F6E686EE23A6AFD7ED52 /* RootTabView.swift */,
 				3C666B2B6DB4351AE3267F91 /* RTAView.swift */,
 				D108D9CDAC13447AF712A950 /* SoundBuddyApp.swift */,
@@ -187,6 +190,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				103C7871F627A5A38E5EE737 /* Assets.xcassets in Resources */,
+				E01E834E8D733856D47122A4 /* PrivacyInfo.xcprivacy in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

@@ -10,7 +10,8 @@ name: iOS
 # xcodebuild here until a macOS runner is budgeted. It validates the shared
 # JSON contracts (apps/ios/Contracts), the project settings files
 # (project.yml, the generated project.pbxproj, Info.plist) — including the
-# export-compliance guard (#1691) — and the asc-distribute.mjs TestFlight
+# export-compliance guard (#1691), the privacy manifest and App Store guards
+# (no networking APIs in Release Swift) — and the asc-distribute.mjs TestFlight
 # distributor's unit tests. Swift and the real upload are verified locally:
 # see apps/ios/README.md.
 
@@ -59,6 +60,14 @@ jobs:
       - name: Export compliance guard
         working-directory: apps/ios/scripts
         run: python test_export_compliance.py
+
+      - name: Privacy manifest guard
+        working-directory: apps/ios/scripts
+        run: python test_privacy_manifest.py
+
+      - name: App Store guards
+        working-directory: apps/ios/scripts
+        run: python test_app_store_guards.py
 
       - name: Validate schemas and examples
         run: python apps/ios/scripts/validate_contracts.py
