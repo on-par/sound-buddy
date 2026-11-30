@@ -66,6 +66,16 @@ targets:
         # package targets, which reject provisioning profiles. Empty (no
         # profile) for everyday builds.
         PROVISIONING_PROFILE_SPECIFIER: $(SOUNDBUDDY_PROVISIONING_PROFILE)
+        # Console preview is a build-time switch (ADR-0161 §8, 2026-11-30
+        # amendment). `testflight.sh --console-preview` passes
+        # SOUNDBUDDY_CONSOLE_PREVIEW_CONDITION=SOUNDBUDDY_CONSOLE_PREVIEW so a
+        # TestFlight tester archive compiles the SOUNDBUDDY_CONSOLE_PREVIEW
+        # condition in. Leave the variable undefined here: the default
+        # archive is the App Store release candidate, with console off. Like
+        # SOUNDBUDDY_PROVISIONING_PROFILE, the variable reaches the app target
+        # only, never the SoundBuddyKit package, which gets the answer
+        # injected through FeatureFlagEnvironment.isConsolePreviewBuild.
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) $(SOUNDBUDDY_CONSOLE_PREVIEW_CONDITION)"
 schemes:
   SoundBuddy:
     build:

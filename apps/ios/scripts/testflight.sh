@@ -9,13 +9,19 @@
 # missing, set What to Test, and add the build to every configured internal
 # and external tester group (submitting beta app review once when needed).
 #
+# Build kind: by default the archive is the App Store RELEASE CANDIDATE, with
+# console features compiled off. --console-preview makes a TestFlight tester
+# build with the SOUNDBUDDY_CONSOLE_PREVIEW compile condition (console on in
+# TestFlight only). Never submit a console-preview build to App Review. Before
+# 2026-11-30 every archive was a tester build; tester builds now need the flag.
+#
 # It never creates certificates or provisioning profiles: Xcode's automatic
 # provisioning updates and automatic signing are only used with the explicit
 # --allow-provisioning-updates opt-in.
 #
 # Usage:
 #   apps/ios/scripts/testflight.sh [--build-number N] [--notes "..."] [--dry-run]
-#       [--no-upload] [--team ID] [--profile NAME] [--identity NAME]
+#       [--no-upload] [--console-preview] [--team ID] [--profile NAME] [--identity NAME]
 #       [--keychain PATH] [--allow-provisioning-updates]
 #
 # Required env for an upload: ASC_KEY_ID, ASC_ISSUER_ID, and either
@@ -34,8 +40,13 @@ set -euo pipefail
 usage() {
   cat <<'USAGE'
 Usage: testflight.sh [--build-number N] [--notes "..."] [--dry-run] [--no-upload]
+                     [--console-preview]
                      [--team ID] [--profile NAME] [--identity NAME] [--keychain PATH]
                      [--allow-provisioning-updates]
+
+Default: App Store release candidate (console features compiled off).
+--console-preview: TestFlight tester build with console features.
+                   Never submit a console-preview build to App Review.
 USAGE
 }
 
@@ -57,7 +68,7 @@ while [[ $# -gt 0 ]]; do
     --build-number) need_value "$@"; BUILD_ARG="$2"; shift 2 ;;
     --notes) need_value "$@"; NOTES_ARG="$2"; shift 2 ;;
     --team|--profile|--identity|--keychain) need_value "$@"; SIGNING_ARGS+=("$1" "$2"); shift 2 ;;
-    --allow-provisioning-updates) SIGNING_ARGS+=("$1"); shift ;;
+    --allow-provisioning-updates|--console-preview) SIGNING_ARGS+=("$1"); shift ;;
     --dry-run) DRY_RUN=1; shift ;;
     --no-upload) NO_UPLOAD=1; SIGNING_ARGS+=("$1"); shift ;;
     -h|--help) usage; exit 0 ;;
