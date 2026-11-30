@@ -25,7 +25,7 @@
 // only (issue non-goal) — activate/remove preserve it so buy→remove can't reset
 // the clock, but there is no server-side tracking.
 //
-// This is a $9/mo product, not enterprise DRM — the design optimizes for zero
+// This is a $19/mo product, not enterprise DRM — the design optimizes for zero
 // friction for paying users, not for defeating a determined pirate.
 
 import * as fs from 'fs';
