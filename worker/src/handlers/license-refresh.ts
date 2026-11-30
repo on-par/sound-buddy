@@ -31,6 +31,13 @@
 // mode as the renewal case above, just via a different entry point. Non-goal
 // per spec: do not change `handleGetLicense` in this PR either.
 //
+// LIFETIME STATUS (refund revocation): a verified lifetime key is never
+// refreshed, but this endpoint is also the app's online revocation check for
+// it — 200 `{ status: "lifetime" }` while entitled, 403 `{ error: "revoked" }`
+// once its Founding purchase was fully refunded (revocation.ts). The v0.9.18+
+// app calls it for lifetime keys; v0.9.17 and earlier never send a lifetime key
+// here, so they keep Pro offline until updated.
+//
 // SECURITY: never log the presented or minted `SB1.` string, key material,
 // email, or KV values. Log outcomes only.
 
@@ -45,6 +52,7 @@ import {
   verifySignedPayload,
 } from "../license-sign";
 import { subscriptionRecordKey, type SubscriptionRecord } from "./invoice-paid";
+import { isLifetimeKeyRevoked } from "../revocation";
 
 /** Injectable seams so tests never hit the live Stripe API or wall clock. */
 export interface RefreshDeps {
@@ -156,8 +164,13 @@ export async function handleRefreshLicense(
     return json({ error: "invalid_signature" }, 401);
   }
 
-  // 3. Lifetime keys never expire — nothing to refresh.
+  // 3. Lifetime keys never expire — nothing to refresh — but a fully refunded
+  // Founding purchase is revoked. The signature is verified above, so these KV
+  // reads are driven only by genuine keys.
   if (payload.kind === "lifetime") {
+    if (await isLifetimeKeyRevoked(env.LICENSE_KV, presentedKey, payload)) {
+      return json({ error: "revoked" }, 403);
+    }
     return json({ status: "lifetime" }, 200);
   }
 

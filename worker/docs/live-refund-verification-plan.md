@@ -48,11 +48,18 @@ Grounded in `worker/src/handlers/charge-refunded.ts`:
   `currency`, optional `reason`/`email`, `followUp: true`, `refundedAt`) —
   and logs `charge.refunded <event.id>: recorded refund for <charge.id>
   (follow-up)`.
-- It takes **no entitlement action**: no key is minted, mutated, or revoked.
-  Offline lifetime keys cannot be revoked after refund (Decision 3 gap),
-  bounded by the 10 founding cap. Therefore the previously activated license
-  is **expected to stay valid and Pro-unlocked** — that is the expected
-  behavior this runbook's acceptance criteria refer to.
+- A **partial** refund takes no entitlement action. A **full** refund of a
+  Founding (payment-mode Checkout) purchase also writes
+  `revoked:sess:<session_id>` (plus `revoked:key:` / `revoked:email:` hash
+  indexes for keys minted before the `sid` claim) and purges the cached
+  founding count. From then on `GET /api/license?session_id=` returns
+  `403 {"error":"revoked"}`, `POST /api/license/refresh` returns
+  `403 {"error":"revoked"}` for that purchase's lifetime keys, and the
+  founding count stops counting the session (the seat returns).
+- The packaged **v0.9.17** app never asks the server about a lifetime key, so
+  an already-activated license **stays Pro-unlocked** on v0.9.17 — remove it
+  with the app's license removal control. A **v0.9.18+** app checks online
+  (at most daily) and drops to the free tier with a refunded-license message.
 
 ## Ordered steps
 
@@ -67,16 +74,22 @@ Grounded in `worker/src/handlers/charge-refunded.ts`:
    `wrangler kv key get --binding LICENSE_KV refund:<charge_id>` returns a
    JSON `RefundRecord` with `followUp: true` (do not paste any email field
    from it into the doc/PR).
-5. Reopen the packaged build → Settings → License and confirm the previously
-   activated license is **still valid** and Pro-only UI is still visible and
-   usable — i.e. no revocation or corruption occurred.
+5. Confirm the revocation record exists:
+   `wrangler kv key get --binding LICENSE_KV revoked:sess:<cs_...>` returns a
+   JSON `RevocationRecord` (hashes and Stripe ids only), and
+   `curl -s "https://soundbuddy.online/api/license?session_id=<cs_...>"`
+   returns `{"error":"revoked"}`.
+6. Reopen the packaged build → Settings → License. On v0.9.17 the license is
+   still valid (expected: no client-side check). On v0.9.18+ click Refresh
+   license while online: Pro turns off and the license shows as refunded.
 
 ## Results
 
 | # | Acceptance criterion | Verified by | Expected | Result | Notes |
 | --- | --- | --- | --- | --- | --- |
 | 1 | Refund is recorded | Manual refund in the Stripe Live dashboard | `charge.refunded` logged and a `refund:<charge_id>` KV record with `followUp: true` | PENDING | |
-| 2 | License state unaffected | Reopening the packaged build | Previously activated license still valid, Pro features still unlocked (state change, if any, matches the no-entitlement-action behavior documented above) | PENDING | |
+| 2 | Server revokes the refunded purchase | `wrangler kv key get` + `curl /api/license` | `revoked:sess:<id>` present; `/api/license` → 403 `revoked` | PENDING | |
+| 3 | App state matches its version | Reopening the packaged build | v0.9.17: still Pro (no client check). v0.9.18+: free tier after an online check | PENDING | |
 
 Legend: `PASS` / `FAIL`. Replace `PENDING` with the observed outcome during
 the real run. A `FAIL` here is a gate failure — record it, then follow

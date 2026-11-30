@@ -62,11 +62,12 @@ import LegalLayout from '../layouts/LegalLayout.astro';
     <li><strong>Update check.</strong> On launch, and when you pick Help ▸ Check for Updates…,
       the app asks GitHub whether a newer build exists by reading the public release feed for <a href="https://github.com/on-par/sound-buddy-releases" rel="noopener">on-par/sound-buddy-releases</a>. It sends no identifiers of any kind — it's the same
       request your browser would make.</li>
-    <li><strong>License refresh.</strong> If you hold a monthly or annual Pro subscription, the app posts
-      your already-signed license key — and nothing else — to
-      <code>https://soundbuddy.online/api/license/refresh</code> so your key renews without you
-      re-pasting it. It runs at launch, when a Pro feature is evaluated, and when you click
-      Refresh license. Never on a timer, and never if you don't have a subscription key stored.</li>
+    <li><strong>License refresh.</strong> If you hold a monthly or annual Pro subscription or a
+      Founding lifetime license, the app posts your already-signed license key — and nothing else — to
+      <code>https://soundbuddy.online/api/license/refresh</code>. For a subscription, that renews your
+      key without you re-pasting it. For a lifetime license, it confirms the purchase wasn't refunded,
+      at most once a day. It runs at launch, when a Pro feature is evaluated, and when you click
+      Refresh license. Never on a timer, and never if you don't have a license key stored.</li>
   </ul>
   <h3>Off by default — you turn these on</h3>
   <p>

@@ -10,6 +10,7 @@ import {
   verifyLicenseKey,
 } from "../license-sign";
 import { subscriptionRecordKey, type SubscriptionRecord } from "./invoice-paid";
+import { emailHashOf, recordRevocation, type RevocationRecord } from "../revocation";
 import type { Env } from "../index";
 
 // A throwaway signing keypair, generated exactly as scripts/license-keygen.mjs
@@ -86,6 +87,7 @@ interface MintOverrides {
   email?: string;
   expiresAt?: string;
   signingPem?: string;
+  sid?: string;
 }
 
 /** Mint a key signed by the throwaway private key (or an override PEM). */
@@ -95,6 +97,7 @@ async function mintPresentedKey(o: MintOverrides = {}): Promise<string> {
     kind: o.kind ?? "subscription",
     kid: "test-kid",
     ...(o.email ? { email: o.email } : {}),
+    ...(o.sid ? { sid: o.sid } : {}),
     ...((o.kind ?? "subscription") === "subscription"
       ? { expiresAt: o.expiresAt ?? "2026-07-01T00:00:00.000Z", sub: o.sub ?? "sub_123" }
       : {}),
@@ -552,5 +555,67 @@ describe("POST /api/license/refresh (#113)", () => {
     expect(bodyText).not.toContain("SB1.");
     expect(bodyText).not.toContain("leaky@example.test");
     expect(bodyText).not.toContain("Stripe internal detail");
+  });
+});
+
+describe("POST /api/license/refresh — lifetime revocation status", () => {
+  const REVOKED: RevocationRecord = {
+    sessionId: "cs_refunded",
+    chargeId: "ch_1",
+    reason: "refund",
+    amount: 19900,
+    amountRefunded: 19900,
+    currency: "usd",
+    revokedAt: NOW.toISOString(),
+  };
+
+  it("a lifetime key for a refunded session → 403 revoked", async () => {
+    const { kv } = makeKv();
+    const env = makeEnv(kv);
+    await recordRevocation(kv, REVOKED);
+    const key = await mintPresentedKey({ kind: "lifetime", sid: "cs_refunded" });
+
+    const res = await handleRefreshLicense(request({ key }), env, ctx, { now: () => NOW });
+
+    expect(res.status).toBe(403);
+    expect(await res.json()).toEqual({ error: "revoked" });
+  });
+
+  it("a lifetime key for a different, unrefunded session stays 200 lifetime", async () => {
+    const { kv } = makeKv();
+    const env = makeEnv(kv);
+    await recordRevocation(kv, REVOKED);
+    const key = await mintPresentedKey({ kind: "lifetime", sid: "cs_kept" });
+
+    const res = await handleRefreshLicense(request({ key }), env, ctx, { now: () => NOW });
+
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ status: "lifetime" });
+  });
+
+  it("a legacy lifetime key (no sid) is revoked through its email", async () => {
+    const { kv } = makeKv();
+    const env = makeEnv(kv);
+    await recordRevocation(kv, {
+      ...REVOKED,
+      emailHash: await emailHashOf("founder@example.test"),
+    });
+    const key = await mintPresentedKey({ kind: "lifetime", email: "founder@example.test" });
+
+    const res = await handleRefreshLicense(request({ key }), env, ctx, { now: () => NOW });
+
+    expect(res.status).toBe(403);
+    expect(await res.json()).toEqual({ error: "revoked" });
+  });
+
+  it("a legacy lifetime key (no sid) is revoked through the webhook-minted key hash", async () => {
+    const { kv } = makeKv();
+    const env = makeEnv(kv);
+    const key = await mintPresentedKey({ kind: "lifetime" });
+    await recordRevocation(kv, { ...REVOKED, keyHash: await sha256Hex(key) });
+
+    const res = await handleRefreshLicense(request({ key }), env, ctx, { now: () => NOW });
+
+    expect(res.status).toBe(403);
   });
 });
