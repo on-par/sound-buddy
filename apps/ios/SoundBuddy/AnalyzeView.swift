@@ -871,6 +871,7 @@ private struct ListeningIndicator: View {
         switch state {
         case .live: "Listening"
         case .requestingPermission: "Starting microphone…"
+        case .micPreamble: "Microphone off"
         case .idle: "Paused"
         case .micDenied: "Microphone off"
         case .failed: "Microphone unavailable"
@@ -1445,12 +1446,35 @@ private struct CoachingCard: View {
 
 // MARK: - Status
 
-/// Mic-denied and start-failure messages, each with the next step.
+/// The first-run mic preamble, mic-denied and start-failure messages, each
+/// with the next step.
 private struct StatusMessageView: View {
     let model: AnalyzeModel
 
     var body: some View {
         switch model.state {
+        case .micPreamble:
+            // One explanation and one button that leads to the system prompt;
+            // no skip (Apple: a pre-prompt must lead to the system prompt).
+            VStack(alignment: .leading, spacing: Layout.cardSpacing) {
+                Text(AnalyzeModel.micPreambleMessage)
+                    .font(.subheadline)
+                    .foregroundStyle(Palette.primaryText)
+                    .fixedSize(horizontal: false, vertical: true)
+                Button {
+                    Task { await model.continueFromMicPreamble() }
+                } label: {
+                    Text(AnalyzeModel.micPreambleContinue)
+                        .font(.headline)
+                        .foregroundStyle(Palette.onAccent)
+                        .frame(maxWidth: .infinity, minHeight: ThemeMetrics.minimumHitTarget)
+                        .background(Palette.accent, in: RoundedRectangle(cornerRadius: Layout.cornerRadius))
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("analyze.micPreamble.continue")
+            }
+            .accessibilityIdentifier("analyze.micPreamble")
         case .micDenied:
             VStack(alignment: .leading, spacing: Layout.cardSpacing) {
                 Text("Microphone access is off. Turn it on in Settings > Sound Buddy to analyze the room.")
