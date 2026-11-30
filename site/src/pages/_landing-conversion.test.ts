@@ -21,9 +21,12 @@ describe('Hero sells the church-audio buyer on the first win (#193 AC1)', () => 
 });
 
 describe('Real app proof shows three product surfaces, captioned (#193 AC2)', () => {
-  it('imports all three product-surface screenshots', () => {
-    expect(indexSrc).toContain("import liveCaptureScreenshot from '../assets/screenshots/live-capture.png'");
-    expect(indexSrc).toContain("import reportCardShot from '../assets/screenshots/report-card.png'");
+  it('imports its product screenshots as WebP from assets/screenshots, each file once (#1836)', () => {
+    const imports = [...indexSrc.matchAll(/^import (\w+) from '\.\.\/assets\/screenshots\/([^']+)';$/gm)];
+    const files = imports.map((m) => m[2]);
+    expect(files.length).toBeGreaterThanOrEqual(4);
+    expect(new Set(files).size).toBe(files.length);
+    for (const file of files) expect(file).toMatch(/\.webp$/);
   });
 
   it('renders a captioned proof section', () => {
@@ -32,9 +35,11 @@ describe('Real app proof shows three product surfaces, captioned (#193 AC2)', ()
     expect(indexSrc).toContain('This is a real workflow, not a single-card demo.');
   });
 
-  it('wires live-capture and momentum screenshots into proofCards, and surfaces the report card', () => {
-    expect(indexSrc).toContain('image: reportCardShot');
-    expect(indexSrc).toContain('src={reportCardShot.src}');
+  it('gives every proof card its own screenshot and alt text (#1836)', () => {
+    const cards = [...indexSrc.matchAll(/^\s*image: (\w+),\s*alt: '([^']+)'/gm)];
+    expect(cards.length).toBeGreaterThanOrEqual(2);
+    expect(new Set(cards.map((m) => m[1])).size).toBe(cards.length);
+    expect(new Set(cards.map((m) => m[2])).size).toBe(cards.length);
   });
 
   it('captions the momentum/upgrade moment as the follow-up workflow', () => {
