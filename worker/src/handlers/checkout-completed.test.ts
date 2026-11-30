@@ -161,6 +161,28 @@ describe("checkout completed handler (#111)", () => {
     expectNoSignedKeyInKv(store);
   });
 
+  it("Scenario: the emailed lifetime key carries its Checkout Session id (`sid`) for refund revocation", async () => {
+    const { kv } = makeKv();
+    const env = makeEnv(kv);
+    const sendEmail = vi.fn(async () => ({ ok: true }));
+
+    await handleCheckoutCompleted(
+      checkoutEvent("evt_founder_sid", { sessionId: "cs_founder_sid" }),
+      env,
+      ctx,
+      { sendEmail },
+    );
+
+    const [, params] = sendEmail.mock.calls[0] as unknown as Parameters<
+      NonNullable<CheckoutCompletedDeps["sendEmail"]>
+    >;
+    const payloadSegment = params.key.split(".")[1];
+    const payload = JSON.parse(
+      Buffer.from(payloadSegment.replace(/-/g, "+").replace(/_/g, "/"), "base64").toString("utf8"),
+    ) as { sid?: string };
+    expect(payload.sid).toBe("cs_founder_sid");
+  });
+
   it("Scenario: subscription-mode completion is ignored", async () => {
     const { kv, store } = makeKv();
     const env = makeEnv(kv);
