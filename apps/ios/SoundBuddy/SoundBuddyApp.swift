@@ -258,7 +258,14 @@ struct SoundBuddyApp: App {
                 onRedoChannelSetup: openChannelSetup,
                 consoleEQWriter: consoleEQWriter
             )
+            .environment(\.consoleSurfaces, ConsoleSurfaces(flags: featureFlags))
             .task {
+                // Default (App Store) and Debug builds never ask StoreKit:
+                // their answer cannot depend on it (ADR-0161 §8 amendment).
+                guard FeatureFlags.needsStoreEnvironment(
+                    isDebugBuild: Self.isDebugBuild,
+                    isConsolePreviewBuild: Self.isConsolePreviewBuild
+                ) else { return }
                 let store = await Self.storeEnvironment()
                 let resolved = FeatureFlags.resolve(Self.launchEnvironment(store: store))
                 featureFlags = resolved
@@ -297,12 +304,13 @@ struct SoundBuddyApp: App {
     private static func launchEnvironment(store: StoreEnvironment?) -> FeatureFlagEnvironment {
         FeatureFlagEnvironment(
             isDebugBuild: isDebugBuild,
+            isConsolePreviewBuild: isConsolePreviewBuild,
             storeEnvironment: store,
             launchArguments: ProcessInfo.processInfo.arguments
         )
     }
 
-    private static var isDebugBuild: Bool {
+    static var isDebugBuild: Bool {
         #if DEBUG
         true
         #else
@@ -310,9 +318,21 @@ struct SoundBuddyApp: App {
         #endif
     }
 
-    /// TestFlight and the App Store ship the same binary (ADR-0161 §8), so
-    /// this is the only way to tell a TestFlight install apart from a
-    /// production one. Any throw or unverified result keeps flags off.
+    /// Set only by `testflight.sh --console-preview`, which passes
+    /// `SOUNDBUDDY_CONSOLE_PREVIEW_CONDITION=SOUNDBUDDY_CONSOLE_PREVIEW` (see
+    /// project.yml). The default archive, the App Store one, is false.
+    static var isConsolePreviewBuild: Bool {
+        #if SOUNDBUDDY_CONSOLE_PREVIEW
+        true
+        #else
+        false
+        #endif
+    }
+
+    /// Only a console-preview archive asks (see
+    /// `FeatureFlags.needsStoreEnvironment`): it is on in sandbox (TestFlight)
+    /// and stays dark in production. Any throw or unverified result keeps
+    /// flags off.
     private static func storeEnvironment() async -> StoreEnvironment? {
         guard let result = try? await AppTransaction.shared, case .verified(let transaction) = result else {
             return nil

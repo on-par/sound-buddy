@@ -11,6 +11,7 @@ struct MixView<Rail: View>: View {
     let onReviewFix: (CoachingEvent) -> Void
     @ViewBuilder let rail: () -> Rail
     @State private var segment = MixSegment.attention
+    @Environment(\.consoleSurfaces) private var surfaces
 
     var body: some View {
         HStack(alignment: .top, spacing: MixMetrics.columnSpacing) {
@@ -18,7 +19,7 @@ struct MixView<Rail: View>: View {
                 VStack(alignment: .leading, spacing: MixMetrics.sectionSpacing) {
                     header
                     controls
-                    switch segment {
+                    switch visibleSegment {
                     case .attention: attention
                     case .channels: channels
                     }
@@ -36,6 +37,20 @@ struct MixView<Rail: View>: View {
         }
         .background(Palette.background.ignoresSafeArea())
         .animation(.snappy, value: railOpen)
+    }
+
+    /// Segments this build can show: Channels needs a console link.
+    private var visibleSegments: [MixSegment] {
+        MixSegment.allCases.filter { $0 != .channels || surfaces.showsMixChannels }
+    }
+
+    /// The selection, never a hidden segment (falls back to Attention).
+    private var visibleSegment: MixSegment {
+        visibleSegments.contains(segment) ? segment : .attention
+    }
+
+    private var visibleSegmentBinding: Binding<MixSegment> {
+        Binding(get: { visibleSegment }, set: { segment = $0 })
     }
 
     private var channelsState: MixChannelsState {
@@ -107,8 +122,8 @@ struct MixView<Rail: View>: View {
 
     private var segmentPicker: some View {
         SegmentedPills(
-            options: MixSegment.allCases,
-            selection: $segment,
+            options: visibleSegments,
+            selection: visibleSegmentBinding,
             title: { option in
                 switch option {
                 case .attention: MixCopy.attentionSegment(count: triage.badgeCount)
@@ -215,6 +230,7 @@ private enum MixSegment: String, CaseIterable, Hashable {
 private struct AttentionCard: View {
     let item: AttentionItem
     let onReviewFix: () -> Void
+    @Environment(\.consoleSurfaces) private var surfaces
 
     var body: some View {
         HStack(spacing: 0) {
@@ -262,6 +278,7 @@ private struct AttentionCard: View {
                     .foregroundStyle(Palette.tertiaryText)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("mix.card.metersUnavailable")
+                    .shown(if: surfaces.showsMixMeterLine)
                 Button(action: onReviewFix) {
                     Label(MixCopy.reviewFix, systemImage: "sparkles")
                         .font(.subheadline.weight(.semibold))

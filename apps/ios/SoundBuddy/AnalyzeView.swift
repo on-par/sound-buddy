@@ -492,6 +492,46 @@ private struct SettingsButton: View {
 /// AnalyzeView's @AppStorage, so flipping it here re-applies keep-awake
 /// through RootTabView's onChange. `onSelectMic` persists and routes the
 /// choice (nil = system default) and restarts listening.
+/// Settings > About (App Store guideline 5.1.1(i)): privacy, terms, support
+/// and the informational Mac page open in Safari; the Version row marks a
+/// console-preview build.
+private struct AboutSection: View {
+    static let scrollID = "settings.about"
+    #if DEBUG
+    static let debugScrollDelay = Duration.milliseconds(600)
+    #endif
+
+    var body: some View {
+        Section {
+            ForEach(AboutLinks.all) { link in
+                Link(destination: link.url) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(link.title)
+                            .foregroundStyle(Palette.primaryText)
+                        if link.kind == .mac {
+                            Text(AboutCopy.macDetail)
+                                .font(.footnote)
+                                .foregroundStyle(Palette.secondaryText)
+                        }
+                    }
+                }
+                .accessibilityIdentifier(link.accessibilityIdentifier)
+            }
+            LabeledContent(
+                AboutCopy.versionTitle,
+                value: AboutVersion.label(
+                    infoDictionary: Bundle.main.infoDictionary,
+                    isConsolePreviewBuild: SoundBuddyApp.isConsolePreviewBuild
+                )
+            )
+            .accessibilityIdentifier("settings.about.version")
+        } header: {
+            Text(AboutCopy.sectionTitle)
+        }
+        .listRowBackground(Palette.surface)
+    }
+}
+
 private struct SettingsView: View {
     @Binding var keepAwakeEnabled: Bool
     let micInputs: MicInputController
@@ -514,6 +554,7 @@ private struct SettingsView: View {
 
     var body: some View {
         NavigationStack {
+            ScrollViewReader { proxy in
             Form {
                 Section {
                     Picker("View", selection: $rtaViewMode) {
@@ -609,6 +650,19 @@ private struct SettingsView: View {
                         channelSetupSection(channelSetups)
                     }
                 }
+
+                AboutSection()
+                    .id(AboutSection.scrollID)
+            }
+            #if DEBUG
+            .task {
+                // Simulator proofs: -settingsAbout lands on About without a
+                // tap, once the Form has laid out its rows.
+                guard DebugLaunchOptions.scrollsSettingsToAbout(ProcessInfo.processInfo.arguments) else { return }
+                try? await Task.sleep(for: AboutSection.debugScrollDelay)
+                proxy.scrollTo(AboutSection.scrollID, anchor: .top)
+            }
+            #endif
             }
             .scrollContentBackground(.hidden)
             .background(Palette.background.ignoresSafeArea())
@@ -834,6 +888,7 @@ private struct ListeningIndicator: View {
         switch state {
         case .live: "Listening"
         case .requestingPermission: "Starting microphone…"
+        case .micPreamble: "Microphone off"
         case .idle: "Paused"
         case .micDenied: "Microphone off"
         case .failed: "Microphone unavailable"
@@ -1408,12 +1463,35 @@ private struct CoachingCard: View {
 
 // MARK: - Status
 
-/// Mic-denied and start-failure messages, each with the next step.
+/// The first-run mic preamble, mic-denied and start-failure messages, each
+/// with the next step.
 private struct StatusMessageView: View {
     let model: AnalyzeModel
 
     var body: some View {
         switch model.state {
+        case .micPreamble:
+            // One explanation and one button that leads to the system prompt;
+            // no skip (Apple: a pre-prompt must lead to the system prompt).
+            VStack(alignment: .leading, spacing: Layout.cardSpacing) {
+                Text(AnalyzeModel.micPreambleMessage)
+                    .font(.subheadline)
+                    .foregroundStyle(Palette.primaryText)
+                    .fixedSize(horizontal: false, vertical: true)
+                Button {
+                    Task { await model.continueFromMicPreamble() }
+                } label: {
+                    Text(AnalyzeModel.micPreambleContinue)
+                        .font(.headline)
+                        .foregroundStyle(Palette.onAccent)
+                        .frame(maxWidth: .infinity, minHeight: ThemeMetrics.minimumHitTarget)
+                        .background(Palette.accent, in: RoundedRectangle(cornerRadius: Layout.cornerRadius))
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("analyze.micPreamble.continue")
+            }
+            .accessibilityIdentifier("analyze.micPreamble")
         case .micDenied:
             VStack(alignment: .leading, spacing: Layout.cardSpacing) {
                 Text("Microphone access is off. Turn it on in Settings > Sound Buddy to analyze the room.")

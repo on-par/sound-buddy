@@ -169,13 +169,26 @@ private final class EQRecorder {
 
     // MARK: - Copy
 
-    @Test func consentCopyNamesReadsAndEQOnlyWrites() {
+    /// ADR-0161 §8 (2026-11-30 amendment): no Release build constructs an EQ
+    /// writer, so the consent copy and the purpose string claim reads only
+    /// until writes ship. Restoring write wording needs that ADR's steps.
+    private static var writeClaimPattern: Regex<(Substring, Substring?)> { #/(?i)\b(arm|armed|arms|write|writes|writing|adjusts?|sets?)\b|changes eq/# }
+
+    @Test func consentCopyNamesReadsAndMakesNoWriteClaim() {
         #expect(ConsoleConsentCopy.reads.contains("names"))
         #expect(ConsoleConsentCopy.reads.contains("EQ"))
         #expect(ConsoleConsentCopy.reads.contains("levels"))
-        #expect(ConsoleConsentCopy.writes.contains("EQ"))
-        #expect(ConsoleConsentCopy.writes.contains("Arm"))
         #expect(ConsoleConsentCopy.localNetworkUsageDescription.contains("EQ"))
-        #expect(ConsoleConsentCopy.localNetworkUsageDescription.contains("arm"))
+        #expect(ConsoleConsentCopy.localNetworkUsageDescription.localizedCaseInsensitiveContains("read"))
+        for copy in [ConsoleConsentCopy.writes, ConsoleConsentCopy.localNetworkUsageDescription] {
+            #expect(copy.firstMatch(of: Self.writeClaimPattern) == nil, "write claim in: \(copy)")
+        }
+    }
+
+    @Test func writeClaimPatternCatchesTheOldWriteWording() {
+        let oldWrites = "EQ only, and only after you Arm it. Faders, mutes, routing and scenes are never touched."
+        let oldPurpose = "Sound Buddy connects to your X32 or M32 on this network to read channel names, EQ and levels, and changes EQ only when you arm it."
+        #expect(oldWrites.firstMatch(of: Self.writeClaimPattern) != nil)
+        #expect(oldPurpose.firstMatch(of: Self.writeClaimPattern) != nil)
     }
 }

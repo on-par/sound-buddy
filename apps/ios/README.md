@@ -1,11 +1,22 @@
-# Sound Buddy for iPhone (P0 scaffold)
+# Sound Buddy for iPhone and iPad
 
-A standalone iPhone app: the built-in mic feeds an always-on, console-style
-RTA (1/6-octave bars, 20 Hz-20 kHz, dBFS), with EQ coaching from the same
-7-band rules the Mac uses. All analysis runs on the phone. No
-audio leaves the device, and the app has no upload path. The LAN companion
-(phone ↔ Mac) is parked. For that reason the app has no local-network
-entitlement and no Bonjour keys.
+A standalone iPhone and iPad app: the built-in mic feeds an always-on,
+console-style RTA (1/6-octave bars, 20 Hz-20 kHz, dBFS), with EQ coaching
+from the same 7-band rules the Mac uses. All analysis runs on the device. No
+audio leaves the device, and the app has no upload path and no networking
+code (`scripts/test_app_store_guards.py` keeps it that way).
+
+The X32/M32 console link (ADR-0161) is behind the `console` feature flag. It
+is on only in Debug and in console-preview TestFlight builds (see
+[App Store build vs TestFlight preview build](#app-store-build-vs-testflight-preview-build)).
+`Info.plist` carries `NSLocalNetworkUsageDescription` for it; iOS only asks
+once a flagged build connects. There are still no Bonjour keys and no
+multicast entitlement: the link is unicast to a manual or last-known IP.
+
+Settings > About links to the privacy policy, terms and support pages on
+soundbuddy.online (opened in Safari) and shows the version and build. The
+app ships a privacy manifest (`SoundBuddy/PrivacyInfo.xcprivacy`: no
+tracking, no collected data, UserDefaults with reason CA92.1).
 
 See [TestFlight](#testflight) below for the one-command upload-and-distribute
 step; there is no notarization (that's Mac-only).
@@ -164,6 +175,40 @@ check it runs natively rather than in the iPhone compatibility window:
 6. iPhone is unchanged: no upside-down orientation, same layouts, same RTA
    position rules.
 
+## App Store build vs TestFlight preview build
+
+There are two kinds of archive. They are separate builds: a TestFlight
+tester build cannot be promoted to the App Store.
+
+| | App Store release candidate | Console-preview tester build |
+| --- | --- | --- |
+| Command | `testflight.sh` (default) | `testflight.sh --console-preview` |
+| Compile condition | none | `SOUNDBUDDY_CONSOLE_PREVIEW` |
+| Console flag | always off, including in App Review | on in TestFlight (StoreKit sandbox), off in production |
+| Submit to App Review | yes | **never** |
+
+App Review installs builds in the StoreKit sandbox, just like TestFlight, so
+the store environment alone cannot tell a tester from a reviewer (ADR-0161
+§8, 2026-11-30 amendment). The default archive therefore compiles the
+console flag off, and nothing turns it on: not a launch argument and not the
+sandbox. Debug builds keep every flag on (`-soundBuddyFeatures none` turns
+them off for screenshots).
+
+**Changed 2026-11-30:** before this, every `testflight.sh` archive was a
+tester build with the console on in TestFlight. Tester builds now need
+`--console-preview`. The plan and the dry run print which kind of build you
+are making.
+
+The compile condition reaches only the app target, through
+`SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) $(SOUNDBUDDY_CONSOLE_PREVIEW_CONDITION)"`
+in `project.yml`, and the kit gets the answer injected as
+`FeatureFlagEnvironment.isConsolePreviewBuild`. Never define
+`SOUNDBUDDY_CONSOLE_PREVIEW_CONDITION` in `project.yml`;
+`scripts/test_app_store_project_settings.py` fails if you do.
+
+The App Store submission pack (metadata, review notes, screenshot list) is in
+[`docs/app-store/`](../../docs/app-store/README.md).
+
 ## TestFlight
 
 `apps/ios/scripts/testflight.sh` is a one-command upload-and-distribute step
@@ -225,7 +270,8 @@ Never commit the `.p8` key or echo these values; `.gitignore` already blocks
 **Upload:**
 
 ```bash
-apps/ios/scripts/testflight.sh [--build-number N] [--notes "What changed"]
+apps/ios/scripts/testflight.sh [--build-number N] [--notes "What changed"]   # App Store release candidate
+apps/ios/scripts/testflight.sh --console-preview [--build-number N]          # TestFlight tester build
 ```
 
 The build number defaults to the latest App Store Connect build for this
@@ -277,6 +323,24 @@ python3 -m unittest discover -s apps/ios/scripts -p 'test_*.py'
 python3 apps/ios/scripts/test_testflight_signing.py   # signing plan + dry-run (#1696)
 ```
 
+**App Store guards** (stdlib only, also run in `ios.yml`):
+
+- `test_privacy_manifest.py`: pins `PrivacyInfo.xcprivacy`, checks it is in
+  the Resources build phase, and fails when Release Swift uses a
+  required-reason API (UserDefaults, boot time, file timestamps, disk space,
+  active keyboards) whose category the manifest does not declare.
+- `test_app_store_guards.py`: no networking APIs and no web URLs other than
+  soundbuddy.online in Release Swift, and no purchase wording in Release
+  Swift strings or Info.plist.
+- `test_app_store_project_settings.py`: "Designed for iPhone/iPad" is off on
+  Mac and Vision Pro, the launch screen is the dark brand color, and the
+  console-preview condition is plumbed but never hard-set.
+- `test_app_store_pack.py`: the `docs/app-store/` pack exists, fits App Store
+  Connect's length limits and has no forbidden wording.
+
+"Release Swift" means `SoundBuddy/` and `SoundBuddyKit/Sources/` with
+`#if DEBUG` blocks stripped (`scripts/ios_release_sources.py`).
+
 ## Tests
 
 The kit's tests use swift-testing and run on a Mac without a simulator:
@@ -312,9 +376,10 @@ drift, again only locally.
 CI runs on Ubuntu. SoundBuddyKit imports Accelerate, and the app needs the iOS
 SDK. Both are Apple-only, so **CI does not build or test any Swift code.**
 
-- `.github/workflows/ios.yml` runs only when `apps/ios/**` changes. It
-  validates the JSON contracts (schemas, examples, and the validator's own
-  tests). It does not run `xcodebuild`. It is informational and is **not** a
+- `.github/workflows/ios.yml` runs only when `apps/ios/**` or
+  `docs/app-store/**` changes. It validates the JSON contracts (schemas,
+  examples, and the validator's own tests) and runs the project-settings,
+  export-compliance and App Store guard tests. It does not run `xcodebuild`. It is informational and is **not** a
   required check.
 - `.github/workflows/ci.yml` (the Electron suite) ignores `apps/ios/**`. A
   change that touches only `apps/ios/**` does not start the Electron suite. Any

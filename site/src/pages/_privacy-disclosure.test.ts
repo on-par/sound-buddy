@@ -120,6 +120,8 @@ describe('meta and accounts wording (#1834)', () => {
     expect(privacySrc).toContain('The Mac app has no account');
     expect(privacySrc).not.toMatch(/paused|Browser Lite|free account|email (?:me )?a code/i);
     expect(privacySrc).toMatch(/no sign-in/i);
+    // No sign-in form, field or link on the policy page itself.
+    expect(privacySrc).not.toMatch(/<form\b|type="password"|href="[^"]*(?:login|signin|sign-in|account)[^"]*"/i);
   });
 });
 
@@ -170,6 +172,11 @@ describe('iPhone and iPad section matches apps/ios (#1834)', () => {
     expect(iosInfoPlist).toContain('Audio is analyzed on this device and never leaves it.');
   });
 
+  it('says the console link reads only, matching the iOS consent copy (no write claim)', () => {
+    expect(privacySrc).not.toMatch(/changes EQ only when you arm it/);
+    expect(privacySrc).toMatch(/reads only/);
+  });
+
   it('names the console link as beta, matching the iOS settings copy', () => {
     expect(iosFeatureFlagsSrc).toContain('sectionTitle = "Console (beta)"');
     expect(privacySrc).toMatch(/console link, which is still in beta/);
@@ -186,6 +193,7 @@ describe('waitlist wording covers the iPhone/iPad notify form (#1834, ahead of #
 describe('last-updated date reflects the change (#1235 AC4, #1834)', () => {
   it('bumps the updated date and drops the stale one', () => {
     expect(privacySrc).toContain('updated="November 30, 2026"');
+    expect(privacySrc).not.toContain('updated="November 28, 2026"');
     expect(privacySrc).not.toContain('updated="August 27, 2026"');
   });
 });

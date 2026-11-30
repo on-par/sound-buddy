@@ -47,7 +47,7 @@ import LegalLayout from '../layouts/LegalLayout.astro';
   <p>
     The optional console link, which is still in beta and only turned on in TestFlight builds, asks
     before it connects. It then talks to your X32 or M32 over your local Wi-Fi network to read channel
-    names, EQ and levels, and changes EQ only when you arm it. It sends nothing to us. If you test the
+    names, EQ and levels. It reads only and changes nothing on the console. It sends nothing to us. If you test the
     app through Apple's TestFlight, Apple may share crash reports and any feedback you choose to send,
     under Apple's own terms.
   </p>
@@ -63,7 +63,7 @@ import LegalLayout from '../layouts/LegalLayout.astro';
       the app asks GitHub whether a newer build exists by reading the public release feed for <a href="https://github.com/on-par/sound-buddy-releases" rel="noopener">on-par/sound-buddy-releases</a>. It sends no identifiers of any kind — it's the same
       request your browser would make.</li>
     <li><strong>License refresh.</strong> If you hold a monthly or annual Pro subscription or a
-      Founding lifetime license, the app posts your already-signed license key to
+      Founding lifetime license, the app posts your already-signed license key to{" "}
       <code>https://soundbuddy.online/api/license/refresh</code>. It sends nothing else. For a
       subscription, that renews your key without you re-pasting it. For a lifetime license, it
       confirms the purchase wasn't refunded, at most once a day. It runs at launch, when a Pro
@@ -72,7 +72,7 @@ import LegalLayout from '../layouts/LegalLayout.astro';
   </ul>
   <h3>Off by default — you turn these on</h3>
   <p>
-    All three live under Settings ▸ Privacy (feedback is a dialog you open). Each posts to
+    All three live under Settings ▸ Privacy (feedback is a dialog you open). Each posts to{" "}
     <code>https://soundbuddy.online/api/ingest</code>. Leave them off and the app never contacts
     that endpoint at all.
   </p>
@@ -94,7 +94,11 @@ import LegalLayout from '../layouts/LegalLayout.astro';
     <li>None of these ever carries your audio. Recordings, stems, analysis results, and report
       cards stay on your Mac, always, with every setting on.</li>
     <li>The Mac app has no account, and we keep no profiles to track you across the web.</li>
-    <li>Sound Buddy is a Mac and iPhone/iPad app. This website has no sign-in.</li>
+    <li>Sound Buddy is a Mac and iPhone/iPad app. This website has no sign-in. If you signed in
+      to the earlier browser version, the session that held your email address expires on its
+      own within 30 days of that sign-in; email
+      <a href="mailto:support@soundbuddy.online">support@soundbuddy.online</a> to have it deleted
+      sooner.</li>
     <li>This website uses Cloudflare Web Analytics, which is cookieless: it sets no cookies,
       stores no device identifiers, and cannot follow you to other sites. It records aggregate
       page views and referrers only — and it runs on the website, not in the app.</li>
