@@ -140,7 +140,7 @@ describe('checkLiveHomeStructure', () => {
     expect(checkLiveHomeStructure(html).some((p) => p.includes('Pro Annual'))).toBe(true);
   });
 
-  it('flags a rendered Free tier while Free is unlisted', () => {
+  it('flags a rendered Free tier — there is none', () => {
     const html = completeHtml.replace(
       '<div class="tier"><h3>Pro Annual</h3></div>',
       '<div class="tier"><h3>Pro Annual</h3></div><div class="tier"><h3 data-astro-cid-x>Free</h3></div>',

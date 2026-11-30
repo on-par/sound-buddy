@@ -2,7 +2,6 @@
 import Layout from '../layouts/Layout.astro';
 import BrandMark from '../components/BrandMark.astro';
 import ReportCard from '../components/ReportCard.astro';
-import BrowserLitePreview from '../components/BrowserLitePreview.astro';
 import WaitlistHome from '../components/WaitlistHome.astro';
 import IosSection from '../components/IosSection.astro';
 import liveCaptureScreenshot from '../assets/screenshots/live-capture.png';
@@ -12,11 +11,10 @@ import { foundingCheckoutUrl, foundingUrgency, isCheckoutLive } from '../lib/fou
 import { monthlyCheckoutUrl, annualCheckoutUrl } from '../lib/pro-checkout';
 import { FAQ_ENTRIES } from '../lib/faq';
 import { resolveSiteMode } from '../lib/site-mode';
-import { FREE_MONTHLY_UPLOADS, FREE_TIER_FEATURES, FREE_TIER_LISTED, PRO_TIER_FEATURES } from '../lib/packaging-copy';
+import { PRO_TIER_FEATURES } from '../lib/packaging-copy';
 
 const DOWNLOAD_URL = '/download';
 const REPO_URL = 'https://github.com/on-par/sound-buddy';
-const BROWSER_URL = '/browser';
 const FOUNDING_URL = foundingCheckoutUrl(process.env);
 const MONTHLY_URL = monthlyCheckoutUrl(process.env);
 const ANNUAL_URL = annualCheckoutUrl(process.env);
@@ -45,27 +43,16 @@ const urgency = foundingUrgency({
   checkoutLive: isCheckoutLive(process.env),
 });
 
-type ProofCard =
-  | { kind: 'image'; title: string; body: string; image: typeof liveCaptureScreenshot; alt: string }
-  | { kind: 'preview'; title: string; body: string };
-
-const browserLiteProofCard: ProofCard = {
-  kind: 'preview',
-  title: 'Browser Lite analysis',
-  body: `The same report card in a browser tab — sign in with your email, upload a recording, get a grade. Free includes ${FREE_MONTHLY_UPLOADS} uploads a month.`,
-};
+type ProofCard = { title: string; body: string; image: typeof liveCaptureScreenshot; alt: string };
 
 const proofCards: ProofCard[] = [
   {
-    kind: 'image',
     title: 'Analyze on your Mac',
     body: 'Listen to live input or analyze a file in the Analyze tab.',
     image: reportCardShot,
     alt: 'Sound Buddy report card showing a mix grade',
   },
-  ...(FREE_TIER_LISTED ? [browserLiteProofCard] : []),
   {
-    kind: 'image',
     title: 'Shape your target',
     body: 'Customize EQ curves and select a channel to listen to on your Mac.',
     image: reportCardShot,
@@ -89,17 +76,6 @@ type Tier = {
   ctaVariant: 'primary' | 'ghost';
   founding?: boolean;
   features: string[];
-};
-
-const freeTier: Tier = {
-  name: 'Free',
-  price: '$0',
-  cadence: 'forever',
-  blurb: 'For the volunteer who wants a quick grade — in the browser, no install.',
-  cta: 'Start free in your browser',
-  ctaHref: BROWSER_URL,
-  ctaVariant: 'ghost',
-  features: [...FREE_TIER_FEATURES],
 };
 
 const tiers: Tier[] = [
@@ -134,7 +110,6 @@ const tiers: Tier[] = [
     ctaVariant: 'ghost',
     features: ['Everything in Pro Monthly', 'Save ~$29 vs. monthly', 'Single PO / receipt for finance', 'All future Pro features included'],
   },
-  ...(FREE_TIER_LISTED ? [freeTier] : []),
 ];
 ---
 
@@ -154,7 +129,6 @@ const tiers: Tier[] = [
       </a>
       <nav class="header-nav" aria-label="Primary">
         <a href="#how">How it works</a>
-        {FREE_TIER_LISTED && <a href={BROWSER_URL}>Browser Lite</a>}
         <a href="#proof">App proof</a>
         <a href="#ios">iPhone &amp; iPad</a>
         <a href="#faq">FAQ</a>
@@ -177,20 +151,15 @@ const tiers: Tier[] = [
         </p>
         <div class="hero-cta">
           <a class="btn btn-primary btn-lg" href={DOWNLOAD_URL} rel="noopener">Grade last Sunday's mix</a>
-          {FREE_TIER_LISTED ? (
-            <a class="btn btn-ghost btn-lg" href={BROWSER_URL}>Try Browser Lite free</a>
-          ) : (
-            <a class="btn btn-ghost btn-lg" href="#how">See how it works</a>
-          )}
+          <a class="btn btn-ghost btn-lg" href="#how">See how it works</a>
         </div>
         <div class="hero-chips">
-          {FREE_TIER_LISTED && <span class="hero-chip">Free: {FREE_MONTHLY_UPLOADS} uploads a month</span>}
           <span class="hero-chip">Pro: live on your Mac</span>
           <span class="hero-chip">EQ curves + channel select</span>
         </div>
         <p class="hero-fine mono">{REQUIREMENT_LINE}</p>
       </div>
-      <div class:list={['hero-visual hero-collage', { 'hero-collage-single': !FREE_TIER_LISTED }]}>
+      <div class="hero-visual">
         <figure class="hero-tile hero-tile-live card">
           <img
             src={reportCardShot.src}
@@ -200,25 +169,6 @@ const tiers: Tier[] = [
           />
           <figcaption><span class="mono">Report Card</span></figcaption>
         </figure>
-        {FREE_TIER_LISTED && (
-          <Fragment>
-        <a class="hero-tile hero-tile-browser card" href={BROWSER_URL}>
-          <div class="hero-tile-browser-inner">
-            <BrowserLitePreview />
-          </div>
-          <span class="hero-tile-caption"><span class="mono">Browser Lite — runs in this tab</span></span>
-        </a>
-        <figure class="hero-tile hero-tile-report card">
-          <img
-            src={reportCardShot.src}
-            alt="Sound Buddy report card screenshot showing a mix grade"
-            loading="lazy"
-            decoding="async"
-          />
-          <figcaption><span class="mono">Report Card</span></figcaption>
-        </figure>
-          </Fragment>
-        )}
       </div>
     </div>
   </section>
@@ -261,13 +211,7 @@ const tiers: Tier[] = [
       <div class="proof-grid">
         {proofCards.map((c) => (
           <article class="proof-card card">
-            {c.kind === 'preview' ? (
-              <a class="proof-preview-link" href={BROWSER_URL} aria-label="Open Browser Lite">
-                <BrowserLitePreview />
-              </a>
-            ) : (
-              <img src={c.image.src} alt={c.alt} loading="lazy" />
-            )}
+            <img src={c.image.src} alt={c.alt} loading="lazy" />
             <div class="proof-copy">
               <h3>{c.title}</h3>
               <p>{c.body}</p>
@@ -324,45 +268,6 @@ const tiers: Tier[] = [
   </section>
 
   <IosSection />
-
-  <!-- ── Browser Lite vs. desktop app ─────────────────────────────── -->
-  {FREE_TIER_LISTED && (
-  <section id="browser-lite" class="section tight browser-compare">
-    <div class="container">
-      <span class="eyebrow">Browser Lite vs. desktop app</span>
-      <h2 class="h2">A browser tool worth opening.</h2>
-      <p class="lede">
-        Browser Lite is the fastest way to taste the core promise — drop in a stereo file or tap a
-        live input, get a quick grade right in the tab. The Mac app adds live listening and customizable EQ curves.
-      </p>
-      <div class="compare-grid">
-        <div class="compare-card card">
-          <span class="wa-icon" aria-hidden="true">🌐</span>
-          <span class="eyebrow">Browser</span>
-          <h3>Fast answer</h3>
-          <ul class="rc-bullets wa-list">
-            <li>Free account — sign in with your email</li>
-            <li>{FREE_MONTHLY_UPLOADS} uploads a month, report card + letter grade</li>
-            <li>Copy notes straight into a team debrief</li>
-          </ul>
-          <a class="btn btn-primary" href={BROWSER_URL}>Open Browser Lite</a>
-        </div>
-        <div class="compare-card card">
-          <span class="wa-icon" aria-hidden="true">🎚</span>
-          <span class="eyebrow">Desktop</span>
-          <h3>Analysis on your Mac</h3>
-          <ul class="rc-bullets wa-list">
-            <li>Pro on your Mac: live listening right at the desk</li>
-            <li>Customizable EQ curves and channel select</li>
-            <li>Analyze live input and files in one tab</li>
-          </ul>
-          <a class="btn btn-ghost" href={DOWNLOAD_URL} rel="noopener">Get the Mac app</a>
-          <p class="req-fine mono">{REQUIREMENT_LINE}</p>
-        </div>
-      </div>
-    </div>
-  </section>
-  )}
 
   <!-- ── Pricing ────────────────────────────────────────────────── -->
   <section id="pricing" class="section pricing">
@@ -469,7 +374,6 @@ const tiers: Tier[] = [
       </div>
       <nav class="footer-nav" aria-label="Footer">
         <a href={DOWNLOAD_URL} rel="noopener" title={REQUIREMENT_TOOLTIP}>Download</a>
-        {FREE_TIER_LISTED && <a href={BROWSER_URL}>Browser Lite</a>}
         <a href="/record-your-service">Recording guide</a>
         <a href={REPO_URL} rel="noopener">GitHub</a>
         <a href="#faq">FAQ</a>
@@ -562,27 +466,12 @@ const tiers: Tier[] = [
   .hero-chip { display: inline-flex; align-items: center; padding: 5px 12px; border-radius: var(--radius-pill); background: var(--surface); border: 1px solid var(--border-subtle); color: var(--text-tertiary); font: var(--fw-medium) var(--fs-label)/1 var(--font-sans); }
   .hero-fine { margin-top: 14px; color: var(--text-muted); font-size: var(--fs-label); }
 
-  /* ── Hero collage ── */
-  .hero-collage {
-    display: grid;
-    grid-template-columns: 1.3fr 1fr;
-    grid-template-rows: auto auto;
-    gap: 16px;
-  }
+  /* ── Hero visual ── */
   .hero-tile { padding: 8px; overflow: hidden; display: flex; flex-direction: column; }
   .hero-tile img { width: 100%; border-radius: var(--radius-lg); border: 1px solid var(--border-subtle); background: var(--surface-inset); object-fit: cover; }
-  .hero-tile figcaption, .hero-tile-caption { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 4px 2px; font: var(--fw-medium) var(--fs-label)/var(--lh-normal) var(--font-sans); color: var(--text-tertiary); }
+  .hero-tile figcaption { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 4px 2px; font: var(--fw-medium) var(--fs-label)/var(--lh-normal) var(--font-sans); color: var(--text-tertiary); }
   .hero-tile figcaption .mono { color: var(--gold-text); font-size: var(--fs-micro); text-transform: uppercase; letter-spacing: var(--tracking-caps); white-space: nowrap; }
-  .hero-tile-caption .mono { color: var(--gold-text); font-size: var(--fs-micro); text-transform: uppercase; letter-spacing: var(--tracking-caps); line-height: 1.4; }
-  .hero-tile-live { grid-column: 1; grid-row: 1 / span 2; }
   .hero-tile-live img { aspect-ratio: 1; object-position: center; flex: 1; }
-  .hero-tile-browser { grid-column: 2; grid-row: 1; transition: border-color var(--dur-fast) var(--ease-out), transform var(--dur-fast) var(--ease-out); }
-  .hero-tile-browser:hover { border-color: var(--gold-500); transform: translateY(-2px); }
-  .hero-tile-browser-inner :global(.blp) { border: 0; box-shadow: none; }
-  .hero-tile-report { grid-column: 2; grid-row: 2; }
-  .hero-tile-report img { aspect-ratio: 1.6; object-position: top; }
-  .hero-collage-single { grid-template-columns: 1fr; grid-template-rows: auto; }
-  .hero-collage-single .hero-tile-live { grid-row: auto; }
 
   /* ── Trust bar ── */
   .trust { background: var(--bg-panel); border-top: 1px solid var(--border-subtle); border-bottom: 1px solid var(--border-subtle); }
@@ -597,8 +486,6 @@ const tiers: Tier[] = [
   .proof-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 20px; margin-top: 36px; }
   .proof-card { display: flex; flex-direction: column; overflow: hidden; }
   .proof-card img { width: 100%; aspect-ratio: 1.5; object-fit: cover; object-position: top; }
-  .proof-preview-link { display: block; padding: 14px 14px 0; }
-  .proof-preview-link :global(.blp) { border: 0; box-shadow: none; }
   .proof-copy { padding: 20px 22px 24px; }
   .proof-copy h3 { font: var(--fw-semibold) var(--fs-h2)/var(--lh-snug) var(--font-sans); color: var(--text-primary); margin-bottom: 8px; }
   .proof-copy p { font: var(--fw-regular) var(--fs-body-sm)/var(--lh-normal) var(--font-sans); color: var(--text-tertiary); }
@@ -620,14 +507,6 @@ const tiers: Tier[] = [
   .rc-bullets li::before { content: ''; position: absolute; left: 0; top: 8px; width: 8px; height: 8px; border-radius: 50%; background: var(--gold-500); }
   .rc-showcase-visual { display: flex; justify-content: center; }
   .rc-showcase-visual :global(.rc) { width: 100%; max-width: 480px; box-shadow: var(--shadow-lg); }
-
-  /* ── Browser Lite vs. desktop app ── */
-  .compare-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; margin-top: 36px; }
-  .compare-card { padding: 28px 26px; display: flex; flex-direction: column; gap: 4px; }
-  .compare-card .btn { margin-top: 18px; align-self: flex-start; }
-  .wa-icon { display: inline-flex; align-items: center; justify-content: center; width: 36px; height: 36px; border-radius: var(--radius-md); background: var(--gold-tint); color: var(--gold-text); font-size: 18px; margin-bottom: 14px; }
-  .compare-card h3 { font: var(--fw-semibold) var(--fs-h2)/var(--lh-snug) var(--font-sans); color: var(--text-primary); margin-top: 6px; margin-bottom: 4px; }
-  .wa-list { margin-top: 14px; }
 
   /* ── Pricing ── */
   /* ── Requirement fine-print at download CTAs (#154) ── */
@@ -705,12 +584,9 @@ const tiers: Tier[] = [
   /* ── Responsive ── */
   @media (max-width: 920px) {
     .hero-grid { grid-template-columns: 1fr; gap: 40px; }
-    .hero-collage { grid-template-columns: 1fr; grid-template-rows: none; }
-    .hero-tile-live, .hero-tile-browser, .hero-tile-report { grid-column: 1; grid-row: auto; }
     .hero-tile-live img { aspect-ratio: 1.6; }
     .proof-grid { grid-template-columns: 1fr; }
     .rc-showcase-grid { grid-template-columns: 1fr; gap: 40px; }
-    .compare-grid { grid-template-columns: 1fr; gap: 20px; }
     .tiers { grid-template-columns: repeat(2, 1fr); max-width: 620px; margin-left: auto; margin-right: auto; }
     .sysreq-grid { grid-template-columns: 1fr; gap: 32px; }
   }

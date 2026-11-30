@@ -22,11 +22,11 @@ it.each(["/activate", "/api/license"])(
   },
 );
 
-// Free browser auth gate (#1525): the exact-match /api/waitlist pattern
-// wouldn't cover these sub-paths, so this guards the wildcard route.
+// The browser auth gate is gone (apps only): no route may send /api/auth/* to
+// this worker.
 it.each(["/api/auth/start", "/api/auth/verify", "/api/auth/session"])(
-  "routes %s to licensing",
+  "does not route %s",
   (path) => {
-    expect(matchRoutes(routes, new URL(`https://soundbuddy.online${path}`))).toBe("licensing");
+    expect(matchRoutes(routes, new URL(`https://soundbuddy.online${path}`))).toBeNull();
   },
 );

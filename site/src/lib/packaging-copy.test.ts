@@ -1,14 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import {
-  FREE_MONTHLY_UPLOADS,
-  FREE_TIER_FEATURES,
-  FREE_TIER_LISTED,
-  PRO_TIER_FEATURES,
-  findGlobalPrivacyClaims,
-} from './packaging-copy';
-import { FAQ_ENTRIES, FREE_TIER_FAQ_ENTRY, WAITLIST_FAQ_ENTRIES } from './faq';
+import { PRO_TIER_FEATURES, findGlobalPrivacyClaims } from './packaging-copy';
+import { FAQ_ENTRIES, WAITLIST_FAQ_ENTRIES } from './faq';
 import { resolveSiteMode } from './site-mode';
 
 const indexAstroSource = readFileSync(fileURLToPath(new URL('../pages/index.astro', import.meta.url)), 'utf8');
@@ -19,9 +13,8 @@ const waitlistHomeSource = readFileSync(
 const layoutSource = readFileSync(fileURLToPath(new URL('../layouts/Layout.astro', import.meta.url)), 'utf8');
 
 describe('findGlobalPrivacyClaims', () => {
-  it('returns [] for clean, Pro-scoped or positive-account copy', () => {
+  it('returns [] for clean, Pro-scoped copy', () => {
     expect(findGlobalPrivacyClaims('Pro analysis runs on your Mac.')).toEqual([]);
-    expect(findGlobalPrivacyClaims('Free account — sign in with your email')).toEqual([]);
   });
 
   it('flags "Your audio never leaves your machine"', () => {
@@ -70,40 +63,11 @@ describe('findGlobalPrivacyClaims', () => {
   });
 });
 
-describe('AC1: Free tier', () => {
-  it('caps Free at 5 uploads a month', () => {
-    expect(FREE_MONTHLY_UPLOADS).toBe(5);
-  });
-
-  it('FREE_TIER_FEATURES mentions account and the upload cap', () => {
-    const joined = FREE_TIER_FEATURES.join(' ');
-    expect(joined).toContain('account');
-    expect(joined).toContain('5 uploads a month');
-  });
-
-  it('index.astro spreads FREE_TIER_FEATURES into the Free tier and its CTA points to BROWSER_URL', () => {
-    expect(indexAstroSource).toContain('features: [...FREE_TIER_FEATURES]');
-    expect(indexAstroSource).toMatch(/name: 'Free'[\s\S]*?ctaHref: BROWSER_URL/);
-  });
-
-  it('the FAQ free-tier entry mentions account and the upload cap', () => {
-    const text = FREE_TIER_FAQ_ENTRY.answer.join(' ');
-    expect(text).toContain('account');
-    expect(text).toContain('5');
-  });
-});
-
-describe('Free tier is unlisted until prod sign-in works (#1833, #1834)', () => {
-  it('FREE_TIER_LISTED is off', () => {
-    expect(FREE_TIER_LISTED).toBe(false);
-  });
-
-  it('index.astro adds the Free tier only when FREE_TIER_LISTED is on', () => {
-    expect(indexAstroSource).toContain('...(FREE_TIER_LISTED ? [freeTier] : [])');
-  });
-
-  it('index.astro adds the Browser Lite proof card only when FREE_TIER_LISTED is on', () => {
-    expect(indexAstroSource).toContain('...(FREE_TIER_LISTED ? [browserLiteProofCard] : [])');
+describe('there is no Free / browser tier (apps only)', () => {
+  it('index.astro defines no Free tier and no /browser product link', () => {
+    expect(indexAstroSource).not.toMatch(/FREE_TIER|freeTier|BROWSER_URL|BrowserLitePreview/);
+    expect(indexAstroSource).not.toMatch(/href=["'{]\/?browser/);
+    expect(indexAstroSource).not.toMatch(/name: 'Free'/);
   });
 });
 

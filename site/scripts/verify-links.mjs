@@ -4,7 +4,7 @@
 import { readFile, readdir } from 'node:fs/promises';
 import { join, extname, normalize } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { MUST_404_PATHS, check404Page, checkRedirects, checkWranglerAssets } from './lib/routing-invariants.mjs';
+import { MUST_404_PATHS, check404Page, checkBrowserRedirect, checkRedirects, checkWranglerAssets } from './lib/routing-invariants.mjs';
 import { checkIosSectionInvariants } from './lib/ios-section-invariants.mjs';
 
 const root = fileURLToPath(new URL('../dist/', import.meta.url));
@@ -181,6 +181,7 @@ if (builtMust404.length) {
 const routingProblems = [
   ...checkWranglerAssets(await readFile(wranglerPath, 'utf8')),
   ...checkRedirects((await readOrNull(join(root, '_redirects'))) ?? ''),
+  ...checkBrowserRedirect((await readOrNull(join(root, '_redirects'))) ?? ''),
   ...check404Page(await readOrNull(join(root, '404.html')), HOMEPAGE_H1),
 ];
 if ((await readOrNull(join(root, 'robots.txt'))) === null) {

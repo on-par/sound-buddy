@@ -7,13 +7,15 @@
 //   - the waitlist homepage has no Download/Pricing/#pricing links but keeps
 //     Terms + Privacy
 //   - the live homepage keeps Download, Pricing, and the legal links
-//   - /browser stays reachable in waitlist mode (epic OQ1: reachable-but-
-//     unlinked). /download is a Worker route (wrangler.jsonc run_worker_first)
-//     with no PUBLIC_SITE_MODE reference in worker/, so it needs no static
-//     build assertion here.
+//   - /browser is not a built page in either mode — the browser version was
+//     scrapped (apps only) and the path 301s home via _redirects. /download
+//     is a Worker route (wrangler.jsonc run_worker_first) with no
+//     PUBLIC_SITE_MODE reference in worker/, so it needs no static build
+//     assertion here.
 import { spawnSync } from 'node:child_process';
 import { readFile, rm, access } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
+import { checkBrowserRedirect } from './lib/routing-invariants.mjs';
 import {
   LEGAL_PAGE_PATHS,
   checkWaitlistHomeInvariants,
@@ -67,13 +69,21 @@ for (const [mode, outDir] of MODES) {
   const homeProblems = mode === 'waitlist' ? checkWaitlistHomeInvariants(indexHtml) : checkLiveHomeInvariants(indexHtml);
   problems.push(...homeProblems.map((p) => `[${mode}] ${p}`));
 
-  if (mode === 'waitlist') {
+  for (const built of ['browser/index.html', 'browser.html']) {
     try {
-      await access(`${outDirAbs}browser/index.html`);
+      await access(`${outDirAbs}${built}`);
+      problems.push(`[${mode}] ${built} was built — there is no browser version; delete the page and let _redirects send /browser home.`);
     } catch {
-      problems.push('[waitlist] /browser did not build in waitlist mode — it must stay reachable-but-unlinked (epic OQ1, #601).');
+      // not built — expected
     }
   }
+  let redirects = '';
+  try {
+    redirects = await readFile(`${outDirAbs}_redirects`, 'utf8');
+  } catch {
+    // reported below as a missing rule
+  }
+  problems.push(...checkBrowserRedirect(redirects).map((p) => `[${mode}] ${p}`));
 }
 
 if (problems.length) {

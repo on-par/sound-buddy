@@ -42,23 +42,17 @@ describe('Real app proof shows three product surfaces, captioned (#193 AC2)', ()
   });
 });
 
-describe('Website-vs-app narrative break is kept behind FREE_TIER_LISTED (#193 AC3, #1834)', () => {
-  it('keeps the Browser Lite vs. desktop app comparison section gated on FREE_TIER_LISTED', () => {
-    expect(indexSrc).toContain('Browser Lite vs. desktop app');
-    expect(indexSrc).toContain('A browser tool worth opening.');
-    expect(indexSrc).toMatch(/\{FREE_TIER_LISTED && \(\s*<section id="browser-lite"/);
-  });
-
-  it('splits the browser-side fast answer from the app-side deep workflow', () => {
-    expect(indexSrc).toContain('Fast answer');
-    expect(indexSrc).toContain('Analysis on your Mac');
+describe('There is no browser product on the homepage (apps only)', () => {
+  it('has no browser-vs-desktop comparison section, flag, or /browser link', () => {
+    expect(indexSrc).not.toMatch(/id="browser-lite"|FREE_TIER_LISTED|BROWSER_URL|BrowserLitePreview/);
+    expect(indexSrc).not.toMatch(/href=["'{]\/?browser/);
   });
 });
 
 describe('CTA hierarchy is first-win primary + lower-commitment secondary (#193 AC4)', () => {
   it('pairs the hero primary CTA with a lower-commitment secondary CTA', () => {
     expect(indexSrc).toContain("Grade last Sunday's mix");
-    expect(indexSrc).toMatch(/FREE_TIER_LISTED \? \(\s*<a[^>]*>Try Browser Lite free<\/a>\s*\) : \(\s*<a[^>]*href="#how">See how it works<\/a>/);
+    expect(indexSrc).toMatch(/class="hero-cta">\s*<a[^>]*href=\{DOWNLOAD_URL\}[^>]*>[^<]*<\/a>\s*<a[^>]*href="#how"/);
   });
 
   it('repeats the first-win primary CTA in the header', () => {
@@ -76,7 +70,7 @@ describe('No pricing change and dark/gold system preserved (#193 AC5)', () => {
     expect(indexSrc).toContain("price: '$199'");
     expect(indexSrc).toContain("price: '$9'");
     expect(indexSrc).toContain("price: '$79'");
-    expect(indexSrc).toContain("price: '$0'");
+    expect(indexSrc).not.toContain("price: '$0'");
   });
 
   it('pins the founding cap at ten church licenses', () => {

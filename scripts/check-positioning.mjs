@@ -30,8 +30,10 @@ const LOCKED = [
   },
   {
     // #1527 / ADR-0147 retired this phrase from the public landing: global
-    // local-only claims are banned in marketing copy now that Free is a
-    // browser product. It stays locked on the Pro/desktop surfaces below,
+    // local-only claims are banned in marketing copy — any on-device claim
+    // must be scoped to Pro/desktop. (The Free browser product that prompted
+    // the rule was scrapped on 2026-11-30; Sound Buddy is apps only, Mac/iOS.)
+    // It stays locked on the Pro/desktop surfaces below,
     // and site/src/lib/packaging-copy.ts's GLOBAL_PRIVACY_CLAIM_PATTERNS
     // keeps it (and its paraphrases) off site landing/FAQ copy.
     phrase: 'Your audio never leaves your machine',
@@ -42,9 +44,9 @@ const LOCKED = [
     forbidden: [],
   },
   {
-    // #91 — Pro/desktop has no usage caps. The Free web tier is capped at
-    // FREE_MONTHLY_UPLOADS uploads a month under the #1518 product lock, so
-    // this line must stay scoped to Pro.
+    // #91 — Pro/desktop has no usage caps. Sound Buddy is apps only
+    // (Mac/iOS) — there is no free web tier — and this line stays scoped to
+    // Pro.
     phrase: 'Unlimited recordings. Stored on your machine.',
     required: [
       'site/src/lib/packaging-copy.ts',     // landing — Pro tier feature list (#1527)

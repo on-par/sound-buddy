@@ -24,7 +24,7 @@ const CONTENT_TYPES = {
   '.woff2': 'font/woff2',
 };
 
-const PAGES = ['/', '/browser/', '/record-your-service/', '/support/', '/404.html'];
+const PAGES = ['/', '/record-your-service/', '/support/', '/404.html'];
 const VIEWPORTS = [
   { w: 320, h: 568 },
   { w: 360, h: 740 },

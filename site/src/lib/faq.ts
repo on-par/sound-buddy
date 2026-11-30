@@ -2,7 +2,6 @@
 // Copy lives here, not in index.astro, so it can't drift from the guarantee
 // constants and stays testable/greppable.
 import { GUARANTEE_WINDOW_DAYS, REFUND_PATH } from './guarantee';
-import { FREE_MONTHLY_UPLOADS, FREE_TIER_LISTED } from './packaging-copy';
 
 export interface FaqEntry {
   /** Stable slug, used as the disclosure's DOM id so answers are deep-linkable. */
@@ -17,15 +16,6 @@ export interface FaqEntry {
   /** Optional inline link rendered after the answer. */
   link?: { href: string; label: string };
 }
-
-export const FREE_TIER_FAQ_ENTRY: FaqEntry = {
-  id: 'free-tier',
-  question: 'What does the free tier actually include?',
-  answer: [
-    `Free runs in your browser. Create a free account with your email, then upload up to ${FREE_MONTHLY_UPLOADS} recordings a month for a full report card and letter grade — nothing to install.`,
-    'Pro is the Mac app: live and file input in the Analyze tab, customizable EQ curves, channel listening, and priority support.',
-  ],
-};
 
 export const FAQ_ENTRIES: FaqEntry[] = [
   {
@@ -79,7 +69,6 @@ export const FAQ_ENTRIES: FaqEntry[] = [
       'Once the app is downloaded you can analyze a whole Sunday on a disconnected machine.',
     ],
   },
-  ...(FREE_TIER_LISTED ? [FREE_TIER_FAQ_ENTRY] : []),
   {
     id: 'trial',
     question: 'How do I try Pro?',

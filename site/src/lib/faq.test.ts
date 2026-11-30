@@ -2,8 +2,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { GUARANTEE_WINDOW_DAYS, REFUND_PATH } from './guarantee';
-import { CORE_OBJECTION_IDS, FAQ_ENTRIES, FREE_TIER_FAQ_ENTRY, WAITLIST_FAQ_ENTRIES, WAITLIST_FAQ_IDS } from './faq';
-import { FREE_TIER_LISTED } from './packaging-copy';
+import { CORE_OBJECTION_IDS, FAQ_ENTRIES, WAITLIST_FAQ_ENTRIES, WAITLIST_FAQ_IDS } from './faq';
 
 const indexAstroPath = fileURLToPath(new URL('../pages/index.astro', import.meta.url));
 const indexAstroSource = readFileSync(indexAstroPath, 'utf8');
@@ -17,8 +16,7 @@ function resolveHref(href: string) {
 }
 
 describe('FAQ_ENTRIES', () => {
-  it('has exactly 7 entries while the Free tier is unlisted', () => {
-    expect(FREE_TIER_LISTED).toBe(false);
+  it('has exactly 7 entries', () => {
     expect(FAQ_ENTRIES).toHaveLength(7);
   });
 
@@ -91,20 +89,15 @@ describe('ai entry', () => {
   });
 });
 
-describe('Free tier is unlisted until prod sign-in works (#1833, #1834)', () => {
-  it('keeps the free-tier entry out of FAQ_ENTRIES', () => {
+describe('there is no free / browser tier (apps only)', () => {
+  it('has no free-tier entry', () => {
     expect(FAQ_ENTRIES.some((e) => e.id === 'free-tier')).toBe(false);
   });
 
-  it('keeps the free-tier copy restorable behind FREE_TIER_LISTED', () => {
-    expect(FREE_TIER_FAQ_ENTRY.id).toBe('free-tier');
-    expect(FREE_TIER_FAQ_ENTRY.answer.join(' ')).toContain('5 recordings a month');
-  });
-
-  it('no listed entry mentions the Free tier, uploads, or our server', () => {
+  it('no entry mentions a Free tier, a browser version, uploads, or our server', () => {
     for (const entry of FAQ_ENTRIES) {
       const text = [entry.question, ...entry.answer].join(' ');
-      expect(text).not.toMatch(/\bFree\b|uploads? a month|up to \d+ a month|our server|free account/);
+      expect(text).not.toMatch(/\bFree\b|uploads? a month|up to \d+ a month|our server|free account|in (?:your|the) browser|Browser Lite/i);
     }
   });
 });

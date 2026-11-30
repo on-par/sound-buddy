@@ -4,6 +4,12 @@ export const REQUIRED_REDIRECTS = [
   { from: '/waitlist', to: '/#ios' },
 ];
 
+// The browser version was scrapped (2026-11-30, apps only). Old links to it
+// must land on the homepage with a permanent redirect, never a 404 or a page.
+export const BROWSER_REDIRECT_SOURCES = ['/browser', '/browser/'];
+const BROWSER_REDIRECT_TARGET = '/';
+const PERMANENT_REDIRECT_STATUS = 301;
+
 export const MUST_404_PATHS = ['/about', '/faq', '/account', '/login'];
 
 const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
@@ -115,6 +121,20 @@ export function checkRedirects(text) {
       problems.push(
         `_redirects has a rule for ${rule.from} — /api/* and /download are Worker routes and must not be redirected by the static assets layer.`,
       );
+    }
+  }
+  return problems;
+}
+
+export function checkBrowserRedirect(text) {
+  const rules = parseRedirects(text);
+  const problems = [];
+  for (const from of BROWSER_REDIRECT_SOURCES) {
+    const rule = rules.find((r) => r.from === from);
+    if (!rule) {
+      problems.push(`_redirects is missing "${from} ${BROWSER_REDIRECT_TARGET} ${PERMANENT_REDIRECT_STATUS}" — add it to site/public/_redirects so old browser-version links go home.`);
+    } else if (rule.to !== BROWSER_REDIRECT_TARGET || rule.status !== PERMANENT_REDIRECT_STATUS) {
+      problems.push(`_redirects sends ${from} to "${rule.to}" with ${rule.status} — it must be "${BROWSER_REDIRECT_TARGET}" with ${PERMANENT_REDIRECT_STATUS}.`);
     }
   }
   return problems;
