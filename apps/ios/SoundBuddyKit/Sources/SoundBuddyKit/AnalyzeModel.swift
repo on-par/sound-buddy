@@ -198,6 +198,9 @@ public final class AnalyzeModel {
     private var sessionStart: Date?
     private var lastReadingAt: Date?
     private var lastCoachingAt: Date?
+    /// Set when the room goes quiet; cleared by the coaching reset it asks
+    /// for, which waits out a frozen (mid-edit) stretch (#1561).
+    private var isQuietResetPending = false
     private var isOnScreen = false
     private var isForeground = true
 
@@ -653,6 +656,7 @@ public final class AnalyzeModel {
         let wasRoomQuiet = isRoomQuiet
         quietRoom.ingest(levelDb: overallDb, at: time)
         isRoomQuiet = quietRoom.isQuiet
+        if isRoomQuiet != wasRoomQuiet { isQuietResetPending = isRoomQuiet }
         rtaInput = reading.rtaDb
         rta.step(input: reading.rtaDb, targetOffsets: rtaTargetOffsets, dt: step)
 
@@ -669,9 +673,14 @@ public final class AnalyzeModel {
         if isCoachingFrozen { return }
         // A quiet room has no program to coach: room hiss would otherwise
         // earn tips. Drop them once on entry and skip coaching until the
-        // level comes back (QuietRoomDetector's hysteresis).
+        // level comes back (QuietRoomDetector's hysteresis). Pending, not
+        // edge-triggered: a room that went quiet behind the target editor
+        // still drops its tips on the first reading after Cancel or Done.
         if isRoomQuiet {
-            if !wasRoomQuiet { resetCoaching() }
+            if isQuietResetPending {
+                isQuietResetPending = false
+                resetCoaching()
+            }
             return
         }
         // Every reading feeds the smoother and the stabilizer, so dwell

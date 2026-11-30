@@ -124,6 +124,86 @@ struct QuietRoomAnalyzeTests {
         #expect(!model.coaching.isEmpty)
     }
 
+    // MARK: The room goes quiet while the target editor is open (#1853 review)
+
+    /// A mix with one band far above the rest: earns a tip and a marker.
+    private static func lopsidedProgramReading() -> SpectrumReading {
+        var loud = Dictionary(uniqueKeysWithValues: Band.allCases.map { ($0, -30.0) })
+        loud[Band.allCases.first!] = -12
+        return SpectrumReading(bands: BandLevels(db: loud), rtaDb: [-30, -12], overallDb: -20, programFeatures: nil)
+    }
+
+    /// Long enough for QuietRoomDetector to enter quiet.
+    private static let quietSeconds: TimeInterval = 30
+    /// A few readings after the edit resolves: the reset must not wait for
+    /// the room to come back.
+    private static let afterEditSeconds: TimeInterval = 1
+
+    /// Tips showing, the editor opens, and the room goes quiet behind it.
+    private func tipsThenQuietWhileEditing() async -> AnalyzeModel {
+        let model = await liveModel()
+        feed(Self.lopsidedProgramReading(), seconds: 30)
+        #expect(!model.coaching.isEmpty, "precondition: a lopsided mix earns a tip")
+        #expect(!model.problemMarkers.isEmpty, "precondition: the tip has a marker")
+        model.beginTargetEdit()
+        feed(Self.lopsidedQuietReading(), seconds: Self.quietSeconds)
+        #expect(model.isRoomQuiet, "precondition: the room went quiet during the edit")
+        return model
+    }
+
+    @Test("tips clear when the edit is cancelled after the room went quiet")
+    func quietDuringEditThenCancelClearsTips() async {
+        let model = await tipsThenQuietWhileEditing()
+        model.cancelTargetEdit()
+        feed(Self.lopsidedQuietReading(), seconds: Self.afterEditSeconds)
+        #expect(model.isRoomQuiet)
+        #expect(model.coaching.isEmpty)
+        #expect(model.problemMarkers.isEmpty)
+        #expect(model.coachingPlaceholder == QuietRoomDetector.hint)
+    }
+
+    @Test("tips clear when an unchanged edit is committed after the room went quiet")
+    func quietDuringEditThenUnchangedDoneClearsTips() async {
+        let model = await tipsThenQuietWhileEditing()
+        let curveBefore = model.coachingCurve
+        model.commitTargetEdit()
+        #expect(model.coachingCurve == curveBefore, "precondition: Done left the curve unchanged")
+        feed(Self.lopsidedQuietReading(), seconds: Self.afterEditSeconds)
+        #expect(model.isRoomQuiet)
+        #expect(model.coaching.isEmpty)
+        #expect(model.problemMarkers.isEmpty)
+    }
+
+    @Test("an on-target mix is no longer on target once a quiet-room edit is cancelled")
+    func onTargetQuietDuringEditThenCancelIsNotOnTarget() async {
+        let model = await liveModel()
+        feed(Self.programReading(), seconds: 30)
+        #expect(model.isMixOnTarget, "precondition: a flat mix on a flat target is on target")
+        model.beginTargetEdit()
+        feed(silentReading(), seconds: Self.quietSeconds)
+        #expect(model.isRoomQuiet, "precondition: the room went quiet during the edit")
+        model.cancelTargetEdit()
+        feed(silentReading(), seconds: Self.afterEditSeconds)
+        #expect(model.isRoomQuiet)
+        #expect(!model.isMixOnTarget)
+        #expect(model.coachingPlaceholder == QuietRoomDetector.hint)
+    }
+
+    @Test("while the edit is open, a quiet room leaves frozen coaching as it was (#1561)")
+    func quietDuringEditKeepsFrozenCoaching() async {
+        let model = await liveModel()
+        feed(Self.lopsidedProgramReading(), seconds: 30)
+        let tips = model.coaching
+        let markers = model.problemMarkers
+        #expect(!tips.isEmpty, "precondition: a lopsided mix earns a tip")
+        model.beginTargetEdit()
+        feed(Self.lopsidedQuietReading(), seconds: Self.quietSeconds)
+        #expect(model.isRoomQuiet)
+        #expect(model.isCoachingFrozen)
+        #expect(model.coaching == tips)
+        #expect(model.problemMarkers == markers)
+    }
+
     @Test("the hint waits for the dwell")
     func waitsForDwell() async {
         let model = await liveModel()
