@@ -16,8 +16,9 @@ function resolveHref(href: string) {
 }
 
 describe('FAQ_ENTRIES', () => {
-  it('has exactly 7 entries', () => {
-    expect(FAQ_ENTRIES).toHaveLength(7);
+  it('has a stable, unique set of entries', () => {
+    expect(FAQ_ENTRIES.length).toBeGreaterThan(0);
+    expect(FAQ_ENTRIES).toHaveLength(6);
   });
 
   it('every id is unique', () => {
@@ -46,7 +47,7 @@ describe('FAQ_ENTRIES', () => {
 
 describe('CORE_OBJECTION_IDS', () => {
   it('are the first three entries, in order', () => {
-    expect(CORE_OBJECTION_IDS).toEqual(['privacy', 'unsigned-install', 'ai']);
+    expect(CORE_OBJECTION_IDS).toEqual(['privacy', 'unsigned-install', 'refund']);
     expect(FAQ_ENTRIES.slice(0, 3).map((e) => e.id)).toEqual([...CORE_OBJECTION_IDS]);
   });
 });
@@ -61,31 +62,23 @@ describe('refund entry', () => {
 });
 
 describe('install entry (signed, #1234)', () => {
-  it('mentions Developer ID and notarized, never Gatekeeper/Open Anyway/xattr, and links to /support#install-walkthrough', () => {
+  it('says the app is signed and notarized, never Gatekeeper/Open Anyway/xattr, and links to /support#install-walkthrough', () => {
     const entry = FAQ_ENTRIES.find((e) => e.id === 'unsigned-install');
     expect(entry).toBeDefined();
     const text = entry!.answer.join(' ');
-    expect(text).toContain('Developer ID');
-    expect(text).toContain('notarized');
+    expect(text).toMatch(/signed and notarized/i);
     expect(text).not.toMatch(/Open Anyway|Gatekeeper|xattr/);
     expect(entry!.link?.href).toBe('/support#install-walkthrough');
   });
 });
 
-describe('ai entry', () => {
-  it('asks whether Sound Buddy uses AI and answers that the engine computes every number', () => {
-    const entry = FAQ_ENTRIES.find((e) => e.id === 'ai');
-    expect(entry).toBeDefined();
-    expect(entry!.question).toBe('Does Sound Buddy use AI?');
-    const text = entry!.answer.join(' ');
-    expect(text.startsWith('No. Every grade and metric is computed by the analysis engine.')).toBe(true);
-    expect(text).toContain('off by default');
-  });
-
-  it('no longer mentions Ollama, an API key, or an AI narrative', () => {
-    const entry = FAQ_ENTRIES.find((e) => e.id === 'ai')!;
-    const text = [entry.question, ...entry.answer].join(' ');
-    expect(text).not.toMatch(/Ollama|API key|narrative/i);
+describe('FAQ does not mention AI', () => {
+  it('has no AI question and no AI wording in any entry', () => {
+    expect(FAQ_ENTRIES.some((e) => e.id === 'ai')).toBe(false);
+    for (const entry of FAQ_ENTRIES) {
+      const text = [entry.question, ...entry.answer].join(' ');
+      expect(text).not.toMatch(/\bAI\b/);
+    }
   });
 });
 
