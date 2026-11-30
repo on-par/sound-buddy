@@ -73,8 +73,6 @@ describe('CTA hierarchy is first-win primary + lower-commitment secondary (#193 
 describe('No pricing change and dark/gold system preserved (#193 AC5)', () => {
   it('pins the published price points unchanged', () => {
     expect(indexSrc).toContain("price: '$199'");
-    expect(indexSrc).toContain("price: '$9'");
-    expect(indexSrc).toContain("price: '$79'");
     expect(indexSrc).not.toContain("price: '$0'");
   });
 

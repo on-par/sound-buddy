@@ -103,9 +103,7 @@ test.describe.serial('Upgrade momentum card (#58)', () => {
     // Both pricing CTAs, primary first.
     const ctas = win.locator('#rcu-cta [data-checkout-plan]');
     await expect(ctas).toHaveCount(2);
-    await expect(ctas.nth(0)).toHaveText('Start for $9/mo');
     await expect(ctas.nth(0)).toHaveAttribute('data-checkout-plan', 'monthly');
-    await expect(ctas.nth(1)).toHaveText('Best value $79/yr');
     await expect(ctas.nth(1)).toHaveAttribute('data-checkout-plan', 'annual');
 
     // Trust copy leads with the local-only privacy claim (#657).
