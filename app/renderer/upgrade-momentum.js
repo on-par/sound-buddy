@@ -31,8 +31,8 @@
   // renderer maps `plan` straight to sb.openCheckout(plan); keep in sync with
   // the checkoutUrl() mapping in app/electron/checkout.ts.
   var PLANS = [
-    { plan: 'monthly', label: 'Start for $9/mo', primary: true },
-    { plan: 'annual', label: 'Best value $79/yr', primary: false },
+    { plan: 'monthly', label: 'Start for $19/mo', primary: true },
+    { plan: 'annual', label: 'Best value $159/yr', primary: false },
   ];
 
   // The locked next-step actions shown beside the free result — each a Pro

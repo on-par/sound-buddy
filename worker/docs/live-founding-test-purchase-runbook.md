@@ -5,8 +5,8 @@ This uses one real $199 payment and consumes one of the 10 Founding seats. Use a
 The live Payment Links are:
 
 - [Founding Lifetime — $199](https://buy.stripe.com/eVq28refH1f46VadbYawo00)
-- [Pro Monthly — $9/month](https://buy.stripe.com/28EcN52wZ2j86Vab3Qawo02)
-- [Pro Annual — $79/year](https://buy.stripe.com/8x24gz6Nfe1Q1AQdbYawo01)
+- [Pro Monthly — $19/month](https://buy.stripe.com/aFacN52wZe1Q2EUc7Uawo03)
+- [Pro Annual — $159/year](https://buy.stripe.com/eVqdR93B39LA1AQfk6awo04)
 
 All three redirect to `https://soundbuddy.online/activate?session_id={CHECKOUT_SESSION_ID}`. The buyer sees a finalizing message, followed by a license key and copy button when ready. If polling fails or times out, the page asks the buyer to check email and contact support if needed.
 

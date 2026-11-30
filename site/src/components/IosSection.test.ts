@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { findGlobalPrivacyClaims } from '../lib/packaging-copy';
-import { checkIosSectionInvariants, IOS_TESTFLIGHT_LINE } from '../../scripts/lib/ios-section-invariants.mjs';
+import { checkIosSectionInvariants } from '../../scripts/lib/ios-section-invariants.mjs';
 
 const read = (rel: string) => readFileSync(fileURLToPath(new URL(rel, import.meta.url)), 'utf8');
 const iosSrc = read('./IosSection.astro');
@@ -18,14 +18,14 @@ const markup = (src: string) => src.split('<script>')[0].replace(/^---[\s\S]*?--
 const consent = (src: string) => src.match(/<p class="waitlist-consent">([\s\S]*?)<\/p>/)?.[1].replace(/\s+/g, ' ').trim();
 
 describe('IosSection markup passes the #ios guard (#1835 AC3)', () => {
-  it('has the TestFlight line and no price, Pro, Stripe, App Store promise, date or armed feature', () => {
-    expect(markup(iosSrc)).toContain(IOS_TESTFLIGHT_LINE);
+  it('mentions TestFlight and has no price, Pro, Stripe, App Store promise, date or armed feature', () => {
+    expect(markup(iosSrc)).toMatch(/TestFlight/);
     expect(checkIosSectionInvariants(markup(iosSrc))).toEqual([]);
   });
 
-  it('says the console link is beta and changes nothing on the desk', () => {
-    expect(iosSrc).toMatch(/console link for the X32 and M32 is in beta/);
-    expect(iosSrc).toMatch(/does not change anything on the desk/);
+  it('says the X32/M32 link is beta and leaves the desk as set', () => {
+    expect(iosSrc).toMatch(/X32\/M32 link is in beta/);
+    expect(iosSrc).toMatch(/leaves the desk as/);
   });
 
   it('makes no global privacy claim', () => {

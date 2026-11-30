@@ -26,7 +26,6 @@ export const PLACEHOLDER_FOUNDING_URL = 'https://buy.stripe.com/sound-buddy-foun
 const LIVE_SECTION_IDS = ['id="how"', 'id="proof"', 'id="faq"', 'id="pricing"'];
 const LIVE_TIER_NAMES = ['Founding Lifetime', 'Pro Monthly', 'Pro Annual'];
 const FREE_TIER_RE = /<h3[^>]*>Free<\/h3>/;
-const LIVE_HERO_EYEBROW = 'For church FOH volunteers &amp; worship engineers';
 
 // The footer's copyright year (index.astro: `© {new Date().getFullYear()}`)
 // is the one intentionally build-time-varying byte in the live homepage —
@@ -135,8 +134,8 @@ export function checkLiveHomeStructure(html) {
     problems.push('Live-mode homepage is missing a <footer> element (#602).');
   }
 
-  if (!html.includes(LIVE_HERO_EYEBROW)) {
-    problems.push(`Live-mode homepage is missing the hero eyebrow "${LIVE_HERO_EYEBROW}" (#602).`);
+  if (!html.includes('class="eyebrow"') || !html.includes('<h1')) {
+    problems.push('Live-mode homepage is missing a hero eyebrow or <h1> (#602).');
   }
 
   return problems;

@@ -4,7 +4,6 @@ import { checkFaqInvariants } from './faq-invariants.mjs';
 const FAQ_IDS = [
   'faq-privacy',
   'faq-unsigned-install',
-  'faq-ai',
   'faq-refund',
   'faq-requirements',
   'faq-offline',
@@ -24,7 +23,7 @@ function goodFaqSection() {
       return faqItem(
         id,
         'Signed?',
-        '<summary><h3>Is the app signed by Apple?</h3></summary><div class="faq-answer"><p>Signed with an Apple Developer ID and notarized by Apple.</p></div>',
+        '<summary><h3>Is the app signed by Apple?</h3></summary><div class="faq-answer"><p>Sound Buddy is signed and notarized by Apple.</p></div>',
       );
     }
     return faqItem(id, `Question ${id}?`);
@@ -58,12 +57,12 @@ describe('checkFaqInvariants', () => {
     expect(problems.some((p) => /before the sysreq/.test(p))).toBe(true);
   });
 
-  it('flags a count other than 7 faq-item entries', () => {
-    const shortIds = FAQ_IDS.slice(0, 6);
+  it('flags a count other than the expected faq-item entries', () => {
+    const shortIds = FAQ_IDS.slice(0, 5);
     const items = shortIds.map((id) => faqItem(id, `Question ${id}?`)).join('');
     const faqSection = `<section id="faq" class="section faq"><div class="container">${items}</div></section>`;
     const problems = checkFaqInvariants(buildHtml({ faqSection }));
-    expect(problems.some((p) => /Expected exactly 7/.test(p))).toBe(true);
+    expect(problems.some((p) => /Expected exactly 6/.test(p))).toBe(true);
   });
 
   it('flags a missing expected FAQ id', () => {
@@ -103,7 +102,7 @@ describe('checkFaqInvariants', () => {
     const html = `
       <div id="pricing"></div>
       ${faqSection}
-      <a href="/support#install-walkthrough">Signed with an Apple Developer ID and notarized.</a>
+      <a href="/support#install-walkthrough">signed and notarized.</a>
     `;
     const problems = checkFaqInvariants(html);
     expect(problems.some((p) => /buried only in the footer/.test(p))).toBe(true);
