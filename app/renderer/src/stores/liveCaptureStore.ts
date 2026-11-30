@@ -15,7 +15,8 @@
 import { create } from 'zustand';
 import { getSoundBuddy } from '../useElectron';
 import { useSettingsStore } from './settingsStore';
-import type { LiveApi, DialogApi, StartLiveOpts } from '../../../electron/ipc/api';
+import type { LiveApi, DialogApi, StartLiveOpts, UsageSignalsApi } from '../../../electron/ipc/api';
+import { coachingAdvanceSignals, coachingTriedSignal, type UsageSignal } from '../coaching-usage-signals';
 import {
   deviceListView,
   deviceChannelCount,
@@ -76,7 +77,8 @@ export type LiveCaptureApi = Pick<
   | 'stopMeasurement'
   | 'onMeasurementEvent'
 > &
-  Pick<DialogApi, 'openDirDialog'>;
+  Pick<DialogApi, 'openDirDialog'> &
+  Pick<UsageSignalsApi, 'recordUsageSignal'>;
 
 // Rolling live-window buffer cap — mirrors the inline `if (liveWindows.length
 // > 10) liveWindows.shift()` (#208's report-card source).
@@ -192,6 +194,8 @@ interface LiveAdjustmentsApi {
   acknowledgeOutcome(state: unknown, now: number): unknown;
   advanceCoaching(prev: unknown, candidates: unknown[], now: number, context: unknown): unknown;
   allCoachingCandidates(windows: LiveEvent[], measurementSource: number | null, focusView: unknown): unknown[];
+  /** The before/after step an "I tried this" outcome must clear to count as a move (dB). */
+  MEANINGFUL_CHANGE_DB: number;
 }
 function getLiveAdjustmentsState(): LiveAdjustmentsApi {
   return (window as unknown as { liveAdjustmentsState: LiveAdjustmentsApi }).liveAdjustmentsState;
@@ -492,6 +496,15 @@ function lapDisposeReducer(
   if (action === 'dismiss') return lap.dismissCoaching(lapCoaching, now);
   if (action === 'resume') return lap.resumeCoaching(lapCoaching);
   return lap.acknowledgeOutcome(lapCoaching, now);
+}
+
+// Fire-and-forget usage signals (v0.9.18). Main revalidates each one and
+// applies the usageSignalEnabled opt-out; a bridge failure must never break
+// live coaching, so rejections are swallowed here.
+function recordUsageSignals(api: LiveCaptureApi, signals: UsageSignal[]): void {
+  for (const signal of signals) {
+    void api.recordUsageSignal(signal.name, signal.props).catch(() => {});
+  }
 }
 
 // Sets `idx` when absent, deletes it when present — the ChannelFlagMap
@@ -986,6 +999,8 @@ export function createLiveCaptureStore(getApi: () => LiveCaptureApi) {
       const lap = getLiveAdjustmentsState();
       const next = lapDisposeReducer(lap, action, s.lapCoaching, now, liveCaptureViewSnapshot(s));
       set({ lapCoaching: next });
+      const tried = action === 'tried' ? coachingTriedSignal(s.lapCoaching) : null;
+      if (tried) recordUsageSignals(getApi(), [tried]);
     },
 
     resetLapCoaching() {
@@ -996,13 +1011,15 @@ export function createLiveCaptureStore(getApi: () => LiveCaptureApi) {
       const s = get();
       const lap = getLiveAdjustmentsState();
       const snapshot = liveCaptureViewSnapshot(s);
+      const now = Date.now();
       const next = lap.advanceCoaching(
         s.lapCoaching,
         lap.allCoachingCandidates(s.liveWindows, s.measurementSource, lapFocusView(snapshot)),
-        Date.now(),
+        now,
         lapObservationContext(snapshot),
       );
       set({ lapCoaching: next });
+      recordUsageSignals(getApi(), coachingAdvanceSignals(s.lapCoaching, next, now, lap.MEANINGFUL_CHANGE_DB));
     },
 
     // ── Secondary measurement source (#460) ──────────────────────────────────
