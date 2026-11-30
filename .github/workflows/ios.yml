@@ -69,6 +69,10 @@ jobs:
         working-directory: apps/ios/scripts
         run: python test_app_store_guards.py
 
+      - name: App Store project settings
+        working-directory: apps/ios/scripts
+        run: python test_app_store_project_settings.py
+
       - name: Validate schemas and examples
         run: python apps/ios/scripts/validate_contracts.py
 
