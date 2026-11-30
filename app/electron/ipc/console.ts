@@ -28,6 +28,8 @@ import { fetchConsoleIdentity, startConsoleHeartbeat } from './console-connectio
 import { startChannelStateSubscription, type ChannelStateSubscriptionHandle } from './console-channel-state';
 import { startMeterSubscription, type MeterSubscriptionHandle } from './console-meters';
 import { captureSceneToFile } from './console-scene-capture';
+import { createManualEqTracker, advanceManualEqTracker, type ManualEqTracker } from './console-eq-signals';
+import { recordTelemetryEvent } from '../telemetry';
 import { reduceConsoleLink, INITIAL_CONSOLE_LINK_STATE, type ConsoleLinkState, type ConsoleLinkInput } from './console-link';
 import type {
   ScanConsolesResult,
@@ -78,6 +80,10 @@ let meterHandle: MeterSubscriptionHandle | null = null;
 let heartbeatStop: (() => void) | null = null;
 let linkState: ConsoleLinkState = INITIAL_CONSOLE_LINK_STATE;
 let sceneCaptureAbort: AbortController | null = null;
+// Manual EQ-change usage signal (v0.9.18): diffs successive PEQ readbacks.
+// Reset per live-state subscription so connecting or reconnecting to a desk is
+// never counted as an EQ change.
+let manualEqTracker: ManualEqTracker = createManualEqTracker();
 
 function stopLiveStateSubscription(): void {
   liveStateHandle?.stop();
@@ -132,6 +138,7 @@ export function registerConsoleHandlers(): void {
       };
     }
     stopLiveStateSubscription(); // a second start replaces the first, never stacks
+    manualEqTracker = createManualEqTracker();
     const wc = event.sender;
     try {
       const pushLink = (input: ConsoleLinkInput) => {
@@ -153,6 +160,11 @@ export function registerConsoleHandlers(): void {
         shouldReadMixerDetail(resolveFeatureFlags(process.env), getSettings())
           ? {
               onSlowTier: ({ stripDetail, surfaces }) => {
+                // Read-only: only the band name of a PEQ gain move leaves
+                // (telemetry.ts revalidates it and applies the opt-out).
+                const step = advanceManualEqTracker(manualEqTracker, stripDetail, Date.now());
+                manualEqTracker = step.state;
+                for (const band of step.bands) recordTelemetryEvent('eq_change', { props: { band, source: 'manual' } });
                 if (wc.isDestroyed()) return;
                 wc.send('console-live-state', { stripDetail });
                 wc.send('console-live-state', { surfaces });
