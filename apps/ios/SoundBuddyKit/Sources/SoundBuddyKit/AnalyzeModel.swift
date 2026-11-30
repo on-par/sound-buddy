@@ -650,9 +650,9 @@ public final class AnalyzeModel {
         lastReadingAt = time
         bandLevels = reading.bands
         overallDb = reading.overallDb > Self.overallLevelFloorDb ? reading.overallDb : nil
+        let wasRoomQuiet = isRoomQuiet
         quietRoom.ingest(levelDb: overallDb, at: time)
         isRoomQuiet = quietRoom.isQuiet
-        if isRoomQuiet { isMixOnTarget = false }
         rtaInput = reading.rtaDb
         rta.step(input: reading.rtaDb, targetOffsets: rtaTargetOffsets, dt: step)
 
@@ -667,6 +667,13 @@ public final class AnalyzeModel {
         syncAutoTarget()
 
         if isCoachingFrozen { return }
+        // A quiet room has no program to coach: room hiss would otherwise
+        // earn tips. Drop them once on entry and skip coaching until the
+        // level comes back (QuietRoomDetector's hysteresis).
+        if isRoomQuiet {
+            if !wasRoomQuiet { resetCoaching() }
+            return
+        }
         // Every reading feeds the smoother and the stabilizer, so dwell
         // timing is measured at the meter rate; the cards refresh at most
         // once per coachingRefreshSeconds, or at once when the tip set changes.

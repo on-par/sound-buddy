@@ -89,6 +89,41 @@ struct QuietRoomAnalyzeTests {
         #expect(model.coachingPlaceholder == QuietRoomDetector.hint)
     }
 
+    /// A lopsided quiet room: noise that the coach would otherwise turn
+    /// into tips (seen on the simulator's Release build: "Brilliance is
+    /// 15.5 dB above the target" from room hiss at about -73 dBFS).
+    private static func lopsidedQuietReading() -> SpectrumReading {
+        var db = Dictionary(uniqueKeysWithValues: Band.allCases.map { ($0, -80.0) })
+        db[Band.allCases.last!] = -62
+        db[Band.allCases.first!] = -88
+        return SpectrumReading(bands: BandLevels(db: db), rtaDb: [-80, -62], overallDb: -73, programFeatures: nil)
+    }
+
+    @Test("a quiet room shows no tips, only the hint")
+    func quietRoomHasNoTips() async {
+        let model = await liveModel()
+        feed(Self.lopsidedQuietReading(), seconds: 30)
+        #expect(model.isRoomQuiet)
+        #expect(model.coaching.isEmpty)
+        #expect(model.problemMarkers.isEmpty)
+        #expect(model.coachingPlaceholder == QuietRoomDetector.hint)
+    }
+
+    @Test("tips already showing clear once the room goes quiet, and come back with program")
+    func tipsClearWhenQuiet() async {
+        let model = await liveModel()
+        var loud = Dictionary(uniqueKeysWithValues: Band.allCases.map { ($0, -30.0) })
+        loud[Band.allCases.first!] = -12
+        let lopsidedProgram = SpectrumReading(bands: BandLevels(db: loud), rtaDb: [-30, -12], overallDb: -20, programFeatures: nil)
+        feed(lopsidedProgram, seconds: 30)
+        #expect(!model.coaching.isEmpty, "precondition: a lopsided mix earns a tip")
+        feed(Self.lopsidedQuietReading(), seconds: 30)
+        #expect(model.coaching.isEmpty)
+        feed(lopsidedProgram, seconds: 30)
+        #expect(!model.isRoomQuiet)
+        #expect(!model.coaching.isEmpty)
+    }
+
     @Test("the hint waits for the dwell")
     func waitsForDwell() async {
         let model = await liveModel()
