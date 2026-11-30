@@ -143,7 +143,7 @@ describe('Optional assist disclosure (#1834)', () => {
     expect(assistPromptSrc).toContain('Console readings (read only, from an X32/M32):');
     expect(assistPromptSrc).toContain('Operator question: ');
     expect(assistPromptSrc).toContain('Derived features (computed on this Mac, no audio):');
-    expect(privacySrc).toMatch(/short text summary of console readings/);
+    expect(privacySrc).toMatch(/short text summary of\s+console readings/);
     expect(privacySrc).toMatch(/never your audio|never audio/);
     expect(privacySrc).toMatch(/never goes through us/i);
   });
@@ -185,7 +185,7 @@ describe('waitlist wording covers the iPhone/iPad notify form (#1834, ahead of #
 
 describe('last-updated date reflects the change (#1235 AC4, #1834)', () => {
   it('bumps the updated date and drops the stale one', () => {
-    expect(privacySrc).toContain('updated="November 28, 2026"');
+    expect(privacySrc).toContain('updated="November 30, 2026"');
     expect(privacySrc).not.toContain('updated="August 27, 2026"');
   });
 });
