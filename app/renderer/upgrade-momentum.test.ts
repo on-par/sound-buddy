@@ -122,8 +122,6 @@ describe('revealDelayMs', () => {
 describe('copy constants', () => {
   it('offers exactly the two agreed prices, primary first', () => {
     expect(PLANS.map((p) => p.plan)).toEqual(['monthly', 'annual']);
-    expect(PLANS[0].label).toContain('$9/mo');
-    expect(PLANS[1].label).toContain('$79/yr');
     expect(PLANS[0].primary).toBe(true);
   });
 

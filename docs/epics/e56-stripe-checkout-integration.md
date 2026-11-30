@@ -2,7 +2,7 @@
 
 Issue #56 is a tracking epic, not a feature. Its deliverable is the ability to sell Pro
 subscriptions: Stripe Checkout / Payment Links wired into the in-app upgrade flow (pricing
-**$9/month** and **$79/year**), a webhook we own that provisions signed license keys on payment and
+**$19/month** and **$159/year**), a webhook we own that provisions signed license keys on payment and
 emails them to the customer, paste-a-key-to-unlock with offline validation against the #54 signing
 scheme, and cancellation/renewal behavior where the existing key keeps working until its baked
 expiry plus grace. Every acceptance criterion is already satisfied by the accumulated sub-issues
@@ -25,7 +25,7 @@ issue view`, not the commit message.
 | Story | Actual GitHub title | Merged PR | Feature files in this tree |
 |-------|--------------------|-----------|---------------------------|
 | #54 | feat: License key validation + feature gating (Paddle Option A) | [#93](https://github.com/on-par/sound-buddy/pull/93) (`94f1927`) | `app/electron/license.ts` (`verifyLicenseKey` at :122, `activateLicense` at :243, `getLicenseState` at :205, `isEntitled` at :281, `PRO_FEATURES` at :87, `EMBEDDED_PUBLIC_KEY_PEM` at :50, `licensePublicKey` at :100; file header `#54`) — the offline `SB1.` Ed25519 signing scheme #56 reuses |
-| #58 | feat: Upgrade UX — post-report-card momentum card + inline gating | [#106](https://github.com/on-par/sound-buddy/pull/106) (`4f0d331`) | `app/renderer/src/UpgradeMomentum.tsx`, `app/renderer/upgrade-momentum.js` (`PLANS` — "Start for $9/mo" / "Best value $79/yr"), `app/electron/main.ts` (`open-checkout` IPC at :293 → `shell.openExternal(checkoutUrl(plan, getLicenseState().email))` at :294), `app/electron/preload.ts` (`openCheckout` bridge at :75), `app/electron/ipc/api.ts` (`openCheckout(plan)` signature at :685) |
+| #58 | feat: Upgrade UX — post-report-card momentum card + inline gating | [#106](https://github.com/on-par/sound-buddy/pull/106) (`4f0d331`) | `app/renderer/src/UpgradeMomentum.tsx`, `app/renderer/upgrade-momentum.js` (`PLANS` — "Start for $19/mo" / "Best value $159/yr"), `app/electron/main.ts` (`open-checkout` IPC at :293 → `shell.openExternal(checkoutUrl(plan, getLicenseState().email))` at :294), `app/electron/preload.ts` (`openCheckout` bridge at :75), `app/electron/ipc/api.ts` (`openCheckout(plan)` signature at :685) |
 | #61 | feat: 14-day Pro trial on first launch | [#103](https://github.com/on-par/sound-buddy/pull/103) (`b5ea123`) | `app/electron/license.ts` (`ensureTrialStarted` at :223, `TRIAL_DAYS` at :58, `trialState` at :188) |
 | #107 | feat(worker): stripe api worker scaffold, routing & wrangler config | [#162](https://github.com/on-par/sound-buddy/pull/162) (`004b062`) | `worker/src/index.ts` (`Env` at :26, `handleRequest` at :121, `POST /api/stripe/webhook` route at :111), `worker/wrangler.jsonc` |
 | #108 | feat(worker): stripe webhook signature verification + KV idempotency | [#166](https://github.com/on-par/sound-buddy/pull/166) (`f24c828`) | `worker/src/webhook.ts` (`handleStripeWebhook` at :83, `eventHandlers` at :57, `eventKey` at :39, `PROCESSED_EVENT_TTL_SECONDS` at :27) |
@@ -47,8 +47,8 @@ issue view`, not the commit message.
 Each epic criterion from the issue body is asserted from this checkout with its evidence.
 
 - [x] **User can complete checkout from the in-app CTA.** → The post-report-card momentum card
-      (#58, `app/renderer/upgrade-momentum.js` `PLANS`) renders two CTAs — "Start for $9/mo"
-      (`plan: 'monthly'`) and "Best value $79/yr" (`plan: 'annual'`) — that call
+      (#58, `app/renderer/upgrade-momentum.js` `PLANS`) renders two CTAs — "Start for $19/mo"
+      (`plan: 'monthly'`) and "Best value $159/yr" (`plan: 'annual'`) — that call
       `sb.openCheckout(plan)`, which crosses the `open-checkout` IPC (`app/electron/main.ts:293`)
       to `shell.openExternal(checkoutUrl(plan, getLicenseState().email))` (`main.ts:294`).
       `checkoutUrl` (`app/electron/checkout.ts:39`) resolves plan → URL with env overrides winning,
