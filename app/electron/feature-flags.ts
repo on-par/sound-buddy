@@ -15,7 +15,16 @@
 //   console    — the M32/X32 Console workspace ('console')
 //   buildGuide — the Build Guide workspace ('guide')
 //   ringOut    — the Ring Out workspace ('ringout')
-export const FEATURE_FLAG_IDS = ['reportCard', 'directory', 'session', 'console', 'buildGuide', 'ringOut', 'mixer', 'mixerCloudAssistLogin', 'mixerListen', 'mixerDynamics', 'mixerAssistFeatures'] as const;
+//   mixer      — the Mixer tab (the digital-mixer channel view, 'mixer'). With
+//                it on, the persisted mixerTabEnabled setting (Settings ▸
+//                General ▸ Mixer tab) can still hide the tab; with it off the
+//                tab and that toggle are both gone. Smart mixing inside the
+//                tab additionally needs console (simple-mode.ts).
+//   record     — Analyze record: the header Record button, the Analyze record
+//                inputs (arm / monitor / take playback), Settings ▸ Audio ▸
+//                Record, and the start-record-take / start-record-monitor /
+//                start-take-playback IPC (record-take.ts, record-monitor.ts).
+export const FEATURE_FLAG_IDS = ['reportCard', 'directory', 'session', 'console', 'buildGuide', 'ringOut', 'mixer', 'mixerCloudAssistLogin', 'mixerListen', 'mixerDynamics', 'mixerAssistFeatures', 'record'] as const;
 
 export type FeatureFlagId = (typeof FEATURE_FLAG_IDS)[number];
 
@@ -39,6 +48,7 @@ export const ALL_FEATURE_FLAGS_OFF: FeatureFlags = Object.freeze({
   mixerListen: false,
   mixerDynamics: false,
   mixerAssistFeatures: false,
+  record: false,
 });
 
 /**

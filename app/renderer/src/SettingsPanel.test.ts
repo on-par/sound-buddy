@@ -22,7 +22,7 @@ import { useLiveCaptureStore } from './stores/liveCaptureStore';
 import { useLicensingStore } from './stores/licensingStore';
 import { createMockSoundBuddy } from './mock-sound-buddy';
 import type { AppSettings } from '../../electron/ipc/api';
-import { ALL_FEATURE_FLAGS_OFF } from '../../electron/feature-flags';
+import { ALL_FEATURE_FLAGS_OFF, resolveFeatureFlags } from '../../electron/feature-flags';
 
 // PreflightSettings (composed into the Audio pane, #757) reads the pure
 // classic scripts window.rigReconcile/window.preflight — real modules, same
@@ -32,13 +32,15 @@ const rigReconcile = require('../rig-reconcile.js');
 const preflight = require('../preflight.js');
 const upgradePrompt = require('../upgrade-prompt.js');
 
+const MIXER_ON = resolveFeatureFlags({ SOUND_BUDDY_FEATURES: 'mixer' });
+
 beforeEach(() => {
   (globalThis as { window?: unknown }).window = { rigReconcile, preflight, upgradePrompt };
 });
 
 afterEach(() => {
   delete (globalThis as { window?: unknown }).window;
-  useSettingsStore.setState({ settings: null, settingsError: null, dialogOpen: false, dialogSection: null });
+  useSettingsStore.setState({ settings: null, settingsError: null, dialogOpen: false, dialogSection: null, featureFlags: ALL_FEATURE_FLAGS_OFF });
   useLiveCaptureStore.setState({ isCapturing: false });
   useLicensingStore.setState({ licenseStatus: null });
 });
@@ -212,6 +214,8 @@ describe('Settings chrome (#1008)', () => {
 
 describe('contextual help strip (#1007)', () => {
   it('renders every help-table entry as a visually-hidden note with a matching id', () => {
+    // Every gated control on, so every help entry's control (and note) renders.
+    useSettingsStore.setState({ featureFlags: MIXER_ON });
     const html = renderMarkup();
     for (const entry of SETTINGS_HELP_ENTRIES) {
       const re = new RegExp(`class="[^"]*settings-note-hidden[^"]*" id="${entry.noteId}"`);
@@ -293,6 +297,8 @@ describe('contextual help strip (#1007)', () => {
 
 describe('help strip and hidden note share source copy (#1182)', () => {
   it('renders each note element with text exactly equal to its resolved help-strip copy', () => {
+    // Every gated control on, so every help entry's control (and note) renders.
+    useSettingsStore.setState({ featureFlags: MIXER_ON });
     const html = renderMarkup();
     for (const entry of SETTINGS_HELP_ENTRIES) {
       const section = settingsSectionFor(entry.control);
@@ -319,6 +325,26 @@ describe('help strip and hidden note share source copy (#1182)', () => {
 // split itself is covered live by app/tests/license.spec.ts and
 // app/tests/entitlement-matrix.spec.ts, not here.
 describe('Audio pane composition (#727)', () => {
+  it('hides the Record group (Main / Measurement picker) with the record flag off — the default build', () => {
+    useSettingsStore.setState({ featureFlags: ALL_FEATURE_FLAGS_OFF });
+    const html = renderMarkup(true);
+    expect(html).not.toContain('<h3 class="settings-group-title">Record</h3>');
+    expect(html).not.toContain('id="record-main-channels"');
+    expect(html).not.toContain('id="record-measurement-channels"');
+  });
+
+  it('shows the Record group (Main / Measurement picker) with the record flag on', () => {
+    useSettingsStore.setState({ featureFlags: resolveFeatureFlags({ SOUND_BUDDY_FEATURES: 'record' }) });
+    try {
+      const html = renderMarkup(true);
+      expect(html).toContain('<h3 class="settings-group-title">Record</h3>');
+      expect(html).toContain('id="record-main-channels"');
+      expect(html).toContain('id="record-measurement-channels"');
+    } finally {
+      useSettingsStore.setState({ featureFlags: ALL_FEATURE_FLAGS_OFF });
+    }
+  });
+
   it('keeps the global input-device selector in the booted Audio pane (#1133)', () => {
     expect(renderMarkup(true)).toContain('id="device-select"');
   });
@@ -711,8 +737,13 @@ describe('instant-apply Settings controls (#1018)', () => {
     expect(labsPane).toMatch(/id="line-check-calibration-toggle"[^>]*aria-describedby="line-check-calibration-note"/);
   });
 
-  it('shows the Mixer tab toggle in the General Workspace group, checked by default (#1843)', () => {
-    useSettingsStore.setState({ settings: { advancedFeaturesEnabled: true } as unknown as AppSettings });
+  it('hides the Mixer tab toggle with the mixer flag off (the default build), even in Advanced', () => {
+    useSettingsStore.setState({ settings: { advancedFeaturesEnabled: true, mixerTabEnabled: true } as unknown as AppSettings, featureFlags: ALL_FEATURE_FLAGS_OFF });
+    expect(renderMarkup()).not.toContain('id="mixer-tab-toggle"');
+  });
+
+  it('shows the Mixer tab toggle in the General Workspace group, checked by default, with the mixer flag on (#1843)', () => {
+    useSettingsStore.setState({ settings: { advancedFeaturesEnabled: true } as unknown as AppSettings, featureFlags: MIXER_ON });
     const html = renderMarkup();
     const generalPane = html.match(/id="settings-pane-general"[\s\S]*?id="settings-pane-audio"/)?.[0] ?? '';
     expect(generalPane).toContain(`<span class="settings-row-label">${MIXER_TAB_TOGGLE_LABEL}</span>`);
@@ -721,14 +752,14 @@ describe('instant-apply Settings controls (#1018)', () => {
   });
 
   it('renders the Mixer tab toggle unchecked once it is turned off (#1843)', () => {
-    useSettingsStore.setState({ settings: { advancedFeaturesEnabled: true, mixerTabEnabled: false } as unknown as AppSettings });
+    useSettingsStore.setState({ settings: { advancedFeaturesEnabled: true, mixerTabEnabled: false } as unknown as AppSettings, featureFlags: MIXER_ON });
     const html = renderMarkup();
     expect(html).toContain('id="mixer-tab-toggle"');
     expect(html).not.toMatch(/id="mixer-tab-toggle"[^>]*checked=""/);
   });
 
   it('hides the Mixer tab row while Advanced features is off (Simple mode never shows Mixer) (#1843)', () => {
-    useSettingsStore.setState({ settings: { advancedFeaturesEnabled: false, mixerTabEnabled: true } as unknown as AppSettings });
+    useSettingsStore.setState({ settings: { advancedFeaturesEnabled: false, mixerTabEnabled: true } as unknown as AppSettings, featureFlags: MIXER_ON });
     expect(renderMarkup()).not.toContain('id="mixer-tab-toggle"');
   });
 

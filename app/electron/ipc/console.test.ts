@@ -136,22 +136,25 @@ describe('isValidConsoleIp', () => {
   });
 });
 
-describe('shouldReadMixerDetail (#1843)', () => {
-  it('reads the slow tier when the Mixer tab setting is on, with every flag off', () => {
-    expect(shouldReadMixerDetail(ALL_FEATURE_FLAGS_OFF, { mixerTabEnabled: true })).toBe(true);
-  });
+describe('shouldReadMixerDetail: follows the Mixer tab gate (mixer flag + setting)', () => {
+  const MIXER_ON = resolveFeatureFlags({ SOUND_BUDDY_FEATURES: 'mixer' });
 
-  it('skips the slow tier when the setting is off and the mixer flag is off', () => {
-    expect(shouldReadMixerDetail(ALL_FEATURE_FLAGS_OFF, { mixerTabEnabled: false })).toBe(false);
-    expect(shouldReadMixerDetail(resolveFeatureFlags({ SOUND_BUDDY_FEATURES: 'console' }), { mixerTabEnabled: false })).toBe(false);
-  });
-
-  it('fails closed when the setting is missing (main always backfills it, so this is a defensive read)', () => {
+  it('never reads the slow tier with the mixer flag off, whatever the setting (default build)', () => {
+    expect(shouldReadMixerDetail(ALL_FEATURE_FLAGS_OFF, { mixerTabEnabled: true })).toBe(false);
     expect(shouldReadMixerDetail(ALL_FEATURE_FLAGS_OFF, {})).toBe(false);
+    expect(shouldReadMixerDetail(resolveFeatureFlags({ SOUND_BUDDY_FEATURES: 'console' }), { mixerTabEnabled: true })).toBe(false);
   });
 
-  it('still reads the slow tier under the legacy mixer env flag', () => {
-    expect(shouldReadMixerDetail(resolveFeatureFlags({ SOUND_BUDDY_FEATURES: 'mixer' }), { mixerTabEnabled: false })).toBe(true);
+  it('reads the slow tier with the mixer flag on and the setting on', () => {
+    expect(shouldReadMixerDetail(MIXER_ON, { mixerTabEnabled: true })).toBe(true);
+  });
+
+  it('reads a missing setting as its default (on), same as the renderer tab gate', () => {
+    expect(shouldReadMixerDetail(MIXER_ON, {})).toBe(true);
+  });
+
+  it('skips the slow tier when the setting hides the tab, even with the mixer flag on', () => {
+    expect(shouldReadMixerDetail(MIXER_ON, { mixerTabEnabled: false })).toBe(false);
   });
 });
 
@@ -276,7 +279,7 @@ describe('start-console-live-state / stop-console-live-state', () => {
     expect(options).toEqual([{ onSlowTier: expect.any(Function) }]);
   });
 
-  it('passes a slow-tier listener with SOUND_BUDDY_FEATURES unset when the Mixer tab setting is on (#1843)', async () => {
+  it('passes no slow-tier listener with SOUND_BUDDY_FEATURES unset, even with the Mixer tab setting on', async () => {
     vi.stubEnv('SOUND_BUDDY_FEATURES', '');
     getSettingsMock.mockImplementation(() => ({ consoleNetworkConsentGranted: true, mixerTabEnabled: true }));
     const options: unknown[] = [];
@@ -288,11 +291,11 @@ describe('start-console-live-state / stop-console-live-state', () => {
     const result = await startLiveState(makeFakeEvent().event, '10.0.0.5');
 
     expect(result).toEqual({ success: true });
-    expect(options).toEqual([{ onSlowTier: expect.any(Function) }]);
+    expect(options).toEqual([{}]);
   });
 
-  it('passes no slow-tier listener when the Mixer tab setting is off and the mixer flag is off (#1843)', async () => {
-    vi.stubEnv('SOUND_BUDDY_FEATURES', 'console');
+  it('passes no slow-tier listener when the Mixer tab setting is off, even with the mixer flag on', async () => {
+    vi.stubEnv('SOUND_BUDDY_FEATURES', 'console,mixer');
     getSettingsMock.mockImplementation(() => ({ consoleNetworkConsentGranted: true, mixerTabEnabled: false }));
     const options: unknown[] = [];
     startChannelStateSubscriptionMock.mockImplementation((_d, _s, _ip, _snap, _err, opts) => {
@@ -833,11 +836,11 @@ describe('start-console-live-state /node budget per tick, scoped by the mixer fl
     expect(recorded.filter((q) => /preamp|gate|\/eq|\/mix\/|\/bus\/|\/main\//.test(q))).toEqual([]);
   });
 
-  it('sends exactly 145 /node queries per tick with no flags when the Mixer tab setting is on (#1843)', async () => {
+  it('sends exactly 96 /node queries per tick with no flags, even with the Mixer tab setting on', async () => {
     getSettingsMock.mockImplementation(() => ({ consoleNetworkConsentGranted: true, mixerTabEnabled: true }));
     const { perTick } = await queriesPerTick('');
 
-    expect(perTick).toEqual([145, 145]);
+    expect(perTick).toEqual([96, 96]);
   });
 
   it('sends exactly 145 /node queries per tick with the mixer flag on', async () => {

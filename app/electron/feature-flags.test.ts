@@ -34,7 +34,7 @@ describe('resolveFeatureFlags', () => {
     const flags = resolveFeatureFlags({ [FEATURE_FLAGS_ENV]: 'console, ringOut' });
     expect(flags).toEqual({
       reportCard: false, directory: false, session: false,
-      console: true, buildGuide: false, ringOut: true, mixer: false, mixerCloudAssistLogin: false, mixerListen: false, mixerDynamics: false, mixerAssistFeatures: false,
+      console: true, buildGuide: false, ringOut: true, mixer: false, mixerCloudAssistLogin: false, mixerListen: false, mixerDynamics: false, mixerAssistFeatures: false, record: false,
     });
   });
 
@@ -42,7 +42,7 @@ describe('resolveFeatureFlags', () => {
     const flags = resolveFeatureFlags({ [FEATURE_FLAGS_ENV]: 'session buildguide' });
     expect(flags).toEqual({
       reportCard: false, directory: false, session: true,
-      console: false, buildGuide: true, ringOut: false, mixer: false, mixerCloudAssistLogin: false, mixerListen: false, mixerDynamics: false, mixerAssistFeatures: false,
+      console: false, buildGuide: true, ringOut: false, mixer: false, mixerCloudAssistLogin: false, mixerListen: false, mixerDynamics: false, mixerAssistFeatures: false, record: false,
     });
   });
 
@@ -51,6 +51,16 @@ describe('resolveFeatureFlags', () => {
     expect(flags.mixer).toBe(true);
     expect(flags.console).toBe(true);
     expect(flags.session).toBe(false);
+  });
+
+  it("'record' turns on only the Analyze record flag (case-insensitive), off by default", () => {
+    const flags = resolveFeatureFlags({ [FEATURE_FLAGS_ENV]: 'RECORD' });
+    expect(flags.record).toBe(true);
+    expect(flags.mixer).toBe(false);
+    expect(flags.session).toBe(false);
+    expect(resolveFeatureFlags({}).record).toBe(false);
+    expect(resolveFeatureFlags({ [FEATURE_FLAGS_ENV]: 'session,mixer' }).record).toBe(false);
+    expect(ALL_FEATURE_FLAGS_OFF.record).toBe(false);
   });
 
   it('mixer stays off unless named, even with console on', () => {

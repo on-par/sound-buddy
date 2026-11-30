@@ -8,6 +8,8 @@ import AnalyzeLiveEqPanel from './AnalyzeLiveEqPanel';
 import { useLiveCaptureStore } from './stores/liveCaptureStore';
 import { useAnalyzeEntryStore } from './stores/analyzeEntryStore';
 import { useSpectrumStore } from './stores/spectrumStore';
+import { useSettingsStore } from './stores/settingsStore';
+import { ALL_FEATURE_FLAGS_OFF, resolveFeatureFlags } from '../../electron/feature-flags';
 import { ANALYZER_GRID_FREQS, type ChannelWindowData } from './live-capture-panel';
 import type { IdealProfileLike } from './spectrum-display';
 import { ElectronContext } from './useElectron';
@@ -53,6 +55,7 @@ afterEach(() => {
     devices: [],
   });
   useSpectrumStore.setState({ idealProfile: null, isAutoProfile: false });
+  useSettingsStore.setState({ featureFlags: ALL_FEATURE_FLAGS_OFF });
 });
 
 describe('AnalyzeLiveEqPanel (#1469, lc-06)', () => {
@@ -96,10 +99,14 @@ describe('AnalyzeLiveEqPanel (#1469, lc-06)', () => {
     expect(html).not.toMatch(/>(Record|Stop recording)</);
     expect(html).toContain('analyze-live-eq-stop');
     expect(html).toContain('Stop listening');
-    // #1844: the record inputs (arm / monitor / take playback) sit under the
-    // room EQ in Live mode — the room EQ above stays the primary section.
-    expect(html).toContain('aria-label="Record inputs"');
-    expect(html.indexOf('eq-pane-primary')).toBeLessThan(html.indexOf('aria-label="Record inputs"'));
+    // #1844: the record inputs (arm / monitor / take playback) are behind the
+    // `record` flag — absent by default, under the room EQ with it on (the
+    // room EQ above stays the primary section).
+    expect(html).not.toContain('aria-label="Record inputs"');
+    useSettingsStore.setState({ featureFlags: resolveFeatureFlags({ SOUND_BUDDY_FEATURES: 'record' }) });
+    const withRecord = renderMarkup();
+    expect(withRecord).toContain('aria-label="Record inputs"');
+    expect(withRecord.indexOf('eq-pane-primary')).toBeLessThan(withRecord.indexOf('aria-label="Record inputs"'));
     expect(html).toContain('id="analyze-live-eq-choose-file"');
     expect(html).toContain('Load file');
   });
