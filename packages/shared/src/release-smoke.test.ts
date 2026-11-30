@@ -5,6 +5,7 @@ import {
   checkArtifactLayer,
   checkManifestLayer,
   checkSiteRouteLayer,
+  deriveDmgUrl,
   formatSmokeReport,
   isNewerVersion,
   runReleaseSmoke,
@@ -28,6 +29,8 @@ const MANIFEST_INPUT = {
 };
 
 const MANIFEST = buildReleaseManifest(MANIFEST_INPUT);
+const RELEASE_DOWNLOAD_BASE = 'https://github.com/on-par/sound-buddy-releases/releases/download';
+const DMG_URL = `${RELEASE_DOWNLOAD_BASE}/v0.4.2/Sound.Buddy-0.4.2-arm64.dmg`;
 
 describe('checkManifestLayer', () => {
   it('passes on a valid manifest matching the tag', () => {
@@ -159,11 +162,58 @@ describe('checkArtifactLayer', () => {
   });
 });
 
+describe('deriveDmgUrl', () => {
+  it('swaps the arm64 mac zip suffix for the dmg suffix', () => {
+    expect(deriveDmgUrl(MANIFEST.artifactUrl)).toBe(DMG_URL);
+  });
+
+  it.each([
+    `${RELEASE_DOWNLOAD_BASE}/v0.4.2/Sound.Buddy-0.4.2-x64-mac.zip`,
+    `${RELEASE_DOWNLOAD_BASE}/v0.4.2/Sound.Buddy-0.4.2-arm64.dmg`,
+    `${RELEASE_DOWNLOAD_BASE}/v0.4.2/Sound.Buddy-0.4.2-arm64-mac.zip?x=1`,
+  ])('returns null when the artifactUrl is not the arm64 mac zip: %s', (url) => {
+    expect(deriveDmgUrl(url)).toBeNull();
+  });
+});
+
 describe('checkSiteRouteLayer', () => {
-  it('passes when the redirect points at the manifest artifactUrl', () => {
+  it('passes when the redirect points at the dmg derived from the manifest artifactUrl', () => {
+    const result = checkSiteRouteLayer(MANIFEST, { status: 302, location: DMG_URL });
+    expect(result.ok).toBe(true);
+    expect(result.layer).toBe('site-route');
+    expect(result.detail).toMatch(/dmg/);
+    expect(result.detail).not.toMatch(/zip/);
+  });
+
+  it('passes when the redirect points at the manifest artifactUrl (the zip fallback)', () => {
     const result = checkSiteRouteLayer(MANIFEST, { status: 302, location: MANIFEST.artifactUrl });
     expect(result.ok).toBe(true);
     expect(result.layer).toBe('site-route');
+    expect(result.detail).toMatch(/zip/);
+    expect(result.detail).not.toMatch(/dmg/);
+  });
+
+  it.each([
+    ['a dmg under a different tag', `${RELEASE_DOWNLOAD_BASE}/v0.4.1/Sound.Buddy-0.4.2-arm64.dmg`],
+    ['a dmg for a different version', `${RELEASE_DOWNLOAD_BASE}/v0.4.2/Sound.Buddy-0.4.1-arm64.dmg`],
+    ['a dmg on another host', 'https://example.com/Sound.Buddy-0.4.2-arm64.dmg'],
+  ])('fails when redirected to %s', (_label, location) => {
+    const result = checkSiteRouteLayer(MANIFEST, { status: 302, location });
+    expect(result.ok).toBe(false);
+    expect(result.layer).toBe('site-route');
+  });
+
+  it('accepts only the artifactUrl itself when it is not the arm64 mac zip', () => {
+    const artifactUrl = `${RELEASE_DOWNLOAD_BASE}/v0.4.2/Sound.Buddy-0.4.2-x64-mac.zip`;
+    const manifest = { ...MANIFEST, artifactUrl };
+    const x64Dmg = checkSiteRouteLayer(manifest, {
+      status: 302,
+      location: `${RELEASE_DOWNLOAD_BASE}/v0.4.2/Sound.Buddy-0.4.2-x64.dmg`,
+    });
+    expect(x64Dmg.ok).toBe(false);
+    expect(x64Dmg.layer).toBe('site-route');
+    expect(checkSiteRouteLayer(manifest, { status: 302, location: DMG_URL }).ok).toBe(false);
+    expect(checkSiteRouteLayer(manifest, { status: 302, location: artifactUrl }).ok).toBe(true);
   });
 
   it('fails with "degraded" wording when redirected to the releases-page fallback', () => {
@@ -184,8 +234,8 @@ describe('checkSiteRouteLayer', () => {
     expect(result.detail).toContain(MANIFEST.artifactUrl);
   });
 
-  it('fails on a non-redirect status', () => {
-    const result = checkSiteRouteLayer(MANIFEST, { status: 200, location: null });
+  it.each([200, 404, 500])('fails on non-3xx status %i even when the location is the dmg', (status) => {
+    const result = checkSiteRouteLayer(MANIFEST, { status, location: DMG_URL });
     expect(result.ok).toBe(false);
     expect(result.layer).toBe('site-route');
   });

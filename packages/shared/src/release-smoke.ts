@@ -1,6 +1,8 @@
 // End-to-end release channel smoke check (#505): proves a freshly cut release
 // is reachable through every layer shipped in #500-#504 — the latest.json
-// manifest, the artifact it points at, the site's /download redirect, and
+// manifest, the artifact it points at, the site's /download redirect (which
+// prefers the release .dmg derived from the manifest's zip artifactUrl and
+// falls back to that zip — see site/src/download-worker.ts), and
 // latest.json's contract (still published on every release for the website
 // and any pre-#625 installed build, even though the app itself moved update
 // discovery to electron-updater's latest-mac.yml feed — see
@@ -27,6 +29,8 @@ export const DEFAULT_BASELINE_APP_VERSION = '0.0.0'; // simulated "installed" ve
 
 const RELEASES_PAGE_FALLBACK_URL = `https://github.com/${RELEASES_REPO}/releases/latest`;
 const HTTPS_PREFIX = 'https://';
+const ZIP_ASSET_SUFFIX = '-arm64-mac.zip';
+const DMG_ASSET_SUFFIX = '-arm64.dmg';
 
 export interface SmokeCheckResult {
   layer: SmokeLayer;
@@ -129,6 +133,15 @@ export function checkArtifactLayer(
   };
 }
 
+// Duplicates deriveDmgUrl in site/src/lib/latest-manifest.ts (packages can't
+// import from site/): the release's .dmg sits next to the manifest's zip
+// artifactUrl, differing only by asset suffix. Returns null when the
+// artifactUrl is not the expected arm64 mac zip.
+export function deriveDmgUrl(artifactUrl: string): string | null {
+  if (!artifactUrl.endsWith(ZIP_ASSET_SUFFIX)) return null;
+  return artifactUrl.slice(0, -ZIP_ASSET_SUFFIX.length) + DMG_ASSET_SUFFIX;
+}
+
 export function checkSiteRouteLayer(
   manifest: ReleaseManifest,
   redirect: { status: number; location: string | null },
@@ -158,6 +171,11 @@ export function checkSiteRouteLayer(
     };
   }
 
+  const dmgUrl = deriveDmgUrl(manifest.artifactUrl);
+  if (dmgUrl !== null && redirect.location === dmgUrl) {
+    return { layer: 'site-route', ok: true, detail: `/download redirects to the release dmg ${dmgUrl}` };
+  }
+
   if (redirect.location !== manifest.artifactUrl) {
     return {
       layer: 'site-route',
@@ -166,7 +184,11 @@ export function checkSiteRouteLayer(
     };
   }
 
-  return { layer: 'site-route', ok: true, detail: `/download redirects to ${manifest.artifactUrl}` };
+  return {
+    layer: 'site-route',
+    ok: true,
+    detail: `/download redirects to the zip fallback ${manifest.artifactUrl}`,
+  };
 }
 
 // Duplicates the version-comparison the app used to do in app/electron/updater.ts
