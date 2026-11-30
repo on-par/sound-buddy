@@ -25,7 +25,7 @@ export const PLACEHOLDER_FOUNDING_URL = 'https://buy.stripe.com/sound-buddy-foun
 
 const LIVE_SECTION_IDS = ['id="how"', 'id="proof"', 'id="faq"', 'id="pricing"'];
 const LIVE_TIER_NAMES = ['Founding Lifetime', 'Pro Monthly', 'Pro Annual'];
-const UNLISTED_TIER_RE = /<h3[^>]*>Free<\/h3>/;
+const FREE_TIER_RE = /<h3[^>]*>Free<\/h3>/;
 const LIVE_HERO_EYEBROW = 'For church FOH volunteers &amp; worship engineers';
 
 // The footer's copyright year (index.astro: `© {new Date().getFullYear()}`)
@@ -119,9 +119,9 @@ export function checkLiveHomeStructure(html) {
     }
   }
 
-  if (UNLISTED_TIER_RE.test(html)) {
+  if (FREE_TIER_RE.test(html)) {
     problems.push(
-      'Live-mode homepage renders the Free pricing tier, but Free is unlisted until prod sign-in works (#1833, #1834).',
+      'Live-mode homepage renders a Free pricing tier, but there is no Free tier — Sound Buddy is apps only (Mac/iOS). Remove it.',
     );
   }
 

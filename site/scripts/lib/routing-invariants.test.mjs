@@ -1,8 +1,11 @@
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import {
   MUST_404_PATHS,
   REQUIRED_REDIRECTS,
   check404Page,
+  checkBrowserRedirect,
   checkRedirects,
   checkWranglerAssets,
   parseJsonc,
@@ -82,6 +85,28 @@ describe('parseRedirects', () => {
 
   it('defaults a missing status to 302, like Cloudflare', () => {
     expect(parseRedirects('/a /b')).toEqual([{ from: '/a', to: '/b', status: 302 }]);
+  });
+});
+
+describe('checkBrowserRedirect', () => {
+  it('passes when /browser and /browser/ both 301 home', () => {
+    expect(checkBrowserRedirect('/browser / 301\n/browser/ / 301')).toEqual([]);
+  });
+
+  it('flags a missing rule for either form of the path', () => {
+    expect(checkBrowserRedirect('')).toHaveLength(2);
+    expect(checkBrowserRedirect('/browser / 301').join(' ')).toMatch(/"\/browser\/ /);
+  });
+
+  it('flags a temporary redirect or a wrong target', () => {
+    expect(checkBrowserRedirect('/browser / 302\n/browser/ / 301')).toHaveLength(1);
+    expect(checkBrowserRedirect('/browser /support 301\n/browser/ / 301')).toHaveLength(1);
+  });
+
+  it('the shipped _redirects sends the scrapped browser path home without tripping the other redirect rules', () => {
+    const shipped = readFileSync(fileURLToPath(new URL('../../public/_redirects', import.meta.url)), 'utf8');
+    expect(checkBrowserRedirect(shipped)).toEqual([]);
+    expect(checkRedirects(shipped)).toEqual([]);
   });
 });
 

@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { readFileSync, rmSync } from 'node:fs';
+import { existsSync, readFileSync, rmSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { expect, it } from 'vitest';
 import { findGlobalPrivacyClaims } from '../lib/packaging-copy';
@@ -37,21 +37,24 @@ it('renders all live checkout links and only shipped features', () => {
     expect(metaDescription(html)).toContain('Use the Mac app at the desk for live listening and EQ curves.');
     expect(metaDescription(html)).not.toMatch(/locally|full workflow|browser/i);
 
-    const browser = readFileSync(`${root}/${outDir}/browser/index.html`, 'utf8');
-    expect(browser).toContain('<meta name="robots" content="noindex">');
-    expect(browser).toContain('Browser Lite is paused.');
-    expect(browser).not.toMatch(/data-auth-panel|data-browser-analyzer|Email me a code/);
+    // Apps only: there is no built /browser page — the path 301s home.
+    expect(existsSync(`${root}/${outDir}/browser/index.html`)).toBe(false);
+    expect(existsSync(`${root}/${outDir}/browser.html`)).toBe(false);
+    const redirects = readFileSync(`${root}/${outDir}/_redirects`, 'utf8');
+    expect(redirects).toMatch(/^\/browser\s+\/\s+301\s*$/m);
+    expect(redirects).toMatch(/^\/browser\/\s+\/\s+301\s*$/m);
 
     const privacy = readFileSync(`${root}/${outDir}/privacy/index.html`, 'utf8');
     expect(findGlobalPrivacyClaims(metaDescription(privacy))).toEqual([]);
     expect(privacy).not.toMatch(/local-first/i);
     expect(privacy).not.toMatch(STALE_AI_CLAIMS);
-    expect(metaDescription(privacy)).not.toContain('Browser Lite');
+    expect(privacy).not.toMatch(FREE_TIER_CLAIMS);
 
     const terms = readFileSync(`${root}/${outDir}/terms/index.html`, 'utf8');
     expect(terms).toContain('Sound Buddy: the Mac app and the iPhone/iPad app, made by On PAR Dev');
     expect(terms).toMatch(/The Mac app is free to download and starts with a 14-day Pro trial\.\s+Pro features need a license\s+key\./);
     expect(terms).not.toMatch(/free to download and use on the free tier|Browser Lite/);
+    expect(terms).not.toMatch(FREE_TIER_CLAIMS);
 
     expect(checkIosSectionInvariants(html)).toEqual([]);
     expect(html).toContain('href="/support#install-walkthrough"');
@@ -61,6 +64,7 @@ it('renders all live checkout links and only shipped features', () => {
     expect(support).toContain('href="mailto:support@soundbuddy.online"');
     expect(support).toContain('id="install-walkthrough"');
     expect(support).not.toMatch(STALE_AI_CLAIMS);
+    expect(support).not.toMatch(FREE_TIER_CLAIMS);
 
     const notFound = readFileSync(`${root}/${outDir}/404.html`, 'utf8');
     expect(check404Page(notFound, "Get a clear answer from last Sunday's mix.")).toEqual([]);

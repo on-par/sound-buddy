@@ -1,21 +1,9 @@
-// Single source of truth for tier packaging copy per the #1518 product lock
-// and ADR-0147. Free is a browser product (free email account, capped
-// uploads, server-side analysis). Pro is the Mac app (on-device analysis,
-// live listening, EQ curves, channel select). Any on-device claim must be
-// scoped to Pro/desktop — a global "never leaves your machine" claim is
-// banned from marketing copy.
-
-// #1518 product lock: Free web accounts get this many uploads per calendar month.
-export const FREE_MONTHLY_UPLOADS = 5;
-
-export const FREE_TIER_LISTED: boolean = false;
-
-export const FREE_TIER_FEATURES: readonly string[] = [
-  'Free account — sign in with your email',
-  `${FREE_MONTHLY_UPLOADS} uploads a month`,
-  'Report card + letter grade in your browser',
-  'Nothing to install',
-];
+// Single source of truth for tier packaging copy. Sound Buddy is apps only
+// (Mac/iOS) — there is no browser version and no free web tier (2026-11-30
+// decision, superseding the #1518 lock and ADR-0147's free-web half). Pro is
+// the Mac app (on-device analysis, live listening, EQ curves, channel
+// select). Any on-device claim must be scoped to Pro/desktop — a global
+// "never leaves your machine" claim is banned from marketing copy.
 
 export const PRO_TIER_FEATURES: readonly string[] = [
   'Live listening on your Mac, right at the desk',
@@ -26,7 +14,7 @@ export const PRO_TIER_FEATURES: readonly string[] = [
   'Priority email support',
 ];
 
-// Global privacy claims the #1518 lock / ADR-0147 retired from marketing copy.
+// Global privacy claims retired from marketing copy (#1518, ADR-0147).
 // Any on-device claim must be scoped to Pro/desktop, and these phrases can't be.
 export const GLOBAL_PRIVACY_CLAIM_PATTERNS: readonly RegExp[] = [
   /never leaves your machine/i,

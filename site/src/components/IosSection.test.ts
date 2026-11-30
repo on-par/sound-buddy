@@ -11,7 +11,6 @@ const indexSrc = read('../pages/index.astro');
 const supportSrc = read('../pages/support.astro');
 const notFoundSrc = read('../pages/404.astro');
 const legalLayoutSrc = read('../layouts/LegalLayout.astro');
-const browserSrc = read('../pages/browser.astro');
 const refundSrc = read('../pages/refund.astro');
 const guideSrc = read('../pages/record-your-service.astro');
 
@@ -88,7 +87,7 @@ describe('/support and footers (#1835 AC1)', () => {
   });
 
   it('is linked from every footer and from /refund and /record-your-service', () => {
-    for (const src of [indexSrc, waitlistSrc, legalLayoutSrc, browserSrc]) {
+    for (const src of [indexSrc, waitlistSrc, legalLayoutSrc]) {
       expect(src).toContain('<a href="/support"');
     }
     expect(refundSrc).toContain('<a href="/support">Support page</a>');

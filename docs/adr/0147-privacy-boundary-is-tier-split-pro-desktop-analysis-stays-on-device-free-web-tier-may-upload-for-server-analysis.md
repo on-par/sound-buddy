@@ -3,6 +3,8 @@
 - Status: Accepted
 - Date: 2026-09-25
 
+> **Partly superseded (2026-11-30):** the browser version was scrapped — apps only (Mac/iOS). There is no Free web tier and no upload path; the Pro/desktop on-device rule stands.
+
 ## Context
 
 Since launch, Sound Buddy's core privacy claim was that audio analysis runs fully local. The

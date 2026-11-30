@@ -1,7 +1,7 @@
 // Guard the built homepage's visual hierarchy (#314): exactly one report-card
-// mockup, real app screenshots above the fold, Browser Lite surfaced before
-// the documentation sections, and buyer messaging (proof, pricing) ordered
-// ahead of install instructions.
+// mockup, real app screenshots above the fold, no link to the scrapped
+// browser version, and buyer messaging (proof, pricing) ordered ahead of
+// install instructions.
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { checkRequirementsAtCtas } from './lib/requirements-cta.mjs';
@@ -18,12 +18,6 @@ if (reportCardCount !== 1) {
 
 if (!html.includes('Sound Buddy report card showing a mix grade')) {
   problems.push('Hero report-card screenshot alt text is missing.');
-}
-
-if (html.includes('Record the room, then review the single report card below.')) {
-  problems.push(
-    'Hero must no longer point at a single-report-card demo — the redesigned hero shows a collage of Live Capture, Browser Lite, and the report card (#314).',
-  );
 }
 
 const proofIdx = html.indexOf('id="proof"');
@@ -43,7 +37,7 @@ if (pricingIdx === -1) {
 
 if (/href="\/browser/.test(html)) {
   problems.push(
-    'The homepage links to /browser, but Browser Lite is paused until prod sign-in works (#1833, #1834). Gate the link on FREE_TIER_LISTED.',
+    'The homepage links to /browser, but there is no browser version — Sound Buddy is apps only (Mac/iOS) and /browser redirects home. Remove the link.',
   );
 }
 

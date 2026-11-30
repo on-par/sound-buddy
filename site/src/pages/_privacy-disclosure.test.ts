@@ -115,10 +115,11 @@ describe('meta and accounts wording (#1834)', () => {
     expect(privacySrc).not.toMatch(/local-first/i);
   });
 
-  it('scopes "no account" to the Mac app and says browser sign-in is not offered', () => {
+  it('scopes "no account" to the Mac app and offers no browser product or website sign-in', () => {
     expect(privacySrc).not.toContain('There are no accounts to create');
     expect(privacySrc).toContain('The Mac app has no account');
-    expect(privacySrc).toMatch(/Browser sign-in on this website is paused and not offered right now/);
+    expect(privacySrc).not.toMatch(/paused|Browser Lite|free account|email (?:me )?a code/i);
+    expect(privacySrc).toMatch(/no sign-in/i);
   });
 });
 
