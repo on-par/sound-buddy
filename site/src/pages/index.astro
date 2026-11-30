@@ -73,7 +73,7 @@ const proofCards: ProofCard[] = [
 
 const steps: { n: string; title: string; body: string; link?: { href: string; label: string } }[] = [
   { n: '1', title: 'Bring in last Sunday', body: 'Use the stream recording you already have, a USB export from the console, or a quick laptop capture.', link: { href: '/record-your-service', label: 'How to record your service →' } },
-  { n: '2', title: 'See what actually happened', body: 'Sound Buddy tells you what actually happened — too loud, too boomy, speech buried — instead of leaving you with "it felt muddy."' },
+  { n: '2', title: 'See what actually happened', body: 'Sound Buddy tells you what actually happened, like too loud, too boomy, or speech buried, instead of leaving you with "it felt muddy."' },
   { n: '3', title: 'Make the next move', body: 'Use the report card and customizable EQ curves to guide your next mix.' },
 ];
 
@@ -126,8 +126,8 @@ const tiers: Tier[] = [
 
 {SITE_MODE === 'live' ? (
 <Layout
-  title="Sound Buddy — See how your mix compares to a good target — and what to fix if it sounds harsh or boomy."
-  description="Drop in last Sunday's recording, or listen live at the desk. Sound Buddy compares the mix to a target curve and names what to fix — too harsh, too boomy — in plain language."
+  title="Sound Buddy: See how your mix compares to a good target. Find out what to fix when it sounds harsh or boomy."
+  description="Drop in last Sunday's recording, or listen live at the desk. Sound Buddy compares the mix to a target curve and tells you in plain language what to fix, like too harsh or too boomy."
 >
   <!-- ── Header ─────────────────────────────────────────────────── -->
   <header class="site-header">
@@ -154,17 +154,16 @@ const tiers: Tier[] = [
     <div class="container hero-grid">
       <div class="hero-copy">
         <span class="eyebrow">For church sound volunteers and worship engineers</span>
-        <h1>See how your mix compares to a good target — and what to fix if it sounds harsh or boomy.</h1>
+        <h1>See how your mix compares to a good target. Find out what to fix when it sounds harsh or boomy.</h1>
         <p class="hero-lede">
-          Drop in last Sunday's recording, or listen live at the desk. Sound Buddy compares the
-          mix to a target curve and names what to fix — too harsh, too boomy — in plain language.
+          Drop in last Sunday's recording, or listen live at the desk. Sound Buddy compares the mix to a target curve and tells you in plain language what to fix, like too harsh or too boomy.
         </p>
         <div class="hero-cta">
           <a class="btn btn-primary btn-lg" href={DOWNLOAD_URL} rel="noopener">Grade last Sunday's mix</a>
           <a class="btn btn-ghost btn-lg" href="#how">See how it works</a>
         </div>
         <div class="hero-chips">
-          <span class="hero-chip">Pro: live on your Mac — hear a channel and see it against a target</span>
+          <span class="hero-chip">Pro: live on your Mac. Hear a channel and see it against a target.</span>
         </div>
         <p class="hero-fine mono">{REQUIREMENT_LINE}</p>
       </div>
@@ -248,7 +247,7 @@ const tiers: Tier[] = [
     <div class="container rc-showcase-grid">
       <div class="rc-showcase-copy">
         <span class="eyebrow">The aha moment</span>
-        <h2 class="h2">A letter grade for the whole service — and what to change next.</h2>
+        <h2 class="h2">A letter grade for the whole service, and what to change next.</h2>
         <p class="lede">
           Every service gets a grade, a simple timeline of speech, music, and silence, and a
           short list of what to change next week. Bass running hot? Speech buried?

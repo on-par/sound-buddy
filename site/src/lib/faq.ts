@@ -33,7 +33,7 @@ export const FAQ_ENTRIES: FaqEntry[] = [
     id: 'unsigned-install',
     question: 'Is the app signed by Apple?',
     answer: [
-      'Yes. Sound Buddy is signed and notarized by Apple, so it opens like any other Mac app — open the .dmg, drag it to Applications, and double-click.',
+      'Yes. Sound Buddy is signed and notarized by Apple, so it opens like any other Mac app. Open the .dmg, drag it to Applications, and double-click.',
     ],
     link: { href: '/support#install-walkthrough', label: 'See the step-by-step walkthrough →' },
   },
