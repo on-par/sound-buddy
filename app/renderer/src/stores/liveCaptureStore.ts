@@ -196,6 +196,8 @@ interface LiveAdjustmentsApi {
   allCoachingCandidates(windows: LiveEvent[], measurementSource: number | null, focusView: unknown): unknown[];
   /** The before/after step an "I tried this" outcome must clear to count as a move (dB). */
   MEANINGFUL_CHANGE_DB: number;
+  /** Whether live coaching is surfaced at all (the Labs live-adjustments toggle). */
+  isEnabled(settings: unknown): boolean;
 }
 function getLiveAdjustmentsState(): LiveAdjustmentsApi {
   return (window as unknown as { liveAdjustmentsState: LiveAdjustmentsApi }).liveAdjustmentsState;
@@ -522,6 +524,9 @@ export function createLiveCaptureStore(getApi: () => LiveCaptureApi) {
   // to at most one follow-up run instead of racing stopLive/startLive pairs.
   let monitorRestart: Promise<StartCaptureResult | undefined> | null = null;
   let monitorRestartQueued = false;
+  // The coaching card the last coaching_shown usage signal named (v0.9.18) —
+  // closure state so a card is reported once per appearance, not per window.
+  let lastCoachingShownId: string | null = null;
   const RESTART_STOP_FAILED = 'Could not apply the routing change: the live stream did not stop. Press Record then Stop, or quit and reopen Sound Buddy.';
   const RESTART_START_FAILED = 'Could not restart live monitoring after the routing change. Press the Record button to start again.';
   return create<LiveCaptureState>()((set, get) => ({
@@ -1004,6 +1009,7 @@ export function createLiveCaptureStore(getApi: () => LiveCaptureApi) {
     },
 
     resetLapCoaching() {
+      lastCoachingShownId = null;
       set({ lapCoaching: getLiveAdjustmentsState().createCoachingState() });
     },
 
@@ -1019,7 +1025,12 @@ export function createLiveCaptureStore(getApi: () => LiveCaptureApi) {
         lapObservationContext(snapshot),
       );
       set({ lapCoaching: next });
-      recordUsageSignals(getApi(), coachingAdvanceSignals(s.lapCoaching, next, now, lap.MEANINGFUL_CHANGE_DB));
+      const { signals, shownId } = coachingAdvanceSignals(s.lapCoaching, next, now, lap.MEANINGFUL_CHANGE_DB, {
+        visible: lap.isEnabled(useSettingsStore.getState().settings),
+        lastShownId: lastCoachingShownId,
+      });
+      lastCoachingShownId = shownId;
+      recordUsageSignals(getApi(), signals);
     },
 
     // ── Secondary measurement source (#460) ──────────────────────────────────

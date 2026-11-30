@@ -72,27 +72,40 @@ export function movedTowardTarget(
   return beforeErrorDb - afterErrorDb >= minChangeDb - TOWARD_TARGET_EPSILON_DB;
 }
 
+/** What the store knows about coaching visibility between advances. */
+export interface CoachingSignalContext {
+  /** Whether live coaching is surfaced at all (the Labs live-adjustments toggle). */
+  visible: boolean;
+  /** The card id the last coaching_shown was emitted for (null: none showing). */
+  lastShownId: string | null;
+}
+
 /**
  * Signals implied by one coaching-state advance: `coaching_shown` when a card
- * newly becomes the shown suggestion, and `eq_moved_toward_target` when an
- * "I tried this" observation on a tonal card ends with a usable before/after.
+ * newly becomes the suggestion the engineer can see (coaching visible, not
+ * snoozed, and not the card already reported), and `eq_moved_toward_target`
+ * when an "I tried this" observation on a tonal card ends with a usable
+ * before/after. Returns the shown card id for the caller to pass back as
+ * `lastShownId` next time — null while nothing is visible, so a card that
+ * becomes visible again is reported again.
  */
 export function coachingAdvanceSignals(
   prevState: unknown,
   nextState: unknown,
   now: number,
-  minChangeDb: number
-): UsageSignal[] {
+  minChangeDb: number,
+  context: CoachingSignalContext
+): { signals: UsageSignal[]; shownId: string | null } {
   const prev = asSnapshot(prevState);
   const next = asSnapshot(nextState);
-  if (!next) return [];
+  if (!next) return { signals: [], shownId: null };
   const signals: UsageSignal[] = [];
 
-  const shown = shownCard(next, now);
-  const before = shownCard(prev, now);
+  const shown = context.visible ? shownCard(next, now) : null;
+  const shownId = nonEmptyString(shown?.id);
   const shownBand = nonEmptyString(shown?.band);
   const shownCategory = nonEmptyString(shown?.category);
-  if (shown && shownBand && shownCategory && (!before || before.id !== shown.id)) {
+  if (shownId && shownBand && shownCategory && shownId !== context.lastShownId) {
     signals.push({ name: 'coaching_shown', props: { category: shownCategory, band: shownBand } });
   }
 
@@ -104,7 +117,7 @@ export function coachingAdvanceSignals(
       signals.push({ name: 'eq_moved_toward_target', props: { band, value } });
     }
   }
-  return signals;
+  return { signals, shownId };
 }
 
 /** The `eq_change` (source coaching) for pressing "I tried this" on the active card. */

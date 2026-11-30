@@ -1663,20 +1663,53 @@ describe('createLiveCaptureStore', () => {
       const usageCalls = (mock: ReturnType<typeof makeStore>['mock']) =>
         mock.calls.filter((c) => c.method === 'recordUsageSignal').map((c) => c.args);
 
-      it('advanceLapCoaching records coaching_shown when a card becomes the shown suggestion', () => {
-        const { store, mock } = makeStore();
+      function stubActiveCard() {
         const base = liveAdjustmentsState.createCoachingState();
         const shown = { ...base, active: { id: 'low-end', band: 'bass', category: 'tonal', severityDb: 4, confidence: 0.9 } };
         (globalThis as unknown as { window: Record<string, unknown> }).window.liveAdjustmentsState = {
           ...liveAdjustmentsState,
           advanceCoaching: () => shown,
         };
-        store.setState({ lapCoaching: base });
+        return base;
+      }
+      function setLabs(enabled: boolean) {
+        useSettingsStore.setState({
+          settings: { inputInstrumentProfiles: {}, channelLabels: {}, channelGroups: {}, liveAdjustmentsEnabled: enabled } as never,
+        });
+      }
+
+      it('advanceLapCoaching records coaching_shown once when a card becomes the shown suggestion', () => {
+        const { store, mock } = makeStore();
+        setLabs(true);
+        store.setState({ lapCoaching: stubActiveCard() });
 
         store.getState().advanceLapCoaching();
         store.getState().advanceLapCoaching();
 
         expect(usageCalls(mock)).toEqual([['coaching_shown', { category: 'tonal', band: 'bass' }]]);
+      });
+
+      it('records no coaching_shown while live coaching is hidden (Labs toggle off), then once it is turned on', () => {
+        const { store, mock } = makeStore();
+        setLabs(false);
+        store.setState({ lapCoaching: stubActiveCard() });
+
+        store.getState().advanceLapCoaching();
+        expect(usageCalls(mock)).toEqual([]);
+
+        setLabs(true);
+        store.getState().advanceLapCoaching();
+        expect(usageCalls(mock)).toEqual([['coaching_shown', { category: 'tonal', band: 'bass' }]]);
+      });
+
+      it('resetLapCoaching lets the same card be reported again in the next capture', () => {
+        const { store, mock } = makeStore();
+        setLabs(true);
+        store.setState({ lapCoaching: stubActiveCard() });
+        store.getState().advanceLapCoaching();
+        store.getState().resetLapCoaching();
+        store.getState().advanceLapCoaching();
+        expect(usageCalls(mock)).toHaveLength(2);
       });
 
       it('advanceLapCoaching records eq_moved_toward_target when an "I tried this" window ends closer to target', () => {
