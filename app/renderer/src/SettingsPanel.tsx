@@ -116,8 +116,12 @@ const SECTION_LABELS: Record<SettingsSection, string> = {
   about: 'About',
 };
 
+/** #1843: the persisted Mixer tab toggle's label — names the tab, not a console model. */
+export const MIXER_TAB_TOGGLE_LABEL = 'Mixer tab';
+
 export type SettingsControl =
   | 'advancedFeatures'
+  | 'mixerTab'
   | 'gradingProfile'
   | 'gradingBaseline'
   | 'gradingRubric'
@@ -144,6 +148,7 @@ export type SettingsControl =
 
 const SETTING_SECTION_TARGETS: readonly { setting: SettingsControl; section: SettingsSection }[] = [
   { setting: 'advancedFeatures', section: 'general' },
+  { setting: 'mixerTab', section: 'general' },
   { setting: 'gradingProfile', section: 'general' },
   { setting: 'gradingBaseline', section: 'general' },
   { setting: 'gradingRubric', section: 'general' },
@@ -369,6 +374,21 @@ export default function SettingsPanel({ booted = false }: { booted?: boolean }) 
               />
             </label>
             <SettingsNote control="advancedFeatures" />
+            {controlValues.advancedFeaturesEnabled ? (
+              <>
+                <label className="ai-enable-row" {...helpFor('mixerTab')}>
+                  <span className="settings-row-label">{MIXER_TAB_TOGGLE_LABEL}</span>
+                  <input
+                    type="checkbox"
+                    id="mixer-tab-toggle"
+                    aria-describedby={settingsHelpNoteId('mixerTab')}
+                    checked={controlValues.mixerTabEnabled}
+                    onChange={(e) => void commitInstantSetting(useSettingsStore, 'mixerTabEnabled', e.target.checked)}
+                  />
+                </label>
+                <SettingsNote control="mixerTab" />
+              </>
+            ) : null}
           </SettingsGroup>
           <SettingsGroup title="Grading">
             <label className="ai-field" id="grading-profile-field" {...helpFor('gradingProfile')}>

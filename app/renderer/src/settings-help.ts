@@ -32,6 +32,11 @@ export const SETTINGS_HELP_ENTRIES: readonly SettingsHelpEntry[] = [
     text: 'On: every workspace tab - Directory, Session, Console, Recent, Build Guide, Ring Out. Off: Analyze, History, and Report Card. Nothing is removed either way; turn it back on anytime.',
   },
   {
+    control: 'mixerTab',
+    noteId: 'mixer-tab-note',
+    text: "On by default. Shows the Mixer tab: a read-only view of your digital mixer's channels, so you can pick a channel and see its board settings while analysis keeps running. Sound Buddy reads the console and never changes it. Shown only while Advanced features is on.",
+  },
+  {
     control: 'gradingProfile',
     noteId: 'grading-profile-note',
     text: "Casual / volunteer grades against today's thresholds. Broadcast-ready tightens every level, dynamic-range, and balance target — the same recording may grade lower. The report card always shows which profile graded it.",
@@ -101,7 +106,7 @@ export const SETTINGS_HELP_ENTRIES: readonly SettingsHelpEntry[] = [
 export const SETTINGS_SECTION_HELP: Record<SettingsSection, string> = {
   general: 'Workspace tabs, grading strictness, weekly reminders, and what appears on shared images.',
   audio: 'Rig, input device, measurement source, and meter cadence for live capture.',
-  console: 'Read-only network access to your Midas M32R console.',
+  console: 'Read-only network access to your digital mixer.',
   storage: 'Where recordings and reports are saved on this Mac.',
   privacy: 'What Sound Buddy sends off this machine. Everything here is off unless you turn it on.',
   labs: 'Experimental features. Off by default — turn any of them off again anytime.',

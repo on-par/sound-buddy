@@ -12,6 +12,7 @@ import SettingsPanel, {
   commitShareChurchName,
   settingsSectionFor,
   initialSettingsSection,
+  MIXER_TAB_TOGGLE_LABEL,
   type SettingsControl,
 } from './SettingsPanel';
 import { SETTINGS_HELP_ENTRIES, SETTINGS_SECTION_HELP, resolveSettingsHelp } from './settings-help';
@@ -132,7 +133,7 @@ describe('SettingsPanel markup', () => {
         crashReportingEnabled: false, liveAdjustmentsEnabled: false, advancedFeaturesEnabled: true, lineCheckCalibrationEnabled: false, shareChurchName: '', weeklyReminderEnabled: false, weeklyReminderServiceDay: 0,
         liveEqPaneWidth: 360, measurementDeviceName: '', gradingProfile: 'casual', gradingRubric: {}, consoleNetworkConsentGranted: false,
         soundcheckBuses: [],
-        splCalibrationOffsetDb: null, mixerAttentionCap: 3, mixerCloudAssistEnabled: false, mixerLocalAssistEnabled: false, mixerCloudAssistBinaryPath: '', mixerLocalAssistEndpoint: '', mixerLocalAssistModel: '', lastAppMode: '',
+        splCalibrationOffsetDb: null, mixerAttentionCap: 3, mixerCloudAssistEnabled: false, mixerLocalAssistEnabled: false, mixerCloudAssistBinaryPath: '', mixerLocalAssistEndpoint: '', mixerLocalAssistModel: '', mixerTabEnabled: true, lastAppMode: '',
       },
     });
     const html = renderMarkup();
@@ -667,6 +668,7 @@ describe('instant-apply Settings controls (#1018)', () => {
       'crashReportingEnabled',
       'liveAdjustmentsEnabled',
       'lineCheckCalibrationEnabled',
+      'mixerTabEnabled',
     ]) {
       expect(src).toContain(`commitInstantSetting(useSettingsStore, '${key}'`);
     }
@@ -709,6 +711,35 @@ describe('instant-apply Settings controls (#1018)', () => {
     expect(labsPane).toMatch(/id="line-check-calibration-toggle"[^>]*aria-describedby="line-check-calibration-note"/);
   });
 
+  it('shows the Mixer tab toggle in the General Workspace group, checked by default (#1843)', () => {
+    useSettingsStore.setState({ settings: { advancedFeaturesEnabled: true } as unknown as AppSettings });
+    const html = renderMarkup();
+    const generalPane = html.match(/id="settings-pane-general"[\s\S]*?id="settings-pane-audio"/)?.[0] ?? '';
+    expect(generalPane).toContain(`<span class="settings-row-label">${MIXER_TAB_TOGGLE_LABEL}</span>`);
+    expect(generalPane).toMatch(/id="mixer-tab-toggle"[^>]*checked=""/);
+    expect(generalPane).toMatch(/id="mixer-tab-toggle"[^>]*aria-describedby="mixer-tab-note"/);
+  });
+
+  it('renders the Mixer tab toggle unchecked once it is turned off (#1843)', () => {
+    useSettingsStore.setState({ settings: { advancedFeaturesEnabled: true, mixerTabEnabled: false } as unknown as AppSettings });
+    const html = renderMarkup();
+    expect(html).toContain('id="mixer-tab-toggle"');
+    expect(html).not.toMatch(/id="mixer-tab-toggle"[^>]*checked=""/);
+  });
+
+  it('hides the Mixer tab row while Advanced features is off (Simple mode never shows Mixer) (#1843)', () => {
+    useSettingsStore.setState({ settings: { advancedFeaturesEnabled: false, mixerTabEnabled: true } as unknown as AppSettings });
+    expect(renderMarkup()).not.toContain('id="mixer-tab-toggle"');
+  });
+
+  it('labels the Mixer tab toggle and its help as a digital mixer, not an X32 (#1843)', () => {
+    const help = SETTINGS_HELP_ENTRIES.find((e) => e.control === 'mixerTab');
+    expect(help?.text).toMatch(/digital mixer/);
+    for (const copy of [MIXER_TAB_TOGGLE_LABEL, help?.text ?? '', SETTINGS_SECTION_HELP.console]) {
+      expect(copy).not.toMatch(/X32|M32|Midas|Behringer/i);
+    }
+  });
+
   it('renders the line-check calibration row unchecked when the flag is off', () => {
     useSettingsStore.setState({ settings: { advancedFeaturesEnabled: true, lineCheckCalibrationEnabled: false } as unknown as AppSettings });
     const html = renderMarkup();
@@ -733,6 +764,7 @@ describe('SettingsSection', () => {
       gradingBaseline: 'general',
       gradingRubric: 'general',
       advancedFeatures: 'general',
+      mixerTab: 'general',
       weeklyReminder: 'general',
       weeklyReminderServiceDay: 'general',
       shareChurchName: 'general',

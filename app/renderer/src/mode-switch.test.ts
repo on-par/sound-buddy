@@ -23,6 +23,7 @@ import {
   maybeAutoStartLive,
   maybeAutoListenAnalyzeHome,
   restoreBootMode,
+  installMixerTabGuard,
 } from './mode-switch';
 import { analyzeLiveEqView } from './analyze-live-eq';
 import { decideAnalyzeHomeAutoListen, analyzeModeOf } from './analyze-entry';
@@ -161,6 +162,7 @@ function settings(overrides: Partial<AppSettings> = {}): AppSettings {
     measurementDeviceName: '', gradingProfile: 'casual', gradingRubric: {}, consoleNetworkConsentGranted: false,
     soundcheckBuses: [],
     splCalibrationOffsetDb: null, mixerAttentionCap: 3, mixerCloudAssistEnabled: false, mixerLocalAssistEnabled: false, mixerCloudAssistBinaryPath: '', mixerLocalAssistEndpoint: '', mixerLocalAssistModel: '',
+    mixerTabEnabled: true,
     lastAppMode: '',
     ...overrides,
   };
@@ -585,16 +587,59 @@ describe('switchMode', () => {
       expect(useLiveCaptureStore.getState().appMode).toBe('console');
     });
 
-    it('mixer redirects to the Analyze stage when only mixer is on', () => {
+    it('mixer lands on its tab with every flag off while the Mixer tab setting is on (#1843)', () => {
+      useSettingsStore.setState({ settings: settings({ advancedFeaturesEnabled: true, mixerTabEnabled: true }), featureFlags: ALL_FEATURE_FLAGS_OFF });
+
+      switchMode('mixer');
+
+      expect(useLiveCaptureStore.getState().appMode).toBe('mixer');
+      expect(bodyClassList.contains('mixer-active')).toBe(true);
+    });
+
+    it('mixer redirects to the Analyze stage when the Mixer tab setting is off, even with console,mixer on (#1843)', () => {
       useSettingsStore.setState({
-        settings: settings({ advancedFeaturesEnabled: true }),
-        featureFlags: resolveFeatureFlags({ SOUND_BUDDY_FEATURES: 'mixer' }),
+        settings: settings({ advancedFeaturesEnabled: true, mixerTabEnabled: false }),
+        featureFlags: resolveFeatureFlags({ SOUND_BUDDY_FEATURES: 'console,mixer' }),
       });
 
       switchMode('mixer');
 
       expect(useLiveCaptureStore.getState().appMode).toBe('analyze');
       expect(bodyClassList.contains('mixer-active')).toBe(false);
+    });
+
+    it('mixer redirects to the Analyze stage in Simple mode (#1843)', () => {
+      useSettingsStore.setState({ settings: settings({ advancedFeaturesEnabled: false, mixerTabEnabled: true }), featureFlags: ALL_FEATURE_FLAGS_OFF });
+
+      switchMode('mixer');
+
+      expect(useLiveCaptureStore.getState().appMode).toBe('analyze');
+    });
+
+    it('turning the Mixer tab setting off while on Mixer lands on the Analyze stage (#1843)', () => {
+      useSettingsStore.setState({ settings: settings({ mixerTabEnabled: true }), featureFlags: ALL_FEATURE_FLAGS_OFF });
+      switchMode('mixer');
+      const stop = installMixerTabGuard();
+      try {
+        useSettingsStore.setState({ settings: settings({ mixerTabEnabled: false }) });
+        expect(useLiveCaptureStore.getState().appMode).toBe('analyze');
+        expect(bodyClassList.contains('mixer-active')).toBe(false);
+      } finally {
+        stop();
+      }
+    });
+
+    it('the Mixer tab guard leaves other workspaces alone and stops after unsubscribe (#1843)', () => {
+      useSettingsStore.setState({ settings: settings({ mixerTabEnabled: true }), featureFlags: ALL_FEATURE_FLAGS_ON });
+      switchMode('console');
+      const stop = installMixerTabGuard();
+      useSettingsStore.setState({ settings: settings({ mixerTabEnabled: false }) });
+      expect(useLiveCaptureStore.getState().appMode).toBe('console');
+      stop();
+      useSettingsStore.setState({ settings: settings({ mixerTabEnabled: true }) });
+      switchMode('mixer');
+      useSettingsStore.setState({ settings: settings({ mixerTabEnabled: false }) });
+      expect(useLiveCaptureStore.getState().appMode).toBe('mixer');
     });
 
     it('mixer lands on its own full-body tab once console and mixer are on', () => {

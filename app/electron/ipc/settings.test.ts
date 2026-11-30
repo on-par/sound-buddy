@@ -450,6 +450,22 @@ describe('update-settings IPC whitelist — lineCheckCalibrationEnabled (#1463)'
   });
 });
 
+describe('update-settings IPC whitelist — mixerTabEnabled (#1843)', () => {
+  it('accepts false and persists it', async () => {
+    const handler = handlers.get('update-settings');
+    const result = (await handler!(null, { mixerTabEnabled: false })) as { mixerTabEnabled: boolean };
+    expect(result.mixerTabEnabled).toBe(false);
+    expect(readFile().mixerTabEnabled).toBe(false);
+  });
+
+  it('ignores a string value, leaving the setting at its default (on)', async () => {
+    const handler = handlers.get('update-settings');
+    const result = (await handler!(null, { mixerTabEnabled: 'off' })) as { mixerTabEnabled: boolean };
+    expect(result.mixerTabEnabled).toBe(true);
+    expect(readFile().mixerTabEnabled).toBe(true);
+  });
+});
+
 describe('update-settings IPC whitelist — measurementDeviceName (#460)', () => {
   it('accepts a string, trims it, and persists it', async () => {
     const handler = handlers.get('update-settings');
@@ -669,6 +685,7 @@ describe('update-settings whitelist exactness (#747)', () => {
       mixerCloudAssistBinaryPath: '/opt/homebrew/bin/claude',
       mixerLocalAssistEndpoint: 'http://127.0.0.1:8080/v1',
       mixerLocalAssistModel: 'qwen2.5',
+      mixerTabEnabled: false,
     };
 
     await handler!(null, patch);

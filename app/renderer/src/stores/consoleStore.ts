@@ -89,6 +89,9 @@ export interface ConsoleState {
   submitManualIp(): Promise<void>;
   startLiveState(): Promise<void>;
   stopLiveState(): Promise<void>;
+  /** Stop watching (if watching) and forget the selected console, keeping the
+   *  scan results. #1843: Mixer's "Choose another console" path. */
+  disconnect(): Promise<void>;
   startSceneCapture(): Promise<void>;
   cancelSceneCapture(): Promise<void>;
   compareLastSceneCaptures(): Promise<void>;
@@ -335,6 +338,26 @@ export function createConsoleStore(
       } catch {
         set({ liveStateStatus: 'error', liveStateError: LIVE_STATE_FAILED_MESSAGE });
       }
+    },
+
+    async disconnect() {
+      const status = get().liveStateStatus;
+      if (status === 'watching' || status === 'starting') {
+        await get().stopLiveState();
+        if (get().liveStateStatus === 'error') return;
+      }
+      identityRequestId += 1; // a reply still in flight for the old console is now stale
+      set({
+        selectedIp: null,
+        identity: null,
+        identitySource: null,
+        identityStatus: 'idle',
+        identityError: null,
+        liveStateStatus: 'idle',
+        liveStateError: null,
+        ...CLEARED_LIVE_READS,
+        link: INITIAL_CONSOLE_LINK,
+      });
     },
 
     async startSceneCapture() {

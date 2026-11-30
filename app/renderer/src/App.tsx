@@ -331,6 +331,8 @@ export default function App() {
     // window.skillTreeState exists — same ordering guarantee as onboarding.
     useSkillTreeStore.getState().init();
     const unsubscribeSimpleModeBodyClass = installSimpleModeBodyClassSync();
+    // #1843: leave Mixer for the Analyze stage if its tab gets hidden.
+    const unsubscribeMixerTabGuard = modeSwitch.installMixerTabGuard();
     // #report-card/#spectrum-island now exist (just injected above) —
     // trigger the second render that portals ReportCardIsland/SpectrumPanel
     // onto them (TD-001 slice 4, #422).
@@ -347,7 +349,10 @@ export default function App() {
       getSettings: () => useSettingsStore.getState().settings,
     });
     setBooted(true);
-    return unsubscribeSimpleModeBodyClass;
+    return () => {
+      unsubscribeSimpleModeBodyClass();
+      unsubscribeMixerTabGuard();
+    };
   }, []);
 
   // #license-island and #settings-island are static nodes in index.html (see

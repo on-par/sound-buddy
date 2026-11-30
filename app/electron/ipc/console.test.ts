@@ -14,7 +14,8 @@ vi.mock('electron', () => ({
 const logMock = vi.fn();
 const logWarnMock = vi.fn();
 vi.mock('../logger', () => ({ log: (...a: unknown[]) => logMock(...a), logWarn: (...a: unknown[]) => logWarnMock(...a) }));
-const getSettingsMock = vi.fn(() => ({ consoleNetworkConsentGranted: true }));
+const DEFAULT_TEST_SETTINGS = { consoleNetworkConsentGranted: true };
+const getSettingsMock = vi.fn((): { consoleNetworkConsentGranted: boolean; mixerTabEnabled?: boolean } => DEFAULT_TEST_SETTINGS);
 vi.mock('../settings', () => ({ getSettings: (...a: unknown[]) => getSettingsMock(...a) }));
 const discoverConsolesMock = vi.fn();
 vi.mock('./console-discovery', () => ({ discoverConsoles: (...a: unknown[]) => discoverConsolesMock(...a) }));
@@ -39,7 +40,8 @@ vi.mock('./console-scene-capture', () => ({
   captureSceneToFile: (...a: unknown[]) => captureSceneToFileMock(...a),
 }));
 
-import { registerConsoleHandlers, isValidConsoleIp, CONSOLE_METER_TIME_FACTOR } from './console';
+import { registerConsoleHandlers, isValidConsoleIp, CONSOLE_METER_TIME_FACTOR, shouldReadMixerDetail } from './console';
+import { ALL_FEATURE_FLAGS_OFF, resolveFeatureFlags } from '../feature-flags';
 
 type Handler = (...args: unknown[]) => Promise<Record<string, unknown>>;
 
@@ -89,6 +91,7 @@ beforeEach(() => {
   logMock.mockClear();
   logWarnMock.mockClear();
   getSettingsMock.mockClear();
+  getSettingsMock.mockImplementation(() => DEFAULT_TEST_SETTINGS);
   discoverConsolesMock.mockReset();
   fetchConsoleIdentityMock.mockReset();
   startChannelStateSubscriptionMock.mockReset();
@@ -133,7 +136,34 @@ describe('isValidConsoleIp', () => {
   });
 });
 
+describe('shouldReadMixerDetail (#1843)', () => {
+  it('reads the slow tier when the Mixer tab setting is on, with every flag off', () => {
+    expect(shouldReadMixerDetail(ALL_FEATURE_FLAGS_OFF, { mixerTabEnabled: true })).toBe(true);
+  });
+
+  it('skips the slow tier when the setting is off and the mixer flag is off', () => {
+    expect(shouldReadMixerDetail(ALL_FEATURE_FLAGS_OFF, { mixerTabEnabled: false })).toBe(false);
+    expect(shouldReadMixerDetail(resolveFeatureFlags({ SOUND_BUDDY_FEATURES: 'console' }), { mixerTabEnabled: false })).toBe(false);
+  });
+
+  it('fails closed when the setting is missing (main always backfills it, so this is a defensive read)', () => {
+    expect(shouldReadMixerDetail(ALL_FEATURE_FLAGS_OFF, {})).toBe(false);
+  });
+
+  it('still reads the slow tier under the legacy mixer env flag', () => {
+    expect(shouldReadMixerDetail(resolveFeatureFlags({ SOUND_BUDDY_FEATURES: 'mixer' }), { mixerTabEnabled: false })).toBe(true);
+  });
+});
+
 describe('scan-consoles', () => {
+  it('scans with SOUND_BUDDY_FEATURES unset: console discovery is not env-flagged (#1843)', async () => {
+    vi.stubEnv('SOUND_BUDDY_FEATURES', '');
+    const consoles = [{ ip: '10.0.0.5', model: 'M32R', firmware: '4.0' }];
+    discoverConsolesMock.mockResolvedValue(consoles);
+
+    expect(await scanConsoles()).toEqual({ success: true, consoles });
+  });
+
   it('returns the discovered consoles on success', async () => {
     const consoles = [{ ip: '10.0.0.5', model: 'M32R', firmware: '4.0' }];
     discoverConsolesMock.mockResolvedValue(consoles);
@@ -244,6 +274,35 @@ describe('start-console-live-state / stop-console-live-state', () => {
     await startLiveState(makeFakeEvent().event, '10.0.0.5');
 
     expect(options).toEqual([{ onSlowTier: expect.any(Function) }]);
+  });
+
+  it('passes a slow-tier listener with SOUND_BUDDY_FEATURES unset when the Mixer tab setting is on (#1843)', async () => {
+    vi.stubEnv('SOUND_BUDDY_FEATURES', '');
+    getSettingsMock.mockImplementation(() => ({ consoleNetworkConsentGranted: true, mixerTabEnabled: true }));
+    const options: unknown[] = [];
+    startChannelStateSubscriptionMock.mockImplementation((_d, _s, _ip, _snap, _err, opts) => {
+      options.push(opts);
+      return { stop: vi.fn() };
+    });
+
+    const result = await startLiveState(makeFakeEvent().event, '10.0.0.5');
+
+    expect(result).toEqual({ success: true });
+    expect(options).toEqual([{ onSlowTier: expect.any(Function) }]);
+  });
+
+  it('passes no slow-tier listener when the Mixer tab setting is off and the mixer flag is off (#1843)', async () => {
+    vi.stubEnv('SOUND_BUDDY_FEATURES', 'console');
+    getSettingsMock.mockImplementation(() => ({ consoleNetworkConsentGranted: true, mixerTabEnabled: false }));
+    const options: unknown[] = [];
+    startChannelStateSubscriptionMock.mockImplementation((_d, _s, _ip, _snap, _err, opts) => {
+      options.push(opts);
+      return { stop: vi.fn() };
+    });
+
+    await startLiveState(makeFakeEvent().event, '10.0.0.5');
+
+    expect(options).toEqual([{}]);
   });
 
   it('forwards a snapshot as { channels, readAt } on console-live-state', async () => {
@@ -772,6 +831,13 @@ describe('start-console-live-state /node budget per tick, scoped by the mixer fl
     expect(perTick).toEqual([96, 96]);
     expect(recorded.every((q) => q.startsWith('/node /ch/') && /\/(config|mix|dyn)$/.test(q))).toBe(true);
     expect(recorded.filter((q) => /preamp|gate|\/eq|\/mix\/|\/bus\/|\/main\//.test(q))).toEqual([]);
+  });
+
+  it('sends exactly 145 /node queries per tick with no flags when the Mixer tab setting is on (#1843)', async () => {
+    getSettingsMock.mockImplementation(() => ({ consoleNetworkConsentGranted: true, mixerTabEnabled: true }));
+    const { perTick } = await queriesPerTick('');
+
+    expect(perTick).toEqual([145, 145]);
   });
 
   it('sends exactly 145 /node queries per tick with the mixer flag on', async () => {

@@ -79,7 +79,14 @@
        rather than #header so the header's own padding stays symmetric and the
        center slot is the true middle of the window (#1650). */
     #header-left { display:flex; align-items:center; gap:18px; padding-left:calc(var(--titlebar-safe-left) - 16px); }
-    #logo { display:flex; align-items:center; gap:10px; -webkit-app-region:no-drag; }
+    /* #1650: #logo puts only the 22px mark into #header-left's min-content (the
+       1fr track's floor), so a wider tab bar (the Advanced Mixer tab) does not
+       grow the left track and push Record off center. It grows back to its
+       natural width when there is room; when there is not, the wordmark wraps
+       onto a second line that row-gap pushes past the clip margin (kept for
+       the mark's 14px glow): shown whole or not at all, never truncated. */
+    #logo { display:flex; flex-wrap:wrap; align-items:center; align-content:flex-start; column-gap:10px; row-gap:24px;
+      flex:1 0 auto; width:22px; max-width:max-content; height:22px; overflow:clip; overflow-clip-margin:14px; -webkit-app-region:no-drag; }
     #logo-mark { width:22px; height:22px; flex-shrink:0; border-radius:5px; box-shadow:0 0 14px color-mix(in srgb, var(--gold-glow) 56%, transparent); }
     #logo-text { font:var(--fw-semibold) 15px/1 var(--font-sans); letter-spacing:0.04em; text-transform:uppercase; color:var(--text-primary); }
     #logo-text b { color:var(--gold-text); font-weight:var(--fw-semibold); }
@@ -1797,6 +1804,10 @@
     .mixer-empty { margin:auto; max-width:420px; display:flex; flex-direction:column; align-items:center; gap:10px; text-align:center; padding:32px; }
     .mixer-empty h2 { font:var(--fw-semibold) 17px/1.2 var(--font-sans); color:var(--text-primary); }
     .mixer-empty p { font:var(--fw-regular) 12.5px/1.5 var(--font-sans); color:var(--text-tertiary); }
+    .mixer-found { list-style:none; margin:0; padding:0; display:flex; flex-direction:column; gap:6px; width:100%; }
+    .mixer-found button { width:100%; font-family:var(--font-mono); }
+    .mixer-empty label { margin-top:8px; font:var(--fw-medium) 11.5px/1.2 var(--font-sans); color:var(--text-secondary); }
+    .mixer-empty input[type="text"] { width:220px; padding:6px 8px; border:1px solid var(--border-default); border-radius:var(--radius-sm); background:var(--bg-panel); color:var(--text-primary); font:var(--fw-regular) 12.5px/1.2 var(--font-mono); text-align:center; }
     .mode-tab .tab-new { margin-left:2px; padding:2px 5px; border-radius:var(--radius-xs); background:var(--gold-tint); color:var(--gold-text); font:var(--fw-semibold) 9px/1 var(--font-sans); letter-spacing:.06em; }
 
     .mixer { display:flex; flex:1; min-width:0; min-height:0; color:var(--text-primary); }

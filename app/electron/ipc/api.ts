@@ -57,6 +57,7 @@ export interface UpdateSettingsPatch {
   mixerCloudAssistBinaryPath?: string;
   mixerLocalAssistEndpoint?: string;
   mixerLocalAssistModel?: string;
+  mixerTabEnabled?: boolean;
 }
 
 export const MIXER_ASSIST_BINARY_PATH_MAX_LEN = 1024;
@@ -578,6 +579,13 @@ export interface AppSettings {
   mixerCloudAssistBinaryPath: string;
   mixerLocalAssistEndpoint: string;
   mixerLocalAssistModel: string;
+  /**
+   * Shows the Mixer tab, the read-only digital-mixer channel view (#1843).
+   * Default true. Hidden regardless while Advanced features is off (Simple
+   * mode). Not a feature flag: the Suggest & Approve rail, Apply, and assist
+   * stay behind SOUND_BUDDY_FEATURES. No env layer.
+   */
+  mixerTabEnabled: boolean;
 }
 
 // ─── Analysis / storage DTOs (AnalysisSummary moved from electron/storage.ts) ─

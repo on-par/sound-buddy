@@ -462,6 +462,14 @@ export const SETTING_SPECS: { [K in keyof AppSettings]: SettingSpec<AppSettings[
     sanitizeFile: (v) => sanitizeAssistText(v, MIXER_ASSIST_MODEL_MAX_LEN) ?? SETTING_SPECS.mixerLocalAssistModel.default,
     sanitizePatch: (v) => sanitizeAssistText(v, MIXER_ASSIST_MODEL_MAX_LEN),
   },
+  // #1843: the persisted Mixer tab toggle. Default ON. Deliberately not the
+  // SOUND_BUDDY_FEATURES registry (feature-flags.ts is env-only and never
+  // persisted) and no env layer: hiding the tab is a user preference.
+  mixerTabEnabled: {
+    default: true,
+    sanitizeFile: (v) => (typeof v === 'boolean' ? v : SETTING_SPECS.mixerTabEnabled.default),
+    sanitizePatch: (v) => (typeof v === 'boolean' ? v : undefined),
+  },
 };
 
 function sanitizeAssistText(v: unknown, maxLen: number): string | undefined {

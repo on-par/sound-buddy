@@ -19,7 +19,8 @@ export type InstantSettingKey =
   | 'usageSignalEnabled'
   | 'crashReportingEnabled'
   | 'liveAdjustmentsEnabled'
-  | 'lineCheckCalibrationEnabled';
+  | 'lineCheckCalibrationEnabled'
+  | 'mixerTabEnabled';
 
 // The render-time projection of the instant-apply Settings controls,
 // derived straight from persisted AppSettings.
@@ -32,6 +33,7 @@ export interface InstantSettingValues {
   crashReportingEnabled: boolean;
   liveAdjustmentsEnabled: boolean;
   lineCheckCalibrationEnabled: boolean;
+  mixerTabEnabled: boolean;
 }
 
 export type InstantSettingsStore = UseBoundStore<StoreApi<SettingsState>>;
@@ -50,6 +52,8 @@ export function instantSettingValues(settings: AppSettings | null): InstantSetti
     crashReportingEnabled: !!settings?.crashReportingEnabled,
     liveAdjustmentsEnabled: !!settings?.liveAdjustmentsEnabled,
     lineCheckCalibrationEnabled: !!settings?.lineCheckCalibrationEnabled,
+    // #1843: default ON — only an explicit false hides the Mixer tab.
+    mixerTabEnabled: settings?.mixerTabEnabled !== false,
   };
 }
 

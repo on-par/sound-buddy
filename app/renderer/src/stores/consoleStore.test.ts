@@ -887,3 +887,91 @@ describe('consoleStore — a stopped watch or a console switch leaves no live re
     expect(liveReads(store)).toEqual(LIVE_READS);
   });
 });
+
+describe('consoleStore — disconnect (#1843: Mixer picks a different console without the Console tab)', () => {
+  it('stops an active watch, then clears the selection, identity, and every live read', async () => {
+    let stopped = 0;
+    const mock = createMockSoundBuddy({
+      stopConsoleLiveState: async () => {
+        stopped += 1;
+        return { success: true as const };
+      },
+    });
+    const store = createConsoleStore(() => mock.api, allow);
+    store.setState({
+      selectedIp: '10.0.0.5',
+      identity: IDENTITY_A,
+      identitySource: 'scan',
+      identityStatus: 'loaded',
+      liveStateStatus: 'watching',
+      liveChannels: [CHANNEL_1],
+      found: [CONSOLE_A],
+    });
+
+    await store.getState().disconnect();
+
+    const s = store.getState();
+    expect(stopped).toBe(1);
+    expect(s.selectedIp).toBeNull();
+    expect(s.identity).toBeNull();
+    expect(s.identitySource).toBeNull();
+    expect(s.identityStatus).toBe('idle');
+    expect(s.identityError).toBeNull();
+    expect(s.liveStateStatus).toBe('idle');
+    expect(s.liveChannels).toEqual([]);
+    expect(s.link).toEqual(INITIAL_CONSOLE_LINK);
+    // The scan results stay so the user can pick another console straight away.
+    expect(s.found).toEqual([CONSOLE_A]);
+  });
+
+  it('skips the stop call when nothing is being watched', async () => {
+    let stopped = 0;
+    const mock = createMockSoundBuddy({
+      stopConsoleLiveState: async () => {
+        stopped += 1;
+        return { success: true as const };
+      },
+    });
+    const store = createConsoleStore(() => mock.api, allow);
+    store.setState({ selectedIp: '10.0.0.5', identity: IDENTITY_A, identityStatus: 'loaded' });
+
+    await store.getState().disconnect();
+
+    expect(stopped).toBe(0);
+    expect(store.getState().selectedIp).toBeNull();
+  });
+
+  it('keeps the selection when stopping the watch fails, so the read is never orphaned', async () => {
+    const mock = createMockSoundBuddy({
+      stopConsoleLiveState: async () => {
+        throw new Error('bridge gone');
+      },
+    });
+    const store = createConsoleStore(() => mock.api, allow);
+    store.setState({ selectedIp: '10.0.0.5', identity: IDENTITY_A, identityStatus: 'loaded', liveStateStatus: 'watching' });
+
+    await store.getState().disconnect();
+
+    expect(store.getState().selectedIp).toBe('10.0.0.5');
+    expect(store.getState().liveStateStatus).toBe('error');
+    expect(store.getState().liveStateError).toBe(LIVE_STATE_FAILED_MESSAGE);
+  });
+
+  it('makes a stale identity reply from before the disconnect a no-op', async () => {
+    let resolveIdentity!: (v: { success: true; identity: typeof IDENTITY_A }) => void;
+    const mock = createMockSoundBuddy({
+      fetchConsoleIdentity: () => new Promise((r) => { resolveIdentity = r; }),
+    });
+    const store = createConsoleStore(() => mock.api, allow);
+
+    const pending = store.getState().selectConsole('10.0.0.5');
+    await Promise.resolve();
+    await Promise.resolve();
+    await store.getState().disconnect();
+    resolveIdentity({ success: true, identity: IDENTITY_A });
+    await pending;
+
+    expect(store.getState().selectedIp).toBeNull();
+    expect(store.getState().identity).toBeNull();
+  });
+});
