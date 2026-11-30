@@ -63,7 +63,7 @@ import LegalLayout from '../layouts/LegalLayout.astro';
       the app asks GitHub whether a newer build exists by reading the public release feed for <a href="https://github.com/on-par/sound-buddy-releases" rel="noopener">on-par/sound-buddy-releases</a>. It sends no identifiers of any kind — it's the same
       request your browser would make.</li>
     <li><strong>License refresh.</strong> If you hold a monthly or annual Pro subscription or a
-      Founding lifetime license, the app posts your already-signed license key to
+      Founding lifetime license, the app posts your already-signed license key to{" "}
       <code>https://soundbuddy.online/api/license/refresh</code>. It sends nothing else. For a
       subscription, that renews your key without you re-pasting it. For a lifetime license, it
       confirms the purchase wasn't refunded, at most once a day. It runs at launch, when a Pro
@@ -72,7 +72,7 @@ import LegalLayout from '../layouts/LegalLayout.astro';
   </ul>
   <h3>Off by default — you turn these on</h3>
   <p>
-    All three live under Settings ▸ Privacy (feedback is a dialog you open). Each posts to
+    All three live under Settings ▸ Privacy (feedback is a dialog you open). Each posts to{" "}
     <code>https://soundbuddy.online/api/ingest</code>. Leave them off and the app never contacts
     that endpoint at all.
   </p>
