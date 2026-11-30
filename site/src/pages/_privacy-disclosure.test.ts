@@ -9,6 +9,8 @@ const readmeSrc = readFileSync(fileURLToPath(new URL('../../../README.md', impor
 const feedbackSrc = readFileSync(fileURLToPath(new URL('../../../app/electron/feedback.ts', import.meta.url)), 'utf8');
 const licenseRefreshSrc = readFileSync(fileURLToPath(new URL('../../../app/electron/license-refresh.ts', import.meta.url)), 'utf8');
 const autoUpdaterSrc = readFileSync(fileURLToPath(new URL('../../../app/electron/auto-updater.ts', import.meta.url)), 'utf8');
+const telemetrySrc = readFileSync(fileURLToPath(new URL('../../../app/electron/telemetry.ts', import.meta.url)), 'utf8');
+const settingsSrc = readFileSync(fileURLToPath(new URL('../../../app/electron/settings.ts', import.meta.url)), 'utf8');
 const featureFlagsSrc = readFileSync(fileURLToPath(new URL('../../../app/electron/feature-flags.ts', import.meta.url)), 'utf8');
 const assistPromptSrc = readFileSync(fileURLToPath(new URL('../../../app/electron/mixer-assist/prompt.ts', import.meta.url)), 'utf8');
 const iosInfoPlist = readFileSync(fileURLToPath(new URL('../../../apps/ios/SoundBuddy/Info.plist', import.meta.url)), 'utf8');
@@ -41,7 +43,7 @@ describe('privacy page enumerates every outbound path (#1235 AC1)', () => {
     expect(privacySrc).toMatch(/license refresh/i);
   });
 
-  it('names the opt-in usage path by its real toggle label', () => {
+  it('names the usage path by its real toggle label', () => {
     expect(privacySrc).toContain('Share anonymous usage counts');
   });
 
@@ -53,8 +55,27 @@ describe('privacy page enumerates every outbound path (#1235 AC1)', () => {
     expect(privacySrc).toMatch(/feedback/i);
   });
 
-  it('states the opt-ins are off by default', () => {
+  it('states the remaining opt-ins are off by default', () => {
     expect(privacySrc).toMatch(/off by default/i);
+  });
+});
+
+describe("usage counts match the app's real default and allowlist (v0.9.18)", () => {
+  const NUMBER_WORDS = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve'];
+  const eventBlock = telemetrySrc.match(/TELEMETRY_EVENTS = \[([\s\S]*?)\] as const/)?.[1] ?? '';
+  const eventCount = (eventBlock.match(/^\s*'[a-z_]+',/gm) ?? []).length;
+
+  it('finds the app allowlist and the page states its exact event count', () => {
+    expect(eventCount).toBeGreaterThan(0);
+    expect(privacySrc).toMatch(new RegExp(`list of ${NUMBER_WORDS[eventCount]} event names`));
+  });
+
+  it('describes usage counts as on by default only while the app default is on', () => {
+    const appDefaultOn = /usageSignalEnabled: \{[^}]*default: true,/.test(settingsSrc);
+    const usageItem = privacySrc.match(/<li><strong>Share anonymous usage counts<\/strong>[\s\S]*?<\/li>/)?.[0] ?? '';
+    expect(appDefaultOn).toBe(true);
+    expect(usageItem).toMatch(/on by default/i);
+    expect(usageItem).not.toMatch(/off by default/i);
   });
 });
 
