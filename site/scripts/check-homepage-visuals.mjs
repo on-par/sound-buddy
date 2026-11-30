@@ -101,7 +101,7 @@ const pricingIdx = html.indexOf('id="pricing"');
 const sysreqIdx = html.indexOf('System requirements');
 
 if (proofIdx === -1) {
-  problems.push('Expected an #proof "real app proof" section.');
+  problems.push('Expected an #proof section.');
 }
 if (howIdx === -1) {
   problems.push('Expected an #how section.');

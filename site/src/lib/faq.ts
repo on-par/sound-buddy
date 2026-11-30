@@ -22,7 +22,7 @@ export const FAQ_ENTRIES: FaqEntry[] = [
     id: 'privacy',
     question: 'Where does my audio get analyzed?',
     answer: [
-      'On your Mac. The desktop app analyzes your recordings and live input on your own machine — the analysis engine, the report card, and EQ all run locally.',
+      'On your Mac. The app grades recordings and live input on your own machine. The report card and EQ stay there too.',
     ],
     link: { href: '/privacy', label: 'Read the full Privacy Policy →' },
   },
@@ -33,23 +33,15 @@ export const FAQ_ENTRIES: FaqEntry[] = [
     id: 'unsigned-install',
     question: 'Is the app signed by Apple?',
     answer: [
-      'Yes. Sound Buddy is signed with an Apple Developer ID and notarized by Apple, so it opens like any other Mac app — open the .dmg, drag it to /Applications, and double-click. There is no security override to click through and nothing to approve in System Settings.',
-      'The notarization ticket is stapled to the app itself, so macOS can verify it even when your Mac is offline. Every build ships from our public GitHub releases.',
+      'Yes. Sound Buddy is signed and notarized by Apple, so it opens like any other Mac app — open the .dmg, drag it to Applications, and double-click.',
     ],
     link: { href: '/support#install-walkthrough', label: 'See the step-by-step walkthrough →' },
-  },
-  {
-    id: 'ai',
-    question: 'Does Sound Buddy use AI?',
-    answer: [
-      'No. Every grade and metric is computed by the analysis engine. We are testing optional assist features. They are off by default and not part of what you download today.',
-    ],
   },
   {
     id: 'refund',
     question: "What if it doesn't work for our room?",
     answer: [
-      `Every paid plan is covered by a ${GUARANTEE_WINDOW_DAYS}-day money-back guarantee, no questions asked. Email support and we refund it — you don't have to justify the decision.`,
+      `Every paid plan is covered by a ${GUARANTEE_WINDOW_DAYS}-day money-back guarantee. Email support and we refund it, no questions asked.`,
     ],
     link: { href: REFUND_PATH, label: 'Read the Refund Policy →' },
   },
@@ -58,7 +50,7 @@ export const FAQ_ENTRIES: FaqEntry[] = [
     question: 'What do I need to run it?',
     answer: [
       'An Apple Silicon Mac (M1 or newer) on macOS 15 (Sequoia) or newer.',
-      "For live input, use a Core Audio interface. You can also analyze a recording without an interface.",
+      "For live listening, plug in the same audio interface you already use. You can also grade a recording without one.",
     ],
   },
   {
@@ -73,14 +65,14 @@ export const FAQ_ENTRIES: FaqEntry[] = [
     id: 'trial',
     question: 'How do I try Pro?',
     answer: [
-      "Every download starts a 14-day Pro trial on first launch — no card needed. When it ends the app never locks you out, and your existing recordings and report cards stay exactly where they are.",
+      "Every download starts a 14-day Pro trial on first launch — no card needed. When the trial ends, your recordings and report cards stay on your Mac, and the app keeps opening.",
     ],
     link: { href: '#pricing', label: 'See pricing →' },
   },
 ];
 
 /** The three objections #558 names as the ones a church buyer leads with. */
-export const CORE_OBJECTION_IDS = ['privacy', 'unsigned-install', 'ai'] as const;
+export const CORE_OBJECTION_IDS = ['privacy', 'unsigned-install', 'refund'] as const;
 
 // Two entries answerable before public launch (#598), kept out of FAQ_ENTRIES because
 // their copy ("pricing not announced yet", "not publicly available yet") would

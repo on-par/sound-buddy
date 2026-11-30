@@ -151,7 +151,7 @@ describe('checkRedirects', () => {
 });
 
 describe('check404Page', () => {
-  const homeH1 = "Get a clear answer from last Sunday's mix.";
+  const homeH1 = "Unique homepage headline used only in this fixture.";
 
   it('passes a noindex page-not-found page that links home and to support', () => {
     expect(check404Page(GOOD_404, homeH1)).toEqual([]);

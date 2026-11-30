@@ -5,7 +5,7 @@ import LegalLayout from '../layouts/LegalLayout.astro';
 <LegalLayout
   title="Privacy Policy"
   description="What the Sound Buddy Mac app and the iPhone/iPad app send, and what they don't."
-  updated="November 28, 2026"
+  updated="November 30, 2026"
 >
   <p>
     Sound Buddy does its analysis on your own device, and privacy is the whole point. This policy
@@ -29,17 +29,11 @@ import LegalLayout from '../layouts/LegalLayout.astro';
       It isn't shared or synced anywhere by the app.</li>
   </ul>
 
-  <h2>AI</h2>
+  <h2>Optional assist</h2>
   <p>
-    The Mac app has no AI features turned on. Experimental assist features exist behind a launch flag.
-    If you turn one on, it sends a short text summary of console readings — channel names, fader and
-    meter levels, compressor settings, and a rule alert or any question you type — never audio, to the
-    provider you choose: a <code>claude</code> login on your Mac (Anthropic's command-line tool, under your own
-    account), or a model you host on your Mac or local network. If you also turn on the
-    <code>mixerAssistFeatures</code> launch flag, that text can include derived measurements and
-    provisional labels computed on your Mac (for example crest, band ratios, and over-compression or
-    harsh labels). Still never audio.
-    It goes straight to that provider, under that provider's own terms, and never through us.
+    Optional assist is off unless you turn it on. If you do, the app can send a short text summary of
+    console readings — names, levels, and any question you type — never your audio, to a provider you
+    choose on your Mac or local network, under that provider's terms. It never goes through us.
   </p>
 
   <h2>iPhone and iPad</h2>
@@ -61,8 +55,7 @@ import LegalLayout from '../layouts/LegalLayout.astro';
   <h2>What the app sends — and what it never does</h2>
   <p>
     Sound Buddy analyzes on your Mac, but the Mac app is not offline. Here is every outbound
-    connection the app makes, what it carries, and what turns it on. If you watch it with Little
-    Snitch, this list should match what you see — if it doesn't, tell us and we'll fix the list.
+    connection the app makes, what it carries, and what turns it on.
   </p>
   <h3>Always on</h3>
   <ul>
@@ -99,7 +92,7 @@ import LegalLayout from '../layouts/LegalLayout.astro';
     <li>None of these ever carries your audio. Recordings, stems, analysis results, and report
       cards stay on your Mac, always, with every setting on.</li>
     <li>The Mac app has no account, and we keep no profiles to track you across the web.</li>
-    <li>There is no browser version of Sound Buddy and no sign-in on this website.</li>
+    <li>Sound Buddy is a Mac and iPhone/iPad app. This website has no sign-in.</li>
     <li>This website uses Cloudflare Web Analytics, which is cookieless: it sets no cookies,
       stores no device identifiers, and cannot follow you to other sites. It records aggregate
       page views and referrers only — and it runs on the website, not in the app.</li>

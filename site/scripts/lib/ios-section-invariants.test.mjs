@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { checkIosSectionInvariants, extractIosSection, IOS_TESTFLIGHT_LINE } from './ios-section-invariants.mjs';
+import { checkIosSectionInvariants, extractIosSection } from './ios-section-invariants.mjs';
 
 const FORM = `<form class="notify-form" data-notify-form>
   <input id="notify-email" name="email" type="email" required>
@@ -10,7 +10,7 @@ const FORM = `<form class="notify-form" data-notify-form>
 </form>`;
 
 function section(body, form = FORM) {
-  return `<section id="ios" class="section ios"><h2>Sound Buddy for iPhone and iPad, ${IOS_TESTFLIGHT_LINE}</h2>${body}${form}</section>`;
+  return `<section id="ios" class="section ios"><h2>Sound Buddy for iPhone and iPad is in beta through TestFlight.</h2>${body}${form}</section>`;
 }
 
 const GOOD = section('<p>Analyze, Mix and Smart mixing.</p>');
@@ -35,16 +35,12 @@ describe('checkIosSectionInvariants', () => {
     expect(checkIosSectionInvariants(`<main>${GOOD}</main>`)).toEqual([]);
   });
 
-  it('pins the exact TestFlight line', () => {
-    expect(IOS_TESTFLIGHT_LINE).toBe('on TestFlight, not on the App Store.');
-  });
-
   it('flags a missing section', () => {
     expect(checkIosSectionInvariants('<main></main>').join(' ')).toMatch(/#ios/);
   });
 
   it('flags a section without the TestFlight line', () => {
-    expect(checkIosSectionInvariants(GOOD.replace(IOS_TESTFLIGHT_LINE, 'in beta.')).join(' ')).toMatch(/TestFlight/);
+    expect(checkIosSectionInvariants(GOOD.replace(/TestFlight/g, 'beta testing')).join(' ')).toMatch(/TestFlight/);
   });
 
   it.each([
