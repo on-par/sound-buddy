@@ -32,8 +32,10 @@ it('renders all live checkout links and only shipped features', () => {
     expect(html).not.toMatch(FREE_TIER_CLAIMS);
     expect(html).not.toMatch(STRETCHED_CLAIMS);
     expect(html).toContain("The numbers don't need AI.");
-    expect(html).toContain('stereo mix');
-    expect(html).toMatch(/class="rc-sample[^"]*"[^>]*>Sample</);
+    // #1836: the report-card section shows a real app capture, visibly
+    // captioned, in place of the hand-built sample card.
+    expect(html).not.toContain('aria-label="Sample report card"');
+    expect(html).toMatch(/id="report-card"[\s\S]*?<figure\b[\s\S]*?<img\b[\s\S]*?<figcaption[^>]*>[^<]+<\/figcaption>/);
     expect(metaDescription(html)).toContain('Use the Mac app at the desk for live listening and EQ curves.');
     expect(metaDescription(html)).not.toMatch(/locally|full workflow|browser/i);
 
