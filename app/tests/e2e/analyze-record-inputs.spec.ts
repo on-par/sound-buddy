@@ -6,8 +6,9 @@ import { launchApp } from './e2e-helpers';
 // #1844: on Analyze (no Session tab), arm inputs beyond Main + Measurement,
 // monitor them (meters + Hear), record them with the header Record, then play
 // the finished take back as one — while the Analyze Listen / RTA keeps
-// running. Launched with SOUND_BUDDY_FEATURES='' (every flag off, the
-// shipping default) so Session is really absent. IPC-stubbed at the main
+// running. Launched with SOUND_BUDDY_FEATURES='record' (record is behind its
+// flag, default off; every other flag stays off) so Session is really absent.
+// IPC-stubbed at the main
 // process boundary: the monitor, record and take-playback handlers only log
 // their payloads (no stream.py, no playback.py, no mic). start-measurement /
 // stop-measurement are launchApp's logging stubs, so the spec can prove none
@@ -108,7 +109,7 @@ test.describe('Analyze: arm, monitor, record and play back a take without Sessio
 
   test.beforeAll(async () => {
     fs.rmSync(path.dirname(TAKE_DIR), { recursive: true, force: true });
-    ({ electronApp: app, window } = await launchApp({ SOUND_BUDDY_FEATURES: '' }));
+    ({ electronApp: app, window } = await launchApp({ SOUND_BUDDY_FEATURES: 'record' }));
     await stubIpc(app);
     await window.evaluate(async () => {
       const w = window as unknown as { rendererStores: { liveCapture: { getState(): { loadDevices(): Promise<void> } } } };

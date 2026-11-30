@@ -53,6 +53,13 @@ way to complete one headlessly. Skip this section to run everything else.
 The "seamless refresh + cancellation" scenario **cancels** the seeded
 subscription — re-seed a fresh `SANDBOX_SEED_SESSION_ID` before re-running it.
 
+5. For the Founding refund-revocation leg, complete a SECOND founding checkout
+   and put its `cs_...` id in `.env.local` as
+   `SANDBOX_SEED_REFUND_FOUNDING_SESSION_ID`. The scenario **refunds** it
+   (partially, then fully), so re-seed before every run, and run within 48h of
+   the checkout (the `GET /api/license` fetch window). Sandbox only — no live
+   charges.
+
 ## 3. Run
 
 ```bash
@@ -69,7 +76,7 @@ npm run test:e2e:sandbox
 | Seamless refresh end-to-end | (Seeded) refresh rotates the seed key, the superseded key is refused `403`, and a canceled subscription's key is refused `403`. |
 | Cancellation | Same seeded scenario: `subscriptions.cancel` + a real `customer.subscription.deleted` webhook; the already-issued key still verifies pro afterward (no revocation). |
 | Founding purchase and cap | Payment Link `restrictions.completed_sessions.limit` asserted against `FOUNDING_CAP` (no 10 real purchases). A constructed `checkout.session.completed` event proves the mint handler. Seeded: `GET /api/license` returns a lifetime key. |
-| Refund | Real PaymentIntent + charge, refunded via the API, `charge.refunded` delivered via signed webhook; existing entitlement unaffected. |
+| Refund | Real PaymentIntent + charge (no Checkout Session), refunded via the API, `charge.refunded` delivered via signed webhook; recorded, nothing to revoke. Seeded (`SANDBOX_SEED_REFUND_FOUNDING_SESSION_ID`): a partial refund keeps the Founding key (`GET /api/license` 200, refresh 200); the full refund revokes it (`GET /api/license` 403 `revoked`, refresh 403 `revoked`). A refunded purchase loses its Pro entitlement (Terms). |
 | Webhook hardening | Bad signature → `400`. A replayed real event id → `200` both times, `duplicate: true` on the second. |
 | Card decline / 3DS / renewal-fail | `4000...9995` never activates a subscription; `4000...3155` leaves it `incomplete`; `4000...0341`'s renewal failure is exercised via a constructed `invoice.payment_failed` event (dunning email, no mint). |
 

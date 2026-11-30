@@ -10,8 +10,11 @@ import { launchApp } from './e2e-helpers';
 // Recording runs on its own start-record-take/stop-record-take processes, so
 // the Live RTA (start-measurement) keeps listening and painting throughout.
 //
-// Launched with SOUND_BUDDY_FEATURES='' (every #1520 flag off, the shipping
-// default) so the Session tab really is absent. IPC-stubbed at the main
+// Launched with SOUND_BUDDY_FEATURES='record,mixer': Record is behind the
+// `record` flag (default off), and `mixer` keeps the Mixer tab in the header
+// so the #1650 center-slot pin is proven with the widest Advanced tab row
+// (#1845). Every other flag stays off, so the Session tab really is absent.
+// default-build-gates.spec.ts covers the default (every flag off). IPC-stubbed at the main
 // process boundary: list-devices reports a board + a room mic,
 // start-record-take logs its payload, and stop-record-take writes the two
 // stem files to a temp take folder (what stream.py leaves behind) and returns
@@ -158,7 +161,7 @@ test.describe('Record Main + Measurement without the Session tab (#1648)', () =>
 
   test.beforeAll(async () => {
     fs.rmSync(path.dirname(TAKE_DIR), { recursive: true, force: true });
-    ({ electronApp, window } = await launchApp({ SOUND_BUDDY_FEATURES: '' }));
+    ({ electronApp, window } = await launchApp({ SOUND_BUDDY_FEATURES: 'record,mixer' }));
     await stubRecordIpc(electronApp);
     await window.evaluate(async () => {
       const w = window as unknown as { rendererStores: { liveCapture: { getState(): { loadDevices(): Promise<void> } } } };
@@ -173,6 +176,8 @@ test.describe('Record Main + Measurement without the Session tab (#1648)', () =>
   test('Record is visible on the Analyze-first shell with no Session tab, beside the live RTA', async () => {
     await expect(window.locator('#nav-analyze')).toHaveClass(/\bactive\b/);
     await sessionAbsent(window);
+    // #1650 with the Mixer tab in the header: the pin below must still hold.
+    await expect(window.locator('.mode-tab[data-mode="mixer"]')).toBeVisible();
     await expectRtaLive(electronApp, window, -30);
     await proof(window, '01-analyze-shell-no-session-tab');
 

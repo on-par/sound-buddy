@@ -223,10 +223,11 @@ function SettingsGroup({ title, children }: { title: string; children: ReactNode
 
 export default function SettingsPanel({ booted = false }: { booted?: boolean }) {
   const api = useElectron();
-  const { settings, dialogOpen, dialogSection } = useStoreShallow(useSettingsStore, (s) => ({
+  const { settings, dialogOpen, dialogSection, featureFlags } = useStoreShallow(useSettingsStore, (s) => ({
     settings: s.settings,
     dialogOpen: s.dialogOpen,
     dialogSection: s.dialogSection,
+    featureFlags: s.featureFlags,
   }));
   const isCapturing = useStoreShallow(useLiveCaptureStore, (s) => s.isCapturing);
 
@@ -374,7 +375,9 @@ export default function SettingsPanel({ booted = false }: { booted?: boolean }) 
               />
             </label>
             <SettingsNote control="advancedFeatures" />
-            {controlValues.advancedFeaturesEnabled ? (
+            {/* The Mixer tab toggle exists only when the SOUND_BUDDY_FEATURES
+                `mixer` flag is on — without it the tab is gone regardless. */}
+            {controlValues.advancedFeaturesEnabled && featureFlags.mixer ? (
               <>
                 <label className="ai-enable-row" {...helpFor('mixerTab')}>
                   <span className="settings-row-label">{MIXER_TAB_TOGGLE_LABEL}</span>
@@ -615,7 +618,8 @@ export default function SettingsPanel({ booted = false }: { booted?: boolean }) 
             )}
             <SettingsNote control="secondaryMeasurementDevice" />
           </SettingsGroup>
-          {booted && (
+          {/* Analyze record is behind the SOUND_BUDDY_FEATURES `record` flag. */}
+          {booted && featureFlags.record && (
             <SettingsGroup title="Record">
               <RecordSourceSettings />
             </SettingsGroup>

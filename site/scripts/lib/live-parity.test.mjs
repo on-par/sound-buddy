@@ -89,6 +89,7 @@ describe('checkLiveHomeStructure', () => {
   const completeHtml = `
     <html><body>
       <span class="eyebrow">For church FOH volunteers &amp; worship engineers</span>
+      <h1>Homepage headline</h1>
       <section id="how"></section>
       <section id="proof"></section>
       <section id="faq"></section>
@@ -158,8 +159,8 @@ describe('checkLiveHomeStructure', () => {
     expect(checkLiveHomeStructure(html).some((p) => /footer/i.test(p))).toBe(true);
   });
 
-  it('flags a missing hero eyebrow', () => {
-    const html = completeHtml.replace('For church FOH volunteers &amp; worship engineers', 'For churches');
-    expect(checkLiveHomeStructure(html).some((p) => p.includes('For church FOH volunteers &amp; worship engineers'))).toBe(true);
+  it('flags a missing hero eyebrow or heading', () => {
+    const html = completeHtml.replace('<span class="eyebrow">For church FOH volunteers &amp; worship engineers</span>', '');
+    expect(checkLiveHomeStructure(html).some((p) => /eyebrow or <h1>/.test(p))).toBe(true);
   });
 });

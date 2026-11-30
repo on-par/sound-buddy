@@ -2,7 +2,8 @@ import { describe, expect, it, vi } from "vitest";
 import { generateKeyPairSync } from "node:crypto";
 import Stripe from "stripe";
 import { handleGetLicense, type LicenseDeps } from "./license";
-import { importVerifyKey, verifyLicenseKey } from "../license-sign";
+import { importVerifyKey, verifyLicenseKey, verifySignedPayload } from "../license-sign";
+import { recordRevocation } from "../revocation";
 import type { Env } from "../index";
 
 // A throwaway signing keypair, generated exactly as scripts/license-keygen.mjs
@@ -575,5 +576,55 @@ describe("GET /api/license (#112)", () => {
     const body = (await res.json()) as { key: string };
     const state = await verifyKey(body.key);
     expect(state.email).toBe("fallback@example.test");
+  });
+});
+
+describe("GET /api/license — refunded Founding sessions", () => {
+  const PAID_FOUNDING = {
+    id: "cs_founding",
+    mode: "payment",
+    payment_status: "paid",
+    status: "complete",
+    created: unix("2026-07-09T11:00:00.000Z"),
+    customer_details: { email: "buyer@example.test" },
+  };
+
+  it("refuses a session revoked by a full refund, with no key", async () => {
+    const { kv, store } = makeKv();
+    const env = makeEnv(kv);
+    await recordRevocation(kv, {
+      sessionId: "cs_founding",
+      chargeId: "ch_1",
+      reason: "refund",
+      amount: 19900,
+      amountRefunded: 19900,
+      currency: "usd",
+      revokedAt: NOW.toISOString(),
+    });
+
+    const res = await handleGetLicense(request("cs_founding"), env, ctx, {
+      getStripe: stubStripe({ session: PAID_FOUNDING }),
+      now: () => NOW,
+    });
+
+    expect(res.status).toBe(403);
+    const body = (await res.json()) as Record<string, unknown>;
+    expect(body).toEqual({ error: "revoked" });
+    for (const value of store.values()) expect(value).not.toContain("SB1.");
+  });
+
+  it("mints lifetime keys carrying the session id, so a later refund can revoke every copy", async () => {
+    const { kv } = makeKv();
+    const env = makeEnv(kv);
+
+    const res = await handleGetLicense(request("cs_founding"), env, ctx, {
+      getStripe: stubStripe({ session: PAID_FOUNDING }),
+      now: () => NOW,
+    });
+
+    expect(res.status).toBe(200);
+    const { key } = (await res.json()) as { key: string };
+    const payload = await verifySignedPayload(key, await importVerifyKey(SPKI_PEM));
+    expect(payload?.sid).toBe("cs_founding");
   });
 });

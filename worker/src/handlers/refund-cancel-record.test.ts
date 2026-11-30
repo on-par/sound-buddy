@@ -6,6 +6,10 @@
 // `subscription-deleted.test.ts` for per-handler unit coverage. This file
 // is the cross-handler acceptance proof the issue's Verification section
 // names.
+//
+// The refund event here carries no payment_intent, so there is no Founding
+// Checkout Session behind it and nothing to revoke. Full-refund Founding
+// revocation is covered in `charge-refunded.test.ts`.
 
 import { describe, expect, it } from "vitest";
 import Stripe from "stripe";
@@ -116,7 +120,7 @@ function sign(body: string): string {
 }
 
 describe("refund & cancellation recording (#1167)", () => {
-  it("refund is recorded distinct from any license KV entry (key not revoked)", async () => {
+  it("a non-Founding refund is recorded distinct from any license KV entry (key not revoked)", async () => {
     const { kv, store } = makeKv();
     const env = makeEnv(kv);
     const existingLicenseRecord = JSON.stringify({

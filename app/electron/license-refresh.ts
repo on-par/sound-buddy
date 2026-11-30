@@ -9,14 +9,41 @@
 // Pro down on its own. Sends nothing but the already-signed key string — no
 // audio, no telemetry, no other data. Fires only on launch, on paywall
 // evaluation, and the manual "Refresh license" button — never on a timer.
+//
+// LIFETIME REVOCATION CHECK (v0.9.18+): the same endpoint answers a lifetime
+// key with 200 `{ status: "lifetime" }` or, once its Founding purchase was
+// fully refunded, 403 `{ error: "revoked" }`. On the same triggers, at most
+// once a day (any time for the manual button), the app posts the stored
+// lifetime key: `lifetime` restarts the offline window (license.ts
+// LIFETIME_OFFLINE_GRACE_DAYS), `revoked` drops Pro and flags the key. Any
+// other outcome (offline, timeout, 5xx, 429) changes nothing.
 
 import { app } from 'electron';
-import { getLicenseState, activateLicense, getStoredKey, GRACE_DAYS, DAY_MS, LicenseState } from './license';
+import {
+  getLicenseState,
+  activateLicense,
+  getStoredKey,
+  verifyLicenseKey,
+  getLifetimeCheckedAt,
+  recordLifetimeCheck,
+  markKeyRevoked,
+  isKeyRevokedLocally,
+  GRACE_DAYS,
+  DAY_MS,
+  LicenseState,
+} from './license';
 import { logWarn } from './logger';
 
 const DEFAULT_REFRESH_URL = 'https://soundbuddy.online/api/license/refresh';
 
 const REFRESH_TIMEOUT_MS = 5000;
+
+/** Minimum gap, in days, between automatic lifetime revocation checks. */
+const LIFETIME_CHECK_INTERVAL_DAYS = 1;
+
+/** HTTP status + error code the Worker uses for a refunded (revoked) key. */
+const HTTP_FORBIDDEN = 403;
+const REVOKED_ERROR = 'revoked';
 
 /**
  * Resolve the refresh endpoint: a dev/e2e-only env override (mirrors how
@@ -69,6 +96,17 @@ export function shouldAutoRefresh(
   return expiresMs - now.getTime() <= windowDays * DAY_MS;
 }
 
+/**
+ * Pure predicate: is an automatic lifetime revocation check due? True when the
+ * key has never passed one (or the stamp is unreadable), or the last one is at
+ * least a day old.
+ */
+export function shouldCheckLifetime(lastCheckedAt: string | undefined, now: Date): boolean {
+  const checkedMs = Date.parse(lastCheckedAt ?? '');
+  if (Number.isNaN(checkedMs)) return true;
+  return now.getTime() - checkedMs >= LIFETIME_CHECK_INTERVAL_DAYS * DAY_MS;
+}
+
 // Dedupes concurrent calls (the main-process launch trigger and a renderer's
 // forced manual/paywall trigger can land in the same tick) into a single
 // in-flight network request — both callers await the same result instead of
@@ -82,7 +120,8 @@ let inFlight: Promise<LicenseState> | null = null;
  * verification, an activation error) silently falls back to the current
  * offline-derived state, which already handles expiry/grace/messaging.
  * `force: true` (the manual button) bypasses the 7-day window but still
- * requires a stored `subscription` key.
+ * requires a stored `subscription` key — or, for a lifetime key, bypasses the
+ * once-a-day limit on the revocation check.
  */
 export async function maybeRefreshLicense(
   opts: { force?: boolean } = {},
@@ -94,28 +133,69 @@ export async function maybeRefreshLicense(
   const key = getStoredKey();
   if (!key) return current;
 
+  // The raw offline verdict, before the local revocation flag / offline
+  // window — a lifetime key past its window must still be checkable.
+  const raw = verifyLicenseKey(key, now);
+  if (raw.tier === 'pro' && raw.kind === 'lifetime') {
+    if (isKeyRevokedLocally(key)) return current;
+    if (!opts.force && !shouldCheckLifetime(getLifetimeCheckedAt(), now)) return current;
+    return dedupe(() => doLifetimeCheck(key, current, now));
+  }
+
   if (!opts.force) {
     if (!shouldAutoRefresh(current, now, refreshWindowDays())) return current;
   } else if (current.kind !== 'subscription') {
     return current;
   }
 
+  return dedupe(() => doRefresh(key, current, now));
+}
+
+/** Run `work` as the single in-flight request, or join the one already running. */
+function dedupe(work: () => Promise<LicenseState>): Promise<LicenseState> {
   if (inFlight) return inFlight;
-  inFlight = doRefresh(key, current, now).finally(() => {
+  inFlight = work().finally(() => {
     inFlight = null;
   });
   return inFlight;
 }
 
+/** POST the stored key to the refresh endpoint. */
+function postKey(key: string): Promise<Response> {
+  return fetch(refreshUrl(), {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ key }),
+    signal: AbortSignal.timeout(REFRESH_TIMEOUT_MS),
+  });
+}
+
+/** Ask the Worker whether a lifetime key is still entitled. Never throws. */
+async function doLifetimeCheck(key: string, current: LicenseState, now: Date): Promise<LicenseState> {
+  try {
+    const res = await postKey(key);
+    const body = (await res.json()) as { status?: unknown; error?: unknown };
+    if (res.status === HTTP_FORBIDDEN && body?.error === REVOKED_ERROR) {
+      logWarn('license check: lifetime key revoked (refunded purchase) — Pro off');
+      markKeyRevoked(key);
+      return getLicenseState(now);
+    }
+    if (res.ok && body?.status === 'lifetime') {
+      recordLifetimeCheck(now);
+      return getLicenseState(now);
+    }
+    logWarn(`license check: server responded ${res.status}`);
+    return current;
+  } catch (err) {
+    logWarn(`license check failed: ${String(err)}`);
+    return current;
+  }
+}
+
 /** The network call + activation, isolated so `maybeRefreshLicense` can dedupe it. */
 async function doRefresh(key: string, current: LicenseState, now: Date): Promise<LicenseState> {
   try {
-    const res = await fetch(refreshUrl(), {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ key }),
-      signal: AbortSignal.timeout(REFRESH_TIMEOUT_MS),
-    });
+    const res = await postKey(key);
     if (!res.ok) {
       logWarn(`license refresh: server responded ${res.status}`);
       return current;

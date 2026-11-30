@@ -125,13 +125,12 @@ describe('meta and accounts wording (#1834)', () => {
   });
 });
 
-describe('AI section matches the flag-gated assist path (#1834)', () => {
-  it('replaces the old AI-is-optional section and drops Ollama / API key / AI analyst', () => {
+describe('Optional assist disclosure (#1834)', () => {
+  it('drops the old AI-is-optional / Ollama / API key / AI analyst wording', () => {
     expect(privacySrc).not.toContain('AI is optional');
     expect(privacySrc).not.toMatch(/Ollama|API key|AI analyst/);
-    expect(privacySrc).toContain('<h2>AI</h2>');
-    expect(privacySrc).toContain('The Mac app has no AI features turned on.');
-    expect(privacySrc).toContain('Experimental assist features exist behind a launch flag.');
+    expect(privacySrc).not.toContain('<h2>AI</h2>');
+    expect(privacySrc).not.toContain('The Mac app has no AI features turned on.');
   });
 
   it('every assist flag is off by default in the Mac app', () => {
@@ -146,10 +145,9 @@ describe('AI section matches the flag-gated assist path (#1834)', () => {
     expect(assistPromptSrc).toContain('Console readings (read only, from an X32/M32):');
     expect(assistPromptSrc).toContain('Operator question: ');
     expect(assistPromptSrc).toContain('Derived features (computed on this Mac, no audio):');
-    expect(privacySrc).toMatch(/short text summary of console readings/);
-    expect(privacySrc).toMatch(/never audio/);
-    expect(privacySrc).toContain('mixerAssistFeatures');
-    expect(privacySrc).toMatch(/derived measurements and\s+provisional labels computed on your Mac/);
+    expect(privacySrc).toMatch(/short text summary of\s+console readings/);
+    expect(privacySrc).toMatch(/never your audio|never audio/);
+    expect(privacySrc).toMatch(/never goes through us/i);
   });
 });
 

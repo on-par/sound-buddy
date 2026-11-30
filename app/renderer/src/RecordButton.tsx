@@ -14,11 +14,18 @@
 // any tab (flag-on builds only). Pro-gated via the shared body.not-pro CSS
 // hook on #record-button-island (app.css) rather than re-deriving license
 // status here.
+//
+// The take Record (Main + Measurement + armed inputs) is behind the
+// SOUND_BUDDY_FEATURES `record` flag, default off: with it off this renders
+// nothing and the header center slot stays empty. A running Session recording
+// still gets its Stop here regardless, so a session-flagged build can always
+// stop the capture it started.
 
 import { type JSX } from 'react';
 import { useStoreShallow } from './stores/useStoreShallow';
 import { useLiveCaptureStore } from './stores/liveCaptureStore';
 import { useRecordTakeStore } from './stores/recordTakeStore';
+import { useSettingsStore } from './stores/settingsStore';
 import { iconSvg } from './report-card';
 import { runtime, stopLiveCapture } from './LiveControls';
 import { recordButtonView, recordButtonAction, recordButtonGlyph } from './record-transport';
@@ -27,7 +34,7 @@ import { recordTakeView } from './record-take';
 // Session capture phases that own the header button (a recording to stop).
 const SESSION_OWNED_PHASES = new Set(['starting-record', 'recording', 'stopping']);
 
-export default function RecordButton(): JSX.Element {
+export default function RecordButton(): JSX.Element | null {
   const { liveMode, isCapturing, promoting, stopping, demoting } = useStoreShallow(useLiveCaptureStore, (s) => ({
     liveMode: s.liveMode,
     isCapturing: s.isCapturing,
@@ -36,6 +43,7 @@ export default function RecordButton(): JSX.Element {
     demoting: s.demoting,
   }));
   const { takePhase, armedCount } = useStoreShallow(useRecordTakeStore, (s) => ({ takePhase: s.phase, armedCount: s.armed.length }));
+  const recordEnabled = useStoreShallow(useSettingsStore, (s) => s.featureFlags.record);
 
   const sessionPhase = window.liveTransitionState.capturePhase({ liveRunning: isCapturing, liveMode, promoting, stopping, demoting });
   if (takePhase === 'idle' && SESSION_OWNED_PHASES.has(sessionPhase)) {
@@ -57,6 +65,8 @@ export default function RecordButton(): JSX.Element {
       />
     );
   }
+
+  if (!recordEnabled) return null;
 
   // Record/stop only (#1650 follow-up): the header shows the circle or the
   // square. Elapsed, Saving, the saved take, the error, and Show in Finder

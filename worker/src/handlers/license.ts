@@ -10,6 +10,11 @@
 // per-session rate-limit marker (`rl:<session_id>`); no key material is ever
 // written to KV.
 //
+// REFUNDS: KV may DENY but never grant — a payment-mode session revoked by a
+// full refund (`revoked:sess:<id>`, revocation.ts) is refused with 403
+// `revoked`. Lifetime keys carry the session id as `sid` so the refresh
+// endpoint can match every copy of a refunded key.
+//
 // SECURITY (normative): never log the minted `SB1.` string, key material, full
 // session ids, or Stripe object details. Log outcomes only.
 
@@ -17,6 +22,7 @@ import Stripe from "stripe";
 import type { Env } from "../index";
 import { json } from "../http";
 import { importSigningKey, mintLicenseKey } from "../license-sign";
+import { isSessionRevoked } from "../revocation";
 
 /** Injectable seams so tests never hit the live Stripe API or wall clock. */
 export interface LicenseDeps {
@@ -212,6 +218,10 @@ export async function handleGetLicense(
     return json({ error: "window_expired" }, 410);
   }
 
+  if (session.mode === "payment" && (await isSessionRevoked(env.LICENSE_KV, sessionId))) {
+    return json({ error: "revoked" }, 403);
+  }
+
   let entitlement: Entitlement | "pending" | "not_paid";
   try {
     entitlement = await resolveEntitlement(session, stripeClient);
@@ -236,7 +246,7 @@ export async function handleGetLicense(
     ...(entitlement.email ? { email: entitlement.email } : {}),
     ...(entitlement.kind === "subscription"
       ? { expiresAt: entitlement.expiresAt, sub: entitlement.sub }
-      : {}),
+      : { sid: sessionId }),
   });
 
   return json({ key }, 200);

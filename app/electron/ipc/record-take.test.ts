@@ -6,6 +6,11 @@ import { EventEmitter } from 'events';
 import * as os from 'os';
 import * as path from 'path';
 import * as fs from 'fs';
+import { ALL_FEATURE_FLAGS_OFF, resolveFeatureFlags } from '../feature-flags';
+
+// Record is behind the SOUND_BUDDY_FEATURES `record` flag; the suites below
+// register the handlers with it on. 'record behind its flag' covers off.
+const RECORD_ON = resolveFeatureFlags({ SOUND_BUDDY_FEATURES: 'record' });
 
 // registerRecordTakeHandlers wires every channel into this map so a test can
 // invoke a single handler directly without a live ipcMain (same pattern as
@@ -144,7 +149,7 @@ beforeEach(async () => {
   handlers.clear();
   vi.resetModules();
   mod = await import('./record-take');
-  mod.registerRecordTakeHandlers();
+  mod.registerRecordTakeHandlers(() => RECORD_ON);
   isEntitledMock.mockReturnValue(true);
   ensureMicrophoneAccessMock.mockResolvedValue('granted');
   tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'record-take-'));
@@ -184,6 +189,65 @@ describe('stemFromManifest (#1648)', () => {
 
   it('is null for a malformed manifest', () => {
     expect(mod.stemFromManifest('/x', () => '{not json')).toBeNull();
+  });
+});
+
+describe('record behind its flag', () => {
+  function registerWith(flags: typeof RECORD_ON) {
+    handlers.clear();
+    mod.registerRecordTakeHandlers(() => flags);
+  }
+
+  it('refuses start-record-take with the record flag off, before the license, mic or folder', async () => {
+    registerWith(ALL_FEATURE_FLAGS_OFF);
+
+    expect(await startTake()).toEqual({ success: false, error: mod.RECORD_FLAG_OFF_ERROR });
+    expect(isEntitledMock).not.toHaveBeenCalled();
+    expect(ensureMicrophoneAccessMock).not.toHaveBeenCalled();
+    expect(buildSessionDirMock).not.toHaveBeenCalled();
+    expect(spawnMock).not.toHaveBeenCalled();
+  });
+
+  it('refuses start-take-playback with the record flag off, without spawning', async () => {
+    registerWith(ALL_FEATURE_FLAGS_OFF);
+    fs.mkdirSync(takeDir, { recursive: true });
+    fs.writeFileSync(path.join(takeDir, 'session.json'), JSON.stringify({ sampleRate: 48000, tracks: [] }));
+
+    expect(await startPlayback()).toEqual({ success: false, error: mod.RECORD_FLAG_OFF_ERROR });
+    expect(spawnMock).not.toHaveBeenCalled();
+  });
+
+  it('keeps stop-record-take and stop-take-playback harmless no-ops with the flag off', async () => {
+    registerWith(ALL_FEATURE_FLAGS_OFF);
+
+    expect(await stopTake()).toMatchObject({ success: true, takeDir: null });
+    expect(await stopPlayback()).toEqual({ success: true });
+  });
+
+  it('reads the flag per call, so it follows the injected source', async () => {
+    let flags = ALL_FEATURE_FLAGS_OFF;
+    handlers.clear();
+    mod.registerRecordTakeHandlers(() => flags);
+    expect((await startTake()).success).toBe(false);
+    flags = RECORD_ON;
+    expect(await startTake()).toEqual({ success: true });
+  });
+
+  it('defaults to SOUND_BUDDY_FEATURES from the environment', async () => {
+    vi.stubEnv('SOUND_BUDDY_FEATURES', '');
+    try {
+      handlers.clear();
+      mod.registerRecordTakeHandlers();
+      expect(await startTake()).toEqual({ success: false, error: mod.RECORD_FLAG_OFF_ERROR });
+      vi.stubEnv('SOUND_BUDDY_FEATURES', 'record');
+      expect(await startTake()).toEqual({ success: true });
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it('says how to turn recording on', () => {
+    expect(mod.RECORD_FLAG_OFF_ERROR).toContain('SOUND_BUDDY_FEATURES=record');
   });
 });
 

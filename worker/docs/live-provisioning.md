@@ -34,8 +34,8 @@ Create on `acct_1Tv0wcF8DNgPKMma` (dashboard.stripe.com/test/products):
 
 1. Product **`Sound Buddy Pro`** with two recurring Prices — match the app's
    pricing copy (`app/renderer/upgrade-momentum.js`):
-   - **$9.00 / month**, interval `month`, lookup_key **`sound_buddy_pro_monthly`**
-   - **$79.00 / year**, interval `year`, lookup_key **`sound_buddy_pro_annual`**
+   - **$19.00 / month**, interval `month`, lookup_key **`sound_buddy_pro_monthly`**
+   - **$159.00 / year**, interval `year`, lookup_key **`sound_buddy_pro_annual`**
 2. Product **`Sound Buddy Founding Lifetime`** with one one-time Price:
    - **$199.00**, one-time (no recurring), lookup_key **`sound_buddy_founding_lifetime`**
 3. Use `lookup_key` as the **stable handle** — the Worker maps entitlement by
@@ -289,7 +289,7 @@ All three live site links are committed in `site/.env.production`. Keep
    Links; rebuild/redeploy the site and the app release build.
 6. **Confirm the Founding link is payable and delivers a key**: complete a live
    $199 founding purchase, confirm the key email arrives and activates the app.
-7. **Run one small/refunded live purchase** (e.g. the $9/mo link with a real card,
+7. **Run one small/refunded live purchase** (e.g. the $19/mo link with a real card,
    then refund it) to prove the live webhook → mint → email → activation path.
 
 ## 11. Cleanup
@@ -306,7 +306,7 @@ Every acceptance criterion of #564 maps to a line; the section in parens is wher
 to do it.
 
 - [ ] Dedicated account `acct_1Tv0wcF8DNgPKMma` used throughout; isolated from `acct_1TblkbFCwPak9879` (§0)
-- [ ] Product `Sound Buddy Pro` with `sound_buddy_pro_monthly` ($9/mo) and `sound_buddy_pro_annual` ($79/yr) prices (§1)
+- [ ] Product `Sound Buddy Pro` with `sound_buddy_pro_monthly` ($19/mo) and `sound_buddy_pro_annual` ($159/yr) prices (§1)
 - [ ] Product `Sound Buddy Founding Lifetime` with one-time `sound_buddy_founding_lifetime` ($199) price (§1)
 - [ ] Three Payment Links created; Founding link capped at 10 completed sessions (§2)
 - [ ] All three links redirect after_completion to `https://soundbuddy.online/activate?session_id={CHECKOUT_SESSION_ID}` (§2)

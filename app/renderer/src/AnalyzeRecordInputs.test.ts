@@ -7,6 +7,8 @@ import { renderToString } from 'react-dom/server';
 import AnalyzeRecordInputs from './AnalyzeRecordInputs';
 import { useLiveCaptureStore } from './stores/liveCaptureStore';
 import { useRecordTakeStore } from './stores/recordTakeStore';
+import { useSettingsStore } from './stores/settingsStore';
+import { ALL_FEATURE_FLAGS_OFF, resolveFeatureFlags } from '../../electron/feature-flags';
 
 const INITIAL_LIVE_CAPTURE_STATE = useLiveCaptureStore.getInitialState();
 const INITIAL_RECORD_TAKE_STATE = useRecordTakeStore.getInitialState();
@@ -26,9 +28,13 @@ const TAKE = {
 afterEach(() => {
   useLiveCaptureStore.setState({ devices: INITIAL_LIVE_CAPTURE_STATE.devices });
   useRecordTakeStore.setState(INITIAL_RECORD_TAKE_STATE);
+  useSettingsStore.setState({ featureFlags: ALL_FEATURE_FLAGS_OFF });
 });
 
-function render(live = true): string {
+// The record inputs are behind the SOUND_BUDDY_FEATURES `record` flag; render()
+// turns it on unless a test passes recordFlag = false.
+function render(live = true, recordFlag = true): string {
+  useSettingsStore.setState({ featureFlags: recordFlag ? resolveFeatureFlags({ SOUND_BUDDY_FEATURES: 'record' }) : ALL_FEATURE_FLAGS_OFF });
   useLiveCaptureStore.setState({ devices: DEVICES });
   return renderToString(createElement(AnalyzeRecordInputs, { live }));
 }
@@ -45,6 +51,11 @@ describe('AnalyzeRecordInputs (#1844)', () => {
 
   it('is not rendered in File mode with nothing armed and no take', () => {
     expect(render(false)).toBe('');
+  });
+
+  it('is not rendered with the record flag off (the default build), even in Live with inputs armed', () => {
+    useRecordTakeStore.setState({ armed: [KICK] });
+    expect(render(true, false)).toBe('');
   });
 
   it('lists each armed input with a live meter, a Disarm, and the Hear toggle', () => {

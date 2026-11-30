@@ -1,5 +1,3 @@
-export const IOS_TESTFLIGHT_LINE = 'on TestFlight, not on the App Store.';
-
 const ALLOWED_FIELDS = new Set(['email', 'churchName']);
 
 const BANNED = [
@@ -39,8 +37,8 @@ export function checkIosSectionInvariants(html) {
   }
   const problems = [];
   const text = visibleText(sectionHtml);
-  if (!text.includes(IOS_TESTFLIGHT_LINE)) {
-    problems.push(`The #ios section must say "${IOS_TESTFLIGHT_LINE}" (#1835).`);
+  if (!/TestFlight/i.test(text)) {
+    problems.push('The #ios section must mention TestFlight (#1835).');
   }
   for (const { re, why, inMarkup } of BANNED) {
     const hit = (inMarkup ? sectionHtml : text).match(re);

@@ -9,11 +9,13 @@
 // whole take as one (Play always starts from the top). No timeline, no clips,
 // no Session tab. Backed by recordTakeStore; the Analyze Listen / RTA stream
 // is never touched. State diagram: docs/analyze-record-monitor-states.md.
+// Behind the SOUND_BUDDY_FEATURES `record` flag (default off).
 
 import { useEffect, useRef, useState, type JSX } from 'react';
 import { useStoreShallow } from './stores/useStoreShallow';
 import { useLiveCaptureStore } from './stores/liveCaptureStore';
 import { useRecordTakeStore } from './stores/recordTakeStore';
+import { useSettingsStore } from './stores/settingsStore';
 import {
   armPicker,
   armedKey,
@@ -27,6 +29,7 @@ import {
 
 export default function AnalyzeRecordInputs({ live }: { live: boolean }): JSX.Element | null {
   const devices = useStoreShallow(useLiveCaptureStore, (s) => s.devices);
+  const recordEnabled = useStoreShallow(useSettingsStore, (s) => s.featureFlags.record);
   const take = useStoreShallow(useRecordTakeStore, (s) => ({
     phase: s.phase,
     armed: s.armed,
@@ -67,7 +70,7 @@ export default function AnalyzeRecordInputs({ live }: { live: boolean }): JSX.El
   }, []);
   /* c8 ignore stop */
 
-  if (!showRecordInputs({ live, armedCount: take.armed.length, hasTake: take.lastTake !== null })) return null;
+  if (!showRecordInputs({ enabled: recordEnabled, live, armedCount: take.armed.length, hasTake: take.lastTake !== null })) return null;
 
   const picker = armPicker(devices, deviceChoice, channelChoice);
   const locked = take.phase !== 'idle';
