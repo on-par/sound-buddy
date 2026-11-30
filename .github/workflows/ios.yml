@@ -20,11 +20,13 @@ on:
     branches: [main]
     paths:
       - 'apps/ios/**'
+      - 'docs/app-store/**'
       - '.github/workflows/ios.yml'
   pull_request:
     branches: [main]
     paths:
       - 'apps/ios/**'
+      - 'docs/app-store/**'
       - '.github/workflows/ios.yml'
 
 permissions:
@@ -72,6 +74,10 @@ jobs:
       - name: App Store project settings
         working-directory: apps/ios/scripts
         run: python test_app_store_project_settings.py
+
+      - name: App Store submission pack
+        working-directory: apps/ios/scripts
+        run: python test_app_store_pack.py
 
       - name: Validate schemas and examples
         run: python apps/ios/scripts/validate_contracts.py
