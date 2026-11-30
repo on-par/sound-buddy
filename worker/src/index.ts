@@ -17,11 +17,12 @@ import { handleFoundingCount } from "./handlers/founding-count";
 import { handleIngestEvent } from "./handlers/ingest";
 import { handleWaitlistSignup } from "./handlers/waitlist";
 import { handleInvite, handleListInvitees } from "./handlers/waitlist-invite";
+import { handleUsageFunnel } from "./handlers/usage-rollup";
 
 /**
  * Environment bindings declared in wrangler.jsonc. Secret values
  * (STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET, LICENSE_SIGNING_PRIVATE_KEY,
- * RESEND_API_KEY, GITHUB_ISSUES_TOKEN) are injected out-of-band via
+ * RESEND_API_KEY, GITHUB_ISSUES_TOKEN, WAITLIST_ADMIN_TOKEN, USAGE_ADMIN_TOKEN) are injected out-of-band via
  * `wrangler secret put` and are added to this interface by the stories that
  * consume them.
  */
@@ -90,6 +91,14 @@ export interface Env {
    */
   WAITLIST_ADMIN_TOKEN?: string;
   /**
+   * Shared-secret bearer token for the private usage-funnel rollup
+   * (`GET /api/usage/funnel`, v0.9.18). Secret; set via
+   * `wrangler secret put USAGE_ADMIN_TOKEN`. Deliberately separate from
+   * WAITLIST_ADMIN_TOKEN so either can be rotated or revoked alone. Optional:
+   * unset means the rollup is disabled (always 401).
+   */
+  USAGE_ADMIN_TOKEN?: string;
+  /**
    * Fine-grained GitHub PAT used to file feedback issues on `on-par/sound-buddy`
    * (#929, epic #927). Scoped to that one repository with the single `issues:write`
    * permission — no other repo, no other permission. Secret; set via
@@ -129,6 +138,7 @@ const routes: Route[] = [
   { method: "POST", path: "/api/waitlist", handler: handleWaitlistSignup },
   { method: "GET", path: "/api/waitlist/invitees", handler: handleListInvitees },
   { method: "POST", path: "/api/waitlist/invite", handler: handleInvite },
+  { method: "GET", path: "/api/usage/funnel", handler: handleUsageFunnel },
 ];
 
 export async function handleRequest(
