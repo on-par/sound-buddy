@@ -23,7 +23,7 @@ iPhone 16 Pro (1206 × 2622) set for now; check before you rely on it.
    curve and the preset pills.
 3. **Mix > Needs Attention.** Two or three attention cards with "vs target"
    values.
-4. **Agent.** One suggested move (band, frequency, Q, gain) with the next
+4. **Smart Mixing.** One suggested move (band, frequency, Q, gain) with the next
    tip below.
 5. **iPad landscape Analyze** (iPad set only): big graph left, tips in the
    right column.

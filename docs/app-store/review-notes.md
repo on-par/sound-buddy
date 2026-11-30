@@ -4,9 +4,9 @@ Paste the block below into App Store Connect > App Review Information > Notes.
 It describes the **release-candidate** build (the default `testflight.sh`
 archive), which is what App Review sees and what ships.
 
-Tab names are as of this branch: Analyze, Mix, Agent. If the rename PR
-("Smart mixing") lands before submission, the third tab is called
-**Smart Mixing**; update step 4 to match.
+Tab names match this build: Analyze, Mix, Smart Mixing (the third tab was
+called Agent before #1850). If a tab is renamed again before submission,
+update the steps to match.
 
 ```
 Sound Buddy is a live audio analyzer for church and band sound engineers.
@@ -22,7 +22,7 @@ How to test (no account, no hardware needed):
    near the device. Tap the "Target" legend to edit the target curve.
 3. Mix tab: lists the bands that need attention. "Review fix" opens the
    suggested move.
-4. Agent tab: shows one suggested EQ move (band, frequency, Q, gain). It
+4. Smart Mixing tab: shows one suggested EQ move (band, frequency, Q, gain). It
    comes from on-device rules; there is no cloud service and no
    machine-learning model. The suggestion is advice only. The app does not
    control any other device in this version.

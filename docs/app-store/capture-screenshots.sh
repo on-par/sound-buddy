@@ -49,15 +49,15 @@ for device_name in "$IPHONE" "$IPAD"; do
   prepare "$device" "$DD/Build/Products/Release-iphonesimulator/SoundBuddy.app"
   xcrun simctl privacy "$device" grant microphone "$BUNDLE"
   shot "$device" "$tag-release-analyze"
-  # Mix, Agent and Settings need taps in Release (no launch arguments
+  # Mix, Smart Mixing and Settings need taps in Release (no launch arguments
   # there); capture them by hand with: xcrun simctl io <udid> screenshot <file>
 
   # (b) Debug in the production flag state with the coaching demo.
   build Debug
   prepare "$device" "$DD/Build/Products/Debug-iphonesimulator/SoundBuddy.app"
   shot "$device" "$tag-debug-mix" -soundBuddyFeatures none -coachingDemo -startTab mix
-  shot "$device" "$tag-debug-agent" -soundBuddyFeatures none -coachingDemo -startTab agent
-  shot "$device" "$tag-debug-agent-sheet" -soundBuddyFeatures none -coachingDemo -startTab mix -agentSheet
+  shot "$device" "$tag-debug-smart-mixing" -soundBuddyFeatures none -coachingDemo -startTab smartMixing
+  shot "$device" "$tag-debug-smart-mixing-sheet" -soundBuddyFeatures none -coachingDemo -startTab mix -smartMixingSheet
   shot "$device" "$tag-debug-settings-about" -soundBuddyFeatures none -skipMicPrompt -openSettings -settingsAbout
 
   # (c) First-run mic preamble.
