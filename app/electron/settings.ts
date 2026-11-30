@@ -310,7 +310,10 @@ export const SETTING_SPECS: { [K in keyof AppSettings]: SettingSpec<AppSettings[
     sanitizePatch: (v) => (typeof v === 'string' ? v.trim().slice(0, MAX_LAST_APP_MODE_LEN) : undefined),
   },
   usageSignalEnabled: {
-    default: false,
+    // Default-on since v0.9.18 (anonymous usage signals, never audio), with an
+    // opt-out in Settings → Privacy. A persisted false — including one
+    // backfilled by an earlier version's default — is kept as an opt-out.
+    default: true,
     sanitizeFile: (v) => ((v ?? SETTING_SPECS.usageSignalEnabled.default) as boolean),
     sanitizePatch: (v) => (typeof v === 'boolean' ? v : undefined),
   },

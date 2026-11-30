@@ -104,8 +104,8 @@ describe('getSettings defaults', () => {
     expect(getSettings().customIdealProfiles).toEqual([]);
   });
 
-  it('defaults usageSignalEnabled to false when unset', () => {
-    expect(getSettings().usageSignalEnabled).toBe(false);
+  it('defaults usageSignalEnabled to true when unset (default-on since v0.9.18)', () => {
+    expect(getSettings().usageSignalEnabled).toBe(true);
   });
 
   it('defaults channelLabels to {} when unset', () => {
@@ -202,7 +202,7 @@ describe('inputInstrumentProfiles (#524 — persisted per-device instrument-prof
   });
 });
 
-describe('usageSignalEnabled (#145 — opt-in anonymous usage counts, persisted only)', () => {
+describe('usageSignalEnabled (#145; default-on with a Settings opt-out since v0.9.18)', () => {
   it('flips on and back off, persisting each value to the raw file', () => {
     const on = updateSettings({ usageSignalEnabled: true });
     expect(on.usageSignalEnabled).toBe(true);
@@ -213,14 +213,21 @@ describe('usageSignalEnabled (#145 — opt-in anonymous usage counts, persisted 
     expect(readFile().usageSignalEnabled).toBe(false);
   });
 
-  it('backfills usageSignalEnabled=false on a write that does not mention it', () => {
+  it('backfills usageSignalEnabled=true on a write that does not mention it', () => {
     updateSettings({ idealProfile: 'x' });
-    expect(readFile().usageSignalEnabled).toBe(false);
+    expect(readFile().usageSignalEnabled).toBe(true);
   });
 
-  it('treats a settings.json with usageSignalEnabled absent as false', () => {
+  it('treats a settings.json with usageSignalEnabled absent as true', () => {
     writeFile({ idealProfile: '' });
+    expect(getSettings().usageSignalEnabled).toBe(true);
+  });
+
+  it('keeps a persisted opt-out: an explicit false in settings.json stays false', () => {
+    writeFile({ usageSignalEnabled: false });
     expect(getSettings().usageSignalEnabled).toBe(false);
+    updateSettings({ idealProfile: 'x' });
+    expect(readFile().usageSignalEnabled).toBe(false);
   });
 });
 
@@ -1266,7 +1273,7 @@ describe('SETTING_SPECS — the single owner of every field invariant (#747)', (
     storageDir: '',
     rigs: [],
     activeRigId: null,
-    usageSignalEnabled: false,
+    usageSignalEnabled: true,
     channelLabels: {},
     channelGroups: {},
     inputInstrumentProfiles: {},

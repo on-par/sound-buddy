@@ -529,6 +529,8 @@
     .onboarding-title { font:var(--fw-semibold) var(--fs-h2)/1.2 var(--font-sans); color:var(--text-primary); margin:0; }
     .onboarding-copy { font:var(--fw-regular) var(--fs-body)/1.55 var(--font-sans); color:var(--text-secondary); margin:0; }
     .onboarding-actions { display:flex; gap:10px; width:100%; margin-top:4px; }
+    .onboarding-usage-disclosure { font:var(--fw-regular) var(--fs-body-sm)/1.5 var(--font-sans); color:var(--text-tertiary); margin:0; }
+    .onboarding-usage-disclosure .btn-link { background:none; border:none; padding:0; color:var(--gold-500); font:inherit; text-decoration:underline; cursor:pointer; }
     .onboarding-actions .btn { flex:1; justify-content:center; }
     .onboarding-progress { display:flex; align-items:center; justify-content:center; gap:10px; min-height:var(--control-h); color:var(--text-secondary); font:var(--fw-regular) var(--fs-body-sm)/1 var(--font-sans); }
     .onboarding-progress .spin { width:18px; height:18px; border-radius:50%; border:2px solid var(--surface-raised); border-top-color:var(--gold-500); animation:sbspin 0.8s linear infinite; }

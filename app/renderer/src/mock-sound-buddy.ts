@@ -48,7 +48,7 @@ const DEFAULT_APP_SETTINGS: AppSettings = {
   storageDir: '',
   rigs: [],
   activeRigId: null,
-  usageSignalEnabled: false,
+  usageSignalEnabled: true,
   channelLabels: {},
   channelGroups: {},
   inputInstrumentProfiles: {},
