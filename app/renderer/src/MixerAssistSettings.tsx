@@ -6,7 +6,7 @@ import type { StoreApi, UseBoundStore } from 'zustand';
 import { useStoreShallow } from './stores/useStoreShallow';
 import { useSettingsStore, type SettingsState } from './stores/settingsStore';
 import { useMixerAssistStore, type MixerAssistState } from './stores/mixerAssistStore';
-import { isMixerAgentEnabled } from './simple-mode';
+import { isSmartMixingEnabled } from './simple-mode';
 import { settingsStatusLines } from './mixer/assist-view';
 import { MIXER_ASSIST_BINARY_PATH_MAX_LEN, MIXER_ASSIST_ENDPOINT_MAX_LEN, MIXER_ASSIST_MODEL_MAX_LEN, type MixerAssistStatusDto } from '../../electron/ipc/api';
 
@@ -160,7 +160,7 @@ function LoginNote({ storedToken }: { storedToken: boolean }): JSX.Element {
 export default function MixerAssistSettings(): JSX.Element | null {
   const { settings, featureFlags } = useStoreShallow(useSettingsStore, (s) => ({ settings: s.settings, featureFlags: s.featureFlags }));
   const { status, tokenMessage } = useStoreShallow(useMixerAssistStore, (s) => ({ status: s.status, tokenMessage: s.tokenMessage }));
-  if (!isMixerAgentEnabled(featureFlags)) return null;
+  if (!isSmartMixingEnabled(featureFlags)) return null;
 
   const cloudOn = settings?.mixerCloudAssistEnabled === true;
   const localOn = settings?.mixerLocalAssistEnabled === true;

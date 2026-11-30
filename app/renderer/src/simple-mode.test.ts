@@ -2,7 +2,7 @@
 // Licensed under the Sound Buddy Desktop Application License (app/LICENSE).
 
 import { describe, it, expect } from 'vitest';
-import { ALL_TAB_MODES, clampBootMode, isMixerAgentEnabled, isMixerTabEnabled, isModeFlagEnabled, isSimpleMode, visibleTabModes } from './simple-mode';
+import { ALL_TAB_MODES, clampBootMode, isSmartMixingEnabled, isMixerTabEnabled, isModeFlagEnabled, isSimpleMode, visibleTabModes } from './simple-mode';
 import type { AppSettings } from '../../electron/ipc/api';
 import { ALL_FEATURE_FLAGS_OFF, resolveFeatureFlags } from '../../electron/feature-flags';
 
@@ -144,18 +144,18 @@ describe('Mixer tab visibility (#1843)', () => {
   });
 });
 
-describe('isMixerAgentEnabled (#1843): the rail, Apply, and assist stay on the old env gate', () => {
+describe('isSmartMixingEnabled (#1843): the rail, Apply, and assist stay on the old env gate', () => {
   it('is off with no flags, even though the Mixer tab is visible', () => {
-    expect(isMixerAgentEnabled(ALL_FEATURE_FLAGS_OFF)).toBe(false);
+    expect(isSmartMixingEnabled(ALL_FEATURE_FLAGS_OFF)).toBe(false);
   });
 
   it('needs both mixer and console, exactly like the old tab gate', () => {
-    expect(isMixerAgentEnabled(resolveFeatureFlags({ SOUND_BUDDY_FEATURES: 'mixer' }))).toBe(false);
-    expect(isMixerAgentEnabled(resolveFeatureFlags({ SOUND_BUDDY_FEATURES: 'console' }))).toBe(false);
-    expect(isMixerAgentEnabled(resolveFeatureFlags({ SOUND_BUDDY_FEATURES: 'console mixer' }))).toBe(true);
+    expect(isSmartMixingEnabled(resolveFeatureFlags({ SOUND_BUDDY_FEATURES: 'mixer' }))).toBe(false);
+    expect(isSmartMixingEnabled(resolveFeatureFlags({ SOUND_BUDDY_FEATURES: 'console' }))).toBe(false);
+    expect(isSmartMixingEnabled(resolveFeatureFlags({ SOUND_BUDDY_FEATURES: 'console mixer' }))).toBe(true);
   });
 
   it('assist-only flags do not turn it on', () => {
-    expect(isMixerAgentEnabled(resolveFeatureFlags({ SOUND_BUDDY_FEATURES: 'mixerAssistFeatures,mixerCloudAssistLogin,mixerListen,mixerDynamics' }))).toBe(false);
+    expect(isSmartMixingEnabled(resolveFeatureFlags({ SOUND_BUDDY_FEATURES: 'mixerAssistFeatures,mixerCloudAssistLogin,mixerListen,mixerDynamics' }))).toBe(false);
   });
 });

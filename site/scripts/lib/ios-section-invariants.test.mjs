@@ -13,7 +13,7 @@ function section(body, form = FORM) {
   return `<section id="ios" class="section ios"><h2>Sound Buddy for iPhone and iPad, ${IOS_TESTFLIGHT_LINE}</h2>${body}${form}</section>`;
 }
 
-const GOOD = section('<p>Analyze, Mix and Agent.</p>');
+const GOOD = section('<p>Analyze, Mix and Smart mixing.</p>');
 
 describe('extractIosSection', () => {
   it('returns only the #ios section', () => {

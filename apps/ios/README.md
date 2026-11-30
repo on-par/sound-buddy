@@ -46,7 +46,7 @@ Capabilities**. The project sets no team on purpose.
 ## Simulator smoke test
 
 1. Run the **SoundBuddy** scheme (⌘R) on an iPhone Simulator.
-2. The app opens on the **Analyze** tab of an Analyze · Mix · Agent tab bar
+2. The app opens on the **Analyze** tab of an Analyze · Mix · Smart Mixing tab bar
    and starts listening by itself. It has no Start or Stop button. The
    first time, iOS asks for microphone access. Allow it. The header shows the
    Sound Buddy mark and name, with "Analyze · Listening" beneath, and an
@@ -62,7 +62,7 @@ Capabilities**. The project sets no team on purpose.
    portrait).
 4. Play something tonally lopsided, such as a bass-heavy track. Within a
    second, coaching cards appear (one on iPhone portrait, with "+N more"
-   opening the Agent tab; up to three elsewhere). An example: "Bass (60–250
+   opening the Smart Mixing tab; up to three elsewhere). An example: "Bass (60–250
    Hz) is 6.2 dB above the target. A gentle cut there is what Sound Buddy
    would try first." The whole tip and its **Review fix** button stay
    visible. The cards update in place about once a second.

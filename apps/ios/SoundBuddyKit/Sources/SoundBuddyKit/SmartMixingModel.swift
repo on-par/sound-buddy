@@ -1,12 +1,12 @@
 import Foundation
 
-public enum AgentApplyState: Equatable, Sendable {
+public enum SmartMixingApplyState: Equatable, Sendable {
     case noConsoleLink
     case locked
     case ready
 }
 
-public struct AgentMove: Equatable, Sendable {
+public struct SmartMixingMove: Equatable, Sendable {
     public let bandNumber: Int?
     public let freqHz: Double
     public let q: Double
@@ -27,7 +27,7 @@ public struct AgentMove: Equatable, Sendable {
             copy: suggestion.copy, retuneNote: suggestion.retuneNote
         )
         preview = ConsoleEQPanelState(target: .mainLR, eq: mainLR, phase: phase, coaching: landed)
-        undoNote = AgentCopy.undoSentence(bandNumber: suggestion.bandNumber, prior: applied.prior)
+        undoNote = SmartMixingCopy.undoSentence(bandNumber: suggestion.bandNumber, prior: applied.prior)
     }
 
     init(unlinkedSuggestion suggestion: ConsoleCoachingSuggestion) {
@@ -40,16 +40,16 @@ public struct AgentMove: Equatable, Sendable {
         undoNote = nil
     }
 
-    public var bandText: String { bandNumber.map { "Band \($0)" } ?? AgentCopy.unavailableBand }
+    public var bandText: String { bandNumber.map { "Band \($0)" } ?? SmartMixingCopy.unavailableBand }
     public var freqText: String { ConsoleEQPanelState.freqText(freqHz) }
-    public var qText: String { String(format: AgentFormat.oneDecimal, q) }
-    public var gainText: String { AgentFormat.signedDb(gainDb) }
+    public var qText: String { String(format: SmartMixingFormat.oneDecimal, q) }
+    public var gainText: String { SmartMixingFormat.signedDb(gainDb) }
 }
 
-public struct AgentModel: Equatable, Sendable {
+public struct SmartMixingModel: Equatable, Sendable {
     public let selected: CoachingEvent?
-    public let move: AgentMove?
-    public let applyState: AgentApplyState
+    public let move: SmartMixingMove?
+    public let applyState: SmartMixingApplyState
     public let next: CoachingEvent?
 
     public init(
@@ -67,9 +67,9 @@ public struct AgentModel: Equatable, Sendable {
 
         let linkedEQ = mainLR.flatMap { $0.target == .mainLR ? $0 : nil }
         if let chosen, let linkedEQ, let suggestion = ConsoleCoachingMapper.suggestion(for: chosen, mainLR: linkedEQ) {
-            move = AgentMove(suggestion: suggestion, mainLR: linkedEQ, phase: phase)
+            move = SmartMixingMove(suggestion: suggestion, mainLR: linkedEQ, phase: phase)
         } else if let chosen, let suggestion = ConsoleCoachingMapper.suggestion(for: chosen, mainLR: .flat(for: .mainLR)) {
-            move = AgentMove(unlinkedSuggestion: suggestion)
+            move = SmartMixingMove(unlinkedSuggestion: suggestion)
         } else {
             move = nil
         }
@@ -89,7 +89,7 @@ public struct AgentModel: Equatable, Sendable {
     }
 }
 
-public struct AgentSelection: Equatable, Sendable {
+public struct SmartMixingSelection: Equatable, Sendable {
     public private(set) var selectedID: String?
     public private(set) var dismissedIDs: Set<String> = []
 
@@ -112,8 +112,8 @@ public struct AgentSelection: Equatable, Sendable {
     }
 }
 
-public enum AgentCopy {
-    public static let title = "Sound Buddy Agent"
+public enum SmartMixingCopy {
+    public static let title = "Smart Mixing"
     public static let subtitle = "Suggest & Approve · nothing changes until you tap Apply"
     public static let badge = "On-device rules"
     public static let badgeDetail = "No AI model · no cloud"
@@ -150,11 +150,11 @@ public enum AgentCopy {
     }
 
     static func undoSentence(bandNumber: Int, prior: ConsoleEQBand) -> String {
-        "Undo puts Main LR Band \(bandNumber) back to \(AgentFormat.signedDb(prior.gainDb)) at \(ConsoleEQPanelState.freqText(prior.freqHz))."
+        "Undo puts Main LR Band \(bandNumber) back to \(SmartMixingFormat.signedDb(prior.gainDb)) at \(ConsoleEQPanelState.freqText(prior.freqHz))."
     }
 }
 
-public enum AgentFormat {
+public enum SmartMixingFormat {
     static let oneDecimal = "%.1f"
     static let zeroEpsilonDb = 0.05
     static let minusSign = "\u{2212}"

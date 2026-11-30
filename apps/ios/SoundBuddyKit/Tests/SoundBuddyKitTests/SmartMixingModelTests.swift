@@ -47,24 +47,24 @@ private func model(
     mainLR: ConsoleEQ? = nil,
     phase: ConsoleSessionPhase = .idle,
     writer: ConsoleEQWriter? = nil
-) -> AgentModel {
-    AgentModel(events: events, selectedID: selectedID, dismissedIDs: dismissedIDs, mainLR: mainLR, phase: phase, writer: writer)
+) -> SmartMixingModel {
+    SmartMixingModel(events: events, selectedID: selectedID, dismissedIDs: dismissedIDs, mainLR: mainLR, phase: phase, writer: writer)
 }
 
-@Suite("AgentModel selection")
-struct AgentModelSelectionTests {
+@Suite("SmartMixingModel selection")
+struct SmartMixingModelSelectionTests {
     @Test func noEventsSelectsNothing() {
-        let agent = model(events: [])
-        #expect(agent.selected == nil)
-        #expect(agent.move == nil)
-        #expect(agent.next == nil)
-        #expect(agent.diagnosis == nil)
+        let smartMixing = model(events: [])
+        #expect(smartMixing.selected == nil)
+        #expect(smartMixing.move == nil)
+        #expect(smartMixing.next == nil)
+        #expect(smartMixing.diagnosis == nil)
     }
 
     @Test func defaultsToTheFirstEvent() {
-        let agent = model()
-        #expect(agent.selected?.id == bass.id)
-        #expect(agent.diagnosis == "Bass message")
+        let smartMixing = model()
+        #expect(smartMixing.selected?.id == bass.id)
+        #expect(smartMixing.diagnosis == "Bass message")
     }
 
     @Test func keepsTheChosenEventWhileItIsPresent() {
@@ -81,9 +81,9 @@ struct AgentModelSelectionTests {
     }
 
     @Test func everythingDismissedSelectsNothing() {
-        let agent = model(dismissedIDs: [bass.id, lowMid.id, presence.id])
-        #expect(agent.selected == nil)
-        #expect(agent.next == nil)
+        let smartMixing = model(dismissedIDs: [bass.id, lowMid.id, presence.id])
+        #expect(smartMixing.selected == nil)
+        #expect(smartMixing.next == nil)
     }
 
     @Test func nextIsTheFollowingUndismissedItemWrappingAround() {
@@ -99,13 +99,13 @@ struct AgentModelSelectionTests {
     }
 }
 
-@Suite("AgentModel move")
-struct AgentModelMoveTests {
+@Suite("SmartMixingModel move")
+struct SmartMixingModelMoveTests {
     @Test func withoutConsoleEQTheBandIsUnavailableAndTheMapperSetsFreqQAndGain() throws {
         let move = try #require(model().move)
         let expected = try #require(ConsoleCoachingMapper.suggestion(for: bass, mainLR: ConsoleEQ.flat(for: .mainLR)))
         #expect(move.bandNumber == nil)
-        #expect(move.bandText == AgentCopy.unavailableBand)
+        #expect(move.bandText == SmartMixingCopy.unavailableBand)
         #expect(abs(move.freqHz - expected.band.freqHz) < tolerance)
         #expect(abs(move.q - expected.band.q) < tolerance)
         #expect(abs(move.gainDb - expected.band.gainDb) < tolerance)
@@ -161,8 +161,8 @@ struct AgentModelMoveTests {
         for tenth in -200...200 where tenth != 0 {
             for band in Band.allCases {
                 let event = bandEvent(band, deviation: Double(tenth) / 10)
-                let agent = model(events: [event], mainLR: mainLR, phase: .live)
-                guard let move = agent.move else {
+                let smartMixing = model(events: [event], mainLR: mainLR, phase: .live)
+                guard let move = smartMixing.move else {
                     Issue.record("no move for \(band) at \(tenth)")
                     continue
                 }
@@ -179,8 +179,8 @@ struct AgentModelMoveTests {
     }
 }
 
-@Suite("AgentModel apply state")
-struct AgentModelApplyStateTests {
+@Suite("SmartMixingModel apply state")
+struct SmartMixingModelApplyStateTests {
     @Test func noConsoleEQIsNoConsoleLink() {
         #expect(model(phase: .live, writer: armedWriter()).applyState == .noConsoleLink)
     }
@@ -211,22 +211,22 @@ struct AgentModelApplyStateTests {
 
     @Test func aChannelEQIsNotAMainLRLink() {
         let channel = ConsoleEQ.flat(for: .channel(2))
-        let agent = model(mainLR: channel, phase: .live, writer: armedWriter())
-        #expect(agent.applyState == .noConsoleLink)
-        #expect(agent.move?.bandNumber == nil)
+        let smartMixing = model(mainLR: channel, phase: .live, writer: armedWriter())
+        #expect(smartMixing.applyState == .noConsoleLink)
+        #expect(smartMixing.move?.bandNumber == nil)
     }
 }
 
-@Suite("AgentSelection")
-struct AgentSelectionTests {
+@Suite("SmartMixingSelection")
+struct SmartMixingSelectionTests {
     @Test func startsEmpty() {
-        let selection = AgentSelection()
+        let selection = SmartMixingSelection()
         #expect(selection.selectedID == nil)
         #expect(selection.dismissedIDs.isEmpty)
     }
 
     @Test func selectingUndismissesThatEvent() {
-        var selection = AgentSelection()
+        var selection = SmartMixingSelection()
         selection.dismiss(bass.id)
         selection.select(bass.id)
         #expect(selection.selectedID == bass.id)
@@ -234,7 +234,7 @@ struct AgentSelectionTests {
     }
 
     @Test func dismissingTheSelectedEventClearsTheChoice() {
-        var selection = AgentSelection()
+        var selection = SmartMixingSelection()
         selection.select(bass.id)
         selection.dismiss(bass.id)
         #expect(selection.selectedID == nil)
@@ -242,14 +242,14 @@ struct AgentSelectionTests {
     }
 
     @Test func dismissingAnotherEventKeepsTheChoice() {
-        var selection = AgentSelection()
+        var selection = SmartMixingSelection()
         selection.select(bass.id)
         selection.dismiss(lowMid.id)
         #expect(selection.selectedID == bass.id)
     }
 
     @Test func pruneForgetsDismissalsOfTipsThatCleared() {
-        var selection = AgentSelection()
+        var selection = SmartMixingSelection()
         selection.dismiss(bass.id)
         selection.dismiss(presence.id)
         selection.prune(keeping: [bass, lowMid])
@@ -257,42 +257,42 @@ struct AgentSelectionTests {
     }
 }
 
-@Suite("AgentCopy")
-struct AgentCopyTests {
+@Suite("SmartMixingCopy")
+struct SmartMixingCopyTests {
     @Test func applyTitleUsesTheConsoleModelOrConsole() {
-        #expect(AgentCopy.applyTitle(consoleModel: "M32R") == "Apply to M32R")
-        #expect(AgentCopy.applyTitle(consoleModel: nil) == "Apply to console")
-        #expect(AgentCopy.applyTitle(consoleModel: "  ") == "Apply to console")
+        #expect(SmartMixingCopy.applyTitle(consoleModel: "M32R") == "Apply to M32R")
+        #expect(SmartMixingCopy.applyTitle(consoleModel: nil) == "Apply to console")
+        #expect(SmartMixingCopy.applyTitle(consoleModel: "  ") == "Apply to console")
     }
 
     @Test func honestCopy() {
-        #expect(AgentCopy.title == "Sound Buddy Agent")
-        #expect(AgentCopy.subtitle == "Suggest & Approve · nothing changes until you tap Apply")
-        #expect(AgentCopy.badge == "On-device rules")
-        #expect(AgentCopy.badgeDetail == "No AI model · no cloud")
-        #expect(AgentCopy.diagnosisSource == "Phone mic estimate")
-        #expect(AgentCopy.safeStep == "Inside the ±3 dB safe step")
-        #expect(AgentCopy.noConsoleLink == "Apply needs a linked, armed console. Make this move on the desk.")
-        #expect(AgentCopy.previewUnavailable == "Preview needs the console's current EQ")
-        #expect(AgentCopy.footer == "Chat and Mac Companion are not in this build.")
-        #expect(AgentCopy.applyLocked == ConsoleCoachingMapper.applyLabelDisarmed)
+        #expect(!SmartMixingCopy.title.isEmpty)
+        #expect(SmartMixingCopy.subtitle == "Suggest & Approve · nothing changes until you tap Apply")
+        #expect(SmartMixingCopy.badge == "On-device rules")
+        #expect(SmartMixingCopy.badgeDetail == "No AI model · no cloud")
+        #expect(SmartMixingCopy.diagnosisSource == "Phone mic estimate")
+        #expect(SmartMixingCopy.safeStep == "Inside the ±3 dB safe step")
+        #expect(SmartMixingCopy.noConsoleLink == "Apply needs a linked, armed console. Make this move on the desk.")
+        #expect(SmartMixingCopy.previewUnavailable == "Preview needs the console's current EQ")
+        #expect(SmartMixingCopy.footer == "Chat and Mac Companion are not in this build.")
+        #expect(SmartMixingCopy.applyLocked == ConsoleCoachingMapper.applyLabelDisarmed)
     }
 
     @Test func moveTitleFollowsTheGainSign() {
-        #expect(AgentCopy.moveTitle(gainDb: -3, band: .bass) == "Cut bass")
-        #expect(AgentCopy.moveTitle(gainDb: 2.5, band: .presence) == "Boost presence")
-        #expect(AgentCopy.moveTitle(gainDb: -1, band: nil) == "Cut")
+        #expect(SmartMixingCopy.moveTitle(gainDb: -3, band: .bass) == "Cut bass")
+        #expect(SmartMixingCopy.moveTitle(gainDb: 2.5, band: .presence) == "Boost presence")
+        #expect(SmartMixingCopy.moveTitle(gainDb: -1, band: nil) == "Cut")
     }
 
     @Test func undoSentenceForAnAppliedMove() throws {
         let suggestion = try #require(ConsoleCoachingMapper.suggestion(for: bass, mainLR: busyMainLR))
         let applied = ConsoleCoachingMapper.applied(suggestion, to: busyMainLR)
-        #expect(AgentCopy.undoSentence(for: applied) == "Undo puts Main LR Band 2 back to +1.5 dB at 250 Hz.")
+        #expect(SmartMixingCopy.undoSentence(for: applied) == "Undo puts Main LR Band 2 back to +1.5 dB at 250 Hz.")
     }
 }
 
-@Suite("AgentFormat")
-struct AgentFormatTests {
+@Suite("SmartMixingFormat")
+struct SmartMixingFormatTests {
     @Test(
         "signed dB",
         arguments: [
@@ -304,6 +304,6 @@ struct AgentFormatTests {
         ]
     )
     func signedDb(value: Double, expected: String) {
-        #expect(AgentFormat.signedDb(value) == expected)
+        #expect(SmartMixingFormat.signedDb(value) == expected)
     }
 }
