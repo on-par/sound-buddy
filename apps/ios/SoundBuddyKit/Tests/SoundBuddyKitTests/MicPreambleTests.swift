@@ -143,4 +143,15 @@ struct MicPreambleTests {
         #expect(model.coachingPlaceholder != QuietRoomDetector.hint)
         #expect(!model.coachingPlaceholder.isEmpty)
     }
+
+    @Test("during the preamble the placeholder matches the mic-off state, not automatic listening")
+    func placeholderMatchesMicOff() async {
+        let preamble = model(ScriptedPermission(status: .undetermined))
+        await preamble.appear()
+        let denied = AnalyzeModel(permission: ScriptedPermission(status: .denied, answer: false), source: PreambleSource())
+        await denied.appear()
+        let idle = AnalyzeModel(permission: ScriptedPermission(status: .granted), source: PreambleSource())
+        #expect(preamble.coachingPlaceholder == denied.coachingPlaceholder)
+        #expect(preamble.coachingPlaceholder != idle.coachingPlaceholder)
+    }
 }

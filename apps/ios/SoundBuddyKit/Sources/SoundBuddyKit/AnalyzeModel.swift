@@ -357,9 +357,9 @@ public final class AnalyzeModel {
                 : isMixOnTarget
                 ? CoachingStabilizer.onTargetMessage
                 : "Listening for the mix. A tip shows once a band stays off target. Keep listening."
-        case .idle, .requestingPermission, .micPreamble:
+        case .idle, .requestingPermission:
             "Listening starts automatically. Play program material through the PA."
-        case .micDenied, .failed:
+        case .micPreamble, .micDenied, .failed:
             "Coaching starts once the microphone is on."
         }
     }
