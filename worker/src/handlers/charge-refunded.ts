@@ -134,9 +134,11 @@ export async function handleChargeRefunded(
   }
 
   const paymentIntentId = idOf(charge.payment_intent);
-  const session = paymentIntentId
-    ? await foundingSessionFor((deps.getStripe ?? defaultStripe)(env), paymentIntentId)
-    : undefined;
+  if (!paymentIntentId) {
+    console.log(`charge.refunded ${event.id}: ${charge.id} has no PaymentIntent — recorded only`);
+    return;
+  }
+  const session = await foundingSessionFor((deps.getStripe ?? defaultStripe)(env), paymentIntentId);
   if (!session) {
     console.log(`charge.refunded ${event.id}: ${charge.id} is not a Founding purchase — recorded only`);
     return;
@@ -151,12 +153,12 @@ export async function handleChargeRefunded(
   await recordRevocation(env.LICENSE_KV, {
     sessionId: session.id,
     chargeId: charge.id,
-    ...(paymentIntentId ? { paymentIntentId } : {}),
+    paymentIntentId,
     ...(sessRecord?.latestKeyHash ? { keyHash: sessRecord.latestKeyHash } : {}),
     ...(mintedEmail ? { emailHash: await emailHashOf(mintedEmail) } : {}),
     reason: "refund",
-    amount: charge.amount ?? 0,
-    amountRefunded: charge.amount_refunded ?? 0,
+    amount: charge.amount,
+    amountRefunded: charge.amount_refunded,
     currency: charge.currency,
     revokedAt: record.refundedAt,
   });

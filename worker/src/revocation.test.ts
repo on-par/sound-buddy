@@ -61,6 +61,11 @@ describe("isFullRefund", () => {
     expect(isFullRefund({ refunded: false, amount: 19900, amount_refunded: 5000 })).toBe(false);
   });
 
+  it("is false when the amounts are missing", () => {
+    expect(isFullRefund({ refunded: null, amount: null, amount_refunded: null })).toBe(false);
+    expect(isFullRefund({ amount: 19900, amount_refunded: null })).toBe(false);
+  });
+
   it("is false for a zero-amount charge with nothing refunded", () => {
     expect(isFullRefund({ amount: 0, amount_refunded: 0 })).toBe(false);
   });

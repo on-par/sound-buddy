@@ -391,6 +391,32 @@ describe("charge.refunded — Founding revocation", () => {
     expect(record.keyHash).toBeUndefined();
   });
 
+  it.each([
+    {
+      name: "the session's customer_email",
+      session: { id: "cs_founding", mode: "payment", customer_email: "Session@Example.test" },
+      receiptEmail: "receipt@example.test",
+      expected: "session@example.test",
+    },
+    {
+      name: "no email anywhere (no email hash recorded)",
+      session: { id: "cs_founding", mode: "payment" },
+      receiptEmail: null,
+      expected: undefined,
+    },
+  ])("email index falls back to $name", async ({ session, receiptEmail, expected }) => {
+    const { kv, store } = makeKv();
+    const env = makeEnv(kv);
+    const { getStripe } = stubStripe([session]);
+    const event = foundingRefundEvent("evt_email_chain");
+    (event.data.object as unknown as Record<string, unknown>).receipt_email = receiptEmail;
+
+    await handleChargeRefunded(event, env, ctx, { getStripe, cache: makeCache() });
+
+    const record = JSON.parse(store.get(revocationRecordKey("cs_founding"))!) as RevocationRecord;
+    expect(record.emailHash).toBe(expected ? await emailHashOf(expected) : undefined);
+  });
+
   it("a Stripe lookup failure propagates so the webhook 500s and Stripe retries", async () => {
     const { kv } = makeKv();
     const env = makeEnv(kv);

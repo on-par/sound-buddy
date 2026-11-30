@@ -24,6 +24,10 @@ export const LICENSE_ENV = {
   // #1520: the non-hedgehog workspace gate — these specs expect the full
   // shell (Directory/Session/Console/Build Guide/Ring Out/Report Card).
   SOUND_BUDDY_FEATURES: 'all',
+  // v0.9.18 checks a stored lifetime key online at launch (refund
+  // revocation). Keep every spec off the network; license-refresh.test.ts
+  // covers the check itself.
+  SOUND_BUDDY_DISABLE_LICENSE_REFRESH: '1',
 };
 
 /**
