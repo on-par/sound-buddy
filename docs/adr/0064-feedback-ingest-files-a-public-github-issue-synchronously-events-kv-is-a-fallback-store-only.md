@@ -3,6 +3,8 @@
 - Status: Accepted
 - Date: 2026-08-18
 
+> **Superseded (2026-12-01) by [ADR-0164](0164-feedback-ingest-files-a-private-linear-ticket-public-github-filing-is-a-default-off-flag-and-the-reply-address-never-reaches-kv-supersedes-adr-0064-and-adr-0065.md)** — feedback now files a private Linear ticket; public GitHub filing is a default-off flag, and the reply address is never written to `EVENTS_KV`.
+
 ## Context
 
 `POST /api/ingest` (#475) has always written feedback, crash, and telemetry events into
