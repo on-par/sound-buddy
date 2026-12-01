@@ -3,6 +3,8 @@
 - Status: Accepted
 - Date: 2026-08-18
 
+> **Superseded (2026-12-01) by [ADR-0164](0164-feedback-ingest-files-a-private-linear-ticket-public-github-filing-is-a-default-off-flag-and-the-reply-address-never-reaches-kv-supersedes-adr-0064-and-adr-0065.md)** — the diagnostic log now goes into a private Linear ticket instead of a public issue body. The double-redaction and double-bound rules below carry forward unchanged.
+
 ## Context
 
 Story 3 of epic #927 lets a user opt into attaching diagnostic context to a feedback

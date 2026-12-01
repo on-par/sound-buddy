@@ -1,4 +1,6 @@
-// GitHub issue filing for feedback ingest events (#930, epic #927).
+// GitHub issue filing for feedback ingest events (#930, epic #927). Since
+// ADR-0164 this path is behind the default-off FEEDBACK_GITHUB_ISSUES_ENABLED
+// flag; the private Linear ticket (linear.ts) is the system of record.
 //
 // SECURITY (normative): never log event bodies, messages, or the issue body —
 // only outcomes and HTTP status. NOTE: on-par/sound-buddy is a PUBLIC repo, so
@@ -6,6 +8,7 @@
 
 import type { Env } from "./index";
 import type { FeedbackEvent } from "./handlers/ingest";
+import { buildFeedbackTitle, codeFence, inlineCode } from "./feedback-format";
 
 const GITHUB_ISSUES_REPO = "on-par/sound-buddy";
 const GITHUB_ISSUES_API_URL = `https://api.github.com/repos/${GITHUB_ISSUES_REPO}/issues`;
@@ -16,8 +19,15 @@ const FEEDBACK_ISSUE_LABELS = ["epic:feedback"];
 const GITHUB_API_VERSION = "2022-11-28";
 const GITHUB_USER_AGENT = "sound-buddy-api"; // GitHub rejects requests with no User-Agent
 const GITHUB_REQUEST_TIMEOUT_MS = 5_000;
-const MAX_ISSUE_TITLE_LENGTH = 80;
-const TITLE_ELLIPSIS = "…";
+
+/** The only value of FEEDBACK_GITHUB_ISSUES_ENABLED that turns GitHub filing on. */
+const FLAG_ON_VALUE = "1";
+
+/** ADR-0164: public GitHub filing is opt-in. Default OFF — only the exact value
+ * "1" enables it; unset, empty, or anything else leaves it off. */
+export function isFeedbackGitHubIssuesEnabled(env: Env): boolean {
+  return env.FEEDBACK_GITHUB_ISSUES_ENABLED === FLAG_ON_VALUE;
+}
 
 /** The subset of the GitHub create-issue payload this Worker sends. */
 export interface GitHubIssueRequest {
@@ -46,44 +56,10 @@ export interface CreateFeedbackIssueResult {
   issueNumber?: number;
 }
 
-function buildIssueTitle(event: FeedbackEvent): string {
-  const category = event.category ?? "other";
-  const snippet = event.message.replace(/\s+/g, " ").trim();
-  const prefix = `Feedback (${category}): `;
-  const maxSnippetLength = MAX_ISSUE_TITLE_LENGTH - prefix.length;
-  const truncatedSnippet =
-    snippet.length > maxSnippetLength
-      ? `${snippet.slice(0, maxSnippetLength - TITLE_ELLIPSIS.length)}${TITLE_ELLIPSIS}`
-      : snippet;
-  return `${prefix}${truncatedSnippet}`;
-}
-
 // The issue body is rendered as GitHub-flavored Markdown on a PUBLIC repo, and
-// every field below is unauthenticated user input. Left unescaped, a
-// submitter could @mention-spam arbitrary GitHub users (triggering real
-// notifications), inject fake "---"-delimited metadata to mislead a human
-// triager, or embed phishing links — none of which need any credential.
-// A fenced code block (for the free-text message) and inline code spans (for
-// the short fields) render their contents as literal text, defeating GFM
-// mention/link/heading interpretation while keeping the values verbatim.
-
-/** Wraps `text` in a GFM code fence long enough that no backtick run inside
- * `text` can prematurely close it. */
-function codeFence(text: string): string {
-  const longestBacktickRun = Math.max(0, ...(text.match(/`+/g) ?? []).map((run) => run.length));
-  const fence = "`".repeat(Math.max(3, longestBacktickRun + 1));
-  return `${fence}\n${text}\n${fence}`;
-}
-
-/** Wraps `text` in a GFM inline code span, escaping any backticks it contains
- * so it can't break out of the span (and so it can't be linkified/mentioned). */
-function inlineCode(text: string): string {
-  const longestBacktickRun = Math.max(0, ...(text.match(/`+/g) ?? []).map((run) => run.length));
-  const delimiter = "`".repeat(longestBacktickRun + 1);
-  const padding = text.startsWith("`") || text.endsWith("`") ? " " : "";
-  return `${delimiter}${padding}${text}${padding}${delimiter}`;
-}
-
+// every field is unauthenticated user input — so the message and log are
+// fenced and the short fields are inline code (see feedback-format.ts), which
+// defeats @mention spam, injected links, and fake metadata.
 function buildIssueBody(event: FeedbackEvent, receivedAt: string): string {
   const metadata = [
     `- Category: ${event.category ?? "other"}`,
@@ -123,7 +99,7 @@ function buildIssueBody(event: FeedbackEvent, receivedAt: string): string {
 /** Pure title/body builder — no I/O — so formatting is unit-testable without the network. */
 export function buildFeedbackIssue(event: FeedbackEvent, receivedAt: string): GitHubIssueRequest {
   return {
-    title: buildIssueTitle(event),
+    title: buildFeedbackTitle(event),
     body: buildIssueBody(event, receivedAt),
     labels: [...FEEDBACK_ISSUE_LABELS],
     assignees: [FEEDBACK_ISSUE_ASSIGNEE],

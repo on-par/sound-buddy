@@ -59,6 +59,12 @@ const ctx = {
   passThroughOnException: () => {},
 } as unknown as ExecutionContext;
 
+/** GitHub filing configured AND switched on (ADR-0164 default-off flag). */
+const GITHUB_ON: Partial<Env> = {
+  GITHUB_ISSUES_TOKEN: "ghp_test_token",
+  FEEDBACK_GITHUB_ISSUES_ENABLED: "1",
+};
+
 const NOW = new Date("2026-07-16T12:00:00.000Z");
 const FIXED_ID = "fixed-id-123";
 const deps: IngestDeps = { now: () => NOW, randomId: () => FIXED_ID };
@@ -76,6 +82,74 @@ const rawRequest = (rawBody: string, ip = "1.2.3.4"): Request =>
     body: rawBody,
     headers: { "CF-Connecting-IP": ip },
   });
+
+/** Linear configured (ADR-0164). Values are fake test fixtures, not secrets. */
+const LINEAR_ON: Partial<Env> = {
+  LINEAR_API_KEY: "linear-test-key-not-real",
+  LINEAR_TEAM_ID: "team-test",
+};
+const LINEAR_TICKET = { id: "issue-uuid-1", identifier: "SB-123" };
+/** Receipt email switched on (ADR-0164 default-off gate). RESEND_API_KEY is
+ * already set by makeEnv. */
+const RECEIPT_ON: Partial<Env> = { FEEDBACK_RECEIPT_ENABLED: "true" };
+
+interface RoutedCall {
+  url: string;
+  body: Record<string, unknown>;
+}
+
+/** One injectable fetch standing in for Linear, Resend, and GitHub, routed by
+ * host. Linear answers the id lookup (no `variables.input`) and the create
+ * mutation; each upstream's status can be overridden. Records every call. */
+function makeUpstreams(
+  options: { linearStatus?: number; resendStatus?: number; githubStatus?: number } = {},
+): { fetch: typeof fetch; calls: RoutedCall[]; callsTo: (host: string) => RoutedCall[] } {
+  const calls: RoutedCall[] = [];
+  const impl = vi.fn(async (url: string, init: RequestInit) => {
+    const body = JSON.parse(init.body as string) as Record<string, unknown>;
+    calls.push({ url, body });
+    const host = new URL(url).host;
+    if (host === "api.linear.app") {
+      if (options.linearStatus) return new Response("", { status: options.linearStatus });
+      const variables = body.variables as { input?: unknown; teamId?: string };
+      if (variables.input !== undefined) {
+        return Response.json({ data: { issueCreate: { success: true, issue: LINEAR_TICKET } } });
+      }
+      return Response.json({
+        data: {
+          team: {
+            id: variables.teamId,
+            states: { nodes: [{ id: "state-triage", name: "Triage" }] },
+          },
+          issueLabels: {
+            nodes: [{ id: "label-fb", name: "sb-feedback", team: { id: variables.teamId } }],
+          },
+        },
+      });
+    }
+    if (host === "api.resend.com") {
+      return new Response("{}", { status: options.resendStatus ?? 200 });
+    }
+    return new Response(JSON.stringify({ number: 5 }), { status: options.githubStatus ?? 201 });
+  });
+  return {
+    fetch: impl as unknown as typeof fetch,
+    calls,
+    callsTo: (host) => calls.filter((c) => new URL(c.url).host === host),
+  };
+}
+
+const ingestPuts = (putSpy: ReturnType<typeof vi.fn>): unknown[][] =>
+  putSpy.mock.calls.filter((call) => String(call[0]).startsWith("ingest:"));
+
+/** Description of the Linear issueCreate call, if one was made. */
+const linearDescription = (upstreams: ReturnType<typeof makeUpstreams>): string | undefined => {
+  const create = upstreams
+    .callsTo("api.linear.app")
+    .find((c) => (c.body.variables as { input?: unknown }).input !== undefined);
+  return (create?.body.variables as { input?: { description: string } } | undefined)?.input
+    ?.description;
+};
 
 const validFeedback = { type: "feedback", appVersion: "1.2.3", message: "it works great" };
 const validCrash = {
@@ -365,7 +439,7 @@ describe("POST /api/ingest (#475)", () => {
       async (message) => {
         const { kv, putSpy } = makeKv();
         const fetchSpy = makeFetch(new Response(JSON.stringify({ number: 1 }), { status: 201 }));
-        const env = makeEnv(kv, { GITHUB_ISSUES_TOKEN: "ghp_test_token" });
+        const env = makeEnv(kv, GITHUB_ON);
 
         const res = await handleIngestEvent(
           request({ ...validFeedback, message }),
@@ -385,7 +459,7 @@ describe("POST /api/ingest (#475)", () => {
   });
 
   describe("feedback category/contactEmail/platform (#472)", () => {
-    it("accepts a feedback event with category, contactEmail, and platform and stores them", async () => {
+    it("accepts a feedback event with category, contactEmail, and platform and stores all but contactEmail", async () => {
       const { kv, store, putSpy } = makeKv();
       const env = makeEnv(kv);
 
@@ -406,10 +480,10 @@ describe("POST /api/ingest (#475)", () => {
         String(call[0]).startsWith("ingest:"),
       );
       const stored = JSON.parse(store.get(ingestPutCall![0] as string)!) as StoredIngestEvent;
+      // ADR-0164: the reply address is never written to KV, even on fallback.
       expect(stored.event).toEqual({
         ...validFeedback,
         category: "bug",
-        contactEmail: "pat@example.test",
         platform: "darwin-arm64",
       });
     });
@@ -489,7 +563,7 @@ describe("POST /api/ingest (#475)", () => {
       expect(await res.json()).toEqual({ error: "invalid_field", field: "platform" });
     });
 
-    it("contactEmail survives storage un-redacted while an email inside message is redacted", async () => {
+    it("an email inside message is redacted and the contactEmail is kept out of KV storage", async () => {
       const { kv, store, putSpy } = makeKv();
       const env = makeEnv(kv);
 
@@ -510,9 +584,10 @@ describe("POST /api/ingest (#475)", () => {
         String(call[0]).startsWith("ingest:"),
       );
       const stored = JSON.parse(store.get(ingestPutCall![0] as string)!) as StoredIngestEvent;
-      const event = stored.event as { message: string; contactEmail: string };
+      const event = stored.event as { message: string; contactEmail?: string };
       expect(event.message).toBe("reach me at [redacted-email] if needed");
-      expect(event.contactEmail).toBe("pat@example.test");
+      expect(event.contactEmail).toBeUndefined();
+      expect(store.get(ingestPutCall![0] as string)).not.toContain("pat@example.test");
     });
 
     it("email/userEmail top-level keys are still rejected as sensitive_field alongside category/contactEmail", async () => {
@@ -596,7 +671,7 @@ describe("POST /api/ingest (#475)", () => {
       expect(res.status).toBe(202);
     });
 
-    it("redacts emails, license strings, and home paths inside diagnosticLog while leaving contactEmail untouched", async () => {
+    it("redacts emails, license strings, and home paths inside diagnosticLog and keeps contactEmail out of KV", async () => {
       const { kv, store, putSpy } = makeKv();
       const env = makeEnv(kv);
 
@@ -616,11 +691,11 @@ describe("POST /api/ingest (#475)", () => {
         String(call[0]).startsWith("ingest:"),
       );
       const stored = JSON.parse(store.get(ingestPutCall![0] as string)!) as StoredIngestEvent;
-      const event = stored.event as { diagnosticLog: string; contactEmail: string };
+      const event = stored.event as { diagnosticLog: string; contactEmail?: string };
       expect(event.diagnosticLog).toBe(
         "seen [redacted-email], key [redacted-license], at /Users/[redacted]/x",
       );
-      expect(event.contactEmail).toBe("pat@example.test");
+      expect(event.contactEmail).toBeUndefined();
     });
   });
 
@@ -1344,7 +1419,7 @@ describe("POST /api/ingest (#475)", () => {
     it("feedback-specific bucket: second feedback from the same IP within the window → 429 before any fetch/KV write; crash from the same IP is unaffected", async () => {
       const { kv, store, putSpy } = makeKv();
       const fetchSpy = makeFetch(new Response(JSON.stringify({ number: 1 }), { status: 201 }));
-      const env = makeEnv(kv, { GITHUB_ISSUES_TOKEN: "ghp_test_token" });
+      const env = makeEnv(kv, GITHUB_ON);
       const feedbackDeps = { ...deps, fetch: fetchSpy as unknown as typeof fetch };
 
       const first = await handleIngestEvent(
@@ -1391,11 +1466,11 @@ describe("POST /api/ingest (#475)", () => {
     });
   });
 
-  describe("feedback → GitHub issue routing (#930)", () => {
+  describe("feedback → GitHub issue routing (#930, behind FEEDBACK_GITHUB_ISSUES_ENABLED)", () => {
     it("successful issue creation → 202, fetch called once with the GitHub URL, no ingest:* KV write for that event", async () => {
       const { kv, putSpy } = makeKv();
       const fetchSpy = makeFetch(new Response(JSON.stringify({ number: 7 }), { status: 201 }));
-      const env = makeEnv(kv, { GITHUB_ISSUES_TOKEN: "ghp_test_token" });
+      const env = makeEnv(kv, GITHUB_ON);
 
       const res = await handleIngestEvent(request(validFeedback), env, ctx, {
         ...deps,
@@ -1413,7 +1488,7 @@ describe("POST /api/ingest (#475)", () => {
       const { kv, store, putSpy } = makeKv();
       const consoleErrorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
       const fetchSpy = makeFetch(new Response("", { status: 500 }));
-      const env = makeEnv(kv, { GITHUB_ISSUES_TOKEN: "ghp_test_token" });
+      const env = makeEnv(kv, GITHUB_ON);
 
       const res = await handleIngestEvent(request(validFeedback), env, ctx, {
         ...deps,
@@ -1441,7 +1516,7 @@ describe("POST /api/ingest (#475)", () => {
       const fetchSpy = vi.fn(async () => {
         throw new Error("timeout");
       });
-      const env = makeEnv(kv, { GITHUB_ISSUES_TOKEN: "ghp_test_token" });
+      const env = makeEnv(kv, GITHUB_ON);
 
       const res = await handleIngestEvent(request(validFeedback), env, ctx, {
         ...deps,
@@ -1477,10 +1552,10 @@ describe("POST /api/ingest (#475)", () => {
       expect(stored.event).toEqual(validFeedback);
     });
 
-    it("a contactEmail is retained privately: issue is created AND the event is also written to KV", async () => {
+    it("a contactEmail never reaches KV: a filed GitHub issue means no KV write at all (ADR-0164)", async () => {
       const { kv, store, putSpy } = makeKv();
       const fetchSpy = makeFetch(new Response(JSON.stringify({ number: 9 }), { status: 201 }));
-      const env = makeEnv(kv, { GITHUB_ISSUES_TOKEN: "ghp_test_token" });
+      const env = makeEnv(kv, GITHUB_ON);
 
       const res = await handleIngestEvent(
         request({ ...validFeedback, contactEmail: "pat@example.test" }),
@@ -1491,18 +1566,14 @@ describe("POST /api/ingest (#475)", () => {
 
       expect(res.status).toBe(202);
       expect(fetchSpy).toHaveBeenCalledTimes(1);
-      const ingestPutCall = putSpy.mock.calls.find((call) =>
-        String(call[0]).startsWith("ingest:"),
-      );
-      expect(ingestPutCall).toBeDefined();
-      const stored = JSON.parse(store.get(ingestPutCall![0] as string)!) as StoredIngestEvent;
-      expect((stored.event as { contactEmail: string }).contactEmail).toBe("pat@example.test");
+      expect(putSpy.mock.calls.some((call) => String(call[0]).startsWith("ingest:"))).toBe(false);
+      expect([...store.values()].some((v) => v.includes("pat@example.test"))).toBe(false);
     });
 
     it("a feedback POST carrying a diagnosticLog files an issue with the redacted value (#931)", async () => {
       const { kv } = makeKv();
       const fetchSpy = makeFetch(new Response(JSON.stringify({ number: 11 }), { status: 201 }));
-      const env = makeEnv(kv, { GITHUB_ISSUES_TOKEN: "ghp_test_token" });
+      const env = makeEnv(kv, GITHUB_ON);
 
       const res = await handleIngestEvent(
         request({ ...validFeedback, diagnosticLog: "log line with pat@example.test" }),
@@ -1522,7 +1593,7 @@ describe("POST /api/ingest (#475)", () => {
     it("crash and telemetry make no GitHub call and are stored exactly as before, even with a token configured", async () => {
       const { kv, store, putSpy } = makeKv();
       const fetchSpy = vi.fn();
-      const env = makeEnv(kv, { GITHUB_ISSUES_TOKEN: "ghp_test_token" });
+      const env = makeEnv(kv, GITHUB_ON);
       const routedDeps = { ...deps, fetch: fetchSpy as unknown as typeof fetch };
 
       const crashRes = await handleIngestEvent(request(validCrash), env, ctx, routedDeps);
@@ -1546,6 +1617,288 @@ describe("POST /api/ingest (#475)", () => {
       ) as StoredIngestEvent;
       expect(storedCrash.event).toEqual(validCrash);
       expect(storedTelemetry.event).toEqual(validTelemetry);
+    });
+  });
+
+  describe("feedback → private Linear ticket (ADR-0164)", () => {
+    it("files a Linear ticket, returns its id/identifier in the 202, and writes nothing to KV", async () => {
+      const { kv, putSpy } = makeKv();
+      const upstreams = makeUpstreams();
+
+      const res = await handleIngestEvent(request(validFeedback), makeEnv(kv, LINEAR_ON), ctx, {
+        ...deps,
+        fetch: upstreams.fetch,
+      });
+
+      expect(res.status).toBe(202);
+      expect(await res.json()).toEqual({ status: "accepted", id: FIXED_ID, ticket: LINEAR_TICKET });
+      expect(linearDescription(upstreams)).toContain(validFeedback.message);
+      expect(ingestPuts(putSpy)).toHaveLength(0);
+    });
+
+    it("sends no receipt when the submission has no contactEmail", async () => {
+      const { kv } = makeKv();
+      const upstreams = makeUpstreams();
+
+      await handleIngestEvent(request(validFeedback), makeEnv(kv, LINEAR_ON), ctx, {
+        ...deps,
+        fetch: upstreams.fetch,
+      });
+
+      expect(upstreams.callsTo("api.resend.com")).toHaveLength(0);
+    });
+
+    it("receipt gate off (default) with RESEND_API_KEY set: the ticket is filed and the 202 carries it, but no receipt is sent", async () => {
+      const { kv } = makeKv();
+      const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
+      const upstreams = makeUpstreams();
+      const env = makeEnv(kv, LINEAR_ON);
+      expect(env.RESEND_API_KEY).toBeTruthy();
+      expect(env.FEEDBACK_RECEIPT_ENABLED).toBeUndefined();
+
+      const res = await handleIngestEvent(
+        request({ ...validFeedback, contactEmail: "pat@example.test" }),
+        env,
+        ctx,
+        { ...deps, fetch: upstreams.fetch },
+      );
+
+      expect(res.status).toBe(202);
+      expect(await res.json()).toMatchObject({ ticket: LINEAR_TICKET });
+      expect(upstreams.callsTo("api.resend.com")).toHaveLength(0);
+      logSpy.mockRestore();
+    });
+
+    it("with a contactEmail and the receipt gate on: the address goes in the ticket body and a receipt with the ticket number goes to it", async () => {
+      const { kv, store } = makeKv();
+      const upstreams = makeUpstreams();
+
+      const res = await handleIngestEvent(
+        request({ ...validFeedback, contactEmail: "pat@example.test" }),
+        makeEnv(kv, { ...LINEAR_ON, ...RECEIPT_ON }),
+        ctx,
+        { ...deps, fetch: upstreams.fetch },
+      );
+
+      expect(res.status).toBe(202);
+      expect(linearDescription(upstreams)).toContain("pat@example.test");
+      const receipts = upstreams.callsTo("api.resend.com");
+      expect(receipts).toHaveLength(1);
+      expect(receipts[0]!.body.to).toEqual(["pat@example.test"]);
+      expect(receipts[0]!.body.text).toContain(LINEAR_TICKET.identifier);
+      expect([...store.values()].some((v) => v.includes("pat@example.test"))).toBe(false);
+    });
+
+    it("a failed receipt does not change the 202 or the returned ticket", async () => {
+      const { kv } = makeKv();
+      const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+      const upstreams = makeUpstreams({ resendStatus: 500 });
+
+      const res = await handleIngestEvent(
+        request({ ...validFeedback, contactEmail: "pat@example.test" }),
+        makeEnv(kv, { ...LINEAR_ON, ...RECEIPT_ON }),
+        ctx,
+        { ...deps, fetch: upstreams.fetch },
+      );
+
+      expect(res.status).toBe(202);
+      expect(await res.json()).toMatchObject({ ticket: LINEAR_TICKET });
+      expect(upstreams.callsTo("api.resend.com")).toHaveLength(1);
+      errorSpy.mockRestore();
+    });
+
+    it("the ticket body carries the redacted message and diagnostic log, never the raw PII", async () => {
+      const { kv } = makeKv();
+      const upstreams = makeUpstreams();
+
+      await handleIngestEvent(
+        request({
+          ...validFeedback,
+          message: "mail me at leak@example.test about SB1.abc.def",
+          diagnosticLog: "opened /Users/patrick/show.wav",
+        }),
+        makeEnv(kv, LINEAR_ON),
+        ctx,
+        { ...deps, fetch: upstreams.fetch },
+      );
+
+      const description = linearDescription(upstreams)!;
+      expect(description).toContain("[redacted-email]");
+      expect(description).toContain("[redacted-license]");
+      expect(description).toContain("/Users/[redacted]/show.wav");
+      expect(description).not.toContain("leak@example.test");
+      expect(description).not.toContain("SB1.abc.def");
+      expect(description).not.toContain("/Users/patrick");
+    });
+
+    it("Linear failure falls back to KV without the contactEmail, sends no receipt, and returns no ticket", async () => {
+      const { kv, store, putSpy } = makeKv();
+      const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+      const upstreams = makeUpstreams({ linearStatus: 500 });
+
+      const res = await handleIngestEvent(
+        request({ ...validFeedback, category: "bug", contactEmail: "pat@example.test" }),
+        makeEnv(kv, LINEAR_ON),
+        ctx,
+        { ...deps, fetch: upstreams.fetch },
+      );
+
+      expect(res.status).toBe(202);
+      expect(await res.json()).toEqual({ status: "accepted", id: FIXED_ID });
+      expect(upstreams.callsTo("api.resend.com")).toHaveLength(0);
+      const puts = ingestPuts(putSpy);
+      expect(puts).toHaveLength(1);
+      expect(puts[0]![0]).toBe(`ingest:feedback:${NOW.toISOString()}:${FIXED_ID}`);
+      expect(puts[0]![2]).toEqual({ expirationTtl: 90 * 24 * 60 * 60 });
+      const stored = JSON.parse(store.get(puts[0]![0] as string)!) as StoredIngestEvent;
+      expect(stored.event).toEqual({ ...validFeedback, category: "bug" });
+      expect([...store.values()].some((v) => v.includes("pat@example.test"))).toBe(false);
+      errorSpy.mockRestore();
+    });
+
+    it.each([
+      ["both unset", {}],
+      ["LINEAR_TEAM_ID unset", { LINEAR_API_KEY: "linear-test-key-not-real" }],
+      ["LINEAR_API_KEY unset", { LINEAR_TEAM_ID: "team-test" }],
+      ["both empty", { LINEAR_API_KEY: "", LINEAR_TEAM_ID: "" }],
+    ])(
+      "Linear %s (GitHub flag off): no network call, 202, and the event lands in EVENTS_KV with the pre-ADR-0164 key and 90-day TTL",
+      async (_label, linear) => {
+        const { kv, store, putSpy } = makeKv();
+        const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+        const upstreams = makeUpstreams();
+        const env = makeEnv(kv, linear);
+        expect(env.FEEDBACK_GITHUB_ISSUES_ENABLED).toBeUndefined();
+
+        const res = await handleIngestEvent(request(validFeedback), env, ctx, {
+          ...deps,
+          fetch: upstreams.fetch,
+        });
+
+        expect(res.status).toBe(202);
+        expect(await res.json()).toEqual({ status: "accepted", id: FIXED_ID });
+        expect(upstreams.calls).toHaveLength(0);
+        const puts = ingestPuts(putSpy);
+        expect(puts).toHaveLength(1);
+        const key = `ingest:feedback:${NOW.toISOString()}:${FIXED_ID}`;
+        expect(puts[0]![0]).toBe(key);
+        // Exactly the old options: the 90-day TTL and no telemetry metadata.
+        expect(puts[0]![2]).toEqual({ expirationTtl: 90 * 24 * 60 * 60 });
+        const stored = JSON.parse(store.get(key)!) as StoredIngestEvent;
+        expect(stored).toEqual({ receivedAt: NOW.toISOString(), event: validFeedback });
+        errorSpy.mockRestore();
+      },
+    );
+
+    it("unconfigured Linear makes no Linear call and falls back to KV", async () => {
+      const { kv, putSpy } = makeKv();
+      const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+      const upstreams = makeUpstreams();
+
+      const res = await handleIngestEvent(request(validFeedback), makeEnv(kv), ctx, {
+        ...deps,
+        fetch: upstreams.fetch,
+      });
+
+      expect(res.status).toBe(202);
+      expect(upstreams.calls).toHaveLength(0);
+      expect(ingestPuts(putSpy)).toHaveLength(1);
+      errorSpy.mockRestore();
+    });
+
+    it.each([
+      ["unset", {}],
+      ["empty", { FEEDBACK_GITHUB_ISSUES_ENABLED: "" }],
+      ["not exactly 1", { FEEDBACK_GITHUB_ISSUES_ENABLED: "true" }],
+    ])("GitHub filing stays off when the flag is %s, even with a token", async (_label, flag) => {
+      const { kv } = makeKv();
+      const upstreams = makeUpstreams();
+
+      await handleIngestEvent(
+        request(validFeedback),
+        makeEnv(kv, { ...LINEAR_ON, GITHUB_ISSUES_TOKEN: "ghp_test_token", ...flag }),
+        ctx,
+        { ...deps, fetch: upstreams.fetch },
+      );
+
+      expect(upstreams.callsTo("api.github.com")).toHaveLength(0);
+      expect(upstreams.callsTo("api.linear.app").length).toBeGreaterThan(0);
+    });
+
+    it("with the flag on, files both the Linear ticket and the GitHub issue and returns the ticket", async () => {
+      const { kv, putSpy } = makeKv();
+      const upstreams = makeUpstreams();
+
+      const res = await handleIngestEvent(
+        request(validFeedback),
+        makeEnv(kv, { ...LINEAR_ON, ...GITHUB_ON }),
+        ctx,
+        { ...deps, fetch: upstreams.fetch },
+      );
+
+      expect(await res.json()).toMatchObject({ ticket: LINEAR_TICKET });
+      expect(upstreams.callsTo("api.github.com")).toHaveLength(1);
+      expect(ingestPuts(putSpy)).toHaveLength(0);
+    });
+
+    it("with the flag on, a Linear failure covered by a filed GitHub issue skips the KV write", async () => {
+      const { kv, putSpy } = makeKv();
+      const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+      const upstreams = makeUpstreams({ linearStatus: 503 });
+
+      const res = await handleIngestEvent(
+        request(validFeedback),
+        makeEnv(kv, { ...LINEAR_ON, ...GITHUB_ON }),
+        ctx,
+        { ...deps, fetch: upstreams.fetch },
+      );
+
+      expect(res.status).toBe(202);
+      expect(await res.json()).toEqual({ status: "accepted", id: FIXED_ID });
+      expect(ingestPuts(putSpy)).toHaveLength(0);
+      errorSpy.mockRestore();
+    });
+
+    it("with the flag on, both destinations failing falls back to KV", async () => {
+      const { kv, putSpy } = makeKv();
+      const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+      const upstreams = makeUpstreams({ linearStatus: 500, githubStatus: 500 });
+
+      await handleIngestEvent(
+        request(validFeedback),
+        makeEnv(kv, { ...LINEAR_ON, ...GITHUB_ON }),
+        ctx,
+        { ...deps, fetch: upstreams.fetch },
+      );
+
+      expect(ingestPuts(putSpy)).toHaveLength(1);
+      errorSpy.mockRestore();
+    });
+
+    it("keeps the 1-per-minute feedback limit: a second submission is 429 before any Linear call", async () => {
+      const { kv } = makeKv();
+      const upstreams = makeUpstreams();
+      const env = makeEnv(kv, LINEAR_ON);
+      const routedDeps = { ...deps, fetch: upstreams.fetch };
+
+      const first = await handleIngestEvent(request(validFeedback), env, ctx, routedDeps);
+      const linearCallsAfterFirst = upstreams.callsTo("api.linear.app").length;
+      const second = await handleIngestEvent(request(validFeedback), env, ctx, routedDeps);
+
+      expect(first.status).toBe(202);
+      expect(second.status).toBe(429);
+      expect(upstreams.callsTo("api.linear.app")).toHaveLength(linearCallsAfterFirst);
+    });
+
+    it("crash and telemetry never reach Linear", async () => {
+      const { kv } = makeKv();
+      const upstreams = makeUpstreams();
+      const env = makeEnv(kv, LINEAR_ON);
+
+      await handleIngestEvent(request(validCrash), env, ctx, { ...deps, fetch: upstreams.fetch });
+      await handleIngestEvent(request(validTelemetry), env, ctx, { ...deps, fetch: upstreams.fetch });
+
+      expect(upstreams.calls).toHaveLength(0);
     });
   });
 
