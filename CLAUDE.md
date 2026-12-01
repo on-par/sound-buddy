@@ -17,7 +17,7 @@ Sound Buddy is a Mac (Electron) desktop app for church audio engineers. It analy
 
 **Key design decisions:**
 - The AI narrative is **user-supplied** — either local Ollama or the user's own API key via `pi`. The app never proxies AI requests and eats zero inference cost.
-- Pro/desktop audio analysis runs **fully local** — no audio data leaves the user's machine. Sound Buddy is apps only (Mac/iOS): there is no browser version and no Free web tier, so nothing under `site/` or `worker/` uploads audio. See `.factory/constitution.md` Paid-product safety.
+- Audio analysis runs locally on the user's computer and is not uploaded for analysis. Audio the user explicitly chooses to share, such as a feedback attachment, may be sent to private storage under the R2 rules in PR #1864. Sound Buddy is apps only (Mac/iOS): there is no browser version and no Free web tier. See `.factory/constitution.md` Paid-product safety.
 - The app is **self-contained** — `app/build/afterPack.js` bundles sox, ffmpeg, and a relocatable Python runtime into the `.app`.
 
 ## Development
