@@ -134,8 +134,9 @@ interface GraphqlEnvelope<T> {
   errors?: unknown[];
 }
 
-/** POSTs one GraphQL operation. Returns `data`, or undefined on a non-2xx or a
- * response carrying `errors` (Linear reports most failures as 200 + errors).
+/** POSTs one GraphQL operation. Returns `{ data, status }`; `data` is absent on
+ * a non-2xx or a response carrying `errors` (Linear reports most failures as
+ * 200 + errors).
  * Throws only on network/parse failure — the caller's try/catch owns that. */
 async function linearGraphql<T>(
   apiKey: string,
