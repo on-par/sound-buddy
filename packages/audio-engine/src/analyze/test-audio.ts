@@ -17,6 +17,11 @@ const RIFF_HEADER_BYTES = 44;
 const FMT_CHUNK_BYTES = 16;
 const WAVE_FORMAT_PCM = 1;
 const WAVE_FORMAT_IEEE_FLOAT = 3;
+const WAVE_FORMAT_EXTENSIBLE = 0xfffe;
+const FMT_EXTENSIBLE_CHUNK_BYTES = 40;
+const FMT_EXTENSION_BYTES = 22;
+const KSDATAFORMAT_GUID_TAIL = Buffer.from([0x00, 0x00, 0x00, 0x00, 0x10, 0x00, 0x80, 0x00, 0x00, 0xaa, 0x00, 0x38, 0x9b, 0x71]);
+export const CHANNEL_MASK_7_1 = 0x63f;
 const BITS_PER_BYTE = 8;
 const BYTES_F32 = 4;
 const BYTES_S16 = 2;
@@ -90,28 +95,44 @@ export function insertFullScaleRun(samples: Float32Array, start: number, length:
   return out;
 }
 
-export function encodeWav(channels: Float32Array[], sampleRate: number, format: WavSampleFormat = "f32"): Buffer {
+export function encodeWav(
+  channels: Float32Array[],
+  sampleRate: number,
+  format: WavSampleFormat = "f32",
+  channelMask?: number,
+): Buffer {
   if (channels.length === 0) throw new Error("encodeWav needs at least one channel");
   const frames = channels[0].length;
   if (channels.some((c) => c.length !== frames)) throw new Error("encodeWav needs channels of equal length");
   const bytesPerSample = format === "f32" ? BYTES_F32 : BYTES_S16;
   const blockAlign = channels.length * bytesPerSample;
   const dataBytes = frames * blockAlign;
-  const buf = Buffer.alloc(RIFF_HEADER_BYTES + dataBytes);
+  const formatTag = format === "f32" ? WAVE_FORMAT_IEEE_FLOAT : WAVE_FORMAT_PCM;
+  const extensible = channelMask !== undefined;
+  const fmtBytes = extensible ? FMT_EXTENSIBLE_CHUNK_BYTES : FMT_CHUNK_BYTES;
+  const headerBytes = RIFF_HEADER_BYTES - FMT_CHUNK_BYTES + fmtBytes;
+  const buf = Buffer.alloc(headerBytes + dataBytes);
   buf.write("RIFF", 0, "ascii");
-  buf.writeUInt32LE(RIFF_HEADER_BYTES - 8 + dataBytes, 4);
+  buf.writeUInt32LE(headerBytes - 8 + dataBytes, 4);
   buf.write("WAVE", 8, "ascii");
   buf.write("fmt ", 12, "ascii");
-  buf.writeUInt32LE(FMT_CHUNK_BYTES, 16);
-  buf.writeUInt16LE(format === "f32" ? WAVE_FORMAT_IEEE_FLOAT : WAVE_FORMAT_PCM, 20);
+  buf.writeUInt32LE(fmtBytes, 16);
+  buf.writeUInt16LE(extensible ? WAVE_FORMAT_EXTENSIBLE : formatTag, 20);
   buf.writeUInt16LE(channels.length, 22);
   buf.writeUInt32LE(sampleRate, 24);
   buf.writeUInt32LE(sampleRate * blockAlign, 28);
   buf.writeUInt16LE(blockAlign, 32);
   buf.writeUInt16LE(bytesPerSample * BITS_PER_BYTE, 34);
-  buf.write("data", 36, "ascii");
-  buf.writeUInt32LE(dataBytes, 40);
-  let offset = RIFF_HEADER_BYTES;
+  if (extensible) {
+    buf.writeUInt16LE(FMT_EXTENSION_BYTES, 36);
+    buf.writeUInt16LE(bytesPerSample * BITS_PER_BYTE, 38);
+    buf.writeUInt32LE(channelMask, 40);
+    buf.writeUInt16LE(formatTag, 44);
+    KSDATAFORMAT_GUID_TAIL.copy(buf, 46);
+  }
+  buf.write("data", headerBytes - 8, "ascii");
+  buf.writeUInt32LE(dataBytes, headerBytes - 4);
+  let offset = headerBytes;
   for (let i = 0; i < frames; i++) {
     for (const channel of channels) {
       const s = channel[i];
@@ -131,8 +152,9 @@ export async function writeWav(
   channels: Float32Array[],
   sampleRate: number,
   format: WavSampleFormat = "f32",
+  channelMask?: number,
 ): Promise<string> {
-  await writeFile(path, encodeWav(channels, sampleRate, format));
+  await writeFile(path, encodeWav(channels, sampleRate, format, channelMask));
   return path;
 }
 

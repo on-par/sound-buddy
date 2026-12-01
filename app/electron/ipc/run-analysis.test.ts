@@ -2,7 +2,7 @@
 // Licensed under the Sound Buddy Desktop Application License (app/LICENSE).
 
 import { describe, it, expect, vi } from 'vitest';
-import { runAnalysis, UI_STAGE, type AnalysisEngine, type AnalysisTools } from './run-analysis';
+import { runAnalysis, analysisErrorCode, UI_STAGE, type AnalysisEngine, type AnalysisTools } from './run-analysis';
 
 const SOX_STUB = { rmsDbfs: -9, peakDbfs: -6 };
 const FFPROBE_STUB = { stream: { channels: 1 } };
@@ -205,5 +205,14 @@ describe('runAnalysis', () => {
 
     expect(result).toEqual({ success: true, data: ANALYSIS_STUB });
     expect(log).toHaveBeenCalledWith(expect.stringContaining('ebur128 unavailable for /tmp/service.wav'));
+  });
+});
+
+describe('analysisErrorCode', () => {
+  it('reads a known code from an AnalysisError shaped value and nothing else', () => {
+    expect(analysisErrorCode(Object.assign(new Error('x'), { name: 'AnalysisError', code: 'decode_failed' }))).toBe('decode_failed');
+    expect(analysisErrorCode(Object.assign(new Error('x'), { code: 'decode_failed' }))).toBeNull();
+    expect(analysisErrorCode('decode_failed')).toBeNull();
+    expect(analysisErrorCode(null)).toBeNull();
   });
 });

@@ -148,15 +148,17 @@ describe('analyze-file IPC handler', () => {
 
     await handler({ sender }, { filePath: '/tmp/service.wav' });
 
-    expect(analyzeAudioMock).toHaveBeenCalledWith('/tmp/service.wav', {
+    expect(analyzeAudioMock.mock.calls).toHaveLength(1);
+    expect(analyzeAudioMock.mock.calls[0]).toEqual(['/tmp/service.wav', {
       sox: { bin: toolBin('sox') },
       ffprobe: { bin: toolBin('ffprobe') },
       spectrum: { scriptPath: SPECTRUM_SCRIPT, python: pythonBin(), env: childEnv() },
       ebur128: { bin: toolBin('ffmpeg') },
+      decode: { bin: toolBin('ffmpeg') },
       signal: expect.any(AbortSignal),
       onProgress: expect.any(Function),
       onEbur128Error: expect.any(Function),
-    });
+    }]);
   });
 
   it('forwards onProgress stages onto renderer-facing analysis-progress "done" events, and ignores stages with no UI mapping', async () => {

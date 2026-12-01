@@ -739,10 +739,42 @@ export interface AnalysisPayloadSpectrumDto {
   contentType?: AnalysisPayloadContentTypeDto;
 }
 
+export type AnalysisPayloadLoudnessBasisDto = 'program' | 'channel_mean';
+
 export interface AnalysisPayloadLoudnessDto {
   integratedLufs: number;
   loudnessRange: number;
   truePeakDbtp: number;
+  basis?: AnalysisPayloadLoudnessBasisDto;
+}
+
+export type AnalysisPayloadDurationSourceDto = 'stream' | 'format' | 'packets';
+
+export interface AnalysisPayloadDecodeDto {
+  container: string;
+  codec: string;
+  sampleRate: number;
+  probeDurationSeconds: number;
+  decodedDurationSeconds: number;
+  durationSource: AnalysisPayloadDurationSourceDto;
+  audioStreamCount: number;
+}
+
+export type AnalysisPayloadChannelModeDto = 'mono' | 'stereo' | 'multichannel' | 'none';
+
+export interface AnalysisPayloadChannelLevelDto {
+  index: number;
+  rmsDbfs: number;
+  peakDbfs: number;
+  active: boolean;
+}
+
+export interface AnalysisPayloadChannelsDto {
+  count: number;
+  layout: string;
+  active: number[];
+  mode: AnalysisPayloadChannelModeDto;
+  perChannel: AnalysisPayloadChannelLevelDto[];
 }
 
 export interface AnalysisPayloadDto {
@@ -751,6 +783,8 @@ export interface AnalysisPayloadDto {
   ffprobe: AnalysisPayloadFfprobeDto;
   spectrum: AnalysisPayloadSpectrumDto;
   loudness: AnalysisPayloadLoudnessDto | null;
+  decode?: AnalysisPayloadDecodeDto;
+  channels?: AnalysisPayloadChannelsDto;
 }
 
 /** analyze-file resolves to a typed envelope; `data` is the audio-engine analysis
@@ -758,7 +792,7 @@ export interface AnalysisPayloadDto {
  *  out of the renderer program (see the file header). */
 export type AnalyzeFileResult =
   | { success: true; data: AnalysisPayloadDto }
-  | { success: false; cancelled?: boolean; error?: string };
+  | { success: false; cancelled?: boolean; error?: string; code?: string };
 
 export interface CancelAnalysisResult {
   success: boolean;

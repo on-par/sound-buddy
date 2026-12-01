@@ -202,6 +202,42 @@ export interface ReportCardSource {
   lufsIntegrated?: number | null;
   loudnessRange?: number | null;
   truePeakDbtp?: number | null;
+  channelActivity?: ChannelActivitySummary | null;
+}
+
+export interface ChannelActivitySummary {
+  count: number;
+  active: number[];
+  mode: string;
+}
+
+export interface ChannelNote {
+  kind: 'one_of_many' | 'pair_of_many' | 'multichannel';
+  active: number[];
+  count: number;
+}
+
+const STEREO_PAIR = 2;
+
+export function channelNote(src: { channelActivity?: ChannelActivitySummary | null } | null | undefined): ChannelNote | null {
+  const ch = src?.channelActivity;
+  if (!ch) return null;
+  const base = { active: [...ch.active], count: ch.count };
+  if (ch.mode === 'mono' && ch.count > 1) return { kind: 'one_of_many', ...base };
+  if (ch.mode === 'stereo' && ch.count > STEREO_PAIR) return { kind: 'pair_of_many', ...base };
+  if (ch.mode === 'multichannel') return { kind: 'multichannel', ...base };
+  return null;
+}
+
+export function channelNoteText(note: ChannelNote | null): string | null {
+  if (!note) return null;
+  if (note.kind === 'one_of_many') {
+    return `Only channel ${note.active[0]} of ${note.count} has audio. Sound Buddy graded that channel.`;
+  }
+  if (note.kind === 'pair_of_many') {
+    return `Channels ${note.active[0]} and ${note.active[1]} of ${note.count} have audio. Sound Buddy graded them as a stereo pair.`;
+  }
+  return `This file has ${note.active.length} channels with audio. Sound Buddy checked each one for clipping and graded their tone together. Loudness is not graded for a file like this.`;
 }
 
 // The narrow slice of grading.js's report-card pill classifiers this module
@@ -657,6 +693,9 @@ export function reportCardSourceFromAnalysis(analysis: AnalysisPayload, ctx?: Gr
     lufsIntegrated: loudness ? loudness.integratedLufs ?? null : null,
     loudnessRange: loudness ? loudness.loudnessRange ?? null : null,
     truePeakDbtp: loudness ? loudness.truePeakDbtp ?? null : null,
+    ...(analysis.channels
+      ? { channelActivity: { count: analysis.channels.count, active: [...analysis.channels.active], mode: analysis.channels.mode } }
+      : {}),
   };
 }
 

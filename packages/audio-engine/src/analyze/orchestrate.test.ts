@@ -20,6 +20,7 @@ import {
   ffmpegHasEncoder,
   skipWithoutTool,
   spectrumPython,
+  CHANNEL_MASK_7_1,
 } from "./test-audio.js";
 
 const REPO_ROOT = fileURLToPath(new URL("../../../../", import.meta.url));
@@ -100,7 +101,7 @@ describe.skipIf(skipWithoutTool(HAS_TOOLS))("analyzeAudio decode first, active c
     [4, "fourth channel, the LFE slot of a 7.1 layout"],
   ])("8 channel WAV with live pink noise only on channel %i (%s) grades that channel alone", { timeout: MEDIA_TIMEOUT }, async (ch) => {
     const live = scaleToRmsDbfs(pinkNoise(FRAMES, 11), -20);
-    const multi = await writeWav(join(dir, "eight.wav"), eightChannels({ [ch]: live }), RATE);
+    const multi = await writeWav(join(dir, "eight.wav"), eightChannels({ [ch]: live }), RATE, "f32", CHANNEL_MASK_7_1);
     const mono = await writeWav(join(dir, "mono.wav"), [live], RATE);
 
     const a = await analyzeAudio(multi, opts({ noSpectrum: true }));

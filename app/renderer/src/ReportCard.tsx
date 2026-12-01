@@ -51,6 +51,7 @@ export interface GradeResult {
   gradingProfileLabel: string;
   /** "Target: Worship service (auto)" — the ideal curve the band rules were graded against; null = flat reference. */
   baselineLabel?: string | null;
+  channelNote?: string | null;
 }
 
 export interface PhaseDoublingView {
@@ -198,6 +199,9 @@ export default function ReportCard({
         <div className="rc-rectype pill" id="rc-grading-profile">{grade.gradingProfileLabel}</div>
         {grade.baselineLabel && (
           <div className="rc-rectype pill" id="rc-grade-baseline">{grade.baselineLabel}</div>
+        )}
+        {grade.channelNote && (
+          <div className="rc-channel-note" id="rc-channel-note">{grade.channelNote}</div>
         )}
         {delta && (
           <div id="rc-delta" className={`rc-delta ${delta.direction}`}>{delta.text}</div>

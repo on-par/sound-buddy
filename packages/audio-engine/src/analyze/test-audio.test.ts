@@ -19,6 +19,7 @@ import {
   mediaToolsRequired,
   skipWithoutTool,
   spectrumPython,
+  CHANNEL_MASK_7_1,
 } from "./test-audio.js";
 
 describe("seeded generators", () => {
@@ -86,6 +87,21 @@ describe("encodeWav", () => {
     expect(buf.readUInt32LE(40)).toBe(16);
     expect(buf.length).toBe(44 + 16);
     expect([buf.readFloatLE(44), buf.readFloatLE(48), buf.readFloatLE(52), buf.readFloatLE(56)]).toEqual([0.5, 0, -0.25, 1]);
+  });
+
+  it("writes a WAVE_FORMAT_EXTENSIBLE header with the channel mask when one is given", () => {
+    const eight = Array.from({ length: 8 }, () => Float32Array.from([0.25]));
+    const buf = encodeWav(eight, 48000, "f32", CHANNEL_MASK_7_1);
+    expect(buf.readUInt32LE(16)).toBe(40);
+    expect(buf.readUInt16LE(20)).toBe(0xfffe);
+    expect(buf.readUInt16LE(22)).toBe(8);
+    expect(buf.readUInt16LE(36)).toBe(22);
+    expect(buf.readUInt32LE(40)).toBe(0x63f);
+    expect(buf.readUInt16LE(44)).toBe(3);
+    expect(buf.toString("ascii", 60, 64)).toBe("data");
+    expect(buf.readUInt32LE(64)).toBe(32);
+    expect(buf.length).toBe(68 + 32);
+    expect(buf.readFloatLE(68)).toBe(0.25);
   });
 
   it("writes clamped 16 bit PCM", () => {

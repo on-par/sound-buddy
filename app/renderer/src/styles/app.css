@@ -1512,6 +1512,7 @@
     .rc-rectype .txt { font:var(--fw-medium) var(--fs-body-sm)/1.35 var(--font-sans); min-width:0; }
     .rc-rectype > svg { flex-shrink:0; }
     .rc-delta { font:var(--fw-medium) var(--fs-body-sm)/1.35 var(--font-sans); }
+    .rc-channel-note { font:var(--fw-medium) var(--fs-body-sm)/1.35 var(--font-sans); color:var(--text-muted); max-width:min(420px, 100%); text-align:center; }
     /* Handoff note (#267) — add-at-save-time field on the freshly-rendered card,
        plus its read-only rendering on a saved/printed card. */
     .rc-note { width:100%; max-width:420px; margin:0 auto 30px; text-align:center; }

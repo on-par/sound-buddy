@@ -39,6 +39,8 @@ import {
   buildScoreRows,
   reportCardSourceFromAnalysis,
   gradeBaselineLabel,
+  channelNote,
+  channelNoteText,
   symptomOptionsFor,
   targetMetaForSource,
   contentTypeView,
@@ -343,6 +345,7 @@ export default function ReportCardIsland() {
       metrics: buildMetricRows(source, grading),
       gradingProfileLabel: grading.getGradingProfile().label,
       baselineLabel: gradeBaselineLabel(source),
+      channelNote: channelNoteText(channelNote(source)),
     };
 
     scoreRows = buildScoreRows(source, grading, grade.explain);

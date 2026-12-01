@@ -51,6 +51,8 @@ export interface FfprobeResult {
   stream: AudioStream;
 }
 
+export type LoudnessBasis = "program" | "channel_mean";
+
 export interface LoudnessStats {
   /** Integrated program loudness (EBU R128), LUFS */
   integratedLufs: number;
@@ -58,6 +60,36 @@ export interface LoudnessStats {
   loudnessRange: number;
   /** True peak (4x oversampled), dBTP */
   truePeakDbtp: number;
+  basis?: LoudnessBasis;
+}
+
+export type DurationSource = "stream" | "format" | "packets";
+
+export interface DecodeInfo {
+  container: string;
+  codec: string;
+  sampleRate: number;
+  probeDurationSeconds: number;
+  decodedDurationSeconds: number;
+  durationSource: DurationSource;
+  audioStreamCount: number;
+}
+
+export type ChannelMode = "mono" | "stereo" | "multichannel" | "none";
+
+export interface ChannelActivityLevel {
+  index: number;
+  rmsDbfs: number;
+  peakDbfs: number;
+  active: boolean;
+}
+
+export interface ChannelActivity {
+  count: number;
+  layout: string;
+  active: number[];
+  mode: ChannelMode;
+  perChannel: ChannelActivityLevel[];
 }
 
 export interface FrequencyBands {
@@ -138,6 +170,8 @@ export interface AudioAnalysis {
   spectrum: SpectrumResult;
   /** EBU R128 loudness measurement; null when ffmpeg is unavailable or its output can't be parsed. */
   loudness: LoudnessStats | null;
+  decode?: DecodeInfo;
+  channels?: ChannelActivity;
 }
 
 export interface ChannelFile {

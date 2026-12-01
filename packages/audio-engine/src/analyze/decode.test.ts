@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { spawnSync } from "node:child_process";
-import { mkdtemp, readdir, rm, utimes, writeFile, mkdir } from "node:fs/promises";
+import { chmod, mkdtemp, readdir, rm, symlink, utimes, writeFile, mkdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -10,6 +10,7 @@ import {
   scratchFilePath,
   staleScratchFiles,
   prepareScratchDir,
+  removeScratchFile,
   buildScanArgs,
   buildPanFilter,
   channelMeanFilter,
@@ -104,6 +105,41 @@ describe("scratch naming and sweeping", () => {
       await mkdir(join(dir, "sb-analysis-dir.wav"));
       await prepareScratchDir(dir);
       expect((await readdir(dir)).sort()).toEqual(["keep-me.txt", "sb-analysis-dir.wav", "sb-analysis-live.wav"]);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("best effort scratch cleanup", () => {
+  it("skips a dangling entry and leaves a stale file it cannot delete, without throwing", async () => {
+    const root = await mkdtemp(join(tmpdir(), "sb-decode-locked-"));
+    const dir = join(root, SCRATCH_DIR_NAME);
+    try {
+      await mkdir(dir);
+      await symlink(join(root, "missing-target"), join(dir, "sb-analysis-dangling.wav"));
+      const stale = join(dir, "sb-analysis-stale.wav");
+      await writeFile(stale, "x");
+      const longAgo = new Date(Date.now() - STALE_SCRATCH_MS - 60_000);
+      await utimes(stale, longAgo, longAgo);
+      await chmod(dir, 0o555);
+      await expect(prepareScratchDir(dir)).resolves.toBeUndefined();
+      await expect(removeScratchFile(stale)).resolves.toBeUndefined();
+      expect((await readdir(dir)).sort()).toEqual(["sb-analysis-dangling.wav", "sb-analysis-stale.wav"]);
+    } finally {
+      await chmod(dir, 0o755).catch(() => undefined);
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it("removeScratchFile deletes a file and ignores one that is already gone", async () => {
+    const root = await mkdtemp(join(tmpdir(), "sb-decode-rm-"));
+    try {
+      const f = join(root, "sb-analysis-x.wav");
+      await writeFile(f, "x");
+      await removeScratchFile(f);
+      await removeScratchFile(f);
+      expect(await readdir(root)).toEqual([]);
     } finally {
       await rm(root, { recursive: true, force: true });
     }
@@ -296,6 +332,13 @@ describe.skipIf(skipWithoutTool(HAS_FFMPEG))("decodeToScratch (real ffmpeg)", ()
     await decodeToScratch(src, join(dir, "sb-analysis-f.wav"), {}).catch((err) => (caught = err));
     expect(codeOf(caught)).toBe("no_active_channels");
     expect((await readdir(dir)).sort()).toEqual(["quiet.wav"]);
+  });
+
+  it("a WAV header with no samples rejects as decode_failed", { timeout: MEDIA_TIMEOUT }, async () => {
+    const src = await writeWav(join(dir, "empty.wav"), [new Float32Array(0)], RATE, "s16");
+    let caught: unknown = null;
+    await decodeToScratch(src, join(dir, "sb-analysis-k.wav"), {}).catch((err) => (caught = err));
+    expect(codeOf(caught)).toBe("decode_failed");
   });
 
   it("a text file named .wav rejects as decode_failed", { timeout: MEDIA_TIMEOUT }, async () => {
