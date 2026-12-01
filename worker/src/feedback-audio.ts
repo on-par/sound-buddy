@@ -93,7 +93,7 @@ export function resolveR2Config(env: FeedbackAudioEnv): R2ConfigResult {
  * forbid a leading `.`/`-`, and cap the length while keeping the extension.
  */
 export function sanitizeAudioFilename(name: string): string {
-  const base = name.split(/[\\/]/).pop() ?? "";
+  const base = name.slice(Math.max(name.lastIndexOf("/"), name.lastIndexOf("\\")) + 1);
   let safe = base
     .normalize("NFKD")
     .replace(/[^\x20-\x7E]/g, "")

@@ -193,6 +193,27 @@ describe("handleFeedbackUploadUrl", () => {
     expect(res.status).toBe(503);
   });
 
+  it("rejects a non-object body with 400 and no field", async () => {
+    const res = await handleFeedbackUploadUrl(uploadRequest([validBody]), makeEnv(), ctx, deps);
+    expect(res.status).toBe(400);
+    const body = (await res.json()) as Record<string, unknown>;
+    expect(body.error).toBe("invalid_request");
+    expect(body).not.toHaveProperty("field");
+  });
+
+  it("rate-limits requests with no client IP header as one shared bucket", async () => {
+    const env = makeEnv();
+    const noIp = () =>
+      new Request("https://sound-buddy-api.test/api/feedback/upload-url", {
+        method: "POST",
+        body: JSON.stringify(validBody),
+      });
+    for (let i = 0; i < FEEDBACK_UPLOAD_RATE_LIMIT_MAX_REQUESTS; i++) {
+      expect((await handleFeedbackUploadUrl(noIp(), env, ctx, deps)).status).toBe(200);
+    }
+    expect((await handleFeedbackUploadUrl(noIp(), env, ctx, deps)).status).toBe(429);
+  });
+
   it("works with the default clock and id source", async () => {
     const res = await handleFeedbackUploadUrl(uploadRequest(validBody), makeEnv(), ctx);
     expect(res.status).toBe(200);

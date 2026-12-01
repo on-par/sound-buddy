@@ -113,6 +113,11 @@ describe("validateUploadUrlRequest", () => {
     expect(res.ok).toBe(true);
   });
 
+  it.each([undefined, 7, null])("rejects a missing or non-string content type (%s) with 400", (contentType) => {
+    const res = validateUploadUrlRequest({ ...valid, contentType });
+    expect(res).toMatchObject({ ok: false, status: 400, field: "contentType" });
+  });
+
   it.each(["video/mp4", "application/octet-stream", "text/plain", "audio/", "audio/wav; codecs=1", "audiox/wav"])(
     "rejects non-audio content type %s with 400",
     (contentType) => {
