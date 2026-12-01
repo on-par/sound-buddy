@@ -107,7 +107,7 @@ test.describe.serial('Upgrade momentum card (#58)', () => {
     await expect(ctas.nth(1)).toHaveAttribute('data-checkout-plan', 'annual');
 
     // Trust copy leads with the local-only privacy claim (#657).
-    await expect(win.locator('#rcu-trust')).toContainText('never leaves this Mac');
+    await expect(win.locator('#rcu-trust')).toContainText('The audio Sound Buddy analyzes stays on your computer');
     await expect(win.locator('#rcu-trust')).toContainText('fully local');
   });
 

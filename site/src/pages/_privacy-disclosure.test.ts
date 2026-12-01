@@ -100,21 +100,18 @@ describe("privacy page drift-guards against the app's real endpoints (#1235 veri
   });
 });
 
-describe('privacy page keeps the audio claim absolute and scoped to the apps (#1235 AC2, #1834)', () => {
-  it('leads with the Mac-app audio callout', () => {
-    expect(privacySrc).toContain('The Mac app never sends your audio to us.');
-    expect(privacySrc).toContain('We never upload, collect, or transmit your audio');
+describe('privacy page keeps the audio claim positive (#1235 AC2, #1834)', () => {
+  it('leads with the analyzed-audio callout', () => {
+    expect(privacySrc).toContain('The audio Sound Buddy analyzes stays on your computer.');
+    expect(privacySrc).not.toContain('The Mac app never sends your audio to us.');
+    expect(privacySrc).not.toContain('We never upload, collect, or transmit your audio');
     expect(privacySrc).not.toContain('No audio data leaves your machine.');
+    expect(privacySrc).not.toContain('Your audio never leaves your machine');
   });
 
   it('names the website service instead of claiming we run no servers', () => {
     expect(privacySrc).not.toContain("because we don't run any");
     expect(privacySrc).toMatch(/Our website runs a small\s+service for licenses and the waitlist/);
-    expect(privacySrc).toMatch(/None of it receives\s+your Mac recordings\./);
-  });
-
-  it('states none of the outbound paths ever carries audio', () => {
-    expect(privacySrc).toContain('None of these ever carries your audio');
   });
 });
 
@@ -128,7 +125,7 @@ describe('retired false claims are gone (#1235 AC1)', () => {
 
 describe('meta and accounts wording (#1834)', () => {
   it('uses the two-app meta description with no global privacy claim', () => {
-    expect(privacyMeta).toBe("What the Sound Buddy Mac app and the iPhone/iPad app send, and what they don't.");
+    expect(privacyMeta).toBe("What the Sound Buddy Mac app and the iPhone/iPad app send.");
     expect(findGlobalPrivacyClaims(privacyMeta)).toEqual([]);
   });
 
@@ -162,21 +159,21 @@ describe('Optional assist disclosure (#1834)', () => {
     expect(featureFlagsSrc).toMatch(/\n\s+mixerAssistFeatures: false,/);
   });
 
-  it('describes the assist payload the prompt builder actually sends: console readings, never audio', () => {
+  it('describes the assist payload the prompt builder actually sends: a text summary of console readings', () => {
     expect(assistPromptSrc).toContain('Console readings (read only, from an X32/M32):');
     expect(assistPromptSrc).toContain('Operator question: ');
     expect(assistPromptSrc).toContain('Derived features (computed on this Mac, no audio):');
     expect(privacySrc).toMatch(/short text summary of\s+console readings/);
-    expect(privacySrc).toMatch(/never your audio|never audio/);
-    expect(privacySrc).toMatch(/never goes through us/i);
+    expect(privacySrc).toContain('The audio Sound Buddy analyzes stays on your computer.');
   });
 });
 
 describe('iPhone and iPad section matches apps/ios (#1834)', () => {
-  it('has an iPhone and iPad section with the on-device and no-tracking lines', () => {
+  it('has an iPhone and iPad section with the on-device line', () => {
     expect(privacySrc).toContain('<h2>iPhone and iPad</h2>');
-    expect(privacySrc).toMatch(/The app does not record,\s+save or upload it\./);
-    expect(privacySrc).toMatch(/no ads, no analytics and no tracking/);
+    expect(privacySrc).toContain('The audio Sound Buddy analyzes stays on this device.');
+    expect(privacySrc).not.toMatch(/does not record/);
+    expect(privacySrc).not.toMatch(/no tracking/);
     expect(privacySrc).toMatch(/works without a network\s+connection/);
   });
 
@@ -185,12 +182,12 @@ describe('iPhone and iPad section matches apps/ios (#1834)', () => {
     expect(iosSwift).not.toMatch(/URLSession|URLRequest/);
   });
 
-  it('iOS sources never write audio to disk, so "does not record, save" stays true', () => {
+  it('iOS sources do not write audio to disk', () => {
     expect(iosSwift).not.toMatch(/AVAudioRecorder|AVAudioFile/);
   });
 
-  it('the iOS mic string says audio stays on the device', () => {
-    expect(iosInfoPlist).toContain('Audio is analyzed on this device and never leaves it.');
+  it('the iOS mic string says analyzed audio stays on this device', () => {
+    expect(iosInfoPlist).toContain('The audio Sound Buddy analyzes stays on this device.');
   });
 
   it('says the console link reads only, matching the iOS consent copy (no write claim)', () => {
@@ -213,7 +210,8 @@ describe('waitlist wording covers the iPhone/iPad notify form (#1834, ahead of #
 
 describe('last-updated date reflects the change (#1235 AC4, #1834)', () => {
   it('bumps the updated date and drops the stale one', () => {
-    expect(privacySrc).toContain('updated="November 30, 2026"');
+    expect(privacySrc).toContain('updated="December 1, 2026"');
+    expect(privacySrc).not.toContain('updated="November 30, 2026"');
     expect(privacySrc).not.toContain('updated="November 28, 2026"');
     expect(privacySrc).not.toContain('updated="August 27, 2026"');
   });
@@ -222,6 +220,7 @@ describe('last-updated date reflects the change (#1235 AC4, #1834)', () => {
 describe('README makes no unqualified no-telemetry claim (#1235 AC3)', () => {
   it('drops the bare no-telemetry claim but keeps the audio claim', () => {
     expect(readmeSrc).not.toMatch(/no telemetry/i);
-    expect(readmeSrc).toContain('Your audio never leaves your machine.');
+    expect(readmeSrc).toContain('The audio Sound Buddy analyzes stays on your computer.');
+    expect(readmeSrc).not.toContain('Your audio never leaves your machine.');
   });
 });

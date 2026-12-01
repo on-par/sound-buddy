@@ -3,8 +3,8 @@ python apps/ios/scripts/test_app_store_guards.py
 
 Keeps what App Review and the privacy label rely on true in code:
 - no networking API (URLSession, URLRequest, NSURLConnection, WKWebView) in
-  Release Swift, so "audio never leaves the device" and "Data Not Collected"
-  stay accurate. Web links open in Safari through SwiftUI Link/openURL.
+  Release Swift, so analysis stays on the device and "Data Not Collected"
+  stays accurate. Web links open in Safari through SwiftUI Link/openURL.
 - no purchase wording in Release Swift string literals or Info.plist (App
   Store guidelines 3.1.1 and 3.1.3: the iOS app never sells or steers to the
   Mac app): buy, purchase, Pro, license, subscribe/subscription, price,
