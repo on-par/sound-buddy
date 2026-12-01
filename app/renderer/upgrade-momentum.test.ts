@@ -136,8 +136,7 @@ describe('copy constants', () => {
   });
 
   it('trust copy leads with the local-only privacy claim now that the AI Engineer UI is gone (#657)', () => {
-    expect(TRUST_COPY).toMatch(/never leaves this Mac/i);
-    expect(TRUST_COPY).toMatch(/fully local/i);
+    expect(TRUST_COPY).toBe('The audio Sound Buddy analyzes stays on your computer.');
   });
 
   it('the first-result reveal delay is long enough to land, short enough to stay the same moment (#296)', () => {

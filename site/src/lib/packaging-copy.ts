@@ -1,9 +1,10 @@
 // Single source of truth for tier packaging copy. Sound Buddy is apps only
-// (Mac/iOS) — there is no browser version and no free web tier (2026-11-30
+// (Mac/iOS). There is no browser version and no free web tier (2026-11-30
 // decision, superseding the #1518 lock and ADR-0147's free-web half). Pro is
 // the Mac app (on-device analysis, live listening, EQ curves, channel
-// select). Any on-device claim must be scoped to Pro/desktop — a global
-// "never leaves your machine" claim is banned from marketing copy.
+// select). Marketing copy should say that the audio Sound Buddy analyzes
+// stays on your computer. A global "never leaves your machine" claim is
+// banned from landing/FAQ copy.
 
 export const PRO_TIER_FEATURES: readonly string[] = [
   'Live listening on your Mac, right at the desk',

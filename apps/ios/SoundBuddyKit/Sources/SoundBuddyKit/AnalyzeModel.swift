@@ -160,7 +160,7 @@ public final class AnalyzeModel {
     private var quietRoom = QuietRoomDetector()
     private var hasContinuedMicPreamble = false
     public static let micPreambleMessage =
-        "Sound Buddy listens through the microphone to show your room's frequency balance. Audio is analyzed on this device and never leaves it."
+        "Sound Buddy listens through the microphone to show your room's frequency balance. The audio Sound Buddy analyzes stays on this device."
     public static let micPreambleContinue = "Continue"
     private let source: LiveAudioSource
     // Coaches against the last *committed* target, not the live draft (#1561):

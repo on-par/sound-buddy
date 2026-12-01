@@ -29,14 +29,11 @@ const LOCKED = [
     ],
   },
   {
-    // #1527 / ADR-0147 retired this phrase from the public landing: global
-    // local-only claims are banned in marketing copy — any on-device claim
-    // must be scoped to Pro/desktop. (The Free browser product that prompted
-    // the rule was scrapped on 2026-11-30; Sound Buddy is apps only, Mac/iOS.)
-    // It stays locked on the Pro/desktop surfaces below,
-    // and site/src/lib/packaging-copy.ts's GLOBAL_PRIVACY_CLAIM_PATTERNS
-    // keeps it (and its paraphrases) off site landing/FAQ copy.
-    phrase: 'Your audio never leaves your machine',
+    // Patrick, 12:12 CT Dec 1 2026: state positively that analyzed audio
+    // stays on the user's computer. Do not use negative claims such as
+    // "never leaves". The old phrase is retired. packaging-copy.ts still
+    // keeps "never leaves your machine" off site landing/FAQ copy.
+    phrase: 'The audio Sound Buddy analyzes stays on your computer',
     required: [
       'app/renderer/src/settings-help.ts',  // app — usage-signal note copy (#1007 moved the Settings row notes out of SettingsPanel.tsx's JSX into this single-source-of-truth table)
       'README.md',                          // docs — top-level positioning

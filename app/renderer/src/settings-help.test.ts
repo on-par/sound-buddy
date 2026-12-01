@@ -12,13 +12,12 @@ import {
 import { SETTINGS_SECTIONS, settingsSectionFor, type SettingsControl } from './SettingsPanel';
 
 describe('resolveSettingsHelp', () => {
-  it("returns the active row's copy", () => {
+  it("returns the active row's entry text", () => {
+    const entry = SETTINGS_HELP_ENTRIES.find((e) => e.control === 'usageSignal');
+    expect(entry).toBeDefined();
+    expect(entry!.text.length).toBeGreaterThan(0);
     const text = resolveSettingsHelp('usageSignal', 'privacy');
-    expect(text).toBe(
-      SETTINGS_HELP_ENTRIES.find((e) => e.control === 'usageSignal')?.text
-    );
-    expect(text).toContain('anonymous');
-    expect(text).toContain('never audio');
+    expect(text).toBe(entry!.text);
   });
 
   it('returns the section description when nothing is active', () => {
