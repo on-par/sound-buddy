@@ -198,13 +198,13 @@ test.describe('Settings dialog (#204)', () => {
     await expect(window.locator('#settings-dialog')).toBeHidden();
   });
 
-  // Opt-in anonymous usage counts (#145) — default-OFF persisted preference,
-  // no collection/network code anywhere. Lives in the same Settings dialog.
-  test('usage-signal toggle is off by default with honest copy', async () => {
+  // Anonymous usage counts (#145) — default-ON since v0.9.18 with this toggle
+  // as the opt-out. Lives in the same Settings dialog.
+  test('usage-signal toggle is on by default with honest copy', async () => {
     await window.locator('#settings-btn').click();
     await window.locator('#settings-tab-btn-privacy').click();
     await expect(window.locator('#usage-signal-toggle')).toBeVisible();
-    await expect(window.locator('#usage-signal-toggle')).not.toBeChecked();
+    await expect(window.locator('#usage-signal-toggle')).toBeChecked();
     await expect(window.locator('#usage-signal-note')).toContainText('anonymous');
     await expect(window.locator('#usage-signal-note')).toContainText('never audio');
     await window.locator('#settings-dialog-done').click();
@@ -226,12 +226,12 @@ test.describe('Settings dialog (#204)', () => {
 
     await toggle.focus();
     await window.keyboard.press('Space');
-    await expect(toggle).toBeChecked();
-    await window.keyboard.press('Space');
     await expect(toggle).not.toBeChecked();
+    await window.keyboard.press('Space');
+    await expect(toggle).toBeChecked();
 
     // The toggle now persists on change (#1018) — the two Space presses above
-    // already landed it back on unchecked, so no ON preference leaks to later tests.
+    // already landed it back on its default (checked), so no opt-out leaks to later tests.
     await window.locator('#settings-dialog-done').click();
   });
 
@@ -284,33 +284,35 @@ test.describe('Settings dialog (#204)', () => {
   test('every close path keeps an instantly-applied change', async () => {
     await window.locator('#settings-btn').click();
     await window.locator('#settings-tab-btn-privacy').click();
-    await window.locator('#usage-signal-toggle').check();
-    await expect.poll(() => persistedSetting(window, 'usageSignalEnabled')).toBe(true);
+    // v0.9.18: the toggle defaults on, so the instantly-applied change here is
+    // the opt-out.
+    await window.locator('#usage-signal-toggle').uncheck();
+    await expect.poll(() => persistedSetting(window, 'usageSignalEnabled')).toBe(false);
 
     // Done.
     await window.locator('#settings-dialog-done').click();
     await expect(window.locator('#settings-dialog')).toBeHidden();
     await window.locator('#settings-btn').click();
     await window.locator('#settings-tab-btn-privacy').click();
-    await expect(window.locator('#usage-signal-toggle')).toBeChecked();
+    await expect(window.locator('#usage-signal-toggle')).not.toBeChecked();
 
     // Escape.
     await window.keyboard.press('Escape');
     await expect(window.locator('#settings-dialog')).toBeHidden();
     await window.locator('#settings-btn').click();
     await window.locator('#settings-tab-btn-privacy').click();
-    await expect(window.locator('#usage-signal-toggle')).toBeChecked();
+    await expect(window.locator('#usage-signal-toggle')).not.toBeChecked();
 
     // Title-bar close.
     await window.locator('#settings-dialog-close').click();
     await expect(window.locator('#settings-dialog')).toBeHidden();
     await window.locator('#settings-btn').click();
     await window.locator('#settings-tab-btn-privacy').click();
-    await expect(window.locator('#usage-signal-toggle')).toBeChecked();
+    await expect(window.locator('#usage-signal-toggle')).not.toBeChecked();
 
-    // Restore the default-OFF preference so it cannot leak into later specs.
-    await window.locator('#usage-signal-toggle').uncheck();
-    await expect.poll(() => persistedSetting(window, 'usageSignalEnabled')).toBe(false);
+    // Restore the default-ON preference so it cannot leak into later specs.
+    await window.locator('#usage-signal-toggle').check();
+    await expect.poll(() => persistedSetting(window, 'usageSignalEnabled')).toBe(true);
     await window.locator('#settings-dialog-done').click();
   });
 

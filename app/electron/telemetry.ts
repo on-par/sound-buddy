@@ -1,13 +1,13 @@
 // Copyright (c) 2026 Patrick Robinson (on-par). All rights reserved.
 // Licensed under the Sound Buddy Desktop Application License (app/LICENSE).
 
-// Opt-in usage telemetry (#474): after the user explicitly turns on the
-// `usageSignalEnabled` setting (default off), records a documented allowlist
-// of product events, batches them locally in the main process, and uploads
-// them to the #475 ingestion endpoint. Modeled on crash-reporting.ts (#473)
-// and feedback.ts (#472): the payload is built here from an explicit
-// allowlist so a caller can neither add nor omit fields. When opt-in is off,
-// nothing is recorded, queued, or sent.
+// Usage telemetry (#474; default-on since v0.9.18): unless the user turns off
+// the `usageSignalEnabled` setting, records a documented allowlist of product
+// events, batches them locally in the main process, and uploads them to the
+// #475 ingestion endpoint. Modeled on crash-reporting.ts (#473) and
+// feedback.ts (#472): the payload is built here from an explicit allowlist so
+// a caller can neither add nor omit fields. When the setting is off, nothing
+// is recorded, queued, or sent.
 //
 // The allowlist below IS the documentation required by the issue — every
 // event name and the call site that fires it:
@@ -19,8 +19,40 @@ export const TELEMETRY_EVENTS = [
   'report_exported',   // save-report-image handler, after a successful save
   'browser_lite_used', // RESERVED for the website's Browser Lite (site/) — no desktop call site yet
   'feedback_sent',     // submit-feedback handler, after an ok result
+  'coaching_shown',    // renderer: a live coaching card becomes the active suggestion
+  'eq_change',         // renderer: "I tried this" on a tonal card (source coaching); main: a console EQ band gain changed (source manual)
+  'eq_moved_toward_target', // renderer: the "I tried this" observation window ends with a usable before/after reading
 ] as const;
 export type TelemetryEventName = (typeof TELEMETRY_EVENTS)[number];
+
+// v0.9.18: per-event prop allowlist — every prop is a closed enum or a
+// boolean, never free text. Kept field-for-field in sync with the worker's
+// TELEMETRY_EVENT_PROPS (worker/src/usage-signals.ts), pinned by
+// usage-signal-schema-drift.test.ts.
+export const USAGE_SIGNAL_BANDS = ['sub_bass', 'bass', 'low_mid', 'mid', 'high_mid', 'presence', 'brilliance'] as const;
+export type UsageSignalBand = (typeof USAGE_SIGNAL_BANDS)[number];
+export const COACHING_BANDS = [...USAGE_SIGNAL_BANDS, 'broadband'] as const;
+export const COACHING_CATEGORIES = ['tonal', 'clipping'] as const;
+export const EQ_CHANGE_SOURCES = ['coaching', 'manual'] as const;
+
+export type TelemetryPropRule = { kind: 'enum'; values: readonly string[] } | { kind: 'boolean' };
+export type TelemetryProps = Record<string, string | boolean>;
+
+const enumOf = (values: readonly string[]): TelemetryPropRule => ({ kind: 'enum', values });
+const BOOLEAN_PROP: TelemetryPropRule = { kind: 'boolean' };
+
+export const TELEMETRY_EVENT_PROPS: Readonly<Record<TelemetryEventName, Readonly<Record<string, TelemetryPropRule>>>> = {
+  app_opened: {},
+  analysis_started: {},
+  analysis_completed: {},
+  report_viewed: {},
+  report_exported: {},
+  browser_lite_used: {},
+  feedback_sent: {},
+  coaching_shown: { category: enumOf(COACHING_CATEGORIES), band: enumOf(COACHING_BANDS) },
+  eq_change: { band: enumOf(USAGE_SIGNAL_BANDS), source: enumOf(EQ_CHANGE_SOURCES) },
+  eq_moved_toward_target: { band: enumOf(USAGE_SIGNAL_BANDS), value: BOOLEAN_PROP },
+};
 
 // SECURITY (normative, mirrors ingest.ts/crash-reporting.ts/feedback.ts):
 // never log payload contents (event names) — log outcomes only (status code
@@ -67,6 +99,47 @@ export function isApprovedTelemetryEvent(name: unknown): name is TelemetryEventN
   return typeof name === 'string' && (TELEMETRY_EVENTS as readonly string[]).includes(name);
 }
 
+function propMatches(rule: TelemetryPropRule, value: unknown): value is string | boolean {
+  if (rule.kind === 'boolean') return typeof value === 'boolean';
+  return typeof value === 'string' && rule.values.includes(value);
+}
+
+/**
+ * Pure: the client-side half of the prop allowlist. Builds a fresh props
+ * object holding only `name`'s allowlisted keys — any other key a caller
+ * passes is stripped. Returns `undefined` for an event that carries no props,
+ * and `null` (drop the event) when a required prop is missing or not one of
+ * its allowed values.
+ */
+export function sanitizeTelemetryProps(name: TelemetryEventName, props: unknown): TelemetryProps | undefined | null {
+  const schema = TELEMETRY_EVENT_PROPS[name];
+  const keys = Object.keys(schema);
+  if (keys.length === 0) return undefined;
+  if (typeof props !== 'object' || props === null || Array.isArray(props)) return null;
+  const given = props as Record<string, unknown>;
+  const clean: TelemetryProps = {};
+  for (const key of keys) {
+    const value = Object.prototype.hasOwnProperty.call(given, key) ? given[key] : undefined;
+    if (!propMatches(schema[key], value)) return null;
+    clean[key] = value;
+  }
+  return clean;
+}
+
+/**
+ * Pure: whether this process may record usage signals at all, independent of
+ * the user's setting. An explicit SOUND_BUDDY_DISABLE_USAGE_SIGNALS kill switch
+ * always wins; an unpackaged build (dev, the e2e suite) only sends when
+ * SOUND_BUDDY_INGEST_API_URL points it somewhere — so default-on never makes a
+ * developer machine or a test run post to the production endpoint.
+ */
+export function usageSignalsAllowed(input: { isPackaged: boolean; env: NodeJS.ProcessEnv }): boolean {
+  const kill = input.env.SOUND_BUDDY_DISABLE_USAGE_SIGNALS?.trim();
+  if (kill) return false;
+  if (input.isPackaged) return true;
+  return !!input.env.SOUND_BUDDY_INGEST_API_URL?.trim();
+}
+
 /** Pure: hour-precision only, e.g. "2026-07-17T14:00:00Z". */
 export function coarseTimestamp(now: Date): string {
   return now.toISOString().slice(0, 13) + ':00:00Z';
@@ -75,6 +148,7 @@ export function coarseTimestamp(now: Date): string {
 interface QueuedTelemetryEvent {
   name: TelemetryEventName;
   occurredAt: string;
+  props?: TelemetryProps;
 }
 
 let queue: QueuedTelemetryEvent[] = [];
@@ -94,18 +168,26 @@ export function resetTelemetryForTest(): void {
 }
 
 /**
- * Record an approved event name, gated on explicit opt-in. No-op unless
- * `usageSignalEnabled` is on AND `name` is in the documented allowlist —
- * unknown names are silently dropped here (the client-side half of "unknown
- * event names fail validation"). Injected `now` per the constitution's
- * injected-side-effects rule.
+ * Record an approved event, gated on the `usageSignalEnabled` setting
+ * (default on) and on usageSignalsAllowed. No-op unless the setting is on AND
+ * `name` is in the documented allowlist — unknown names are silently dropped
+ * here (the client-side half of "unknown event names fail validation"). Props
+ * go through sanitizeTelemetryProps: unknown keys are stripped, and an event
+ * whose required props are missing or invalid is dropped. Injected `now` per
+ * the constitution's injected-side-effects rule.
  */
-export function recordTelemetryEvent(name: unknown, deps: { now?: () => Date } = {}): void {
+export function recordTelemetryEvent(
+  name: unknown,
+  opts: { now?: () => Date; props?: unknown } = {}
+): void {
+  if (!usageSignalsAllowed({ isPackaged: app.isPackaged, env: process.env })) return;
   if (!getSettings().usageSignalEnabled) return;
   if (!isApprovedTelemetryEvent(name)) return;
+  const props = sanitizeTelemetryProps(name, opts.props);
+  if (props === null) return;
 
-  const now = deps.now ?? (() => new Date());
-  queue.push({ name, occurredAt: coarseTimestamp(now()) });
+  const now = opts.now ?? (() => new Date());
+  queue.push({ name, occurredAt: coarseTimestamp(now()), ...(props ? { props } : {}) });
   if (queue.length > MAX_QUEUE) queue.shift();
 
   if (!flushTimer) {
@@ -121,8 +203,9 @@ export function recordTelemetryEvent(name: unknown, deps: { now?: () => Date } =
  * with no retry queue. Turning telemetry off before a flush runs empties the
  * queue and sends nothing.
  *
- * Kept field-for-field in sync with the worker's ALLOWED_FIELDS.telemetry and
- * TELEMETRY_EVENT_NAMES (worker/src/handlers/ingest.ts).
+ * Kept field-for-field in sync with the worker's ALLOWED_FIELDS.telemetry
+ * (worker/src/handlers/ingest.ts) and TELEMETRY_EVENT_PROPS
+ * (worker/src/usage-signals.ts).
  */
 export async function flushTelemetry(fetchFn: typeof fetch = fetch): Promise<{ sent: number }> {
   if (flushTimer) clearTimeout(flushTimer);
@@ -147,6 +230,7 @@ export async function flushTelemetry(fetchFn: typeof fetch = fetch): Promise<{ s
       installId,
       sessionId: session,
       occurredAt: item.occurredAt,
+      ...(item.props ? { props: item.props } : {}),
     };
 
     try {
@@ -172,7 +256,7 @@ export async function flushTelemetry(fetchFn: typeof fetch = fetch): Promise<{ s
 
 /**
  * Opt-out: empties the pending queue and best-effort deletes the install-id
- * file so a later opt-in starts with a fresh anonymous identity.
+ * file so turning it back on later starts with a fresh anonymous identity.
  */
 export function clearTelemetryState(): void {
   queue = [];

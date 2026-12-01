@@ -94,7 +94,6 @@ const validTelemetry = {
   sessionId: "22222222-2222-2222-2222-222222222222",
   occurredAt: "2026-07-16T12:00:00Z",
   value: 42,
-  props: { channel: "stable", ok: true, count: 3 },
 };
 
 describe("POST /api/ingest (#475)", () => {
@@ -977,13 +976,20 @@ describe("POST /api/ingest (#475)", () => {
       expect(await res.json()).toEqual({ error: "invalid_field", field: "props" });
     });
 
-    it("valid props (string/number/boolean mix) accepted", async () => {
-      const { kv } = makeKv();
+    it("props on an event whose schema allows none → 400 unknown_prop, nothing stored", async () => {
+      const { kv, putSpy } = makeKv();
       const env = makeEnv(kv);
 
-      const res = await handleIngestEvent(request(validTelemetry), env, ctx, deps);
+      const res = await handleIngestEvent(
+        request({ ...validTelemetry, props: { channel: "stable", ok: true, count: 3 } }),
+        env,
+        ctx,
+        deps,
+      );
 
-      expect(res.status).toBe(202);
+      expect(res.status).toBe(400);
+      expect(await res.json()).toEqual({ error: "unknown_prop", field: "props.channel" });
+      expect(putSpy.mock.calls.some((call) => String(call[0]).startsWith("ingest:"))).toBe(false);
     });
 
     it("valid telemetry with osVersion and no props accepted", async () => {
@@ -1007,6 +1013,158 @@ describe("POST /api/ingest (#475)", () => {
       );
 
       expect(res.status).toBe(202);
+    });
+  });
+
+  describe("usage-signal allowlist (v0.9.18)", () => {
+    const usageEvent = (name: string, props?: Record<string, unknown>) => ({
+      type: "telemetry",
+      appVersion: "0.9.18",
+      name,
+      platform: "darwin-arm64",
+      installId: "11111111-1111-1111-1111-111111111111",
+      sessionId: "22222222-2222-2222-2222-222222222222",
+      occurredAt: "2026-07-16T12:00:00Z",
+      ...(props !== undefined ? { props } : {}),
+    });
+
+    it.each([
+      ["coaching_shown", { category: "tonal", band: "bass" }],
+      ["eq_change", { band: "bass", source: "coaching" }],
+      ["eq_moved_toward_target", { band: "bass", value: true }],
+    ])("%s with its allowlisted props → 202, stored with exactly those props", async (name, props) => {
+      const { kv, store, putSpy } = makeKv();
+      const env = makeEnv(kv);
+
+      const res = await handleIngestEvent(request(usageEvent(name, props)), env, ctx, deps);
+
+      expect(res.status).toBe(202);
+      const call = putSpy.mock.calls.find((c) => String(c[0]).startsWith("ingest:telemetry:"));
+      const stored = JSON.parse(store.get(call![0] as string)!) as StoredIngestEvent;
+      expect((stored.event as { props?: unknown }).props).toEqual(props);
+    });
+
+    it("stores compact funnel metadata on the KV key alongside the TTL", async () => {
+      const { kv, putSpy } = makeKv();
+      const env = makeEnv(kv);
+
+      await handleIngestEvent(
+        request(usageEvent("eq_change", { band: "mid", source: "manual" })),
+        env,
+        ctx,
+        deps,
+      );
+
+      const call = putSpy.mock.calls.find((c) => String(c[0]).startsWith("ingest:telemetry:"));
+      expect(call?.[2]).toEqual({
+        expirationTtl: 90 * 24 * 60 * 60,
+        metadata: {
+          n: "eq_change",
+          i: "11111111-1111-1111-1111-111111111111",
+          t: "2026-07-16T12:00:00Z",
+          p: { band: "mid", source: "manual" },
+        },
+      });
+    });
+
+    it("an event without props stores metadata without a props entry", async () => {
+      const { kv, putSpy } = makeKv();
+      const env = makeEnv(kv);
+
+      await handleIngestEvent(request(usageEvent("app_opened")), env, ctx, deps);
+
+      const call = putSpy.mock.calls.find((c) => String(c[0]).startsWith("ingest:telemetry:"));
+      expect((call?.[2] as { metadata: unknown }).metadata).toEqual({
+        n: "app_opened",
+        i: "11111111-1111-1111-1111-111111111111",
+        t: "2026-07-16T12:00:00Z",
+      });
+    });
+
+    it("an extra prop on an allowlisted event → 400 unknown_prop, nothing stored", async () => {
+      const { kv, putSpy } = makeKv();
+      const env = makeEnv(kv);
+
+      const res = await handleIngestEvent(
+        request(usageEvent("coaching_shown", { category: "tonal", band: "bass", channel: "3" })),
+        env,
+        ctx,
+        deps,
+      );
+
+      expect(res.status).toBe(400);
+      expect(await res.json()).toEqual({ error: "unknown_prop", field: "props.channel" });
+      expect(putSpy.mock.calls.some((c) => String(c[0]).startsWith("ingest:"))).toBe(false);
+    });
+
+    it("a missing required prop → 400 invalid_field props", async () => {
+      const { kv } = makeKv();
+      const env = makeEnv(kv);
+
+      const res = await handleIngestEvent(
+        request(usageEvent("eq_change", { band: "bass" })),
+        env,
+        ctx,
+        deps,
+      );
+
+      expect(res.status).toBe(400);
+      expect(await res.json()).toEqual({ error: "invalid_field", field: "props" });
+    });
+
+    it("a usage event with no props at all → 400 invalid_field props", async () => {
+      const { kv } = makeKv();
+      const env = makeEnv(kv);
+
+      const res = await handleIngestEvent(request(usageEvent("coaching_shown")), env, ctx, deps);
+
+      expect(res.status).toBe(400);
+      expect(await res.json()).toEqual({ error: "invalid_field", field: "props" });
+    });
+
+    it("an out-of-enum band → 400 invalid_field props", async () => {
+      const { kv } = makeKv();
+      const env = makeEnv(kv);
+
+      const res = await handleIngestEvent(
+        request(usageEvent("eq_moved_toward_target", { band: "1kHz", value: true })),
+        env,
+        ctx,
+        deps,
+      );
+
+      expect(res.status).toBe(400);
+      expect(await res.json()).toEqual({ error: "invalid_field", field: "props" });
+    });
+
+    it("a file path smuggled into props hits the sensitive-field deny list first", async () => {
+      const { kv } = makeKv();
+      const env = makeEnv(kv);
+
+      const res = await handleIngestEvent(
+        request(usageEvent("eq_change", { band: "bass", source: "manual", filePath: "/x.wav" })),
+        env,
+        ctx,
+        deps,
+      );
+
+      expect(res.status).toBe(400);
+      expect(await res.json()).toEqual({ error: "sensitive_field", field: "filePath" });
+    });
+
+    it("an unlisted usage-style name → 400 unknown_event_name", async () => {
+      const { kv } = makeKv();
+      const env = makeEnv(kv);
+
+      const res = await handleIngestEvent(
+        request(usageEvent("eq_applied", { band: "bass" })),
+        env,
+        ctx,
+        deps,
+      );
+
+      expect(res.status).toBe(400);
+      expect(await res.json()).toEqual({ error: "unknown_event_name", field: "name" });
     });
   });
 
@@ -1462,35 +1620,18 @@ describe("POST /api/ingest (#475)", () => {
       );
     });
 
-    it("telemetry string prop values are redacted; numbers/booleans untouched", async () => {
-      const { kv, store, putSpy } = makeKv();
-      const env = makeEnv(kv);
-
-      const res = await handleIngestEvent(
-        request({
-          type: "telemetry",
-          appVersion: "1.0.0",
-          name: "feedback_sent",
-          platform: "darwin-arm64",
-          installId: "11111111-1111-1111-1111-111111111111",
-          sessionId: "22222222-2222-2222-2222-222222222222",
-          occurredAt: "2026-07-16T12:00:00Z",
-          props: { contact: "pat@x.com", count: 3, ok: true },
-        }),
-        env,
-        ctx,
-        deps,
-      );
-
-      expect(res.status).toBe(202);
-      const ingestPutCall = putSpy.mock.calls.find((call) =>
-        String(call[0]).startsWith("ingest:"),
-      );
-      const stored = JSON.parse(store.get(ingestPutCall![0] as string)!) as StoredIngestEvent;
-      const props = (stored.event as { props: Record<string, unknown> }).props;
-      expect(props.contact).toBe("[redacted-email]");
-      expect(props.count).toBe(3);
-      expect(props.ok).toBe(true);
+    it("telemetry passes through unredacted: its props are closed enums only", () => {
+      const event = {
+        type: "telemetry",
+        appVersion: "1.0.0",
+        name: "eq_change",
+        platform: "darwin-arm64",
+        installId: "11111111-1111-1111-1111-111111111111",
+        sessionId: "22222222-2222-2222-2222-222222222222",
+        occurredAt: "2026-07-16T12:00:00Z",
+        props: { band: "mid", source: "manual" },
+      } as IngestEvent;
+      expect(redactIngestEvent(event)).toBe(event);
     });
   });
 

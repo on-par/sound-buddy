@@ -30,3 +30,10 @@ it.each(["/api/auth/start", "/api/auth/verify", "/api/auth/session"])(
     expect(matchRoutes(routes, new URL(`https://soundbuddy.online${path}`))).toBeNull();
   },
 );
+
+// The private usage rollup (v0.9.18) is called with a query string.
+it("routes the usage funnel URL, including its query string, to licensing", () => {
+  expect(matchRoutes(routes, new URL(
+    "https://soundbuddy.online/api/usage/funnel?weeks=4&asOf=2026-11-30T00:00:00Z",
+  ))).toBe("licensing");
+});

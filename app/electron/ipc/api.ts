@@ -1357,6 +1357,16 @@ export interface CrashReportingApi {
   recordAppEvent(name: string): Promise<void>;
 }
 
+/**
+ * Usage signals (v0.9.18, default-on with a Settings opt-out). The renderer
+ * names an allowlisted event and its props; main revalidates both from
+ * scratch (telemetry.ts's isApprovedTelemetryEvent + sanitizeTelemetryProps)
+ * and applies the usageSignalEnabled gate — the renderer is never trusted.
+ */
+export interface UsageSignalsApi {
+  recordUsageSignal(name: string, props?: Record<string, string | boolean>): Promise<void>;
+}
+
 // Cross-cutting: not tied to any one domain (used by every `on*` listener).
 export interface ListenerApi {
   removeAllListeners(ch: string): void;
@@ -1378,4 +1388,5 @@ export interface SoundBuddyApi
     UpdateApi,
     FeedbackApi,
     CrashReportingApi,
+    UsageSignalsApi,
     ListenerApi {}

@@ -8,6 +8,7 @@
 import { json } from "../http";
 import type { Env } from "../index";
 import { createFeedbackIssue } from "../github-issues";
+import { TELEMETRY_EVENT_PROPS, validateUsageProps } from "../usage-signals";
 
 const MAX_BODY_BYTES = 32 * 1024; // bound attacker-supplied body before JSON.parse
 const RATE_LIMIT_WINDOW_SECONDS = 60;
@@ -30,19 +31,12 @@ const TELEMETRY_NAME_PATTERN = /^[a-z0-9][a-z0-9._-]{0,63}$/;
 // names (never free text), same shape as telemetry.name.
 const MAX_RECENT_EVENTS = 20;
 
-// #474: the documented allowlist of desktop-app usage events — kept
-// field-for-field in sync with TELEMETRY_EVENTS (app/electron/telemetry.ts).
+// #474 + v0.9.18: the documented allowlist of desktop-app usage events and,
+// per event, the exact props each may carry — owned by ../usage-signals.ts and
+// kept field-for-field in sync with app/electron/telemetry.ts (drift-tested).
 // A name can pass TELEMETRY_NAME_PATTERN and still be rejected here — the
 // pattern only bounds shape, this allowlist bounds meaning.
-const TELEMETRY_EVENT_NAMES = new Set([
-  "app_opened",
-  "analysis_started",
-  "analysis_completed",
-  "report_viewed",
-  "report_exported",
-  "browser_lite_used",
-  "feedback_sent",
-]);
+const TELEMETRY_EVENT_NAMES = new Set(Object.keys(TELEMETRY_EVENT_PROPS));
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const COARSE_TIMESTAMP_PATTERN = /^\d{4}-\d{2}-\d{2}T\d{2}:00:00Z$/;
 
@@ -94,7 +88,8 @@ export interface TelemetryEvent {
   sessionId: string;
   occurredAt: string;
   value?: number;
-  props?: Record<string, string | number | boolean>;
+  /** Allowlisted per event (../usage-signals.ts): closed enums and booleans only. */
+  props?: Record<string, string | boolean>;
 }
 
 export type IngestEvent = FeedbackEvent | CrashEvent | TelemetryEvent;
@@ -386,6 +381,12 @@ export function validateIngestEvent(body: unknown): ValidationResult {
   if (!validateProps(body.props)) {
     return { ok: false, error: "invalid_field", field: "props", status: 400 };
   }
+  // Shape passed; now the per-event allowlist — unknown prop keys and
+  // missing/out-of-enum values are rejected, never stored.
+  const usageProps = validateUsageProps(name, body.props);
+  if (!usageProps.ok) {
+    return { ok: false, error: usageProps.error, field: usageProps.field, status: 400 };
+  }
   return {
     ok: true,
     event: {
@@ -398,9 +399,7 @@ export function validateIngestEvent(body: unknown): ValidationResult {
       sessionId,
       occurredAt,
       ...(value !== undefined ? { value: value as number } : {}),
-      ...(body.props !== undefined
-        ? { props: body.props as Record<string, string | number | boolean> }
-        : {}),
+      ...(usageProps.props !== undefined ? { props: usageProps.props } : {}),
     },
   };
 }
@@ -415,7 +414,9 @@ export function redactText(input: string): string {
 }
 
 /** Returns a copy of `event` with `redactText` applied to `message`, `stack`,
- * and every string value in `props`. */
+ * and `diagnosticLog`. Telemetry passes through unchanged: its props are
+ * closed enums and booleans (../usage-signals.ts), so there is no free text
+ * to redact. */
 export function redactIngestEvent(event: IngestEvent): IngestEvent {
   if (event.type === "feedback") {
     // contactEmail is a deliberately consented reply channel the user typed
@@ -437,12 +438,31 @@ export function redactIngestEvent(event: IngestEvent): IngestEvent {
       ...(event.stack !== undefined ? { stack: redactText(event.stack) } : {}),
     };
   }
-  if (event.props === undefined) return event;
-  const props: Record<string, string | number | boolean> = {};
-  for (const [key, value] of Object.entries(event.props)) {
-    props[key] = typeof value === "string" ? redactText(value) : value;
-  }
-  return { ...event, props };
+  return event;
+}
+
+/** Compact copy of a telemetry event's funnel-relevant fields, stored as the
+ * KV key's metadata so the usage rollup (usage-funnel.ts) reads `list()` pages
+ * only and never needs a per-event `get`. Holds nothing the stored event
+ * doesn't already hold. */
+export interface UsageEventMetadata {
+  /** Event name. */
+  n: string;
+  /** Anonymous install id. */
+  i: string;
+  /** Client hour (`occurredAt`). */
+  t: string;
+  /** Allowlisted props, when the event carries any. */
+  p?: Record<string, string | boolean>;
+}
+
+export function usageEventMetadata(event: TelemetryEvent): UsageEventMetadata {
+  return {
+    n: event.name,
+    i: event.installId,
+    t: event.occurredAt,
+    ...(event.props !== undefined ? { p: event.props } : {}),
+  };
 }
 
 /** Injectable seams so tests never depend on the wall clock or crypto RNG. */
@@ -538,7 +558,10 @@ export async function handleIngestEvent(
   await env.EVENTS_KV.put(
     `ingest:${event.type}:${receivedAt}:${id}`,
     JSON.stringify({ receivedAt, event } satisfies StoredIngestEvent),
-    { expirationTtl: EVENT_TTL_SECONDS },
+    {
+      expirationTtl: EVENT_TTL_SECONDS,
+      ...(event.type === "telemetry" ? { metadata: usageEventMetadata(event) } : {}),
+    },
   );
 
   return json({ status: "accepted", id }, 202);

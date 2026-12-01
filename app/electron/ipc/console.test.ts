@@ -40,6 +40,11 @@ vi.mock('./console-scene-capture', () => ({
   captureSceneToFile: (...a: unknown[]) => captureSceneToFileMock(...a),
 }));
 
+const recordTelemetryEventMock = vi.fn();
+vi.mock('../telemetry', () => ({
+  recordTelemetryEvent: (...a: unknown[]) => recordTelemetryEventMock(...a),
+}));
+
 import { registerConsoleHandlers, isValidConsoleIp, CONSOLE_METER_TIME_FACTOR, shouldReadMixerDetail } from './console';
 import { ALL_FEATURE_FLAGS_OFF, resolveFeatureFlags } from '../feature-flags';
 
@@ -92,6 +97,7 @@ beforeEach(() => {
   logWarnMock.mockClear();
   getSettingsMock.mockClear();
   getSettingsMock.mockImplementation(() => DEFAULT_TEST_SETTINGS);
+  recordTelemetryEventMock.mockClear();
   discoverConsolesMock.mockReset();
   fetchConsoleIdentityMock.mockReset();
   startChannelStateSubscriptionMock.mockReset();
@@ -341,6 +347,50 @@ describe('start-console-live-state / stop-console-live-state', () => {
 
     expect(sent).toContainEqual(['console-live-state', { stripDetail }]);
     expect(sent).toContainEqual(['console-live-state', { surfaces }]);
+  });
+
+  describe('manual eq_change usage signal (v0.9.18)', () => {
+    function peqStrip(gain: number) {
+      return {
+        index: 1,
+        preamp: null,
+        gate: null,
+        eq: { value: { on: true, bands: [{ type: 'PEQ', freq: '1k09', gain, q: 2 }] }, readAt: 0 },
+        sends: null,
+      };
+    }
+    const SURFACES = { buses: [], main: null };
+
+    async function startWithSlowTier(): Promise<(snapshot: unknown) => void> {
+      vi.stubEnv('SOUND_BUDDY_FEATURES', 'console,mixer');
+      let onSlowTier!: (snapshot: unknown) => void;
+      startChannelStateSubscriptionMock.mockImplementation((_d, _s, _ip, _snap, _err, opts) => {
+        onSlowTier = opts.onSlowTier;
+        return { stop: vi.fn() };
+      });
+      const { event } = makeFakeEvent();
+      await startLiveState(event, '10.0.0.5');
+      return onSlowTier;
+    }
+
+    it('records eq_change {band, source: manual} when a PEQ gain moves between readbacks, never on the first read', async () => {
+      const onSlowTier = await startWithSlowTier();
+      onSlowTier({ stripDetail: [peqStrip(0)], surfaces: SURFACES });
+      expect(recordTelemetryEventMock).not.toHaveBeenCalled();
+
+      onSlowTier({ stripDetail: [peqStrip(-4)], surfaces: SURFACES });
+
+      expect(recordTelemetryEventMock).toHaveBeenCalledTimes(1);
+      expect(recordTelemetryEventMock).toHaveBeenCalledWith('eq_change', { props: { band: 'mid', source: 'manual' } });
+    });
+
+    it('a new live-state subscription starts a fresh tracker (reconnecting is not an EQ change)', async () => {
+      let onSlowTier = await startWithSlowTier();
+      onSlowTier({ stripDetail: [peqStrip(0)], surfaces: SURFACES });
+      onSlowTier = await startWithSlowTier();
+      onSlowTier({ stripDetail: [peqStrip(-6)], surfaces: SURFACES });
+      expect(recordTelemetryEventMock).not.toHaveBeenCalled();
+    });
   });
 
   it('drops a slow-tier snapshot when the sender is destroyed', async () => {
