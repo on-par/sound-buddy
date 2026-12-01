@@ -8,6 +8,7 @@
 import { json } from "../http";
 import type { Env } from "../index";
 import { createFeedbackIssue } from "../github-issues";
+import { checkFeedbackAudio, isFeedbackAudioKey } from "../feedback-audio";
 
 const MAX_BODY_BYTES = 32 * 1024; // bound attacker-supplied body before JSON.parse
 const RATE_LIMIT_WINDOW_SECONDS = 60;
@@ -67,6 +68,9 @@ export interface FeedbackEvent {
   platform?: string;
   /** #931: opt-in, redacted, bounded tail of the local log file. */
   diagnosticLog?: string;
+  /** R2 key `feedback/<uuid>/<name>` of a clip uploaded via
+   * `POST /api/feedback/upload-url`. Must exist in FEEDBACK_AUDIO. */
+  audioKey?: string;
 }
 
 export interface CrashEvent {
@@ -133,6 +137,7 @@ const ALLOWED_FIELDS: Record<IngestEventType, ReadonlySet<string>> = {
     "contactEmail",
     "platform",
     "diagnosticLog",
+    "audioKey",
   ]),
   crash: new Set([
     "type",
@@ -286,6 +291,10 @@ export function validateIngestEvent(body: unknown): ValidationResult {
     ) {
       return { ok: false, error: "invalid_field", field: "diagnosticLog", status: 400 };
     }
+    const audioKey = body.audioKey;
+    if (audioKey !== undefined && !isFeedbackAudioKey(audioKey)) {
+      return { ok: false, error: "invalid_field", field: "audioKey", status: 400 };
+    }
     return {
       ok: true,
       event: {
@@ -297,6 +306,7 @@ export function validateIngestEvent(body: unknown): ValidationResult {
         ...(contactEmail !== undefined ? { contactEmail: contactEmail as string } : {}),
         ...(platform !== undefined ? { platform: platform as string } : {}),
         ...(diagnosticLog !== undefined ? { diagnosticLog: diagnosticLog as string } : {}),
+        ...(audioKey !== undefined ? { audioKey } : {}),
       },
     };
   }
@@ -525,11 +535,26 @@ export async function handleIngestEvent(
   const receivedAt = (deps.now ?? (() => new Date()))().toISOString();
   const id = (deps.randomId ?? (() => crypto.randomUUID()))();
 
+  // Feedback audio: the clip must already be in the private bucket. Checked
+  // before any issue is filed so a bad key never produces a half-submission.
+  if (event.type === "feedback" && event.audioKey !== undefined) {
+    const audio = await checkFeedbackAudio(env, event.audioKey);
+    if (audio === "missing") {
+      return json({ error: "audio_not_found", field: "audioKey" }, 400);
+    }
+    if (audio === "unavailable") {
+      return json({ error: "audio_storage_unavailable" }, 503);
+    }
+  }
+
   if (event.type === "feedback") {
     const created = await createFeedbackIssue(env, { event, receivedAt }, { fetch: deps.fetch });
     // A submitted reply address must not be published to the public repo, so when
-    // one is present the event is still stored privately in KV (#930 ADR).
-    if (created.ok && event.contactEmail === undefined) {
+    // one is present the event is still stored privately in KV (#930 ADR). The
+    // same holds for an audio clip: its key and any presigned link stay out of the
+    // public issue, and the key is kept in KV until the private Linear ticket
+    // (slice 1) inserts buildFeedbackAudioBodyText() into its body.
+    if (created.ok && event.contactEmail === undefined && event.audioKey === undefined) {
       return json({ status: "accepted", id }, 202);
     }
     // Failure is already logged by createFeedbackIssue; fall through to the KV fallback below.

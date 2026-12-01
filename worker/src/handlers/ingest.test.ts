@@ -1233,6 +1233,125 @@ describe("POST /api/ingest (#475)", () => {
     });
   });
 
+  describe("feedback audioKey (R2 audio upload)", () => {
+    const AUDIO_KEY = "feedback/0b5f3c1e-8d2a-4f6b-9c3d-1a2b3c4d5e6f/take.wav";
+
+    function bucketWith(keys: string[]): R2Bucket & { head: ReturnType<typeof vi.fn> } {
+      return {
+        head: vi.fn(async (key: string) => (keys.includes(key) ? ({ key } as R2Object) : null)),
+      } as unknown as R2Bucket & { head: ReturnType<typeof vi.fn> };
+    }
+
+    it("validateIngestEvent carries a well-formed audioKey into the rebuilt event", () => {
+      const result = validateIngestEvent({ ...validFeedback, audioKey: AUDIO_KEY });
+      expect(result).toEqual({ ok: true, event: { ...validFeedback, audioKey: AUDIO_KEY } });
+    });
+
+    it.each([
+      ["wrong prefix", "uploads/0b5f3c1e-8d2a-4f6b-9c3d-1a2b3c4d5e6f/take.wav"],
+      ["not a uuid", "feedback/abc/take.wav"],
+      ["traversal", "feedback/0b5f3c1e-8d2a-4f6b-9c3d-1a2b3c4d5e6f/../x"],
+      ["non-string", 7],
+    ])("validateIngestEvent rejects a malformed audioKey (%s)", (_label, audioKey) => {
+      expect(validateIngestEvent({ ...validFeedback, audioKey })).toEqual({
+        ok: false,
+        error: "invalid_field",
+        field: "audioKey",
+        status: 400,
+      });
+    });
+
+    it("audioKey is feedback-only: a crash event carrying one is an unknown field", () => {
+      expect(validateIngestEvent({ ...validCrash, audioKey: AUDIO_KEY })).toMatchObject({
+        ok: false,
+        error: "unknown_field",
+        field: "audioKey",
+      });
+    });
+
+    it("an audioKey that exists in the bucket is accepted and kept privately in KV, never in the public issue", async () => {
+      const { kv, store, putSpy } = makeKv();
+      const fetchSpy = makeFetch(new Response(JSON.stringify({ number: 12 }), { status: 201 }));
+      const bucket = bucketWith([AUDIO_KEY]);
+      const env = makeEnv(kv, {
+        GITHUB_ISSUES_TOKEN: "ghp_test_token",
+        FEEDBACK_AUDIO: bucket,
+        R2_ACCOUNT_ID: "acct123",
+        R2_ACCESS_KEY_ID: "test-access-key-id",
+        R2_SECRET_ACCESS_KEY: "test-secret-access-key",
+        R2_FEEDBACK_BUCKET: "feedback-bucket",
+      });
+
+      const res = await handleIngestEvent(
+        request({ ...validFeedback, audioKey: AUDIO_KEY }),
+        env,
+        ctx,
+        { ...deps, fetch: fetchSpy as unknown as typeof fetch },
+      );
+
+      expect(res.status).toBe(202);
+      expect(bucket.head).toHaveBeenCalledWith(AUDIO_KEY);
+      // The GitHub repo is public: neither the key nor any presigned link may
+      // be published there.
+      const [, init] = fetchSpy.mock.calls[0] as [string, RequestInit];
+      const issueBody = String(init.body);
+      expect(issueBody).not.toContain(AUDIO_KEY);
+      expect(issueBody).not.toContain("r2.cloudflarestorage.com");
+      expect(issueBody).not.toContain("X-Amz-Signature");
+      const ingestPutCall = putSpy.mock.calls.find((call) => String(call[0]).startsWith("ingest:"));
+      expect(ingestPutCall).toBeDefined();
+      const stored = JSON.parse(store.get(ingestPutCall![0] as string)!) as StoredIngestEvent;
+      expect((stored.event as { audioKey?: string }).audioKey).toBe(AUDIO_KEY);
+    });
+
+    it("an audioKey that is not in the bucket → 400 audio_not_found, no issue filed, nothing stored", async () => {
+      const { kv, putSpy } = makeKv();
+      const fetchSpy = vi.fn();
+      const env = makeEnv(kv, { GITHUB_ISSUES_TOKEN: "ghp_test_token", FEEDBACK_AUDIO: bucketWith([]) });
+
+      const res = await handleIngestEvent(
+        request({ ...validFeedback, audioKey: AUDIO_KEY }),
+        env,
+        ctx,
+        { ...deps, fetch: fetchSpy as unknown as typeof fetch },
+      );
+
+      expect(res.status).toBe(400);
+      await expect(res.json()).resolves.toEqual({ error: "audio_not_found", field: "audioKey" });
+      expect(fetchSpy).not.toHaveBeenCalled();
+      expect(putSpy.mock.calls.some((call) => String(call[0]).startsWith("ingest:"))).toBe(false);
+    });
+
+    it("an audioKey with no bucket binding configured → 503, no issue filed", async () => {
+      const { kv } = makeKv();
+      const consoleErrorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+      const fetchSpy = vi.fn();
+      const env = makeEnv(kv, { GITHUB_ISSUES_TOKEN: "ghp_test_token" });
+
+      const res = await handleIngestEvent(
+        request({ ...validFeedback, audioKey: AUDIO_KEY }),
+        env,
+        ctx,
+        { ...deps, fetch: fetchSpy as unknown as typeof fetch },
+      );
+
+      expect(res.status).toBe(503);
+      expect(fetchSpy).not.toHaveBeenCalled();
+      consoleErrorSpy.mockRestore();
+    });
+
+    it("feedback without an audioKey never touches the bucket", async () => {
+      const { kv } = makeKv();
+      const bucket = bucketWith([]);
+      const env = makeEnv(kv, { FEEDBACK_AUDIO: bucket });
+
+      const res = await handleIngestEvent(request(validFeedback), env, ctx, deps);
+
+      expect(res.status).toBe(202);
+      expect(bucket.head).not.toHaveBeenCalled();
+    });
+  });
+
   describe("feedback → GitHub issue routing (#930)", () => {
     it("successful issue creation → 202, fetch called once with the GitHub URL, no ingest:* KV write for that event", async () => {
       const { kv, putSpy } = makeKv();
