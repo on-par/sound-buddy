@@ -1756,6 +1756,40 @@ describe("POST /api/ingest (#475)", () => {
       errorSpy.mockRestore();
     });
 
+    it.each([
+      ["both unset", {}],
+      ["LINEAR_TEAM_ID unset", { LINEAR_API_KEY: "linear-test-key-not-real" }],
+      ["LINEAR_API_KEY unset", { LINEAR_TEAM_ID: "team-test" }],
+      ["both empty", { LINEAR_API_KEY: "", LINEAR_TEAM_ID: "" }],
+    ])(
+      "Linear %s (GitHub flag off): no network call, 202, and the event lands in EVENTS_KV with the pre-ADR-0164 key and 90-day TTL",
+      async (_label, linear) => {
+        const { kv, store, putSpy } = makeKv();
+        const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+        const upstreams = makeUpstreams();
+        const env = makeEnv(kv, linear);
+        expect(env.FEEDBACK_GITHUB_ISSUES_ENABLED).toBeUndefined();
+
+        const res = await handleIngestEvent(request(validFeedback), env, ctx, {
+          ...deps,
+          fetch: upstreams.fetch,
+        });
+
+        expect(res.status).toBe(202);
+        expect(await res.json()).toEqual({ status: "accepted", id: FIXED_ID });
+        expect(upstreams.calls).toHaveLength(0);
+        const puts = ingestPuts(putSpy);
+        expect(puts).toHaveLength(1);
+        const key = `ingest:feedback:${NOW.toISOString()}:${FIXED_ID}`;
+        expect(puts[0]![0]).toBe(key);
+        // Exactly the old options: the 90-day TTL and no telemetry metadata.
+        expect(puts[0]![2]).toEqual({ expirationTtl: 90 * 24 * 60 * 60 });
+        const stored = JSON.parse(store.get(key)!) as StoredIngestEvent;
+        expect(stored).toEqual({ receivedAt: NOW.toISOString(), event: validFeedback });
+        errorSpy.mockRestore();
+      },
+    );
+
     it("unconfigured Linear makes no Linear call and falls back to KV", async () => {
       const { kv, putSpy } = makeKv();
       const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
