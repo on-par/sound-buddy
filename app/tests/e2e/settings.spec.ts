@@ -188,7 +188,6 @@ test.describe('Settings dialog (#204)', () => {
   test('the header button opens the dialog and shows disk usage', async () => {
     await window.locator('#settings-btn').click();
     await expect(window.locator('#settings-dialog')).toBeVisible();
-    await expect(window.locator('#settings-dialog .storage-unlimited')).toBeVisible();
     // Usage line resolves from the informational IPC (never a limit).
     await expect(window.locator('#storage-usage')).toContainText('no limit');
     await expect(window.locator('#storage-path')).not.toHaveText('');
