@@ -1,12 +1,18 @@
 // Single source of truth for the Founding-tier urgency copy (#560). Gates the
-// countdown on a live checkout URL: a placeholder Payment Link is a dead
-// purchase path, so no urgency may render above it until a real link is
-// wired in via PUBLIC_FOUNDING_CHECKOUT_URL.
+// countdown on a live checkout URL: a placeholder is a dead purchase path, so
+// no urgency may render above it until the real checkout is wired in via
+// PUBLIC_FOUNDING_CHECKOUT_URL. In live builds that is the Worker's
+// founding-checkout route (ADR 0167), which checks our own seat count before
+// it opens Stripe Checkout; a Founding Payment Link is refused at build time.
+
+/** Mirrors the Worker's FOUNDING_CAP (worker/wrangler.jsonc), which is the
+ *  only cap that gates checkout; a test keeps the two equal. Never rendered:
+ *  the page says only "some left" or "sold out" (see founding-count.ts). */
 export const FOUNDING_CAP = 10;
 
-/** Placeholder Payment Link — mirrors app/electron/checkout.ts's convention.
- *  Real link arrives with #56/#116. Live-mode `npm run build` now refuses to
- *  proceed while the URL resolves to this placeholder (#1528,
+/** Placeholder checkout URL — mirrors app/electron/checkout.ts's convention.
+ *  Live-mode `npm run build` refuses to proceed while the URL resolves to this
+ *  placeholder or to a live Payment Link (#1528, ADR 0167,
  *  scripts/check-founding-checkout.mjs); the fallback survives for waitlist
  *  builds and the #602 parity build. */
 export const PLACEHOLDER_FOUNDING_URL = 'https://buy.stripe.com/sound-buddy-founding-lifetime';

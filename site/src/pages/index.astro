@@ -443,6 +443,8 @@ const tiers: Tier[] = [
     fetch(FOUNDING_COUNT_ENDPOINT)
       .then((res) => (res.ok ? res.json() : null))
       .then((body) => {
+        // The Worker sends only { status: 'some_left' | 'sold_out' } — no cap,
+        // sold, or remaining count — so this line is the page's only scarcity copy.
         const count = parseFoundingCount(body);
         if (!count) return; // leave hidden on a bad/failed response — no empty claim
         remainingEl.textContent = foundingRemainingLabel(count);
