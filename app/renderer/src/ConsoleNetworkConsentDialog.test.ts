@@ -44,7 +44,7 @@ describe('ConsoleNetworkConsentDialog (#378)', () => {
     expect(html).toMatch(/OSC\/UDP/);
     expect(html).toMatch(/local network/i);
     expect(html).toMatch(/This stays on your church/i);
-    expect(html).toMatch(/Read-only/i);
+    expect(html).toMatch(/only reads console settings/i);
   });
 
   it('has no pre-checked control — allow and decline are both plain buttons', () => {
