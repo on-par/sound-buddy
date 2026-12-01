@@ -310,13 +310,16 @@ describe('Mixer tab', () => {
     expect(mixerButton(html)).not.toContain('hidden=""');
   });
 
-  it('is visible in Advanced with no SOUND_BUDDY_FEATURES and the Mixer tab setting on (#1843)', () => {
+  it('is hidden with no SOUND_BUDDY_FEATURES even with the Mixer tab setting on (default build)', () => {
     useSettingsStore.setState({ settings: settings({ mixerTabEnabled: true }), featureFlags: ALL_FEATURE_FLAGS_OFF });
-    expect(mixerButton(renderMarkup())).not.toContain('hidden=""');
+    expect(mixerButton(renderMarkup())).toContain('hidden=""');
   });
 
-  it('is visible by default when the setting is absent (fresh setting defaults on) (#1843)', () => {
-    useSettingsStore.setState({ settings: settings(), featureFlags: ALL_FEATURE_FLAGS_OFF });
+  it('is visible with the mixer flag on and the setting on or absent', () => {
+    const mixerOn = resolveFeatureFlags({ SOUND_BUDDY_FEATURES: 'mixer' });
+    useSettingsStore.setState({ settings: settings({ mixerTabEnabled: true }), featureFlags: mixerOn });
+    expect(mixerButton(renderMarkup())).not.toContain('hidden=""');
+    useSettingsStore.setState({ settings: settings(), featureFlags: mixerOn });
     expect(mixerButton(renderMarkup())).not.toContain('hidden=""');
   });
 

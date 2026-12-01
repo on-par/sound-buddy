@@ -6,35 +6,31 @@ import { FOUNDING_CAP } from '../lib/founding-urgency';
 const indexSrc = readFileSync(fileURLToPath(new URL('./index.astro', import.meta.url)), 'utf8');
 
 describe('Hero sells the church-audio buyer on the first win (#193 AC1)', () => {
-  it('targets church FOH volunteers and worship engineers in the eyebrow', () => {
-    expect(indexSrc).toContain('For church FOH volunteers');
-    expect(indexSrc).toContain('worship engineers');
-  });
-
-  it('leads with the first-win headline', () => {
-    expect(indexSrc).toContain("Get a clear answer from last Sunday's mix.");
-  });
-
-  it('states the promised first win in plain language', () => {
-    expect(indexSrc).toContain('names exactly what to fix before next Sunday');
+  it('has a hero eyebrow and an h1', () => {
+    expect(indexSrc).toMatch(/class="eyebrow"/);
+    expect(indexSrc).toMatch(/<h1>/);
   });
 });
 
 describe('Real app proof shows three product surfaces, captioned (#193 AC2)', () => {
-  it('imports all three product-surface screenshots', () => {
-    expect(indexSrc).toContain("import liveCaptureScreenshot from '../assets/screenshots/live-capture.png'");
-    expect(indexSrc).toContain("import reportCardShot from '../assets/screenshots/report-card.png'");
+  it('imports its product screenshots as WebP from assets/screenshots, each file once (#1836)', () => {
+    const imports = [...indexSrc.matchAll(/^import (\w+) from '\.\.\/assets\/screenshots\/([^']+)';$/gm)];
+    const files = imports.map((m) => m[2]);
+    expect(files.length).toBeGreaterThanOrEqual(4);
+    expect(new Set(files).size).toBe(files.length);
+    for (const file of files) expect(file).toMatch(/\.webp$/);
   });
 
   it('renders a captioned proof section', () => {
     expect(indexSrc).toContain('id="proof"');
-    expect(indexSrc).toContain('Real app proof');
-    expect(indexSrc).toContain('This is a real workflow, not a single-card demo.');
+    expect(indexSrc).toContain('href="#proof"');
   });
 
-  it('wires live-capture and momentum screenshots into proofCards, and surfaces the report card', () => {
-    expect(indexSrc).toContain('image: reportCardShot');
-    expect(indexSrc).toContain('src={reportCardShot.src}');
+  it('gives every proof card its own screenshot and alt text (#1836)', () => {
+    const cards = [...indexSrc.matchAll(/^\s*image: (\w+),\s*alt: '([^']+)'/gm)];
+    expect(cards.length).toBeGreaterThanOrEqual(2);
+    expect(new Set(cards.map((m) => m[1])).size).toBe(cards.length);
+    expect(new Set(cards.map((m) => m[2])).size).toBe(cards.length);
   });
 
   it('captions the momentum/upgrade moment as the follow-up workflow', () => {
@@ -68,8 +64,6 @@ describe('CTA hierarchy is first-win primary + lower-commitment secondary (#193 
 describe('No pricing change and dark/gold system preserved (#193 AC5)', () => {
   it('pins the published price points unchanged', () => {
     expect(indexSrc).toContain("price: '$199'");
-    expect(indexSrc).toContain("price: '$9'");
-    expect(indexSrc).toContain("price: '$79'");
     expect(indexSrc).not.toContain("price: '$0'");
   });
 

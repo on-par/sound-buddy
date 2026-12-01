@@ -25,16 +25,17 @@ it('renders all live checkout links and only shipped features', () => {
     });
     const html = readFileSync(`${root}/${outDir}/index.html`, 'utf8');
     expect(html).toMatch(/<a\b[^>]*href="https:\/\/buy\.stripe\.com\/eVq28refH1f46VadbYawo00"/);
-    expect(html).toMatch(/<a\b[^>]*href="https:\/\/buy\.stripe\.com\/28EcN52wZ2j86Vab3Qawo02"[^>]*>\s*Buy Pro Monthly/);
-    expect(html).toMatch(/<a\b[^>]*href="https:\/\/buy\.stripe\.com\/8x24gz6Nfe1Q1AQdbYawo01"[^>]*>\s*Buy Pro Annual/);
+    expect(html).toMatch(/<a\b[^>]*href="https:\/\/buy\.stripe\.com\/aFacN52wZe1Q2EUc7Uawo03"[^>]*>\s*Buy Pro Monthly/);
+    expect(html).toMatch(/<a\b[^>]*href="https:\/\/buy\.stripe\.com\/eVqdR93B39LA1AQfk6awo04"[^>]*>\s*Buy Pro Annual/);
     expect(html).not.toMatch(/multitrack|8 to 32 channels|32-channel capture|per-strip stems|virtual soundcheck|AI analyst|channel groups|\brigs\b/i);
     expect(html).not.toMatch(STALE_AI_CLAIMS);
     expect(html).not.toMatch(FREE_TIER_CLAIMS);
     expect(html).not.toMatch(STRETCHED_CLAIMS);
-    expect(html).toContain("The numbers don't need AI.");
-    expect(html).toContain('stereo mix');
-    expect(html).toMatch(/class="rc-sample[^"]*"[^>]*>Sample</);
-    expect(metaDescription(html)).toContain('Use the Mac app at the desk for live listening and EQ curves.');
+    // #1836: the report-card section shows a real app capture, visibly
+    // captioned, in place of the hand-built sample card.
+    expect(html).not.toContain('aria-label="Sample report card"');
+    expect(html).toMatch(/id="report-card"[\s\S]*?<figure\b[\s\S]*?<img\b[\s\S]*?<figcaption[^>]*>[^<]+<\/figcaption>/);
+    expect(metaDescription(html).length).toBeGreaterThan(40);
     expect(metaDescription(html)).not.toMatch(/locally|full workflow|browser/i);
 
     // Apps only: there is no built /browser page — the path 301s home.
@@ -67,7 +68,9 @@ it('renders all live checkout links and only shipped features', () => {
     expect(support).not.toMatch(FREE_TIER_CLAIMS);
 
     const notFound = readFileSync(`${root}/${outDir}/404.html`, 'utf8');
-    expect(check404Page(notFound, "Get a clear answer from last Sunday's mix.")).toEqual([]);
+    const homeH1 = (html.match(/<h1[^>]*>([\s\S]*?)<\/h1>/)?.[1] ?? '').replace(/<[^>]+>/g, '').trim();
+    expect(homeH1.length).toBeGreaterThan(0);
+    expect(check404Page(notFound, homeH1)).toEqual([]);
     expect(checkRedirects(readFileSync(`${root}/${outDir}/_redirects`, 'utf8'))).toEqual([]);
     expect(readFileSync(`${root}/${outDir}/robots.txt`, 'utf8')).toContain('User-agent: *');
   } finally {

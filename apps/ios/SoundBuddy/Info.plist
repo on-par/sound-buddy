@@ -4,11 +4,16 @@
   Merged with the build-setting-generated keys (GENERATE_INFOPLIST_FILE = YES).
   NSLocalNetworkUsageDescription is present for the console link (#1665,
   ADR-0161): iOS shows it right after the in-app consent sheet
-  (ConsoleConsentView), never before. NSBonjourServices and any
+  (ConsoleConsentView), never before, and only in builds where the console
+  flag is on (Debug and console-preview TestFlight builds; never the App
+  Store build). It names reads only, matching ConsoleConsentCopy, until EQ
+  writes ship (ADR-0161 §8, 2026-11-30 amendment). NSBonjourServices and any
   com.apple.developer.networking.* entitlement are still deliberately
   absent — multicast discovery awaits Apple's grant of
   com.apple.developer.networking.multicast; the console link is unicast
   only until then.
+  UILaunchScreen paints the LaunchBackground color (Palette.background,
+  0x0B0C0F) so launch has no white flash before the dark UI.
   Deliberately absent for P0: UIBackgroundModes "audio" (the mic stops when
   the app backgrounds; a "walk mode" would add it later).
 -->
@@ -17,6 +22,11 @@
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Sound Buddy listens through the microphone to estimate your room's tonal balance and suggest EQ changes. Audio is analyzed on this device and never leaves it.</string>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>Sound Buddy connects to your X32 or M32 on this network to read channel names, EQ and levels, and changes EQ only when you arm it.</string>
+	<string>Sound Buddy connects to your X32 or M32 on your local network to read channel names, EQ and levels.</string>
+	<key>UILaunchScreen</key>
+	<dict>
+		<key>UIColorName</key>
+		<string>LaunchBackground</string>
+	</dict>
 </dict>
 </plist>

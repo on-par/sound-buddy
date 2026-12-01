@@ -233,8 +233,9 @@ export function switchMode(mode: WorkspaceMode, opts?: { boot?: boolean }): void
     return;
   }
 
-  // #1843: Mixer is gated by the persisted mixerTabEnabled setting (and
-  // Simple mode), not by an env flag — same redirect as a flagged-off mode.
+  // #1843: past the env flag above, Mixer is also gated by the persisted
+  // mixerTabEnabled setting (and Simple mode) — same redirect as a
+  // flagged-off mode.
   if (mode === 'mixer' && !isMixerTabEnabled(useSettingsStore.getState().settings)) {
     showAnalyzeStage(opts);
     return;

@@ -180,8 +180,38 @@ describe("v2 payload signs and verifies (#1157)", () => {
     expect(payload.jti).toBeTruthy();
     expect(payload.iss).toBe(LICENSE_ISSUER);
     expect(payload.sub).toBeUndefined();
+    expect(payload.sid).toBeUndefined();
     expect(payload.expiresAt).toBeUndefined();
     expect(payloadVersion(payload)).toBe(2);
+  });
+
+  it("Scenario: a lifetime key carries its Checkout Session id as `sid` (refund revocation)", async () => {
+    const { pkcs8Pem, spkiPem } = throwawayKeypair();
+    const signingKey = await importSigningKey(pkcs8Pem);
+
+    const key = await mintLicenseKey(signingKey, {
+      kind: "lifetime",
+      kid: "sb-sign-2026-08",
+      sid: "cs_live_founding",
+    });
+
+    expect(verifiesLikeLicenseTs(key, spkiPem)).toBe(true);
+    expect(parsePayloadSegment(key).sid).toBe("cs_live_founding");
+  });
+
+  it("Scenario: a subscription key never carries `sid`", async () => {
+    const { pkcs8Pem } = throwawayKeypair();
+    const signingKey = await importSigningKey(pkcs8Pem);
+
+    const key = await mintLicenseKey(signingKey, {
+      kind: "subscription",
+      kid: "sb-sign-2026-08",
+      expiresAt: future,
+      sub: "sub_ABC123",
+      sid: "cs_should_not_appear",
+    });
+
+    expect(parsePayloadSegment(key).sid).toBeUndefined();
   });
 });
 

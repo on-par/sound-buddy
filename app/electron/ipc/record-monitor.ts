@@ -10,6 +10,8 @@
 // replaced or retargeted. Recording (record-take.ts) runs its own processes
 // next to these, so starting or stopping a take leaves monitoring alone.
 // See docs/analyze-record-monitor-states.md.
+// Behind the SOUND_BUDDY_FEATURES `record` flag (default off): with it off
+// start-record-monitor refuses; stop-record-monitor stays a harmless no-op.
 
 import { ipcMain } from 'electron';
 import { log, logWarn, logError } from '../logger';
@@ -18,7 +20,8 @@ import { pythonBin, childEnv, STREAM_SCRIPT } from './shared';
 import { ensureMicrophoneAccess } from './live-capture';
 import { loadEngineParsers, loadEngineUtils } from './engine-loader';
 import { createPythonStreamSlot, type PythonStreamSlot } from './python-stream';
-import { groupInputsByDevice, type ArmedDeviceGroup } from './record-take';
+import { groupInputsByDevice, envFeatureFlags, RECORD_FLAG_OFF_ERROR, type ArmedDeviceGroup } from './record-take';
+import type { FeatureFlags } from '../feature-flags';
 import type { RecordMonitorEvent, RecordMonitorLevel, StartRecordMonitorOpts } from './api';
 
 const NOT_ENTITLED_ERROR = 'Live monitoring requires a Pro license.';
@@ -67,8 +70,9 @@ async function stopAll(): Promise<void> {
   await Promise.all(slots.map((s) => s.stop()));
 }
 
-export function registerRecordMonitorHandlers(): void {
+export function registerRecordMonitorHandlers(getFlags: () => FeatureFlags = envFeatureFlags): void {
   ipcMain.handle('start-record-monitor', async (event, opts: StartRecordMonitorOpts) => {
+    if (!getFlags().record) return { success: false, error: RECORD_FLAG_OFF_ERROR };
     const gen = ++generation;
     const groups = groupInputsByDevice(opts.inputs);
     if (groups.length === 0) {

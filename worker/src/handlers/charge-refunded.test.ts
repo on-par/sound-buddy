@@ -1,11 +1,21 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import Stripe from "stripe";
 import {
   handleChargeRefunded,
   refundRecordKey,
+  type ChargeRefundedDeps,
   type RefundRecord,
 } from "./charge-refunded";
+import { sessionRecordKey, type SessionRecord } from "./checkout-completed";
+import { handleFoundingCount } from "./founding-count";
 import { eventHandlers, handleStripeWebhook } from "../webhook";
+import {
+  emailHashOf,
+  revocationRecordKey,
+  revokedEmailKey,
+  revokedKeyHashKey,
+  type RevocationRecord,
+} from "../revocation";
 import type { Env } from "../index";
 
 const WEBHOOK_SECRET = "whsec_test_secret_123";
@@ -13,7 +23,7 @@ const signer = new Stripe("sk_test_signer", {
   httpClient: Stripe.createFetchHttpClient(),
 });
 
-/** In-memory KV double backed by a Map, exposing the two methods we use. */
+/** In-memory KV double backed by a Map: get/put plus a single-page list(). */
 function makeKv(): { kv: KVNamespace; store: Map<string, string> } {
   const store = new Map<string, string>();
   const kv = {
@@ -21,8 +31,37 @@ function makeKv(): { kv: KVNamespace; store: Map<string, string> } {
     put: async (key: string, value: string) => {
       store.set(key, value);
     },
+    list: async ({ prefix }: { prefix: string }) => ({
+      keys: [...store.keys()].filter((k) => k.startsWith(prefix)).map((name) => ({ name })),
+      list_complete: true,
+    }),
   } as unknown as KVNamespace;
   return { kv, store };
+}
+
+/** In-memory Cache double keyed by URL, with match/put/delete. */
+function makeCache(): Pick<Cache, "match" | "put" | "delete"> & { store: Map<string, Response> } {
+  const store = new Map<string, Response>();
+  return {
+    store,
+    match: async (req) => store.get(new Request(req).url)?.clone(),
+    put: async (req, res) => {
+      store.set(new Request(req).url, res.clone());
+    },
+    delete: async (req) => store.delete(new Request(req).url),
+  };
+}
+
+/** Stripe double: checkout.sessions.list({ payment_intent }) returns `sessions`. */
+function stubStripe(
+  sessions: Record<string, unknown>[] | (() => never),
+): { getStripe: ChargeRefundedDeps["getStripe"]; list: ReturnType<typeof vi.fn> } {
+  const list = vi.fn(async () => {
+    if (typeof sessions === "function") return sessions();
+    return { data: sessions };
+  });
+  const getStripe = () => ({ checkout: { sessions: { list } } }) as unknown as Stripe;
+  return { getStripe, list };
 }
 
 function makeEnv(kv: KVNamespace): Env {
@@ -170,6 +209,241 @@ describe("charge.refunded handler (#119)", () => {
     expect(second.status).toBe(200);
     await expect(second.json()).resolves.toMatchObject({ duplicate: true });
     expect([...store.keys()].filter((key) => key === "refund:ch_1")).toHaveLength(1);
+  });
+});
+
+/** A `charge.refunded` event for a Founding charge paid via `pi_founding`. */
+function foundingRefundEvent(
+  id: string,
+  { amountRefunded = 19900, refunded = true }: { amountRefunded?: number; refunded?: boolean } = {},
+): Stripe.Event {
+  return {
+    id,
+    object: "event",
+    type: "charge.refunded",
+    created: 1_790_000_100,
+    data: {
+      object: {
+        id: "ch_founding",
+        object: "charge",
+        amount: 19900,
+        amount_refunded: amountRefunded,
+        refunded,
+        currency: "usd",
+        created: 1_780_000_000,
+        payment_intent: "pi_founding",
+        receipt_email: "receipt@example.test",
+        refunds: { data: [{ reason: "requested_by_customer", created: 1_790_000_050 }] },
+      },
+    },
+  } as unknown as Stripe.Event;
+}
+
+const FOUNDING_SESSION = {
+  id: "cs_founding",
+  mode: "payment",
+  payment_status: "paid",
+  customer_details: { email: "Buyer@Example.test" },
+};
+
+function seedSession(store: Map<string, string>, id: string, record: SessionRecord): void {
+  store.set(sessionRecordKey(id), JSON.stringify(record));
+}
+
+function foundingCountRequest(): Request {
+  return new Request("https://example.test/api/stripe/founding-count");
+}
+
+describe("charge.refunded — Founding revocation", () => {
+  it("a full refund revokes the Founding session, indexed by key hash and email hash", async () => {
+    const { kv, store } = makeKv();
+    const env = makeEnv(kv);
+    seedSession(store, "cs_founding", {
+      latestKeyHash: "webhookkeyhash",
+      email: "Buyer@Example.test",
+      kind: "lifetime",
+    });
+    const { getStripe, list } = stubStripe([FOUNDING_SESSION]);
+
+    await handleChargeRefunded(foundingRefundEvent("evt_full"), env, ctx, {
+      getStripe,
+      cache: makeCache(),
+    });
+
+    expect(list).toHaveBeenCalledWith({ payment_intent: "pi_founding", limit: 1 });
+    const record = JSON.parse(store.get(revocationRecordKey("cs_founding"))!) as RevocationRecord;
+    const emailHash = await emailHashOf("buyer@example.test");
+    expect(record).toMatchObject({
+      sessionId: "cs_founding",
+      chargeId: "ch_founding",
+      paymentIntentId: "pi_founding",
+      keyHash: "webhookkeyhash",
+      emailHash,
+      reason: "refund",
+      amount: 19900,
+      amountRefunded: 19900,
+    });
+    expect(store.get(revokedKeyHashKey("webhookkeyhash"))).toBe("cs_founding");
+    expect(store.get(revokedEmailKey(emailHash))).toBe("cs_founding");
+    // The refund follow-up record is still written alongside.
+    expect(store.has(refundRecordKey("ch_founding"))).toBe(true);
+    expectNoSignedKeyInKv(store);
+  });
+
+  it("a full refund returns the seat: founding-count `sold` drops immediately despite the 60s cache", async () => {
+    const { kv, store } = makeKv();
+    const env = makeEnv(kv);
+    seedSession(store, "cs_founding", { latestKeyHash: "h1", kind: "lifetime" });
+    seedSession(store, "cs_other", { latestKeyHash: "h2", kind: "lifetime" });
+    const cache = makeCache();
+
+    const before = await handleFoundingCount(foundingCountRequest(), env, ctx, { cache });
+    expect(await before.json()).toMatchObject({ sold: 2, remaining: 298 });
+
+    const { getStripe } = stubStripe([FOUNDING_SESSION]);
+    await handleChargeRefunded(foundingRefundEvent("evt_seat"), env, ctx, { getStripe, cache });
+
+    const after = await handleFoundingCount(foundingCountRequest(), env, ctx, { cache });
+    expect(await after.json()).toMatchObject({ sold: 1, remaining: 299 });
+  });
+
+  it("a partial refund neither revokes nor returns the seat", async () => {
+    const { kv, store } = makeKv();
+    const env = makeEnv(kv);
+    seedSession(store, "cs_founding", { latestKeyHash: "h1", kind: "lifetime" });
+    const cache = makeCache();
+    const { getStripe, list } = stubStripe([FOUNDING_SESSION]);
+
+    const before = await handleFoundingCount(foundingCountRequest(), env, ctx, { cache });
+    expect(await before.json()).toMatchObject({ sold: 1 });
+
+    await handleChargeRefunded(
+      foundingRefundEvent("evt_partial", { amountRefunded: 5000, refunded: false }),
+      env,
+      ctx,
+      { getStripe, cache },
+    );
+
+    expect(list).not.toHaveBeenCalled();
+    expect([...store.keys()].some((k) => k.startsWith("revoked:"))).toBe(false);
+    cache.store.clear();
+    const after = await handleFoundingCount(foundingCountRequest(), env, ctx, { cache });
+    expect(await after.json()).toMatchObject({ sold: 1 });
+    // The partial refund is still recorded for manual follow-up.
+    expect(JSON.parse(store.get(refundRecordKey("ch_founding"))!)).toMatchObject({
+      amountRefunded: 5000,
+    });
+  });
+
+  it("a full refund whose charge has no Checkout Session (e.g. a subscription invoice) revokes nothing", async () => {
+    const { kv, store } = makeKv();
+    const env = makeEnv(kv);
+    const { getStripe, list } = stubStripe([]);
+
+    await handleChargeRefunded(foundingRefundEvent("evt_no_session"), env, ctx, {
+      getStripe,
+      cache: makeCache(),
+    });
+
+    expect(list).toHaveBeenCalledTimes(1);
+    expect([...store.keys()].some((k) => k.startsWith("revoked:"))).toBe(false);
+  });
+
+  it("a full refund on a subscription-mode session revokes nothing", async () => {
+    const { kv, store } = makeKv();
+    const env = makeEnv(kv);
+    const { getStripe } = stubStripe([{ ...FOUNDING_SESSION, mode: "subscription" }]);
+
+    await handleChargeRefunded(foundingRefundEvent("evt_sub_mode"), env, ctx, {
+      getStripe,
+      cache: makeCache(),
+    });
+
+    expect([...store.keys()].some((k) => k.startsWith("revoked:"))).toBe(false);
+  });
+
+  it("a full refund on a charge with no payment_intent skips the Stripe lookup", async () => {
+    const { kv, store } = makeKv();
+    const env = makeEnv(kv);
+    const { getStripe, list } = stubStripe([FOUNDING_SESSION]);
+
+    await handleChargeRefunded(chargeRefundedEvent("evt_no_pi"), env, ctx, {
+      getStripe,
+      cache: makeCache(),
+    });
+
+    expect(list).not.toHaveBeenCalled();
+    expect([...store.keys()].some((k) => k.startsWith("revoked:"))).toBe(false);
+  });
+
+  it("falls back to the charge email when neither the sess: record nor the session carries one", async () => {
+    const { kv, store } = makeKv();
+    const env = makeEnv(kv);
+    const { getStripe } = stubStripe([{ id: "cs_founding", mode: "payment" }]);
+
+    await handleChargeRefunded(foundingRefundEvent("evt_charge_email"), env, ctx, {
+      getStripe,
+      cache: makeCache(),
+    });
+
+    const record = JSON.parse(store.get(revocationRecordKey("cs_founding"))!) as RevocationRecord;
+    expect(record.emailHash).toBe(await emailHashOf("receipt@example.test"));
+    expect(record.keyHash).toBeUndefined();
+  });
+
+  it.each([
+    {
+      name: "the session's customer_email",
+      session: { id: "cs_founding", mode: "payment", customer_email: "Session@Example.test" },
+      receiptEmail: "receipt@example.test",
+      expected: "session@example.test",
+    },
+    {
+      name: "no email anywhere (no email hash recorded)",
+      session: { id: "cs_founding", mode: "payment" },
+      receiptEmail: null,
+      expected: undefined,
+    },
+  ])("email index falls back to $name", async ({ session, receiptEmail, expected }) => {
+    const { kv, store } = makeKv();
+    const env = makeEnv(kv);
+    const { getStripe } = stubStripe([session]);
+    const event = foundingRefundEvent("evt_email_chain");
+    (event.data.object as unknown as Record<string, unknown>).receipt_email = receiptEmail;
+
+    await handleChargeRefunded(event, env, ctx, { getStripe, cache: makeCache() });
+
+    const record = JSON.parse(store.get(revocationRecordKey("cs_founding"))!) as RevocationRecord;
+    expect(record.emailHash).toBe(expected ? await emailHashOf(expected) : undefined);
+  });
+
+  it("a Stripe lookup failure propagates so the webhook 500s and Stripe retries", async () => {
+    const { kv } = makeKv();
+    const env = makeEnv(kv);
+    const { getStripe } = stubStripe(() => {
+      throw new Error("stripe down");
+    });
+
+    await expect(
+      handleChargeRefunded(foundingRefundEvent("evt_stripe_down"), env, ctx, {
+        getStripe,
+        cache: makeCache(),
+      }),
+    ).rejects.toThrow("stripe down");
+  });
+
+  it("a cache purge failure does not fail the revocation", async () => {
+    const { kv, store } = makeKv();
+    const env = makeEnv(kv);
+    const { getStripe } = stubStripe([FOUNDING_SESSION]);
+    const cache = makeCache();
+    cache.delete = async () => {
+      throw new Error("cache unavailable");
+    };
+
+    await handleChargeRefunded(foundingRefundEvent("evt_cache_fail"), env, ctx, { getStripe, cache });
+
+    expect(store.has(revocationRecordKey("cs_founding"))).toBe(true);
   });
 });
 

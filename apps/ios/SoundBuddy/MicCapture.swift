@@ -4,6 +4,15 @@ import SoundBuddyKit
 
 /// Record-permission prompt via AVAudioApplication (iOS 17+).
 struct SystemMicPermission: MicPermission {
+    var status: MicPermissionStatus {
+        switch AVAudioApplication.shared.recordPermission {
+        case .undetermined: .undetermined
+        case .granted: .granted
+        case .denied: .denied
+        @unknown default: .undetermined
+        }
+    }
+
     func request() async -> Bool {
         await AVAudioApplication.requestRecordPermission()
     }

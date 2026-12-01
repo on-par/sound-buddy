@@ -61,12 +61,12 @@ export function isValidConsoleIp(ip: unknown): ip is string {
 
 /** Whether the live-state poll also reads the slow tier (strip detail: trim,
  *  HPF, gate, PEQ, sends, and the bus/main surfaces) the Mixer inspector
- *  shows. #1843: the Mixer tab is visible by default via the persisted
- *  mixerTabEnabled setting, so the slow tier follows that setting; the legacy
- *  SOUND_BUDDY_FEATURES `mixer` flag still forces it on. Fails closed on a
- *  missing setting — getSettings() always backfills it. */
+ *  shows. It follows the Mixer tab gate: the SOUND_BUDDY_FEATURES `mixer` flag
+ *  (default off) AND the persisted mixerTabEnabled setting, read with the
+ *  renderer's default-on rule (simple-mode.ts isMixerTabEnabled). With the
+ *  flag off the tab cannot show, so the slow tier is never polled. */
 export function shouldReadMixerDetail(flags: FeatureFlags, settings: Partial<Pick<AppSettings, 'mixerTabEnabled'>>): boolean {
-  return flags.mixer || settings.mixerTabEnabled === true;
+  return flags.mixer && settings.mixerTabEnabled !== false;
 }
 
 function actionableError(err: unknown, fallback: string): string {

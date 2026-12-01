@@ -357,6 +357,7 @@ export function recordSurfaceStatus(phase: RecordSurfacePhase, armedCount: numbe
   }
 }
 
-export function showRecordInputs(input: { live: boolean; armedCount: number; hasTake: boolean }): boolean {
-  return input.live || input.armedCount > 0 || input.hasTake;
+/** `enabled` is the SOUND_BUDDY_FEATURES `record` flag (default off). */
+export function showRecordInputs(input: { enabled: boolean; live: boolean; armedCount: number; hasTake: boolean }): boolean {
+  return input.enabled && (input.live || input.armedCount > 0 || input.hasTake);
 }

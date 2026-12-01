@@ -55,6 +55,12 @@ export interface MintParams {
   expiresAt?: string;
   /** Stripe subscription id (v2) — `subscription` kind only. */
   sub?: string;
+  /**
+   * Stripe Checkout Session id — `lifetime` kind only. Lets the refund
+   * revocation check (revocation.ts) match every copy of a Founding key, since
+   * sign-on-demand mints a fresh `jti` on each fetch.
+   */
+  sid?: string;
   /** Override the issued-at timestamp (default: now). */
   issuedAt?: string;
   /** Override the unique key id (default: crypto.randomUUID()). */
@@ -151,6 +157,7 @@ export async function mintLicenseKey(
     jti: params.jti ?? crypto.randomUUID(),
     iss: LICENSE_ISSUER,
     ...(params.kind === "subscription" && params.sub ? { sub: params.sub } : {}),
+    ...(params.kind === "lifetime" && params.sid ? { sid: params.sid } : {}),
   };
 
   const payloadBytes = new TextEncoder().encode(JSON.stringify(payload));

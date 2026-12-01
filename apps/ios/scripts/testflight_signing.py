@@ -7,6 +7,12 @@ in the team. This helper makes manual signing with the existing App Store
 distribution profile the default, passes the build keychain to codesign
 explicitly, and only allows provisioning updates behind an explicit opt-in.
 
+Build kind: without --console-preview the archive is the App Store release
+candidate (console flag compiled off). --console-preview adds the
+SOUNDBUDDY_CONSOLE_PREVIEW compile condition for a TestFlight tester build,
+which must never be submitted to App Review (ADR-0161 §8, 2026-11-30
+amendment).
+
 Settings resolve in this order (later wins):
   1. the "signing" block of apps/ios/testflight.config.json
   2. env: DEVELOPMENT_TEAM (team), TESTFLIGHT_SIGNING_KEYCHAIN (keychain)
@@ -56,6 +62,11 @@ REDACTED = "<redacted>"
 # keeps it off the SoundBuddyKit package targets, which fail the archive when a
 # profile is specified for them.
 PROFILE_SETTING = "SOUNDBUDDY_PROVISIONING_PROFILE"
+# project.yml sets the app target's SWIFT_ACTIVE_COMPILATION_CONDITIONS to
+# "$(inherited) $(SOUNDBUDDY_CONSOLE_PREVIEW_CONDITION)". Only a tester build
+# defines the variable; the default archive leaves it empty.
+CONSOLE_PREVIEW_SETTING = "SOUNDBUDDY_CONSOLE_PREVIEW_CONDITION"
+CONSOLE_PREVIEW_CONDITION = "SOUNDBUDDY_CONSOLE_PREVIEW"
 
 
 class SigningConfigError(ValueError):
@@ -153,7 +164,14 @@ def signing_build_settings(signing: Signing) -> list[str]:
     return settings
 
 
-def archive_args(signing: Signing, *, project: str, archive_path: str, build_number: str) -> list[str]:
+def archive_args(
+    signing: Signing,
+    *,
+    project: str,
+    archive_path: str,
+    build_number: str,
+    console_preview: bool = False,
+) -> list[str]:
     args = [
         "archive",
         "-project", project,
@@ -166,6 +184,8 @@ def archive_args(signing: Signing, *, project: str, archive_path: str, build_num
         args.append("-allowProvisioningUpdates")
     args += signing_build_settings(signing)
     args.append(f"CURRENT_PROJECT_VERSION={build_number}")
+    if console_preview:
+        args.append(f"{CONSOLE_PREVIEW_SETTING}={CONSOLE_PREVIEW_CONDITION}")
     return args
 
 
@@ -213,6 +233,22 @@ def export_options(signing: Signing, *, upload: bool = True, template: Path = EX
         options["signingCertificate"] = signing.identity
         options["provisioningProfiles"] = {signing.bundle_id: signing.profile}
     return options
+
+
+def build_kind_lines(*, console_preview: bool) -> list[str]:
+    """Which kind of archive this run makes, printed before the signing plan."""
+    if console_preview:
+        return [
+            "Build kind: CONSOLE PREVIEW (TestFlight tester build, --console-preview)",
+            f"  {CONSOLE_PREVIEW_SETTING}={CONSOLE_PREVIEW_CONDITION}: console features are on in TestFlight.",
+            "  WARNING: never submit a console-preview build to App Review.",
+            "  Archive again without --console-preview for the App Store.",
+        ]
+    return [
+        "Build kind: App Store release candidate (default)",
+        "  Console features are compiled off; this is the build to submit for review.",
+        "  For a tester build with console features, pass --console-preview.",
+    ]
 
 
 def plan_lines(signing: Signing) -> list[str]:
@@ -342,6 +378,11 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--identity")
     parser.add_argument("--keychain")
     parser.add_argument("--allow-provisioning-updates", action="store_true")
+    parser.add_argument(
+        "--console-preview",
+        action="store_true",
+        help="tester build with console features (never submit to App Review)",
+    )
     parser.add_argument("--project", default=str(IOS_ROOT / "SoundBuddy.xcodeproj"))
     parser.add_argument("--archive-path", default="<work>/SoundBuddy.xcarchive")
     parser.add_argument("--export-options-path", default="<work>/ExportOptions.plist")
@@ -374,8 +415,13 @@ def main(argv: list[str] | None = None, env: dict[str, str] | None = None) -> in
         return 2
 
     archive = archive_args(
-        signing, project=opts.project, archive_path=opts.archive_path, build_number=opts.build_number
+        signing,
+        project=opts.project,
+        archive_path=opts.archive_path,
+        build_number=opts.build_number,
+        console_preview=opts.console_preview,
     )
+    kind = build_kind_lines(console_preview=opts.console_preview)
 
     def export(redact: bool) -> list[str]:
         return export_args(
@@ -392,7 +438,7 @@ def main(argv: list[str] | None = None, env: dict[str, str] | None = None) -> in
         print("\n".join(lines))
         return 0 if ok else 1
     if opts.command == "plan":
-        print("\n".join(plan_lines(signing)))
+        print("\n".join(kind + [""] + plan_lines(signing)))
     elif opts.command == "archive-args":
         _emit_nul(archive)
     elif opts.command == "export-args":
@@ -405,7 +451,7 @@ def main(argv: list[str] | None = None, env: dict[str, str] | None = None) -> in
             plistlib.dump(export_options(signing, upload=not opts.no_upload), handle)
     else:
         options = export_options(signing, upload=not opts.no_upload)
-        print("\n".join(plan_lines(signing)))
+        print("\n".join(kind + [""] + plan_lines(signing)))
         print("")
         print("Archive command (not run):")
         print("  " + render_command(archive))

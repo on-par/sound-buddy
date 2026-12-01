@@ -60,7 +60,7 @@ describe('simple-mode', () => {
 });
 
 describe('isModeFlagEnabled (#1520)', () => {
-  const GATED_MODES = ['reportcard', 'dir', 'live', 'console', 'guide', 'ringout'];
+  const GATED_MODES = ['reportcard', 'dir', 'live', 'console', 'mixer', 'guide', 'ringout'];
 
   it.each(GATED_MODES)('%s is disabled with all flags off', (mode) => {
     expect(isModeFlagEnabled(mode, ALL_FEATURE_FLAGS_OFF)).toBe(false);
@@ -85,8 +85,10 @@ describe('isModeFlagEnabled (#1520)', () => {
     expect(isModeFlagEnabled(mode, resolveFeatureFlags({ SOUND_BUDDY_FEATURES: 'mixerListen' }))).toBe(false);
   });
 
-  it('mixer is no longer env-flagged: it is enabled with all flags off (#1843)', () => {
-    expect(isModeFlagEnabled('mixer', ALL_FEATURE_FLAGS_OFF)).toBe(true);
+  it('mixer needs its own env flag: off by default, on with mixer, console alone does not open it', () => {
+    expect(isModeFlagEnabled('mixer', ALL_FEATURE_FLAGS_OFF)).toBe(false);
+    expect(isModeFlagEnabled('mixer', resolveFeatureFlags({ SOUND_BUDDY_FEATURES: 'mixer' }))).toBe(true);
+    expect(isModeFlagEnabled('mixer', resolveFeatureFlags({ SOUND_BUDDY_FEATURES: 'console' }))).toBe(false);
   });
 
   it('console still needs its own flag (#1843 keeps the Console tab flagged)', () => {
@@ -112,12 +114,13 @@ describe('isModeFlagEnabled (#1520)', () => {
 describe('Mixer tab visibility (#1843)', () => {
   const WITHOUT_MIXER = ALL_TAB_MODES.filter((m) => m !== 'mixer');
 
-  it('shows Mixer in Advanced with no SOUND_BUDDY_FEATURES when the setting is on or absent', () => {
+  it('the setting layer lets Mixer show when on or absent, but the env flag still gates the tab', () => {
     expect(isMixerTabEnabled(settings({ mixerTabEnabled: true }))).toBe(true);
     expect(isMixerTabEnabled(settings())).toBe(true);
     expect(isMixerTabEnabled(null)).toBe(true);
     expect(visibleTabModes(settings({ mixerTabEnabled: true }))).toContain('mixer');
-    expect(isModeFlagEnabled('mixer', ALL_FEATURE_FLAGS_OFF)).toBe(true);
+    expect(isModeFlagEnabled('mixer', ALL_FEATURE_FLAGS_OFF)).toBe(false);
+    expect(isModeFlagEnabled('mixer', resolveFeatureFlags({ SOUND_BUDDY_FEATURES: 'mixer' }))).toBe(true);
   });
 
   it('hides Mixer when the setting is off, leaving every other Advanced tab in place', () => {

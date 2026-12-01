@@ -9,7 +9,6 @@ import { checkIosSectionInvariants } from './lib/ios-section-invariants.mjs';
 
 const root = fileURLToPath(new URL('../dist/', import.meta.url));
 const wranglerPath = fileURLToPath(new URL('../wrangler.jsonc', import.meta.url));
-const HOMEPAGE_H1 = "Get a clear answer from last Sunday's mix.";
 const SUPPORT_MAILTO = 'href="mailto:support@soundbuddy.online"';
 
 async function readOrNull(path) {
@@ -111,6 +110,7 @@ for (const file of htmlFiles) {
 }
 
 const indexHtml = htmlByFile.get(join(root, 'index.html'));
+const homepageH1 = (indexHtml.match(/<h1[^>]*>([\s\S]*?)<\/h1>/)?.[1] ?? '').replace(/<[^>]+>/g, '').trim();
 if (!indexHtml.includes('href="/download"')) {
   console.error('✖ index.html has no /download CTA — the stable download channel is not wired');
   process.exit(1);
@@ -182,7 +182,7 @@ const routingProblems = [
   ...checkWranglerAssets(await readFile(wranglerPath, 'utf8')),
   ...checkRedirects((await readOrNull(join(root, '_redirects'))) ?? ''),
   ...checkBrowserRedirect((await readOrNull(join(root, '_redirects'))) ?? ''),
-  ...check404Page(await readOrNull(join(root, '404.html')), HOMEPAGE_H1),
+  ...check404Page(await readOrNull(join(root, '404.html')), homepageH1),
 ];
 if ((await readOrNull(join(root, 'robots.txt'))) === null) {
   routingProblems.push('dist/robots.txt is missing — keep site/public/robots.txt; with 404-page handling there is no homepage fallback for it.');

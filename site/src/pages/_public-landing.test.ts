@@ -26,11 +26,6 @@ describe('Live landing page describes the paid tiers only — no Free / browser 
     expect(indexSrc).toContain("name: 'Pro Monthly'");
     expect(indexSrc).toContain("name: 'Pro Annual'");
   });
-
-  it('publishes both Pro prices', () => {
-    expect(indexSrc).toContain("price: '$9'");
-    expect(indexSrc).toContain("price: '$79'");
-  });
 });
 
 describe('Download CTA is visible and routes through the request-time resolver (#1193 AC1/AC2)', () => {

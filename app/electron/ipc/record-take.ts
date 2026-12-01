@@ -20,12 +20,19 @@
 //   always from the start. Playback is refused while a take records and is
 //   stopped when a take starts, so it can never start or overlap a recording.
 // See docs/analyze-record-monitor-states.md for the state diagram.
+//
+// All of this is behind the SOUND_BUDDY_FEATURES `record` flag (default off,
+// feature-flags.ts): with it off, start-record-take and start-take-playback
+// refuse before any license / mic / folder / spawn work. The stop handlers
+// stay unconditional — with the flag off nothing can be running, so they are
+// harmless no-ops.
 
 import { ipcMain } from 'electron';
 import * as fs from 'fs';
 import * as path from 'path';
 import { log, logWarn, logError } from '../logger';
 import { isEntitled } from '../license';
+import { resolveFeatureFlags, FEATURE_FLAGS_ENV, type FeatureFlags } from '../feature-flags';
 import { pythonBin, childEnv, STREAM_SCRIPT, PLAYBACK_SCRIPT } from './shared';
 import { buildSessionDir, ensureMicrophoneAccess } from './live-capture';
 import { loadEngineParsers, loadEngineUtils, type LiveOptions } from './engine-loader';
@@ -46,6 +53,12 @@ const SOURCES: ReadonlyArray<{ key: SourceKey; subdir: string; label: string }> 
   { key: 'main', subdir: 'main', label: 'Main' },
   { key: 'measurement', subdir: 'measurement', label: 'Measurement' },
 ];
+
+/** Returned by every record start handler (take, take playback, monitor) while the `record` flag is off. */
+export const RECORD_FLAG_OFF_ERROR =
+  `Recording is not turned on in this build. Quit Sound Buddy and relaunch it with ${FEATURE_FLAGS_ENV}=record to use Record.`;
+/** The launch-time flags, read per call: SOUND_BUDDY_FEATURES from the environment. */
+export const envFeatureFlags = (): FeatureFlags => resolveFeatureFlags(process.env);
 
 const BUSY_ERROR = 'A recording is already running — press Stop first, then Record again.';
 const NOT_ENTITLED_ERROR = 'Recording requires a Pro license.';
@@ -266,8 +279,9 @@ export function takePlaybackEventFromLine(line: Record<string, unknown>): TakePl
   return null;
 }
 
-export function registerRecordTakeHandlers(): void {
+export function registerRecordTakeHandlers(getFlags: () => FeatureFlags = envFeatureFlags): void {
   ipcMain.handle('start-record-take', async (_event, opts: StartRecordTakeOpts) => {
+    if (!getFlags().record) return { success: false, error: RECORD_FLAG_OFF_ERROR };
     if (takeDir !== null) return { success: false, error: BUSY_ERROR };
     // Same Pro gate as start-live — enforced here so it holds even if the
     // renderer's CSS gating is bypassed.
@@ -359,6 +373,7 @@ export function registerRecordTakeHandlers(): void {
   });
 
   ipcMain.handle('start-take-playback', async (event, dir: unknown) => {
+    if (!getFlags().record) return { success: false, error: RECORD_FLAG_OFF_ERROR };
     if (takeDir !== null) return { success: false, error: PLAYBACK_BUSY_ERROR };
     if (!isEntitled('live-monitoring')) return { success: false, error: PLAYBACK_NOT_ENTITLED_ERROR };
     if (typeof dir !== 'string' || dir === '' || !fs.existsSync(path.join(dir, TAKE_MANIFEST))) {

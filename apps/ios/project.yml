@@ -44,7 +44,6 @@ targets:
         # Without this, every TestFlight upload lands on "Missing Export
         # Compliance" in App Store Connect until someone answers by hand.
         INFOPLIST_KEY_ITSAppUsesNonExemptEncryption: NO
-        INFOPLIST_KEY_UILaunchScreen_Generation: YES
         INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
         # Landscape is RTA-first Analyze (#1548); upside-down stays excluded on iPhone.
         INFOPLIST_KEY_UISupportedInterfaceOrientations: "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"
@@ -53,6 +52,12 @@ targets:
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
         ENABLE_PREVIEWS: YES
+        # v1 is iPhone and iPad only. The mic measurement session is untested
+        # on Mac and Vision Pro, and Sound Buddy for Mac is a separate app, so
+        # opt out of "Designed for iPhone/iPad" on both (also untick them in
+        # App Store Connect > Pricing and Availability).
+        SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD: NO
+        SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD: NO
         # No team and no entitlements file: Simulator builds need no signing,
         # and there is no multicast entitlement yet (the console link uses
         # unicast only until Apple grants
@@ -66,6 +71,16 @@ targets:
         # package targets, which reject provisioning profiles. Empty (no
         # profile) for everyday builds.
         PROVISIONING_PROFILE_SPECIFIER: $(SOUNDBUDDY_PROVISIONING_PROFILE)
+        # Console preview is a build-time switch (ADR-0161 §8, 2026-11-30
+        # amendment). `testflight.sh --console-preview` passes
+        # SOUNDBUDDY_CONSOLE_PREVIEW_CONDITION=SOUNDBUDDY_CONSOLE_PREVIEW so a
+        # TestFlight tester archive compiles the SOUNDBUDDY_CONSOLE_PREVIEW
+        # condition in. Leave the variable undefined here: the default
+        # archive is the App Store release candidate, with console off. Like
+        # SOUNDBUDDY_PROVISIONING_PROFILE, the variable reaches the app target
+        # only, never the SoundBuddyKit package, which gets the answer
+        # injected through FeatureFlagEnvironment.isConsolePreviewBuild.
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) $(SOUNDBUDDY_CONSOLE_PREVIEW_CONDITION)"
 schemes:
   SoundBuddy:
     build:

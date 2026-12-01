@@ -147,6 +147,42 @@ class CommandAssemblyTests(unittest.TestCase):
             self.assertNotIn(value, redacted)
 
 
+class BuildKindTests(unittest.TestCase):
+    """Default archive = App Store release candidate; --console-preview = tester build."""
+
+    def archive(self, **kwargs):
+        return ts.archive_args(
+            default_signing(), project="P.xcodeproj", archive_path="/w/A.xcarchive", build_number="13", **kwargs
+        )
+
+    def test_default_archive_has_no_console_preview_setting(self):
+        args = self.archive()
+        self.assertFalse(any(a.startswith(f"{ts.CONSOLE_PREVIEW_SETTING}=") for a in args), args)
+        self.assertFalse(any(ts.CONSOLE_PREVIEW_CONDITION in a for a in args), args)
+
+    def test_console_preview_adds_the_compile_condition(self):
+        args = self.archive(console_preview=True)
+        self.assertIn(f"{ts.CONSOLE_PREVIEW_SETTING}={ts.CONSOLE_PREVIEW_CONDITION}", args)
+        self.assertEqual(ts.CONSOLE_PREVIEW_SETTING, "SOUNDBUDDY_CONSOLE_PREVIEW_CONDITION")
+        self.assertEqual(ts.CONSOLE_PREVIEW_CONDITION, "SOUNDBUDDY_CONSOLE_PREVIEW")
+
+    def test_preview_flag_changes_nothing_else_in_the_archive(self):
+        default = self.archive()
+        preview = self.archive(console_preview=True)
+        self.assertEqual([a for a in preview if not a.startswith(f"{ts.CONSOLE_PREVIEW_SETTING}=")], default)
+
+    def test_plan_names_the_build_kind_and_warns_for_preview(self):
+        default = "\n".join(ts.build_kind_lines(console_preview=False))
+        preview = "\n".join(ts.build_kind_lines(console_preview=True))
+        self.assertNotEqual(default, preview)
+        self.assertIn("release candidate", default.lower())
+        self.assertIn("console preview", preview.lower())
+        # Only the preview build carries the never-submit warning.
+        self.assertIn("App Review", preview)
+        self.assertIn("never", preview.lower())
+        self.assertNotIn("never", default.lower())
+
+
 class PreflightParsingTests(unittest.TestCase):
     def test_identity_match_is_exact(self):
         out = f'  1) ABCDEF "{IDENTITY}"\n     1 valid identities found\n'
@@ -340,6 +376,22 @@ class DryRunScriptTests(unittest.TestCase):
         self.assertIn("Distribution plan skipped", result.stdout)
         self.assertNotIn("node ", calls)
 
+    def test_default_dry_run_is_the_release_candidate(self):
+        result, calls = self.run_script()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("release candidate", result.stdout.lower())
+        self.assertNotIn(ts.CONSOLE_PREVIEW_CONDITION, result.stdout)
+        self.assert_no_build_or_upload(calls)
+
+    def test_console_preview_dry_run_names_the_preview_build(self):
+        result, calls = self.run_script("--console-preview")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        out = result.stdout
+        self.assertIn(f"{ts.CONSOLE_PREVIEW_SETTING}={ts.CONSOLE_PREVIEW_CONDITION}", out)
+        self.assertIn("console preview", out.lower())
+        self.assertIn("App Review", out)
+        self.assert_no_build_or_upload(calls)
+
     def test_unknown_flag_fails(self):
         result, _ = self.run_script("--bogus")
         self.assertNotEqual(result.returncode, 0)
@@ -356,6 +408,16 @@ class ProjectRoutingTests(unittest.TestCase):
         text = (SCRIPTS.parent / "SoundBuddy.xcodeproj" / "project.pbxproj").read_text()
         self.assertEqual(
             text.count('PROVISIONING_PROFILE_SPECIFIER = "$(SOUNDBUDDY_PROVISIONING_PROFILE)";'), 2
+        )
+
+
+class ConsolePreviewProjectTests(unittest.TestCase):
+    """The compile condition is plumbed through a variable and never hard-set."""
+
+    def test_project_yml_reads_the_condition_from_the_variable(self):
+        text = (SCRIPTS.parent / "project.yml").read_text()
+        self.assertIn(
+            'SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) $(SOUNDBUDDY_CONSOLE_PREVIEW_CONDITION)"', text
         )
 
 

@@ -4,7 +4,22 @@ import Observation
 /// Asks the OS for microphone access. The app injects an AVAudioApplication
 /// implementation; tests inject a fake.
 public protocol MicPermission: Sendable {
+    /// Where the system permission stands right now, without prompting.
+    var status: MicPermissionStatus { get }
     func request() async -> Bool
+}
+
+/// The system's record-permission state, read without prompting.
+public enum MicPermissionStatus: Equatable, Sendable {
+    /// iOS has not asked yet: Analyze shows the one-line preamble first.
+    case undetermined
+    case granted
+    case denied
+}
+
+extension MicPermission {
+    /// Fakes and pre-granted permissions skip the preamble.
+    public var status: MicPermissionStatus { .granted }
 }
 
 /// A live input that periodically reports a spectrum reading (7 coaching
@@ -29,6 +44,10 @@ public protocol LiveAudioSource: AnyObject {
 public final class AnalyzeModel {
     public enum State: Equatable {
         case idle
+        /// First run: a short explanation with one Continue button before
+        /// the system prompt (`continueFromMicPreamble`). No skip: Apple
+        /// requires the pre-prompt to lead to the system prompt.
+        case micPreamble
         case requestingPermission
         case micDenied
         case live
@@ -105,6 +124,9 @@ public final class AnalyzeModel {
     /// coming in, no tip has earned its way onto the screen, and no card is
     /// showing. Never true while a card is visible or before a real reading.
     public private(set) var isMixOnTarget = false
+    /// The live room has stayed near silent (QuietRoomDetector). Takes
+    /// precedence over `isMixOnTarget`: a quiet room is not an on-target mix.
+    public private(set) var isRoomQuiet = false
     /// Same bands as `coaching`, in the same order (both come from the coach
     /// on the same refresh); drawn as text-free pulses on the portrait RTA.
     public private(set) var problemMarkers: [ProblemMarkerDescriptor] = []
@@ -135,6 +157,11 @@ public final class AnalyzeModel {
     public private(set) var programMode: ProgramMode = .music
 
     private let permission: MicPermission
+    private var quietRoom = QuietRoomDetector()
+    private var hasContinuedMicPreamble = false
+    public static let micPreambleMessage =
+        "Sound Buddy listens through the microphone to show your room's frequency balance. Audio is analyzed on this device and never leaves it."
+    public static let micPreambleContinue = "Continue"
     private let source: LiveAudioSource
     // Coaches against the last *committed* target, not the live draft (#1561):
     // rebuilt only by `apply()`, at init, when an edit is resolved (Done or
@@ -171,6 +198,9 @@ public final class AnalyzeModel {
     private var sessionStart: Date?
     private var lastReadingAt: Date?
     private var lastCoachingAt: Date?
+    /// Set when the room goes quiet; cleared by the coaching reset it asks
+    /// for, which waits out a frozen (mid-edit) stretch (#1561).
+    private var isQuietResetPending = false
     private var isOnScreen = false
     private var isForeground = true
 
@@ -325,12 +355,14 @@ public final class AnalyzeModel {
     public var coachingPlaceholder: String {
         switch state {
         case .live:
-            isMixOnTarget
+            isRoomQuiet
+                ? QuietRoomDetector.hint
+                : isMixOnTarget
                 ? CoachingStabilizer.onTargetMessage
                 : "Listening for the mix. A tip shows once a band stays off target. Keep listening."
         case .idle, .requestingPermission:
             "Listening starts automatically. Play program material through the PA."
-        case .micDenied, .failed:
+        case .micPreamble, .micDenied, .failed:
             "Coaching starts once the microphone is on."
         }
     }
@@ -540,6 +572,14 @@ public final class AnalyzeModel {
         await listen()
     }
 
+    /// The preamble's Continue button: now raise the system prompt.
+    public func continueFromMicPreamble() async {
+        guard state == .micPreamble else { return }
+        hasContinuedMicPreamble = true
+        state = .idle
+        await listen()
+    }
+
     /// The "Try again" action after a start failure.
     public func retry() async {
         await listen()
@@ -560,6 +600,10 @@ public final class AnalyzeModel {
 
     private func listen() async {
         guard isOnScreen, isForeground, state != .live, state != .requestingPermission else { return }
+        if !hasContinuedMicPreamble, permission.status == .undetermined {
+            state = .micPreamble
+            return
+        }
         state = .requestingPermission
         let granted = await permission.request()
         // The app may have left the foreground while the prompt was up.
@@ -592,6 +636,8 @@ public final class AnalyzeModel {
         rta.reset()
         rtaInput = []
         overallDb = nil
+        quietRoom.reset()
+        isRoomQuiet = false
         handleDrag = nil
         contentClassifier.reset()
         modeTracker.reset()
@@ -607,6 +653,10 @@ public final class AnalyzeModel {
         lastReadingAt = time
         bandLevels = reading.bands
         overallDb = reading.overallDb > Self.overallLevelFloorDb ? reading.overallDb : nil
+        let wasRoomQuiet = isRoomQuiet
+        quietRoom.ingest(levelDb: overallDb, at: time)
+        isRoomQuiet = quietRoom.isQuiet
+        if isRoomQuiet != wasRoomQuiet { isQuietResetPending = isRoomQuiet }
         rtaInput = reading.rtaDb
         rta.step(input: reading.rtaDb, targetOffsets: rtaTargetOffsets, dt: step)
 
@@ -621,6 +671,18 @@ public final class AnalyzeModel {
         syncAutoTarget()
 
         if isCoachingFrozen { return }
+        // A quiet room has no program to coach: room hiss would otherwise
+        // earn tips. Drop them once on entry and skip coaching until the
+        // level comes back (QuietRoomDetector's hysteresis). Pending, not
+        // edge-triggered: a room that went quiet behind the target editor
+        // still drops its tips on the first reading after Cancel or Done.
+        if isRoomQuiet {
+            if isQuietResetPending {
+                isQuietResetPending = false
+                resetCoaching()
+            }
+            return
+        }
         // Every reading feeds the smoother and the stabilizer, so dwell
         // timing is measured at the meter rate; the cards refresh at most
         // once per coachingRefreshSeconds, or at once when the tip set changes.
@@ -632,7 +694,7 @@ public final class AnalyzeModel {
         let visible = stabilizer.ingest(smoothed, at: time)
         // The calm state follows the stabilizer every reading, not the card
         // refresh, so calm never lingers while a band dwells (#1773).
-        defer { isMixOnTarget = stabilizer.isOnTarget && coaching.isEmpty }
+        defer { isMixOnTarget = stabilizer.isOnTarget && coaching.isEmpty && !isRoomQuiet }
         if visible == previouslyVisible, let last = lastCoachingAt,
            time.timeIntervalSince(last) < Self.coachingRefreshSeconds {
             return

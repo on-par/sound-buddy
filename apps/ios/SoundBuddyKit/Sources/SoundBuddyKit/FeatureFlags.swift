@@ -11,9 +11,10 @@ public enum FeatureFlagId: String, CaseIterable, Sendable {
 }
 
 /// Where StoreKit says this binary was installed from. Raw values match
-/// `AppStore.Environment.rawValue` ("Production", "Sandbox", "Xcode"),
-/// since TestFlight and the App Store ship the same binary and are told
-/// apart only through this environment.
+/// `AppStore.Environment.rawValue` ("Production", "Sandbox", "Xcode").
+/// TestFlight and App Review both report sandbox, so this alone cannot tell
+/// a tester from a reviewer; it only matters for a console-preview build
+/// (ADR-0161 §8, 2026-11-30 amendment).
 public enum StoreEnvironment: Equatable, Sendable {
     case production
     case sandbox
@@ -21,7 +22,7 @@ public enum StoreEnvironment: Equatable, Sendable {
 
     /// Case-insensitive; unknown or empty raw values (e.g. a future
     /// StoreKit case, or `""`) map to nil, which `resolve` treats as "not
-    /// TestFlight".
+    /// sandbox".
     public init?(rawValue: String) {
         switch rawValue.lowercased() {
         case "production": self = .production
@@ -36,11 +37,21 @@ public enum StoreEnvironment: Equatable, Sendable {
 /// pure and testable without StoreKit or a real process environment.
 public struct FeatureFlagEnvironment: Equatable, Sendable {
     public let isDebugBuild: Bool
+    /// True only in an archive built with the `SOUNDBUDDY_CONSOLE_PREVIEW`
+    /// compile condition (`testflight.sh --console-preview`). The default
+    /// archive, the one submitted to App Review, is false.
+    public let isConsolePreviewBuild: Bool
     public let storeEnvironment: StoreEnvironment?
     public let launchArguments: [String]
 
-    public init(isDebugBuild: Bool, storeEnvironment: StoreEnvironment?, launchArguments: [String]) {
+    public init(
+        isDebugBuild: Bool,
+        isConsolePreviewBuild: Bool,
+        storeEnvironment: StoreEnvironment?,
+        launchArguments: [String]
+    ) {
         self.isDebugBuild = isDebugBuild
+        self.isConsolePreviewBuild = isConsolePreviewBuild
         self.storeEnvironment = storeEnvironment
         self.launchArguments = launchArguments
     }
@@ -91,21 +102,34 @@ public struct FeatureFlags: Equatable, Sendable {
         return FeatureFlags(enabled: Set(FeatureFlagId.allCases.filter { tokens.contains($0.rawValue.lowercased()) }))
     }
 
-    /// Precedence: a well-formed launch-argument override wins outright;
-    /// otherwise Debug turns everything on; otherwise a sandbox (TestFlight)
-    /// store environment turns everything on; otherwise everything is off
-    /// (production, xcode, or no store environment yet).
+    /// Precedence (ADR-0161 §8, 2026-11-30 amendment):
+    /// 1. A default (App Store) build, neither Debug nor console preview, is
+    ///    always all-off. No launch argument and no store environment turns
+    ///    a flag on in the binary App Review sees.
+    /// 2. Otherwise a well-formed launch-argument override wins.
+    /// 3. Otherwise Debug is all-on.
+    /// 4. Otherwise a console-preview build is all-on only in sandbox
+    ///    (TestFlight). A preview binary that reached production stays dark.
+    /// 5. Otherwise all-off.
     public static func resolve(_ environment: FeatureFlagEnvironment) -> FeatureFlags {
+        guard environment.isDebugBuild || environment.isConsolePreviewBuild else {
+            return .allOff
+        }
         if let override = override(fromLaunchArguments: environment.launchArguments) {
             return override
         }
         if environment.isDebugBuild {
             return .allOn
         }
-        if environment.storeEnvironment == .sandbox {
-            return .allOn
-        }
-        return .allOff
+        return environment.storeEnvironment == .sandbox ? .allOn : .allOff
+    }
+
+    /// Whether the app should ask StoreKit (`AppTransaction.shared`) for the
+    /// store environment at all. Only a non-Debug console-preview build's
+    /// answer depends on it; skipping the call elsewhere avoids a possible
+    /// App Store sign-in prompt for no purpose.
+    public static func needsStoreEnvironment(isDebugBuild: Bool, isConsolePreviewBuild: Bool) -> Bool {
+        !isDebugBuild && isConsolePreviewBuild
     }
 }
 

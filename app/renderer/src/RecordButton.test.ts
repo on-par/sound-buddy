@@ -9,7 +9,9 @@ import { fileURLToPath } from 'node:url';
 import RecordButton from './RecordButton';
 import { useLiveCaptureStore } from './stores/liveCaptureStore';
 import { useRecordTakeStore } from './stores/recordTakeStore';
+import { useSettingsStore } from './stores/settingsStore';
 import { iconSvg } from './report-card';
+import { ALL_FEATURE_FLAGS_OFF, resolveFeatureFlags } from '../../electron/feature-flags';
 
 const liveTransitionState = require('../live-transition-state.js');
 
@@ -26,10 +28,14 @@ afterEach(() => {
     demoting: INITIAL_LIVE_CAPTURE_STATE.demoting,
   });
   useRecordTakeStore.setState(INITIAL_RECORD_TAKE_STATE);
+  useSettingsStore.setState({ featureFlags: ALL_FEATURE_FLAGS_OFF });
 });
 
 beforeEach(() => {
   (globalThis as { window?: unknown }).window = { liveTransitionState };
+  // The take Record is behind the SOUND_BUDDY_FEATURES `record` flag; the
+  // suites below exercise it with the flag on. 'record behind its flag' covers off.
+  useSettingsStore.setState({ featureFlags: resolveFeatureFlags({ SOUND_BUDDY_FEATURES: 'record' }) });
 });
 
 function renderMarkup(): string {
@@ -156,6 +162,27 @@ describe('RecordButton — Main + Measurement take (#1648)', () => {
     expectCircleIcon(html);
     expectRecordStopOnly(html);
     expect(html).not.toContain('Measurement file was not written');
+  });
+});
+
+describe('RecordButton — record behind its flag', () => {
+  it('renders nothing with the record flag off (the default build), even mid-take state', () => {
+    useSettingsStore.setState({ featureFlags: ALL_FEATURE_FLAGS_OFF });
+    expect(renderMarkup()).toBe('');
+    useRecordTakeStore.setState({ phase: 'recording' });
+    expect(renderMarkup()).toBe('');
+  });
+
+  it('renders the take Record with the record flag on', () => {
+    expect(renderMarkup()).toContain('id="record-button"');
+  });
+
+  it('still shows a running Session recording its Stop with the record flag off (session-only builds)', () => {
+    useSettingsStore.setState({ featureFlags: resolveFeatureFlags({ SOUND_BUDDY_FEATURES: 'session' }) });
+    useLiveCaptureStore.setState({ isCapturing: true, liveMode: 'record' });
+    const html = renderMarkup();
+    expect(html).toContain('id="record-button"');
+    expect(html).toContain('aria-pressed="true"');
   });
 });
 

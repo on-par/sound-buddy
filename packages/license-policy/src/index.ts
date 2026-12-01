@@ -19,7 +19,10 @@ export const DAY_MS = 24 * 60 * 60 * 1000;
 
 export type LicenseKind = 'subscription' | 'lifetime';
 
-/** Signed payload. v2 claims (kid/jti/iss/sub) are informational — never gated. */
+/** Signed payload. v2 claims (kid/jti/iss/sub/sid) are informational — never
+ * gated offline. `sid` (lifetime keys only) is the Checkout Session id the key
+ * was minted for; the Worker's revocation check reads it, and older apps that
+ * don't know the claim simply ignore it. */
 export interface LicensePayload {
   email?: string;
   kind: LicenseKind;
@@ -29,6 +32,7 @@ export interface LicensePayload {
   jti?: string;
   iss?: string;
   sub?: string;
+  sid?: string;
 }
 
 /** Policy result — the interop subset shared by app LicenseState & worker VerifyResult. */

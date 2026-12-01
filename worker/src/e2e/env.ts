@@ -43,6 +43,11 @@ export interface SandboxConfig {
   /** Checkout Session id for a founding (payment-mode) purchase a human has
    * already completed (4242) in the sandbox. Optional, same reasoning. */
   seedFoundingSessionId?: string;
+  /** A SECOND paid founding (payment-mode) Checkout Session, completed less
+   * than 48h before the run, that the Refund scenario will REFUND (partially,
+   * then fully) to prove revocation. Destructive — never reuse the
+   * `seedFoundingSessionId` here. Optional; unset skips that scenario. */
+  seedRefundFoundingSessionId?: string;
 }
 
 /** True only when every required secret/config var is present. Gates the
@@ -88,5 +93,7 @@ export function loadSandboxConfig(): SandboxConfig {
     foundingCap: foundingCapFromEnv(),
     seedSubscriptionSessionId: process.env.SANDBOX_SEED_SESSION_ID || undefined,
     seedFoundingSessionId: process.env.SANDBOX_SEED_FOUNDING_SESSION_ID || undefined,
+    seedRefundFoundingSessionId:
+      process.env.SANDBOX_SEED_REFUND_FOUNDING_SESSION_ID || undefined,
   };
 }
