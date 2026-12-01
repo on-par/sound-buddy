@@ -92,13 +92,17 @@ fallback directly.
 - **Vars** `FOUNDING_CAP`, `FROM_EMAIL`, `SUPPORT_EMAIL`,
   `CUSTOMER_PORTAL_URL`, `APP_ORIGIN`, `LICENSE_SIGNING_KID`,
   `LICENSE_PUBLIC_KEY`, `WAITLIST_AUDIENCE_ID` (#640, non-secret; empty = the
-  Audience sync is skipped and logged).
+  Audience sync is skipped and logged), `FEEDBACK_GITHUB_ISSUES_ENABLED`
+  (ADR-0164 flag, default off; `"1"` also files feedback as a public GitHub
+  issue).
 
 **Secrets** (`STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`,
 `LICENSE_SIGNING_PRIVATE_KEY`, `RESEND_API_KEY`, `WAITLIST_ADMIN_TOKEN` (#642),
 `GITHUB_ISSUES_TOKEN` (#929, scoped to `on-par/sound-buddy` /
 `issues:write` only for feedback issue creation — see
-[`docs/github-issues-token-provisioning.md`](docs/github-issues-token-provisioning.md)))
+[`docs/github-issues-token-provisioning.md`](docs/github-issues-token-provisioning.md)),
+`LINEAR_API_KEY` and `LINEAR_TEAM_ID` (ADR-0164, private Linear feedback
+tickets; the team needs an `sb-feedback` label and a `Triage` state))
 are **never** stored in this repo — they are provisioned with
 `wrangler secret put` (H4).
 

@@ -45,8 +45,9 @@
   // link shown in license email; APP_ORIGIN is the desktop app's activation
   // origin. Secrets (STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET,
   // LICENSE_SIGNING_PRIVATE_KEY, RESEND_API_KEY, WAITLIST_ADMIN_TOKEN (#642),
-  // GITHUB_ISSUES_TOKEN (#929)) are set out-of-band (H4) via
-  // `wrangler secret put` and never appear in this file.
+  // GITHUB_ISSUES_TOKEN (#929), LINEAR_API_KEY and LINEAR_TEAM_ID (ADR-0164))
+  // are set out-of-band (H4) via `wrangler secret put` and never appear in
+  // this file.
   "vars": {
     "FOUNDING_CAP": "10",
     "FROM_EMAIL": "hello@soundbuddy.online",
@@ -63,6 +64,10 @@
     // wired out-of-band like the Stripe portal URL. Empty/placeholder means the
     // sync is skipped and logged rather than failing the signup.
     "WAITLIST_AUDIENCE_ID": "",
+    // ADR-0164 flag: "1" also files each feedback submission as a PUBLIC GitHub
+    // issue (needs GITHUB_ISSUES_TOKEN). Default OFF; any other value is off.
+    // The private Linear ticket is filed either way.
+    "FEEDBACK_GITHUB_ISSUES_ENABLED": "",
     // Ed25519 license verify key, spki PEM (#113) — the public counterpart of
     // LICENSE_SIGNING_PRIVATE_KEY, mirroring the key embedded in the app. Public
     // keys are not secret, so this is a var, not `wrangler secret put`. The real
