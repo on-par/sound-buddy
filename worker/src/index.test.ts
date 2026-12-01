@@ -117,4 +117,29 @@ describe("worker router", () => {
     expect(res.status).toBe(405);
     expect(res.headers.get("allow")).toBe("POST");
   });
+
+  it("POST /api/feedback/upload-url is wired (behaviour covered in handlers/feedback-audio.test.ts)", async () => {
+    // Invalid JSON answers 400 before the handler touches EVENTS_KV.
+    const res = await worker.fetch(
+      new Request("https://sound-buddy-api.test/api/feedback/upload-url", {
+        method: "POST",
+        body: "not json",
+      }),
+      env,
+      ctx,
+    );
+    expect(res.status).toBe(400);
+  });
+
+  it("GET /api/feedback/upload-url is 405 with an Allow header", async () => {
+    const res = await call("GET", "/api/feedback/upload-url");
+    expect(res.status).toBe(405);
+    expect(res.headers.get("allow")).toBe("POST");
+  });
+
+  it("DELETE /api/feedback/audio is wired and admin-gated", async () => {
+    // The stub Env has no FEEDBACK_ADMIN_TOKEN, so 401 (not 404/405) proves wiring.
+    const res = await call("DELETE", `/api/feedback/audio?key=feedback/x`);
+    expect(res.status).toBe(401);
+  });
 });

@@ -26,7 +26,12 @@
     { "pattern": "soundbuddy.online/api/waitlist", "zone_name": "soundbuddy.online" },
     // Sub-paths of /api/waitlist — the exact-match pattern above does NOT cover them (#642).
     { "pattern": "soundbuddy.online/api/waitlist/invitees", "zone_name": "soundbuddy.online" },
-    { "pattern": "soundbuddy.online/api/waitlist/invite", "zone_name": "soundbuddy.online" }
+    { "pattern": "soundbuddy.online/api/waitlist/invite", "zone_name": "soundbuddy.online" },
+    // Feedback audio: presigned upload URL, and the admin delete-by-key. The
+    // delete carries ?key=…, and Cloudflare matches the full URL including the
+    // query, so it needs the trailing wildcard (same reason as /api/license*).
+    { "pattern": "soundbuddy.online/api/feedback/upload-url", "zone_name": "soundbuddy.online" },
+    { "pattern": "soundbuddy.online/api/feedback/audio*", "zone_name": "soundbuddy.online" }
   ],
 
   // Bindings later stories fill. The KV namespace `id` is set out-of-band (H4);
@@ -37,6 +42,14 @@
     { "binding": "EVENTS_KV", "id": "25bfac1831c44e38a22db0ea780ce127" },
     // Holds waitlist signups (#599), keyed by lowercased email.
     { "binding": "WAITLIST_KV", "id": "be250ecd5f9b427c859e8e451873e5b3" }
+  ],
+
+  // Private bucket for audio clips attached to feedback (feedback/<uuid>/<name>).
+  // Never public — no r2.dev URL, no custom domain. The bucket must exist before
+  // the next deploy (see docs/feedback-audio-r2-provisioning.md); its 30-day
+  // lifecycle rule lives in r2/feedback-audio-lifecycle.json.
+  "r2_buckets": [
+    { "binding": "FEEDBACK_AUDIO", "bucket_name": "sound-buddy-feedback-audio" }
   ],
 
   // Non-secret configuration. FOUNDING_CAP is the founding-license count cap;
@@ -63,6 +76,11 @@
     // wired out-of-band like the Stripe portal URL. Empty/placeholder means the
     // sync is skipped and logged rather than failing the signup.
     "WAITLIST_AUDIENCE_ID": "",
+    // Name of the bucket behind FEEDBACK_AUDIO, used to build R2 S3 presigned
+    // URLs. Must match r2_buckets[FEEDBACK_AUDIO].bucket_name. The S3 credentials
+    // (R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY) and
+    // FEEDBACK_ADMIN_TOKEN are secrets set out-of-band, never in this file.
+    "R2_FEEDBACK_BUCKET": "sound-buddy-feedback-audio",
     // Ed25519 license verify key, spki PEM (#113) — the public counterpart of
     // LICENSE_SIGNING_PRIVATE_KEY, mirroring the key embedded in the app. Public
     // keys are not secret, so this is a var, not `wrangler secret put`. The real

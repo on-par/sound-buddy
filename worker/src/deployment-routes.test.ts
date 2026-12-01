@@ -22,6 +22,15 @@ it.each(["/activate", "/api/license"])(
   },
 );
 
+// Feedback audio endpoints must reach this worker, including the admin
+// delete's ?key= query string.
+it.each(["/api/feedback/upload-url", "/api/feedback/audio?key=feedback/x/y.wav"])(
+  "routes %s to licensing",
+  (path) => {
+    expect(matchRoutes(routes, new URL(`https://soundbuddy.online${path}`))).toBe("licensing");
+  },
+);
+
 // The browser auth gate is gone (apps only): no route may send /api/auth/* to
 // this worker.
 it.each(["/api/auth/start", "/api/auth/verify", "/api/auth/session"])(
@@ -30,3 +39,12 @@ it.each(["/api/auth/start", "/api/auth/verify", "/api/auth/session"])(
     expect(matchRoutes(routes, new URL(`https://soundbuddy.online${path}`))).toBeNull();
   },
 );
+
+// Presigned URLs are built from the R2_FEEDBACK_BUCKET var while existence
+// checks and admin deletes go through the FEEDBACK_AUDIO binding — they must
+// point at the same bucket or an uploaded clip would never be found.
+it("R2_FEEDBACK_BUCKET names the bucket behind the FEEDBACK_AUDIO binding", () => {
+  const binding = (config.r2_buckets ?? []).find((b: { binding: string }) => b.binding === "FEEDBACK_AUDIO");
+  expect(binding?.bucket_name).toBeTruthy();
+  expect((config.vars as Record<string, unknown>).R2_FEEDBACK_BUCKET).toBe(binding?.bucket_name);
+});
