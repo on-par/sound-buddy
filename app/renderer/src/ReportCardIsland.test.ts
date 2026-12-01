@@ -230,6 +230,29 @@ describe('ReportCardIsland', () => {
     expect(html).toContain('rc-build-guide-link');
   });
 
+  it('shows the channel note for a multichannel file with one live channel, and none for a plain file (#1867)', () => {
+    useAnalysisStore.setState({ currentAnalysis: ANALYSIS, status: 'done' });
+    expect(renderMarkup()).not.toContain('id="rc-channel-note"');
+
+    useAnalysisStore.setState({
+      currentAnalysis: {
+        ...ANALYSIS,
+        channels: {
+          count: 6,
+          layout: '5.1',
+          active: [2],
+          mode: 'mono',
+          perChannel: [1, 2, 3, 4, 5, 6].map((index) => ({ index, rmsDbfs: -20, peakDbfs: -8, active: index === 2 })),
+        },
+      },
+      status: 'done',
+    });
+    const html = renderMarkup();
+    const note = html.match(/id="rc-channel-note"[^>]*>([^<]*)</);
+    expect(note).not.toBeNull();
+    expect(note?.[1].match(/\d+/g)?.map(Number)).toEqual([2, 6]);
+  });
+
   it('renders the live-capture card from liveSource when there is no currentAnalysis', () => {
     useAnalysisStore.setState({
       liveSource: {

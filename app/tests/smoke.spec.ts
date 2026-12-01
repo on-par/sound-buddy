@@ -2,6 +2,7 @@ import { test, expect, type ElectronApplication, type Page } from '@playwright/t
 import { launchElectron } from './launch-electron';
 import * as path from 'path';
 import * as fs from 'fs';
+import * as os from 'os';
 import { gotoReportCard } from './e2e/e2e-helpers';
 
 // Instrumented smoke run: launches the REAL app (no IPC stubs) and exercises
@@ -9,6 +10,35 @@ import { gotoReportCard } from './e2e/e2e-helpers';
 // console errors, uncaught page errors, and main-process stdout/stderr.
 
 const LOG_FILE = process.env.SB_LOG_FILE || path.join(__dirname, '..', 'test-results', 'sound-buddy.log');
+
+const TONE_RATE = 44100;
+const TONE_HZ = 1000;
+const TONE_AMPLITUDE = 0.5;
+const S16_FULL_SCALE = 32767;
+const WAV_HEADER_BYTES = 44;
+
+function writeToneWav(filePath: string): string {
+  const frames = TONE_RATE;
+  const data = Buffer.alloc(frames * 2);
+  for (let i = 0; i < frames; i++) {
+    data.writeInt16LE(Math.round(TONE_AMPLITUDE * S16_FULL_SCALE * Math.sin((2 * Math.PI * TONE_HZ * i) / TONE_RATE)), i * 2);
+  }
+  const header = Buffer.alloc(WAV_HEADER_BYTES);
+  header.write('RIFF', 0, 'ascii');
+  header.writeUInt32LE(WAV_HEADER_BYTES - 8 + data.length, 4);
+  header.write('WAVEfmt ', 8, 'ascii');
+  header.writeUInt32LE(16, 16);
+  header.writeUInt16LE(1, 20);
+  header.writeUInt16LE(1, 22);
+  header.writeUInt32LE(TONE_RATE, 24);
+  header.writeUInt32LE(TONE_RATE * 2, 28);
+  header.writeUInt16LE(2, 32);
+  header.writeUInt16LE(16, 34);
+  header.write('data', 36, 'ascii');
+  header.writeUInt32LE(data.length, 40);
+  fs.writeFileSync(filePath, Buffer.concat([header, data]));
+  return filePath;
+}
 
 test('smoke: exercise all flows and collect errors', async () => {
   const rendererErrors: string[] = [];
@@ -57,8 +87,7 @@ test('smoke: exercise all flows and collect errors', async () => {
   await win.waitForTimeout(120);
   await win.locator('#settings-dialog-done').click();
 
-  // 3. Load + analyze a real fixture (real sox/ffprobe/python — surfaces missing tools)
-  const fixture = path.join(__dirname, 'fixtures', 'silence.wav');
+  const fixture = writeToneWav(path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'sb-smoke-')), 'tone.wav'));
   await win.evaluate((fp) => (window as unknown as { loadFile: (p: string) => void }).loadFile(fp), fixture);
   await win.locator('#analyze-btn').click().catch(() => {});
   await win.waitForTimeout(2500);
@@ -72,6 +101,7 @@ test('smoke: exercise all flows and collect errors', async () => {
   await win.waitForTimeout(1500);
 
   await app.close();
+  fs.rmSync(path.dirname(fixture), { recursive: true, force: true });
 
   // ── Report ────────────────────────────────────────────────────────────────
   const section = (title: string, items: string[]) =>
@@ -98,7 +128,7 @@ test('smoke: exercise all flows and collect errors', async () => {
   // Fires locally via ./scripts/verify.sh — NOT in CI, which runs Vitest, not
   // Playwright (see scripts/verify.sh + CLAUDE.md).
   //
-  // The happy-path run on silence.wav produces zero renderer/page errors, so we
+  // The happy-path run on a generated tone produces zero renderer/page errors, so we
   // assert strictly empty — no allowlist. Handled error states (e.g. analysis
   // error surfaces #148/#125) log to the renderer as warnings or are caught,
   // not emitted as console errors, so they don't trip this gate. If a
