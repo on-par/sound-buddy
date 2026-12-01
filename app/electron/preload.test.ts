@@ -181,6 +181,7 @@ const INVOKE_TABLE: Array<{ method: BridgeKey; channel: string; args: unknown[] 
     args: [{ message: 'boom', stack: 'Error: boom' }],
   },
   { method: 'recordAppEvent', channel: 'record-app-event', args: ['screen.live'] },
+  { method: 'recordUsageSignal', channel: 'record-usage-signal', args: ['eq_change', { band: 'mid', source: 'coaching' }] },
   { method: 'getMixerAssistStatus', channel: 'get-mixer-assist-status', args: [true] },
   { method: 'setMixerAssistToken', channel: 'set-mixer-assist-token', args: ['fake-token-for-preload-table'] },
   { method: 'clearMixerAssistToken', channel: 'clear-mixer-assist-token', args: [] },

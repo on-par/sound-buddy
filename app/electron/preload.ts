@@ -294,6 +294,9 @@ export function createBridge(ipc: IpcRendererLike, fileUtils: FilePathResolver) 
     reportRendererError: (input: { message: string; stack?: string }) =>
       ipc.invoke('report-renderer-error', input),
     recordAppEvent: (name: string) => ipc.invoke('record-app-event', name),
+    // Usage signals (v0.9.18) — main revalidates the name and props.
+    recordUsageSignal: (name: string, props?: Record<string, string | boolean>) =>
+      ipc.invoke('record-usage-signal', name, props),
 
     removeAllListeners: (ch: string) => ipc.removeAllListeners(ch),
   } satisfies SoundBuddyApi;

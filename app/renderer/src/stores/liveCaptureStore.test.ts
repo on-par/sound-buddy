@@ -1658,6 +1658,102 @@ describe('createLiveCaptureStore', () => {
       store.getState().advanceLapCoaching();
       expect(store.getState().lapCoaching).toEqual(base);
     });
+
+    describe('usage signals (v0.9.18)', () => {
+      const usageCalls = (mock: ReturnType<typeof makeStore>['mock']) =>
+        mock.calls.filter((c) => c.method === 'recordUsageSignal').map((c) => c.args);
+
+      function stubActiveCard() {
+        const base = liveAdjustmentsState.createCoachingState();
+        const shown = { ...base, active: { id: 'low-end', band: 'bass', category: 'tonal', severityDb: 4, confidence: 0.9 } };
+        (globalThis as unknown as { window: Record<string, unknown> }).window.liveAdjustmentsState = {
+          ...liveAdjustmentsState,
+          advanceCoaching: () => shown,
+        };
+        return base;
+      }
+      function setLabs(enabled: boolean) {
+        useSettingsStore.setState({
+          settings: { inputInstrumentProfiles: {}, channelLabels: {}, channelGroups: {}, liveAdjustmentsEnabled: enabled } as never,
+        });
+      }
+
+      it('advanceLapCoaching records coaching_shown once when a card becomes the shown suggestion', () => {
+        const { store, mock } = makeStore();
+        setLabs(true);
+        store.setState({ lapCoaching: stubActiveCard() });
+
+        store.getState().advanceLapCoaching();
+        store.getState().advanceLapCoaching();
+
+        expect(usageCalls(mock)).toEqual([['coaching_shown', { category: 'tonal', band: 'bass' }]]);
+      });
+
+      it('records no coaching_shown while live coaching is hidden (Labs toggle off), then once it is turned on', () => {
+        const { store, mock } = makeStore();
+        setLabs(false);
+        store.setState({ lapCoaching: stubActiveCard() });
+
+        store.getState().advanceLapCoaching();
+        expect(usageCalls(mock)).toEqual([]);
+
+        setLabs(true);
+        store.getState().advanceLapCoaching();
+        expect(usageCalls(mock)).toEqual([['coaching_shown', { category: 'tonal', band: 'bass' }]]);
+      });
+
+      it('resetLapCoaching lets the same card be reported again in the next capture', () => {
+        const { store, mock } = makeStore();
+        setLabs(true);
+        store.setState({ lapCoaching: stubActiveCard() });
+        store.getState().advanceLapCoaching();
+        store.getState().resetLapCoaching();
+        store.getState().advanceLapCoaching();
+        expect(usageCalls(mock)).toHaveLength(2);
+      });
+
+      it('advanceLapCoaching records eq_moved_toward_target when an "I tried this" window ends closer to target', () => {
+        const { store, mock } = makeStore();
+        const base = liveAdjustmentsState.createCoachingState();
+        const card = { id: 'low-end', title: 't', band: 'bass', category: 'tonal', scope: 'mix', severityDb: 6, confidence: 0.9 };
+        const tried = liveAdjustmentsState.markTriedCoaching({ ...base, active: card }, 0, null);
+        store.setState({ lapCoaching: { ...tried, observing: { ...tried.observing, samples: [1, 1, 1] } } });
+        const spy = vi.spyOn(Date, 'now').mockReturnValue(liveAdjustmentsState.OBSERVATION_WINDOW_MS + 1);
+        try {
+          store.getState().advanceLapCoaching();
+        } finally {
+          spy.mockRestore();
+        }
+        expect(usageCalls(mock)).toEqual([['eq_moved_toward_target', { band: 'bass', value: true }]]);
+      });
+
+      it('lapDispose("tried") records eq_change from coaching for a tonal card', () => {
+        const { store, mock } = makeStore();
+        const base = liveAdjustmentsState.createCoachingState();
+        store.setState({ lapCoaching: { ...base, active: { id: 'harshness', title: 't', band: 'presence', category: 'tonal', scope: 'mix', severityDb: 3, confidence: 0.9 } } });
+        store.getState().lapDispose('tried', 1000);
+        expect(usageCalls(mock)).toEqual([['eq_change', { band: 'presence', source: 'coaching' }]]);
+      });
+
+      it('other dispositions, and "tried" on a clipping card, record nothing', () => {
+        const { store, mock } = makeStore();
+        const base = liveAdjustmentsState.createCoachingState();
+        store.setState({ lapCoaching: { ...base, active: { id: 'clip-risk', title: 't', band: 'broadband', category: 'clipping', scope: 'mix', severityDb: 1, confidence: 1 } } });
+        store.getState().lapDispose('tried', 1000);
+        store.getState().lapDispose('acknowledge', 1000);
+        store.getState().lapDispose('snooze', 1000);
+        expect(usageCalls(mock)).toEqual([]);
+      });
+
+      it('a bridge rejection never breaks coaching', async () => {
+        const { store } = makeStore({ recordUsageSignal: () => Promise.reject(new Error('no handler')) });
+        const base = liveAdjustmentsState.createCoachingState();
+        store.setState({ lapCoaching: { ...base, active: { id: 'harshness', title: 't', band: 'presence', category: 'tonal', scope: 'mix', severityDb: 3, confidence: 0.9 } } });
+        expect(() => store.getState().lapDispose('tried', 1000)).not.toThrow();
+        await Promise.resolve();
+        expect((store.getState().lapCoaching as { observing: unknown }).observing).not.toBeNull();
+      });
+    });
   });
 
   describe('arm hint (TD-001 slice 6h, #711)', () => {

@@ -48,7 +48,7 @@ const DEFAULT_APP_SETTINGS: AppSettings = {
   storageDir: '',
   rigs: [],
   activeRigId: null,
-  usageSignalEnabled: false,
+  usageSignalEnabled: true,
   channelLabels: {},
   channelGroups: {},
   inputInstrumentProfiles: {},
@@ -265,6 +265,7 @@ export function createMockSoundBuddy(overrides: Partial<SoundBuddyApi> = {}): Mo
     onUpdateDownloadStatus: listen<[UpdateDownloadStatus]>('onUpdateDownloadStatus'),
     reportRendererError: invoke('reportRendererError', undefined),
     recordAppEvent: invoke('recordAppEvent', undefined),
+    recordUsageSignal: invoke('recordUsageSignal', undefined),
     removeAllListeners: (ch: string) => record('removeAllListeners', [ch]),
     saveReportImage: invoke('saveReportImage', { saved: false }),
   } satisfies SoundBuddyApi;

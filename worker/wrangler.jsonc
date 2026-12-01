@@ -26,7 +26,11 @@
     { "pattern": "soundbuddy.online/api/waitlist", "zone_name": "soundbuddy.online" },
     // Sub-paths of /api/waitlist — the exact-match pattern above does NOT cover them (#642).
     { "pattern": "soundbuddy.online/api/waitlist/invitees", "zone_name": "soundbuddy.online" },
-    { "pattern": "soundbuddy.online/api/waitlist/invite", "zone_name": "soundbuddy.online" }
+    { "pattern": "soundbuddy.online/api/waitlist/invite", "zone_name": "soundbuddy.online" },
+    // Private usage-funnel rollup (v0.9.18), bearer-authed by USAGE_ADMIN_TOKEN.
+    // A trailing wildcard so ?weeks=/&asOf= query strings still match; the
+    // Worker router validates the exact pathname.
+    { "pattern": "soundbuddy.online/api/usage/funnel*", "zone_name": "soundbuddy.online" }
   ],
 
   // Bindings later stories fill. The KV namespace `id` is set out-of-band (H4);
@@ -45,9 +49,9 @@
   // link shown in license email; APP_ORIGIN is the desktop app's activation
   // origin. Secrets (STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET,
   // LICENSE_SIGNING_PRIVATE_KEY, RESEND_API_KEY, WAITLIST_ADMIN_TOKEN (#642),
-  // GITHUB_ISSUES_TOKEN (#929), LINEAR_API_KEY and LINEAR_TEAM_ID (ADR-0164))
-  // are set out-of-band (H4) via `wrangler secret put` and never appear in
-  // this file.
+  // GITHUB_ISSUES_TOKEN (#929), USAGE_ADMIN_TOKEN (v0.9.18 usage funnel),
+  // LINEAR_API_KEY and LINEAR_TEAM_ID (ADR-0164)) are set out-of-band (H4) via
+  // `wrangler secret put` and never appear in this file.
   "vars": {
     "FOUNDING_CAP": "10",
     "FROM_EMAIL": "hello@soundbuddy.online",

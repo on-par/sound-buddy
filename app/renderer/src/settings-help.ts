@@ -69,7 +69,7 @@ export const SETTINGS_HELP_ENTRIES: readonly SettingsHelpEntry[] = [
   {
     control: 'usageSignal',
     noteId: 'usage-signal-note',
-    text: 'Off unless you turn it on. When enabled, Sound Buddy sends only anonymous usage counts — which features get used (app opened, analysis run, report viewed or exported, feedback sent) plus app version, macOS version, platform, an anonymous install/session id, and the hour it happened — never audio, recordings, church or file names, file paths, prompts, or report text. Your audio never leaves your machine.',
+    text: 'On by default — turn it off here anytime. Sound Buddy sends only anonymous usage counts: which features get used (app opened, analysis run, report viewed or exported, feedback sent, a live coaching card shown, an EQ change and which of seven frequency bands it was in, and whether that band then measured closer to its target) plus app version, macOS version, platform, an anonymous install/session id, and the hour it happened — never audio, recordings, church or file names, channel names, levels or gain values, file paths, prompts, or report text. Your audio never leaves your machine.',
   },
   {
     control: 'crashReporting',

@@ -96,6 +96,15 @@
   // instrumentProfiles' PROFILES[n].bands (#524, see instrument-profiles.js).
   var PROFILE_BAND_KEYS = ['subBass', 'bass', 'lowMid', 'mid', 'highMid', 'presence', 'brilliance'];
 
+  // Usage-signal band (v0.9.18) for a card that is not about one EQ band.
+  var BROADBAND = 'broadband';
+
+  /** Whichever of two bands carries the larger value — the band a card's
+   *  usage signal names (v0.9.18). Ties go to `aKey`. */
+  function largerBand(a, aKey, b, bKey) {
+    return b > a ? bKey : aKey;
+  }
+
   /** Minimal HTML escaper for the focused-input names, which are user-editable
    *  labels — can't require inline-app's escapeHtml from this classic script. */
   function escapeText(s) {
@@ -124,10 +133,13 @@
     }
 
     var candidates = [];
-    var lowSeverity = Math.max(window.grading.bandDiffFromOthers(averages, 'sub_bass'), window.grading.bandDiffFromOthers(averages, 'bass')) - hotDiffDb();
+    var subDiff = window.grading.bandDiffFromOthers(averages, 'sub_bass');
+    var bassDiff = window.grading.bandDiffFromOthers(averages, 'bass');
+    var lowSeverity = Math.max(subDiff, bassDiff) - hotDiffDb();
     if (lowSeverity > 0) {
       candidates.push({
         id: 'low-end',
+        band: largerBand(subDiff, 'sub_bass', bassDiff, 'bass'),
         title: 'Low-end buildup',
         detail: 'The mix is carrying extra energy below 250 Hz. A small cut in the 60–250 Hz range, or a high-pass on channels that don’t need lows, is what Sound Buddy would try first.',
         category: 'tonal',
@@ -140,10 +152,13 @@
         action: 'Consider a small cut in the 60–250 Hz range, or a high-pass on channels that don’t need lows.',
       });
     }
-    var harshSeverity = Math.max(window.grading.bandDiffFromOthers(averages, 'high_mid'), window.grading.bandDiffFromOthers(averages, 'presence')) - hotDiffDb();
+    var highMidDiff = window.grading.bandDiffFromOthers(averages, 'high_mid');
+    var presenceDiff = window.grading.bandDiffFromOthers(averages, 'presence');
+    var harshSeverity = Math.max(highMidDiff, presenceDiff) - hotDiffDb();
     if (harshSeverity > 0) {
       candidates.push({
         id: 'harshness',
+        band: largerBand(highMidDiff, 'high_mid', presenceDiff, 'presence'),
         title: 'Possible harshness',
         detail: 'Energy is concentrated in the 2–6 kHz range. A gentle cut there is what Sound Buddy would try first.',
         category: 'tonal',
@@ -160,6 +175,7 @@
     if (vocalSeverity > 0) {
       candidates.push({
         id: 'vocal-clarity',
+        band: 'mid',
         title: 'Vocal range sitting low',
         detail: 'The 500 Hz–2 kHz range is well below the rest of the mix. A small boost there, or a nudge up on vocal faders, is what Sound Buddy would try first.',
         category: 'tonal',
@@ -245,6 +261,7 @@
       var lowCleanupSeverity = lowDiff - hotDiffDb();
       candidates.push({
         id: 'input-low-cleanup',
+        band: largerBand(dev.sub_bass, 'sub_bass', dev.bass, 'bass'),
         title: 'Low-end cleanup',
         detail: 'This input is carrying more low end than a ' + profile.label + ' input usually needs. A small cut below 250 Hz, or a high-pass, is what Sound Buddy would try first.',
         category: 'tonal',
@@ -260,6 +277,8 @@
       var lowSupportSeverity = quietDiffDb() - lowDiff;
       candidates.push({
         id: 'input-low-support',
+        // The card's own advice is a 60–250 Hz boost — the bass band.
+        band: 'bass',
         title: 'Low-end support',
         detail: 'This input has less low end than a ' + profile.label + ' input usually carries. A small boost in the 60–250 Hz range, or easing its high-pass, is what Sound Buddy would try first.',
         category: 'tonal',
@@ -277,6 +296,7 @@
       var highBuildupSeverity = upperDiff - hotDiffDb();
       candidates.push({
         id: 'input-high-buildup',
+        band: largerBand(dev.high_mid, 'high_mid', dev.presence, 'presence'),
         title: 'Upper-mid buildup',
         detail: 'This input has more 2–6 kHz energy than a ' + profile.label + ' input usually needs. A gentle cut there is what Sound Buddy would try first.',
         category: 'tonal',
@@ -292,6 +312,8 @@
       var highSupportSeverity = quietDiffDb() - upperDiff;
       candidates.push({
         id: 'input-high-support',
+        // The more deficient of the two upper bands.
+        band: largerBand(-dev.high_mid, 'high_mid', -dev.presence, 'presence'),
         title: 'Presence support',
         detail: 'This input sits below the 2–6 kHz presence a ' + profile.label + ' input usually carries. A small boost there is what Sound Buddy would try first.',
         category: 'tonal',
@@ -368,6 +390,7 @@
     var confidence = anyClipping ? 1 : candidateConfidence(severityDb, levels.length);
     return [{
       id: 'clip-risk',
+      band: BROADBAND,
       title: 'Clipping risk',
       detail: 'The measured signal is peaking at or above −1 dBFS. Easing input gain is what Sound Buddy would try first.',
       category: 'clipping',
@@ -821,6 +844,7 @@
       title: observing.title,
       category: observing.category,
       scope: observing.scope,
+      band: observing.band == null ? null : observing.band,
       status: status,
       reason: reason,
       metric: metric,
@@ -905,6 +929,7 @@
         title: active.title,
         category: active.category,
         scope: active.scope,
+        band: active.band == null ? null : active.band,
         metric: active.metric == null ? null : active.metric,
         source: context && typeof context === 'object'
           ? { measurementSource: context.measurementSource, focusIndex: context.focusIndex, label: context.label == null ? null : context.label }

@@ -36,6 +36,7 @@ provisioning steps.
 | POST   | `/api/waitlist`        | `200` — signup + KV storage (#599) |
 | GET    | `/api/waitlist/invitees` | `200`/`401` — list invitees (#642) |
 | POST   | `/api/waitlist/invite` | `200`/`400`/`401`/`413`/`500` — mark invited (#642) |
+| GET    | `/api/usage/funnel`    | `200`/`400`/`401` — private weekly usage funnel (v0.9.18) |
 | _any_  | anything else          | `404`                              |
 
 A known path with the wrong method returns `405` with an `Allow` header.
@@ -86,7 +87,8 @@ fallback directly.
 
 - **Worker name** `sound-buddy-api` (distinct from the site's `sound-buddy`).
 - **Routes** on `soundbuddy.online` for `/api/stripe/*`, `/api/license`,
-  `/activate`, `/api/ingest`, and the `/api/waitlist*` endpoints (#599/#642).
+  `/activate`, `/api/ingest`, the `/api/waitlist*` endpoints (#599/#642), and
+  `/api/usage/funnel*` (v0.9.18).
 - **KV** `LICENSE_KV`, `EVENTS_KV`, `WAITLIST_KV` — namespace ids are set
   out-of-band (H4); the checked-in values are placeholders.
 - **Vars** `FOUNDING_CAP`, `FROM_EMAIL`, `SUPPORT_EMAIL`,
@@ -98,6 +100,7 @@ fallback directly.
 
 **Secrets** (`STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`,
 `LICENSE_SIGNING_PRIVATE_KEY`, `RESEND_API_KEY`, `WAITLIST_ADMIN_TOKEN` (#642),
+`USAGE_ADMIN_TOKEN` (v0.9.18, the usage-funnel bearer token — see below),
 `GITHUB_ISSUES_TOKEN` (#929, scoped to `on-par/sound-buddy` /
 `issues:write` only for feedback issue creation — see
 [`docs/github-issues-token-provisioning.md`](docs/github-issues-token-provisioning.md)),
@@ -110,6 +113,51 @@ Subscription and founding mints email the key via Resend after the key is
 stored. Delivery is best-effort: a send failure is logged and never fails the
 webhook; `/activate` remains the redundant key-delivery path. The waitlist
 confirmation email and Audience sync follow the same best-effort pattern.
+
+## Usage signals and the weekly funnel (v0.9.18)
+
+The desktop app sends anonymous usage signals to `POST /api/ingest` (on by
+default, with an opt-out in Settings → Privacy). The allowlist lives in
+[`src/usage-signals.ts`](src/usage-signals.ts) and is enforced here at the
+ingest boundary: an unknown event name is `400 unknown_event_name`; a prop key
+the event's schema doesn't list is `400 unknown_prop`; a missing or
+out-of-enum prop value is `400 invalid_field props`. Nothing rejected is
+stored. Accepted events land in `EVENTS_KV` with the existing 90-day TTL, and
+each telemetry key carries compact metadata (`n` name, `i` install id, `t`
+client hour, `p` props) so the rollup reads `list()` pages only.
+
+| Event | Props |
+| ----- | ----- |
+| `coaching_shown` | `category`: `tonal`\|`clipping`; `band`: one of the 7 bands or `broadband` |
+| `eq_change` | `band`: one of the 7 bands; `source`: `coaching`\|`manual` |
+| `eq_moved_toward_target` | `band`: one of the 7 bands; `value`: boolean |
+| `app_opened`, `analysis_started`, `analysis_completed`, `report_viewed`, `report_exported`, `browser_lite_used`, `feedback_sent` | none |
+
+Bands: `sub_bass`, `bass`, `low_mid`, `mid`, `high_mid`, `presence`,
+`brilliance`.
+
+**Read path.** `GET /api/usage/funnel` returns weekly snapshots of a trailing
+28-day funnel, as counts and rates only (no install ids, no raw events):
+active installs → installs shown coaching → installs that then changed EQ on
+that same band → installs where that change moved the band toward the
+selected target curve. Query: `weeks` (1–8, default 1) and `asOf` (ISO time,
+default now).
+
+It is guarded by the `USAGE_ADMIN_TOKEN` secret binding (a bearer token,
+compared by SHA-256 digest — the same pattern as `WAITLIST_ADMIN_TOKEN`).
+Unset means the endpoint always returns `401`. To enable it, an operator runs
+`wrangler secret put USAGE_ADMIN_TOKEN` and enters a long random value at the
+prompt; nothing in this repo holds or prints it. To call it, keep the token in
+your shell environment (never on the command line or in a file in the repo):
+
+```bash
+curl -sS -H "Authorization: Bearer $USAGE_ADMIN_TOKEN" \
+  "https://soundbuddy.online/api/usage/funnel?weeks=4"
+```
+
+The response also reports `scannedEvents`, `eventsWithoutMetadata` (events
+stored before v0.9.18, which the rollup skips), and `truncated` (true only if
+the 400-page list cap was hit).
 
 ### Security note (normative)
 

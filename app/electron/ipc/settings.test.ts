@@ -103,7 +103,7 @@ describe('get-settings', () => {
     const handler = handlers.get('get-settings');
     expect(handler).toBeTypeOf('function');
     const result = (await handler!(null)) as { usageSignalEnabled: boolean; rigs: unknown[] };
-    expect(result.usageSignalEnabled).toBe(false);
+    expect(result.usageSignalEnabled).toBe(true);
     expect(result.rigs).toEqual([]);
   });
 });
@@ -342,8 +342,17 @@ describe('update-settings IPC whitelist — usageSignalEnabled (#145)', () => {
     expect(readFile().usageSignalEnabled).toBe(true);
   });
 
-  it('strips a non-boolean value, leaving the setting at its default', async () => {
+  it('strips a non-boolean value, leaving the setting at its default (on)', async () => {
     const handler = handlers.get('update-settings');
+    const result = (await handler!(null, { usageSignalEnabled: 'false' })) as {
+      usageSignalEnabled: boolean;
+    };
+    expect(result.usageSignalEnabled).toBe(true);
+  });
+
+  it('strips a non-boolean value without clearing an existing opt-out', async () => {
+    const handler = handlers.get('update-settings');
+    await handler!(null, { usageSignalEnabled: false });
     const result = (await handler!(null, { usageSignalEnabled: 'true' })) as {
       usageSignalEnabled: boolean;
     };
