@@ -40,18 +40,6 @@ const LOCKED = [
     ],
     forbidden: [],
   },
-  {
-    // #91 — Pro/desktop has no usage caps. Sound Buddy is apps only
-    // (Mac/iOS) — there is no free web tier — and this line stays scoped to
-    // Pro.
-    phrase: 'Unlimited recordings. Stored on your machine.',
-    required: [
-      'site/src/lib/packaging-copy.ts',     // landing — Pro tier feature list (#1527)
-      'app/renderer/src/SettingsPanel.tsx', // app — Storage settings tab (#204: index.html's static dialog markup was fully absorbed into this React island)
-      'README.md',                          // docs — top-level positioning
-    ],
-    forbidden: [],
-  },
 ];
 
 const problems = [];

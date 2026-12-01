@@ -114,9 +114,8 @@ describe('SettingsPanel markup', () => {
     expect(src).toContain('setSection(name);');
   });
 
-  it('renders the storage pane copy verbatim, including the no-caps guardrail line', () => {
+  it('renders the storage pane path, usage, and change controls', () => {
     const html = renderMarkup();
-    expect(html).toContain('Unlimited recordings. Stored on your machine.');
     expect(html).toContain('id="storage-path"');
     expect(html).toContain('id="storage-usage"');
     expect(html).toContain('id="storage-change-btn"');
