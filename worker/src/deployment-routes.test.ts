@@ -1,8 +1,10 @@
+import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import { matchRoutes, parseRoutes } from "miniflare";
 import { unstable_readConfig } from "wrangler";
 import { expect, it } from "vitest";
+import { FEEDBACK_AUDIO_PREFIX } from "./feedback-audio";
 
 // Use Cloudflare's own URL matcher: handler tests alone cannot detect a
 // deployment route that sends Stripe's query-bearing redirect to the website.
@@ -47,4 +49,24 @@ it("R2_FEEDBACK_BUCKET names the bucket behind the FEEDBACK_AUDIO binding", () =
   const binding = (config.r2_buckets ?? []).find((b: { binding: string }) => b.binding === "FEEDBACK_AUDIO");
   expect(binding?.bucket_name).toBeTruthy();
   expect((config.vars as Record<string, unknown>).R2_FEEDBACK_BUCKET).toBe(binding?.bucket_name);
+});
+
+// The 30-day retention promise for feedback audio is enforced by an R2
+// lifecycle rule kept in the repo and applied by hand (see
+// docs/feedback-audio-r2-provisioning.md). Pin it to the key prefix the Worker
+// writes under, so renaming one without the other fails here.
+it("the R2 lifecycle rule deletes everything under the feedback key prefix after 30 days", () => {
+  const lifecycle = JSON.parse(
+    readFileSync(join(dirname(fileURLToPath(import.meta.url)), "../r2/feedback-audio-lifecycle.json"), "utf8"),
+  ) as {
+    rules: Array<{
+      enabled: boolean;
+      conditions: { prefix: string };
+      deleteObjectsTransition?: { condition: { type: string; maxAge: number } };
+    }>;
+  };
+  const SECONDS_PER_DAY = 24 * 60 * 60;
+  const rule = lifecycle.rules.find((r) => r.conditions.prefix === FEEDBACK_AUDIO_PREFIX);
+  expect(rule?.enabled).toBe(true);
+  expect(rule?.deleteObjectsTransition?.condition).toEqual({ type: "Age", maxAge: 30 * SECONDS_PER_DAY });
 });

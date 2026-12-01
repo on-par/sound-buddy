@@ -1,0 +1,11 @@
+{
+  "rules": [
+    {
+      "id": "delete-feedback-audio-after-30-days",
+      "enabled": true,
+      "conditions": { "prefix": "feedback/" },
+      "deleteObjectsTransition": { "condition": { "type": "Age", "maxAge": 2592000 } },
+      "abortMultipartUploadsTransition": { "condition": { "type": "Age", "maxAge": 86400 } }
+    }
+  ]
+}
