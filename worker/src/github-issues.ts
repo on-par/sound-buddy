@@ -1,4 +1,6 @@
-// GitHub issue filing for feedback ingest events (#930, epic #927).
+// GitHub issue filing for feedback ingest events (#930, epic #927). Since
+// ADR-0164 this path is behind the default-off FEEDBACK_GITHUB_ISSUES_ENABLED
+// flag; the private Linear ticket (linear.ts) is the system of record.
 //
 // SECURITY (normative): never log event bodies, messages, or the issue body —
 // only outcomes and HTTP status. NOTE: on-par/sound-buddy is a PUBLIC repo, so
@@ -17,6 +19,15 @@ const FEEDBACK_ISSUE_LABELS = ["epic:feedback"];
 const GITHUB_API_VERSION = "2022-11-28";
 const GITHUB_USER_AGENT = "sound-buddy-api"; // GitHub rejects requests with no User-Agent
 const GITHUB_REQUEST_TIMEOUT_MS = 5_000;
+
+/** The only value of FEEDBACK_GITHUB_ISSUES_ENABLED that turns GitHub filing on. */
+const FLAG_ON_VALUE = "1";
+
+/** ADR-0164: public GitHub filing is opt-in. Default OFF — only the exact value
+ * "1" enables it; unset, empty, or anything else leaves it off. */
+export function isFeedbackGitHubIssuesEnabled(env: Env): boolean {
+  return env.FEEDBACK_GITHUB_ISSUES_ENABLED === FLAG_ON_VALUE;
+}
 
 /** The subset of the GitHub create-issue payload this Worker sends. */
 export interface GitHubIssueRequest {

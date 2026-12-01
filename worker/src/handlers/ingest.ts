@@ -7,13 +7,16 @@
 
 import { json } from "../http";
 import type { Env } from "../index";
-import { createFeedbackIssue } from "../github-issues";
+import { createFeedbackIssue, isFeedbackGitHubIssuesEnabled } from "../github-issues";
+import { createLinearFeedbackIssue } from "../linear";
+import { sendFeedbackReceipt } from "../feedback-receipt";
 
 const MAX_BODY_BYTES = 32 * 1024; // bound attacker-supplied body before JSON.parse
 const RATE_LIMIT_WINDOW_SECONDS = 60;
 const RATE_LIMIT_MAX_REQUESTS = 30; // per client IP per window
-// #930: feedback now files a public GitHub issue, so it needs a stricter gate
-// than the shared bucket. Its own key namespace keeps crash/telemetry unaffected.
+// #930/ADR-0164: feedback files a ticket (and can email a receipt), so it needs
+// a stricter gate than the shared bucket. Its own key namespace keeps
+// crash/telemetry unaffected.
 const FEEDBACK_RATE_LIMIT_WINDOW_SECONDS = 60;
 const FEEDBACK_RATE_LIMIT_MAX_REQUESTS = 1; // per client IP per window
 const MIN_FEEDBACK_MESSAGE_LENGTH = 10; // trimmed; rejects empty/whitespace/garbage
@@ -420,8 +423,9 @@ export function redactIngestEvent(event: IngestEvent): IngestEvent {
   if (event.type === "feedback") {
     // contactEmail is a deliberately consented reply channel the user typed
     // into a dedicated field — it is NOT unintended PII like a stray email
-    // caught inside free-text `message`, so it is stored as-is, unlike the
-    // deny-listed `email`/`userEmail` keys, which are rejected outright.
+    // caught inside free-text `message`, so it is passed through un-redacted
+    // (into the private Linear ticket only — ADR-0164 keeps it out of KV),
+    // unlike the deny-listed `email`/`userEmail` keys, which are rejected.
     return {
       ...event,
       message: redactText(event.message),
@@ -449,7 +453,7 @@ export function redactIngestEvent(event: IngestEvent): IngestEvent {
 export interface IngestDeps {
   now?: () => Date;
   randomId?: () => string;
-  /** Injected into `createFeedbackIssue` so tests never hit the network. */
+  /** Injected into the Linear, Resend, and GitHub calls so tests never hit the network. */
   fetch?: typeof fetch;
 }
 
@@ -467,8 +471,9 @@ async function withinRateLimit(env: Env, ip: string): Promise<boolean> {
   return true;
 }
 
-/** Feedback-only bucket, stricter than the shared one because feedback now
- * files a public GitHub issue. Same best-effort caveat as `withinRateLimit`. */
+/** Feedback-only bucket, stricter than the shared one because feedback files
+ * a ticket and can send a receipt email. Same best-effort caveat as
+ * `withinRateLimit`. */
 async function withinFeedbackRateLimit(env: Env, ip: string): Promise<boolean> {
   const key = `rl:ingest:feedback:${ip}`;
   const current = await env.EVENTS_KV.get(key);
@@ -480,10 +485,27 @@ async function withinFeedbackRateLimit(env: Env, ip: string): Promise<boolean> {
   return true;
 }
 
+/** ADR-0164: the reply address lives only in the private Linear ticket, so the
+ * KV fallback copy of a feedback event is rebuilt without it. */
+function withoutContactEmail(event: FeedbackEvent): FeedbackEvent {
+  const { type, appVersion, osVersion, message, category, platform, diagnosticLog } = event;
+  return {
+    type,
+    appVersion,
+    ...(osVersion !== undefined ? { osVersion } : {}),
+    message,
+    ...(category !== undefined ? { category } : {}),
+    ...(platform !== undefined ? { platform } : {}),
+    ...(diagnosticLog !== undefined ? { diagnosticLog } : {}),
+  };
+}
+
 /**
  * Handle `POST /api/ingest`: bound + parse the body, rate-limit per client
- * IP, validate against a per-type schema, redact PII, and store the accepted
- * event in `EVENTS_KV` with a bounded TTL. No auth — the app is an
+ * IP, validate against a per-type schema, redact PII, then route: feedback
+ * files a private Linear ticket (ADR-0164) and returns its id/identifier;
+ * everything else — and feedback no destination accepted — is stored in
+ * `EVENTS_KV` with a bounded TTL (feedback without its contactEmail). No auth — the app is an
  * unauthenticated client; bounds are body size + rate limit + strict schemas.
  */
 export async function handleIngestEvent(
@@ -526,18 +548,41 @@ export async function handleIngestEvent(
   const id = (deps.randomId ?? (() => crypto.randomUUID()))();
 
   if (event.type === "feedback") {
-    const created = await createFeedbackIssue(env, { event, receivedAt }, { fetch: deps.fetch });
-    // A submitted reply address must not be published to the public repo, so when
-    // one is present the event is still stored privately in KV (#930 ADR).
-    if (created.ok && event.contactEmail === undefined) {
-      return json({ status: "accepted", id }, 202);
+    // ADR-0164: the private Linear ticket is the system of record. The public
+    // GitHub issue is opt-in behind FEEDBACK_GITHUB_ISSUES_ENABLED (default off).
+    const [ticket, githubIssue] = await Promise.all([
+      createLinearFeedbackIssue(env, { event, receivedAt }, { fetch: deps.fetch }),
+      isFeedbackGitHubIssuesEnabled(env)
+        ? createFeedbackIssue(env, { event, receivedAt }, { fetch: deps.fetch })
+        : Promise.resolve({ ok: false }),
+    ]);
+
+    if (ticket.ok && event.contactEmail !== undefined) {
+      // Best-effort; a failed receipt is logged inside and never fails the request.
+      await sendFeedbackReceipt(
+        env,
+        { to: event.contactEmail, ticketIdentifier: ticket.identifier },
+        { fetch: deps.fetch },
+      );
     }
-    // Failure is already logged by createFeedbackIssue; fall through to the KV fallback below.
+
+    if (ticket.ok || githubIssue.ok) {
+      return json(
+        {
+          status: "accepted",
+          id,
+          ...(ticket.ok ? { ticket: { id: ticket.id, identifier: ticket.identifier } } : {}),
+        },
+        202,
+      );
+    }
+    // Failures are already logged by the callees; fall through to the KV fallback.
   }
 
+  const storedEvent = event.type === "feedback" ? withoutContactEmail(event) : event;
   await env.EVENTS_KV.put(
     `ingest:${event.type}:${receivedAt}:${id}`,
-    JSON.stringify({ receivedAt, event } satisfies StoredIngestEvent),
+    JSON.stringify({ receivedAt, event: storedEvent } satisfies StoredIngestEvent),
     { expirationTtl: EVENT_TTL_SECONDS },
   );
 

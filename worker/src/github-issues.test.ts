@@ -1,5 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
-import { buildFeedbackIssue, createFeedbackIssue } from "./github-issues";
+import {
+  buildFeedbackIssue,
+  createFeedbackIssue,
+  isFeedbackGitHubIssuesEnabled,
+} from "./github-issues";
 import type { FeedbackEvent } from "./handlers/ingest";
 import type { Env } from "./index";
 
@@ -272,5 +276,19 @@ describe("createFeedbackIssue", () => {
     expect(allLoggedArgs.some((s) => s.includes(fullEvent.message))).toBe(false);
 
     consoleErrorSpy.mockRestore();
+  });
+});
+
+describe("isFeedbackGitHubIssuesEnabled (ADR-0164 default-off flag)", () => {
+  it("is off when FEEDBACK_GITHUB_ISSUES_ENABLED is unset", () => {
+    expect(isFeedbackGitHubIssuesEnabled(makeEnv())).toBe(false);
+  });
+
+  it.each(["", "0", "true", "yes", " 1"])("is off for %j", (value) => {
+    expect(isFeedbackGitHubIssuesEnabled(makeEnv({ FEEDBACK_GITHUB_ISSUES_ENABLED: value }))).toBe(false);
+  });
+
+  it('is on only for "1"', () => {
+    expect(isFeedbackGitHubIssuesEnabled(makeEnv({ FEEDBACK_GITHUB_ISSUES_ENABLED: "1" }))).toBe(true);
   });
 });
