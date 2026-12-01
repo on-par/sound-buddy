@@ -9,7 +9,7 @@
 export const PRO_TIER_FEATURES: readonly string[] = [
   'Live listening on your Mac, right at the desk',
   'Customizable EQ curves',
-  'Channel select — listen to any input',
+  'Channel select: listen to any input',
   'Analyze live input and files in one tab',
   'Priority email support',
 ];
