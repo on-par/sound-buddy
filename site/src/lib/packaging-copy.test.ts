@@ -80,9 +80,6 @@ describe('AC2: Pro tier', () => {
     expect(joined).toMatch(/channel/i);
   });
 
-  it('keeps the locked "Unlimited recordings. Stored on your machine." line', () => {
-    expect(PRO_TIER_FEATURES).toContain('Unlimited recordings. Stored on your machine.');
-  });
 
   it('has no global privacy claim hits', () => {
     expect(findGlobalPrivacyClaims(PRO_TIER_FEATURES.join(' '))).toEqual([]);

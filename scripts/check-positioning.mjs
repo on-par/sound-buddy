@@ -4,7 +4,7 @@
 // source of truth for each locked phrase: it asserts the exact string appears
 // verbatim on every surface that uses it, and that retired paraphrases don't creep
 // back in. Wired into scripts/verify.sh and CI.
-import { readFile } from 'node:fs/promises';
+import { readFile, readdir } from 'node:fs/promises';
 
 const repoRoot = new URL('../', import.meta.url);
 
@@ -40,18 +40,6 @@ const LOCKED = [
     ],
     forbidden: [],
   },
-  {
-    // #91 — Pro/desktop has no usage caps. Sound Buddy is apps only
-    // (Mac/iOS) — there is no free web tier — and this line stays scoped to
-    // Pro.
-    phrase: 'Unlimited recordings. Stored on your machine.',
-    required: [
-      'site/src/lib/packaging-copy.ts',     // landing — Pro tier feature list (#1527)
-      'app/renderer/src/SettingsPanel.tsx', // app — Storage settings tab (#204: index.html's static dialog markup was fully absorbed into this React island)
-      'README.md',                          // docs — top-level positioning
-    ],
-    forbidden: [],
-  },
 ];
 
 const problems = [];
@@ -73,6 +61,36 @@ for (const { phrase, required, forbidden } of LOCKED) {
         problems.push(`${rel}: retired paraphrase "${text}" — use "${phrase}"`);
       }
     }
+  }
+}
+
+// Negative check: site copy must not sell "unlimited recordings" as a Pro
+// feature. This holds until v0.9.20 moves recording to Free. The app
+// Settings ▸ Storage string and the README are narrowed out of this check
+// and are not enforced.
+const UNLIMITED_RECORDINGS_RE = /unlimited recordings/i;
+const SITE_SRC_TEXT = /\.(astro|ts|tsx|js|mjs|md)$/;
+
+async function listSiteSrcFiles(dirUrl, relBase = 'site/src') {
+  const out = [];
+  const entries = await readdir(dirUrl, { withFileTypes: true });
+  for (const ent of entries) {
+    const rel = `${relBase}/${ent.name}`;
+    if (ent.isDirectory()) {
+      out.push(...await listSiteSrcFiles(new URL(`${ent.name}/`, dirUrl), rel));
+    } else if (SITE_SRC_TEXT.test(ent.name)) {
+      out.push(rel);
+    }
+  }
+  return out;
+}
+
+for (const rel of await listSiteSrcFiles(new URL('site/src/', repoRoot))) {
+  const body = await readFile(new URL(rel, repoRoot), 'utf8').catch(() => null);
+  if (body !== null && UNLIMITED_RECORDINGS_RE.test(body)) {
+    problems.push(
+      `${rel}: site copy must not sell "unlimited recordings" as a Pro feature until v0.9.20 moves recording to Free`,
+    );
   }
 }
 
