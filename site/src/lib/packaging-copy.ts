@@ -11,7 +11,6 @@ export const PRO_TIER_FEATURES: readonly string[] = [
   'Customizable EQ curves',
   'Channel select — listen to any input',
   'Analyze live input and files in one tab',
-  'Unlimited recordings. Stored on your machine.', // locked phrase, check-positioning.mjs
   'Priority email support',
 ];
 

@@ -4,7 +4,7 @@ Audio analysis and coaching tool for church sound engineers. Analyze recordings,
 
 **The audio Sound Buddy analyzes stays on your computer.** Analysis runs on your Mac. The app checks GitHub for updates and refreshes a Pro subscription key. Usage counts are on by default and you can turn them off. Crash reports are off until you turn them on. See the [privacy policy](https://soundbuddy.online/privacy) for the full list.
 
-**Unlimited recordings. Stored on your machine.** No usage caps on any tier — no recording-count, length, or storage limits. Recordings live in a folder you choose (Settings ▸ Storage); point it inside iCloud Drive, Dropbox, or Google Drive if you want your own sync.
+Analyzed files stay in a folder you choose (Settings ▸ Storage). You can point that folder at iCloud Drive, Dropbox, or Google Drive if you want your own sync.
 
 **Works with the AI you already have.** Sound Buddy never proxies AI or charges for inference — no vendor lock-in, no metered usage.
 
