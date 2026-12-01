@@ -99,6 +99,30 @@ export interface Env {
    * not an assertion.
    */
   GITHUB_ISSUES_TOKEN: string;
+  /**
+   * Private R2 bucket holding audio clips users attach to feedback, under
+   * `feedback/<uuid>/<filename>` (see docs/adr, feedback audio upload). Never
+   * public; a lifecycle rule deletes `feedback/` after 30 days. Optional: unset
+   * means audio attachments are disabled (503 on upload-url, `audioKey` rejected).
+   */
+  FEEDBACK_AUDIO?: R2Bucket;
+  /** Cloudflare account id for the R2 S3 endpoint
+   * `<id>.r2.cloudflarestorage.com`. Set out-of-band (`wrangler secret put`). */
+  R2_ACCOUNT_ID?: string;
+  /** R2 API token access key id, scoped to the feedback bucket (secret). */
+  R2_ACCESS_KEY_ID?: string;
+  /** R2 API token secret access key (secret; never logged). */
+  R2_SECRET_ACCESS_KEY?: string;
+  /** Bucket name behind FEEDBACK_AUDIO, used to build S3 presigned URLs.
+   * Non-secret; set in wrangler `vars`. Must match the binding's bucket. */
+  R2_FEEDBACK_BUCKET?: string;
+  /**
+   * Shared-secret bearer token for `DELETE /api/feedback/audio` (admin delete
+   * by key). Same pattern as WAITLIST_ADMIN_TOKEN, separate secret so the two
+   * admin scopes don't share a credential. Set via `wrangler secret put
+   * FEEDBACK_ADMIN_TOKEN`. Optional: unset means the endpoint always 401s.
+   */
+  FEEDBACK_ADMIN_TOKEN?: string;
 }
 
 type RouteHandler = (
