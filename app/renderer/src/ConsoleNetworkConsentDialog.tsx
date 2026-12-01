@@ -53,9 +53,8 @@ export default function ConsoleNetworkConsentDialog(): JSX.Element {
           ))}
         </ul>
         <p>
-          Connects over OSC/UDP, scoped to your local network only — this never leaves your church&apos;s
-          network, and there is no cloud relay. Read-only: Sound Buddy never writes to or changes console
-          settings. You can revoke this anytime in Settings.
+          Connects over OSC/UDP on your local network. This stays on your church&apos;s
+          network. Sound Buddy only reads console settings. You can revoke this anytime in Settings.
         </p>
         <div className="rig-dialog-actions">
           <button
