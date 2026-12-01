@@ -21,7 +21,7 @@ import { handleInvite, handleListInvitees } from "./handlers/waitlist-invite";
 /**
  * Environment bindings declared in wrangler.jsonc. Secret values
  * (STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET, LICENSE_SIGNING_PRIVATE_KEY,
- * RESEND_API_KEY, GITHUB_ISSUES_TOKEN) are injected out-of-band via
+ * RESEND_API_KEY, GITHUB_ISSUES_TOKEN, LINEAR_API_KEY) are injected out-of-band via
  * `wrangler secret put` and are added to this interface by the stories that
  * consume them.
  */
@@ -99,6 +99,26 @@ export interface Env {
    * not an assertion.
    */
   GITHUB_ISSUES_TOKEN: string;
+  /**
+   * Flag (ADR-0164): `"1"` turns on filing feedback as a public GitHub issue
+   * via GITHUB_ISSUES_TOKEN, alongside the Linear ticket. Default OFF — unset,
+   * empty, or any other value means no GitHub call. Non-secret; set in wrangler
+   * `vars`.
+   */
+  FEEDBACK_GITHUB_ISSUES_ENABLED?: string;
+  /**
+   * Linear API key used to file private feedback tickets (ADR-0164). Secret;
+   * set via `wrangler secret put LINEAR_API_KEY` and never logged. Optional:
+   * unset means no Linear call and feedback falls back to EVENTS_KV.
+   */
+  LINEAR_API_KEY?: string;
+  /**
+   * Linear team id that feedback tickets are filed into (ADR-0164). The
+   * `sb-feedback` label and the `Triage` state are resolved by name inside this
+   * team. Account-specific; set out-of-band like LINEAR_API_KEY. Optional:
+   * unset means no Linear call and feedback falls back to EVENTS_KV.
+   */
+  LINEAR_TEAM_ID?: string;
 }
 
 type RouteHandler = (
