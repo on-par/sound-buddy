@@ -53,7 +53,10 @@ sends a best-effort receipt via the Resend HTTP API (`RESEND_API_KEY`), from
 (`worker/src/feedback-receipt.ts`). The receipt's only variable is the identifier. It
 never echoes submitted text, so the endpoint cannot be used to relay attacker-chosen
 content to a third party's inbox. A failed receipt is logged and never changes the 202.
-No receipt is sent when no Linear ticket exists.
+No receipt is sent when no Linear ticket exists. The receipt is default off: it is sent
+only when the `FEEDBACK_RECEIPT_ENABLED` var is exactly `"true"` and `RESEND_API_KEY` is
+set. `RESEND_API_KEY` already exists for license email, so without this gate the
+unapproved placeholder copy would go out as soon as Linear is provisioned.
 
 Public GitHub filing (`createFeedbackIssue`, ADR-0064's mechanics unchanged) is kept but
 moves behind `FEEDBACK_GITHUB_ISSUES_ENABLED`, **default OFF**: only the exact value `"1"`

@@ -117,6 +117,13 @@ export interface Env {
    */
   FEEDBACK_GITHUB_ISSUES_ENABLED?: string;
   /**
+   * ADR-0164 receipt gate: only the exact value "true" lets the Worker email a
+   * feedback receipt (it also needs RESEND_API_KEY). Unset, empty, or any
+   * other value means no receipt. Default off until the receipt copy is
+   * approved. Non-secret; set in wrangler `vars`.
+   */
+  FEEDBACK_RECEIPT_ENABLED?: string;
+  /**
    * Linear API key used to file private feedback tickets (ADR-0164). Secret;
    * set via `wrangler secret put LINEAR_API_KEY` and never logged. Optional:
    * unset means no Linear call and feedback falls back to EVENTS_KV.

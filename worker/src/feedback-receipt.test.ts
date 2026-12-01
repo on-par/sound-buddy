@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import {
   buildFeedbackReceiptEmail,
+  isFeedbackReceiptEnabled,
   PLACEHOLDER_FEEDBACK_RECEIPT_FROM_NAME,
   RESEND_EMAILS_URL,
   sendFeedbackReceipt,
@@ -28,6 +29,9 @@ function makeEnv(overrides: Partial<Env> = {}): Env {
     LICENSE_SIGNING_KID: "test-kid",
     LICENSE_PUBLIC_KEY: "",
     GITHUB_ISSUES_TOKEN: "",
+    // The send-path tests below exercise an enabled receipt; the gate's own
+    // tests override this.
+    FEEDBACK_RECEIPT_ENABLED: "true",
     ...overrides,
   } satisfies Env;
 }
@@ -59,7 +63,49 @@ describe("buildFeedbackReceiptEmail", () => {
   });
 });
 
+describe("isFeedbackReceiptEnabled", () => {
+  it.each([
+    ["unset", undefined],
+    ["empty", ""],
+    ["1", "1"],
+    ["TRUE", "TRUE"],
+    ["yes", "yes"],
+    ["true with whitespace", " true "],
+  ])("is off when FEEDBACK_RECEIPT_ENABLED is %s", (_label, value) => {
+    expect(isFeedbackReceiptEnabled(makeEnv({ FEEDBACK_RECEIPT_ENABLED: value }))).toBe(false);
+  });
+
+  it('is on only for the exact value "true"', () => {
+    expect(isFeedbackReceiptEnabled(makeEnv({ FEEDBACK_RECEIPT_ENABLED: "true" }))).toBe(true);
+  });
+});
+
 describe("sendFeedbackReceipt", () => {
+  it.each([
+    ["unset", undefined],
+    ["empty", ""],
+  ])(
+    "gate %s with RESEND_API_KEY set: returns { ok: false } with no network call and no error log",
+    async (_label, value) => {
+      const fetchSpy = vi.fn();
+      const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
+      const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+
+      const result = await sendFeedbackReceipt(
+        makeEnv({ FEEDBACK_RECEIPT_ENABLED: value, RESEND_API_KEY: RESEND_KEY }),
+        { to: CONTACT, ticketIdentifier: TICKET },
+        { fetch: fetchSpy as unknown as typeof fetch },
+      );
+
+      expect(result).toEqual({ ok: false });
+      expect(fetchSpy).not.toHaveBeenCalled();
+      expect(errorSpy).not.toHaveBeenCalled();
+      expect(logSpy).toHaveBeenCalledWith(expect.stringContaining("FEEDBACK_RECEIPT_ENABLED"));
+      logSpy.mockRestore();
+      errorSpy.mockRestore();
+    },
+  );
+
   it("POSTs the receipt to Resend from the support address to the reply address", async () => {
     const fetchSpy = vi.fn(async () => new Response("{}", { status: 200 }));
     const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});

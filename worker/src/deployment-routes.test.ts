@@ -37,3 +37,13 @@ it("routes the usage funnel URL, including its query string, to licensing", () =
     "https://soundbuddy.online/api/usage/funnel?weeks=4&asOf=2026-11-30T00:00:00Z",
   ))).toBe("licensing");
 });
+
+// ADR-0164: both feedback side channels ship declared and OFF. The receipt
+// gate matters most: RESEND_API_KEY already exists for license email, so an
+// "on" value here would mail unapproved placeholder copy on the next deploy.
+it.each(["FEEDBACK_RECEIPT_ENABLED", "FEEDBACK_GITHUB_ISSUES_ENABLED"])(
+  "declares %s as an empty (off) var",
+  (name) => {
+    expect((config.vars ?? {})[name]).toBe("");
+  },
+);

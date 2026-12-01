@@ -1,6 +1,8 @@
 // Feedback receipt email (ADR-0164): when a feedback submission carries a
 // contactEmail and its Linear ticket was created, tell the submitter the
-// ticket number.
+// ticket number. Default OFF: nothing is sent unless FEEDBACK_RECEIPT_ENABLED
+// is exactly "true" AND RESEND_API_KEY is set, so the placeholder copy below
+// cannot reach a user before it is approved.
 //
 // SECURITY (normative): never log the recipient address, the email body, or
 // RESEND_API_KEY — outcome/status only. `/api/ingest` is unauthenticated, so
@@ -14,6 +16,14 @@ export const RESEND_EMAILS_URL = "https://api.resend.com/emails";
 const RESEND_REQUEST_TIMEOUT_MS = 5_000;
 /** Replaced with the Linear identifier (e.g. SB-123) in every placeholder below. */
 const TICKET_TOKEN = "{ticket}";
+/** The only value of FEEDBACK_RECEIPT_ENABLED that turns receipts on. */
+const RECEIPT_FLAG_ON_VALUE = "true";
+
+/** Default OFF — only the exact value "true" enables the receipt; unset,
+ * empty, or anything else leaves it off. Mirrors isFeedbackGitHubIssuesEnabled. */
+export function isFeedbackReceiptEnabled(env: Env): boolean {
+  return env.FEEDBACK_RECEIPT_ENABLED === RECEIPT_FLAG_ON_VALUE;
+}
 
 // ---- Copy that needs Patrick OK (placeholders; see report.md) ----
 
@@ -71,6 +81,11 @@ export async function sendFeedbackReceipt(
   deps: FeedbackReceiptDeps = {},
 ): Promise<{ ok: boolean }> {
   try {
+    if (!isFeedbackReceiptEnabled(env)) {
+      // Expected default state, not an error.
+      console.log('feedback receipt: skipped — FEEDBACK_RECEIPT_ENABLED is not "true"');
+      return { ok: false };
+    }
     if (!env.RESEND_API_KEY) {
       console.error("feedback receipt: RESEND_API_KEY not configured — set the Worker secret to send receipts");
       return { ok: false };

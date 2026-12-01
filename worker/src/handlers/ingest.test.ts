@@ -89,6 +89,9 @@ const LINEAR_ON: Partial<Env> = {
   LINEAR_TEAM_ID: "team-test",
 };
 const LINEAR_TICKET = { id: "issue-uuid-1", identifier: "SB-123" };
+/** Receipt email switched on (ADR-0164 default-off gate). RESEND_API_KEY is
+ * already set by makeEnv. */
+const RECEIPT_ON: Partial<Env> = { FEEDBACK_RECEIPT_ENABLED: "true" };
 
 interface RoutedCall {
   url: string;
@@ -1645,13 +1648,34 @@ describe("POST /api/ingest (#475)", () => {
       expect(upstreams.callsTo("api.resend.com")).toHaveLength(0);
     });
 
-    it("with a contactEmail: the address goes in the ticket body and a receipt with the ticket number goes to it", async () => {
+    it("receipt gate off (default) with RESEND_API_KEY set: the ticket is filed and the 202 carries it, but no receipt is sent", async () => {
+      const { kv } = makeKv();
+      const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
+      const upstreams = makeUpstreams();
+      const env = makeEnv(kv, LINEAR_ON);
+      expect(env.RESEND_API_KEY).toBeTruthy();
+      expect(env.FEEDBACK_RECEIPT_ENABLED).toBeUndefined();
+
+      const res = await handleIngestEvent(
+        request({ ...validFeedback, contactEmail: "pat@example.test" }),
+        env,
+        ctx,
+        { ...deps, fetch: upstreams.fetch },
+      );
+
+      expect(res.status).toBe(202);
+      expect(await res.json()).toMatchObject({ ticket: LINEAR_TICKET });
+      expect(upstreams.callsTo("api.resend.com")).toHaveLength(0);
+      logSpy.mockRestore();
+    });
+
+    it("with a contactEmail and the receipt gate on: the address goes in the ticket body and a receipt with the ticket number goes to it", async () => {
       const { kv, store } = makeKv();
       const upstreams = makeUpstreams();
 
       const res = await handleIngestEvent(
         request({ ...validFeedback, contactEmail: "pat@example.test" }),
-        makeEnv(kv, LINEAR_ON),
+        makeEnv(kv, { ...LINEAR_ON, ...RECEIPT_ON }),
         ctx,
         { ...deps, fetch: upstreams.fetch },
       );
@@ -1672,13 +1696,14 @@ describe("POST /api/ingest (#475)", () => {
 
       const res = await handleIngestEvent(
         request({ ...validFeedback, contactEmail: "pat@example.test" }),
-        makeEnv(kv, LINEAR_ON),
+        makeEnv(kv, { ...LINEAR_ON, ...RECEIPT_ON }),
         ctx,
         { ...deps, fetch: upstreams.fetch },
       );
 
       expect(res.status).toBe(202);
       expect(await res.json()).toMatchObject({ ticket: LINEAR_TICKET });
+      expect(upstreams.callsTo("api.resend.com")).toHaveLength(1);
       errorSpy.mockRestore();
     });
 

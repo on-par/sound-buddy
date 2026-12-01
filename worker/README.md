@@ -96,7 +96,9 @@ fallback directly.
   `LICENSE_PUBLIC_KEY`, `WAITLIST_AUDIENCE_ID` (#640, non-secret; empty = the
   Audience sync is skipped and logged), `FEEDBACK_GITHUB_ISSUES_ENABLED`
   (ADR-0164 flag, default off; `"1"` also files feedback as a public GitHub
-  issue).
+  issue), `FEEDBACK_RECEIPT_ENABLED` (ADR-0164 gate, default off; `"true"`
+  plus `RESEND_API_KEY` emails the submitter a receipt with the ticket
+  number).
 
 **Secrets** (`STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`,
 `LICENSE_SIGNING_PRIVATE_KEY`, `RESEND_API_KEY`, `WAITLIST_ADMIN_TOKEN` (#642),
