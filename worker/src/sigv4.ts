@@ -112,10 +112,12 @@ export async function presignS3Url(params: PresignParams): Promise<string> {
     ["X-Amz-Expires", String(expiresSeconds)],
     ["X-Amz-SignedHeaders", signedHeaderList],
   ];
+  // SigV4 wants pairs in byte order of their names. Default sort compares
+  // UTF-16 code units (byte order for these ASCII names), and sorting whole
+  // `name=value` strings is equivalent because no name is a prefix of another.
   const canonicalQuery = query
-    .map(([k, v]) => [rfc3986(k), rfc3986(v)] as const)
-    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
-    .map(([k, v]) => `${k}=${v}`)
+    .map(([k, v]) => `${rfc3986(k)}=${rfc3986(v)}`)
+    .sort()
     .join("&");
 
   const canonicalPath = encodeS3Path(params.path);
