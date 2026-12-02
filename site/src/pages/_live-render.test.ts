@@ -24,7 +24,11 @@ it('renders all live checkout links and only shipped features', () => {
       stdio: 'pipe',
     });
     const html = readFileSync(`${root}/${outDir}/index.html`, 'utf8');
-    expect(html).toMatch(/<a\b[^>]*href="https:\/\/buy\.stripe\.com\/eVq28refH1f46VadbYawo00"/);
+    // Founding stays on the live Payment Link from .env.production until the
+    // follow-up PR switches it to the Worker route (ADR 0167), so the site
+    // works whether or not the new Worker is deployed yet.
+    expect(html).toMatch(/<a\b[^>]*href="https:\/\/buy\.stripe\.com\/eVq28refH1f46VadbYawo00"[^>]*>\s*Buy Founding Lifetime/);
+    expect(html).not.toContain('soundbuddy.online/api/stripe/founding-checkout');
     expect(html).toMatch(/<a\b[^>]*href="https:\/\/buy\.stripe\.com\/aFacN52wZe1Q2EUc7Uawo03"[^>]*>\s*Buy Pro Monthly/);
     expect(html).toMatch(/<a\b[^>]*href="https:\/\/buy\.stripe\.com\/eVqdR93B39LA1AQfk6awo04"[^>]*>\s*Buy Pro Annual/);
     expect(html).not.toMatch(/multitrack|8 to 32 channels|32-channel capture|per-strip stems|virtual soundcheck|AI analyst|channel groups|\brigs\b/i);

@@ -6,13 +6,40 @@ import { PLACEHOLDER_FOUNDING_URL } from './live-parity.mjs';
 
 export const FOUNDING_CHECKOUT_ENV_VAR = 'PUBLIC_FOUNDING_CHECKOUT_URL';
 
+/** The Worker's Founding checkout route (worker/src/handlers/founding-checkout.ts).
+ *  It checks our own seat count before it opens a Stripe Checkout Session, so
+ *  a refund returns the seat. A Founding Payment Link would not: Stripe keeps
+ *  counting a refunded session against the link's completed-sessions limit.
+ *  Absolute so preview deploys on other hosts still reach the Worker. */
+export const FOUNDING_CHECKOUT_ROUTE_URL = 'https://soundbuddy.online/api/stripe/founding-checkout';
+
 const STRIPE_PAYMENT_LINK_HOST = 'buy.stripe.com';
 const RUNBOOK = 'worker/docs/live-provisioning.md §8';
 
+/** Parse `value` as a URL, or undefined. */
+function parseUrl(value) {
+  try { return new URL(value); } catch { return undefined; }
+}
+
+/** A real (non-placeholder) https Payment Link on buy.stripe.com, no credentials. */
+function isPaymentLink(value, placeholder) {
+  const url = parseUrl(value);
+  return Boolean(value && value !== placeholder && url && url.protocol === 'https:' &&
+    url.host === STRIPE_PAYMENT_LINK_HOST && !url.username && !url.password && url.pathname !== '/');
+}
+
+/** Founding may use the Worker route or a real Payment Link. Both are
+ *  accepted so this check passes before and after the follow-up PR that
+ *  switches .env.production to the route (ADR 0167); that PR ships only after
+ *  the Worker route is deployed, and may then refuse live Payment Links. */
+function isFoundingCheckout(value) {
+  return value === FOUNDING_CHECKOUT_ROUTE_URL || isPaymentLink(value, PLACEHOLDER_FOUNDING_URL);
+}
+
 /**
- * Preflight the live-mode Founding checkout config. Live-mode `npm run
- * build` refuses to ship a $199 "Buy Founding Lifetime" CTA that points
- * at a dead link (#1528) — this mirrors the app's fail-closed packaging gate
+ * Preflight the live-mode checkout config. Live-mode `npm run build` refuses
+ * to ship a $199 "Buy Founding Lifetime" CTA that points at a dead link
+ * (#1528) — this mirrors the app's fail-closed packaging gate
  * (ADR-0093) for the site's deploy path.
  *
  * @param {Record<string, string | undefined>} env
@@ -24,15 +51,15 @@ export function checkFoundingCheckoutConfig(env) {
   if (env.PUBLIC_SITE_MODE?.trim() !== 'live') return [];
 
   const problems = [];
+  const founding = env[FOUNDING_CHECKOUT_ENV_VAR]?.trim() ?? '';
+  if (!isFoundingCheckout(founding)) {
+    problems.push(`${FOUNDING_CHECKOUT_ENV_VAR} is missing, a placeholder, or invalid. Set ${FOUNDING_CHECKOUT_ENV_VAR} to ${FOUNDING_CHECKOUT_ROUTE_URL} (once the Worker route is deployed) or to the real https://buy.stripe.com Founding Payment Link in the site build environment; see ${RUNBOOK}.`);
+  }
   for (const [name, placeholder] of [
-    [FOUNDING_CHECKOUT_ENV_VAR, PLACEHOLDER_FOUNDING_URL],
     ['PUBLIC_PRO_MONTHLY_CHECKOUT_URL', 'https://buy.stripe.com/sound-buddy-pro-monthly'],
     ['PUBLIC_PRO_ANNUAL_CHECKOUT_URL', 'https://buy.stripe.com/sound-buddy-pro-annual'],
   ]) {
-    const value = env[name]?.trim() ?? '';
-    let url;
-    try { url = new URL(value); } catch {}
-    if (!value || value === placeholder || !url || url.protocol !== 'https:' || url.host !== STRIPE_PAYMENT_LINK_HOST || url.username || url.password || url.pathname === '/') {
+    if (!isPaymentLink(env[name]?.trim() ?? '', placeholder)) {
       problems.push(`${name} is missing, a placeholder, or invalid. Set ${name} to its real https://buy.stripe.com Payment Link in the site build environment; see ${RUNBOOK}.`);
     }
   }
