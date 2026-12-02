@@ -14,7 +14,6 @@ export const FOUNDING_CHECKOUT_ENV_VAR = 'PUBLIC_FOUNDING_CHECKOUT_URL';
 export const FOUNDING_CHECKOUT_ROUTE_URL = 'https://soundbuddy.online/api/stripe/founding-checkout';
 
 const STRIPE_PAYMENT_LINK_HOST = 'buy.stripe.com';
-const STRIPE_TEST_LINK_PREFIX = '/test_';
 const RUNBOOK = 'worker/docs/live-provisioning.md §8';
 
 /** Parse `value` as a URL, or undefined. */
@@ -29,20 +28,18 @@ function isPaymentLink(value, placeholder) {
     url.host === STRIPE_PAYMENT_LINK_HOST && !url.username && !url.password && url.pathname !== '/');
 }
 
-/** Founding must go through the Worker route. A test-mode Payment Link is
- *  still accepted so CI's synthetic value and test-mode deploys build (a test
- *  link sells nothing real); a live Founding Payment Link is refused. */
+/** Founding may use the Worker route or a real Payment Link. Both are
+ *  accepted so this check passes before and after the follow-up PR that
+ *  switches .env.production to the route (ADR 0167); that PR ships only after
+ *  the Worker route is deployed, and may then refuse live Payment Links. */
 function isFoundingCheckout(value) {
-  if (value === FOUNDING_CHECKOUT_ROUTE_URL) return true;
-  return isPaymentLink(value, PLACEHOLDER_FOUNDING_URL) &&
-    parseUrl(value).pathname.startsWith(STRIPE_TEST_LINK_PREFIX);
+  return value === FOUNDING_CHECKOUT_ROUTE_URL || isPaymentLink(value, PLACEHOLDER_FOUNDING_URL);
 }
 
 /**
  * Preflight the live-mode checkout config. Live-mode `npm run build` refuses
  * to ship a $199 "Buy Founding Lifetime" CTA that points at a dead link
- * (#1528) or that bypasses our Founding seat count (ADR 0167: Founding must
- * use the Worker route) — this mirrors the app's fail-closed packaging gate
+ * (#1528) — this mirrors the app's fail-closed packaging gate
  * (ADR-0093) for the site's deploy path.
  *
  * @param {Record<string, string | undefined>} env
@@ -56,7 +53,7 @@ export function checkFoundingCheckoutConfig(env) {
   const problems = [];
   const founding = env[FOUNDING_CHECKOUT_ENV_VAR]?.trim() ?? '';
   if (!isFoundingCheckout(founding)) {
-    problems.push(`${FOUNDING_CHECKOUT_ENV_VAR} is missing, a placeholder, a live Payment Link, or invalid. Set ${FOUNDING_CHECKOUT_ENV_VAR} to ${FOUNDING_CHECKOUT_ROUTE_URL} in the site build environment; see ${RUNBOOK}.`);
+    problems.push(`${FOUNDING_CHECKOUT_ENV_VAR} is missing, a placeholder, or invalid. Set ${FOUNDING_CHECKOUT_ENV_VAR} to ${FOUNDING_CHECKOUT_ROUTE_URL} (once the Worker route is deployed) or to the real https://buy.stripe.com Founding Payment Link in the site build environment; see ${RUNBOOK}.`);
   }
   for (const [name, placeholder] of [
     ['PUBLIC_PRO_MONTHLY_CHECKOUT_URL', 'https://buy.stripe.com/sound-buddy-pro-monthly'],

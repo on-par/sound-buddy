@@ -92,14 +92,12 @@ describe('checkFoundingCheckoutConfig', () => {
     expect(FOUNDING_CHECKOUT_ROUTE_URL).toBe('https://soundbuddy.online/api/stripe/founding-checkout');
   });
 
-  it('flags a live Founding Payment Link: Stripe\'s link limit must not cap Founding, our count does', () => {
+  it('passes for the live Founding Payment Link: the site keeps it until the follow-up switch PR (ADR 0167)', () => {
     const problems = checkFoundingCheckoutConfig({
       PUBLIC_SITE_MODE: 'live',
       PUBLIC_FOUNDING_CHECKOUT_URL: 'https://buy.stripe.com/eVq28refH1f46VadbYawo00',
     });
-    expect(problems).toHaveLength(1);
-    expect(problems[0]).toContain(FOUNDING_CHECKOUT_ENV_VAR);
-    expect(problems[0]).toContain(FOUNDING_CHECKOUT_ROUTE_URL);
+    expect(problems).toEqual([]);
   });
 
   for (const value of [
@@ -117,10 +115,10 @@ describe('checkFoundingCheckoutConfig', () => {
     });
   }
 
-  it('the committed production env points Founding at the route and passes the live check', () => {
+  it('the committed production env still points Founding at the live Payment Link and passes the live check', () => {
     const envPath = fileURLToPath(new URL('../../.env.production', import.meta.url));
     const env = parseEnv(readFileSync(envPath, 'utf8'));
-    expect(env.PUBLIC_FOUNDING_CHECKOUT_URL).toBe(FOUNDING_CHECKOUT_ROUTE_URL);
+    expect(env.PUBLIC_FOUNDING_CHECKOUT_URL).toBe('https://buy.stripe.com/eVq28refH1f46VadbYawo00');
     expect(checkConfig(env)).toEqual([]);
   });
 
