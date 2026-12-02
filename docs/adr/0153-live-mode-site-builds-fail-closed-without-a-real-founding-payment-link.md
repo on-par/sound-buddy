@@ -3,13 +3,14 @@
 - Status: Accepted (amended 2026-12-01 by ADR-0167)
 - Date: 2026-09-25
 
-> **Amendment (ADR-0167):** Founding no longer uses a Payment Link. In live
-> mode, PUBLIC_FOUNDING_CHECKOUT_URL must now be the Worker route
-> `https://soundbuddy.online/api/stripe/founding-checkout`, which checks our
-> own seat count before it opens Stripe Checkout. A live Founding Payment Link
-> now fails the build. Missing and placeholder values still fail. A test-mode
-> (`/test_`) link is still accepted for CI. The route fails closed (503) when
-> the Worker has no FOUNDING_PRICE_ID. The Pro links keep the rule below.
+> **Amendment (ADR-0167):** Founding moves from the Payment Link to the Worker
+> route `https://soundbuddy.online/api/stripe/founding-checkout`, which checks
+> our own seat count before it opens Stripe Checkout. In live mode,
+> PUBLIC_FOUNDING_CHECKOUT_URL may now be that route or a real Payment Link.
+> Missing and placeholder values still fail. The site switch to the route
+> ships in a follow-up PR after the Worker is deployed; that PR can then make
+> a live Founding Payment Link fail the build. The route fails closed (503)
+> when the Worker has no FOUNDING_PRICE_ID. The Pro links keep the rule below.
 
 ## Context
 

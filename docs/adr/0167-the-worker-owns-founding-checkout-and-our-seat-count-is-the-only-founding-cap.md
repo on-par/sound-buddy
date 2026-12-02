@@ -26,7 +26,11 @@ The page showed only a numberless line, but the raw counts were public.
      unit of `FOUNDING_PRICE_ID`. This is a non-secret wrangler var holding the
      existing Founding price. The session matches what the Payment Link sold:
      success URL `/activate?session_id={CHECKOUT_SESSION_ID}`, no promotion
-     codes, automatic tax off, and quantity fixed at 1. The session expires 31
+     codes, automatic tax off, and quantity fixed at 1. Next to the pay button
+     it shows the 14-day money-back guarantee (`custom_text.submit.message`):
+     "A 14-day money-back guarantee covers this purchase. Email
+     support@soundbuddy.online and we refund it in full. No questions asked."
+     The session expires 31
      minutes after it is created (Stripe's minimum is 30). The route then
      redirects (303) to the session URL.
    - If the count is at the cap, the route redirects (303) to `/#pricing`,
@@ -39,15 +43,22 @@ The page showed only a numberless line, but the raw counts were public.
    record.
 3. **The count endpoint returns only `{ status: "some_left" | "sold_out" }`.**
    It sends no cap, sold, or remaining field. An unparseable cap reads as sold
-   out.
-4. **ADR-0153's live-build check now requires the route.** In live mode,
-   `PUBLIC_FOUNDING_CHECKOUT_URL` must be exactly
-   `https://soundbuddy.online/api/stripe/founding-checkout`. A live Founding
-   Payment Link, the placeholder, a missing value, or any other URL fails the
-   build. A test-mode (`/test_`) Payment Link is still accepted, so the
-   synthetic CI value and test-mode deploys can build. Pro links are checked
-   as before. The route itself fails closed (503) at runtime when the Worker
-   has no Founding price.
+   out. The site's reader (`site/src/lib/founding-count.ts`) also accepts the
+   previous `{ sold, cap, remaining }` body and maps it to `some_left` or
+   `sold_out`, so the page works whichever of the site or the Worker deploys
+   first.
+4. **The site switch ships in a follow-up PR, after the Worker is deployed.**
+   A site merge deploys live at once; the Worker deploys separately. So the
+   first PR (Worker route, status-only count, tests, this ADR) leaves
+   `site/.env.production` on the live Founding Payment Link. Its live-build
+   check (ADR-0153) accepts either the route
+   `https://soundbuddy.online/api/stripe/founding-checkout` or a real
+   Payment Link; missing and placeholder values still fail. The follow-up PR
+   sets `PUBLIC_FOUNDING_CHECKOUT_URL` to the route and can then make the
+   check refuse a live Founding Payment Link. Do not merge it until
+   `GET /api/stripe/founding-checkout` answers 303 in production. Pro links
+   are checked as before. The route itself fails closed (503) at runtime when
+   the Worker has no Founding price.
 5. **The last-seat race is accepted.** The route counts minted seats only, not
    open sessions. Everyone who opens checkout while the last seat is free can
    finish paying within the 31-minute expiry, so the cap can be passed by the
@@ -58,7 +69,8 @@ The page showed only a numberless line, but the raw counts were public.
 
 ## Consequences
 
-Positive: a refund gives back a seat that the next buyer can actually buy.
+Positive (once the follow-up site switch ships): a refund gives back a seat
+that the next buyer can actually buy.
 There is one cap, in one place (`FOUNDING_CAP`). The public endpoint leaks no
 counts. The route is a pure handler with Stripe mocked at the fetch boundary in
 its tests.
