@@ -52,6 +52,11 @@ export const FOUNDING_CHECKOUT_TTL_SECONDS =
  *  mint path keys on payment mode, not on this tag). */
 const FOUNDING_METADATA = { sb_product: "founding_lifetime" } as const;
 
+/** Guarantee shown next to Stripe's pay button (product-owner-approved copy;
+ *  matches the site's 14-day money-back guarantee). */
+export const FOUNDING_SUBMIT_MESSAGE =
+  "A 14-day money-back guarantee covers this purchase. Email support@soundbuddy.online and we refund it in full. No questions asked.";
+
 const MS_PER_SECOND = 1000;
 
 /** Injectable seams so tests mock Stripe at the fetch boundary. */
@@ -106,6 +111,7 @@ export function foundingSessionParams(
     cancel_url: `${origin}/#pricing`,
     allow_promotion_codes: false,
     automatic_tax: { enabled: false },
+    custom_text: { submit: { message: FOUNDING_SUBMIT_MESSAGE } },
     expires_at: Math.floor(nowMs / MS_PER_SECOND) + FOUNDING_CHECKOUT_TTL_SECONDS,
     metadata: { ...FOUNDING_METADATA },
   };
