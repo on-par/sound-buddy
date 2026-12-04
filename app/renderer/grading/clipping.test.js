@@ -58,6 +58,13 @@ describe('brief over budget on short files and short runs (#1865)', () => {
     expectBriefLikeClean(overs(clipSummary(2, 5, { rate: RATE_44K })));
   });
 
+  it('reads the short file rate floor from the clipping config', () => {
+    const src = overs(clipSummary(1, 3, { durationSeconds: 30 }));
+    grading.setRubricOverrides({ 'clipping.rateFloorSeconds': 60 });
+    expect(grading.clipSeverity(src)).toBe('repeated');
+    lockstep(src);
+  });
+
   it('keeps many events repeated on long and short files', () => {
     const many = overs(clipSummary(20, 3, { durationSeconds: 2 * TEN_MINUTES }));
     expect(grading.clipSeverity(many)).toBe('repeated');
@@ -108,7 +115,7 @@ describe('clipSeverity (#1868)', () => {
   });
 
   it('treats a run longer than the brief limit but shorter than sustained as repeated', () => {
-    expect(grading.clipSeverity(overs(clipSummary(1, 10)))).toBe('repeated');
+    expect(grading.clipSeverity(overs(clipSummary(1, 24)))).toBe('repeated');
   });
 
   it('treats events with no measured duration as repeated', () => {
