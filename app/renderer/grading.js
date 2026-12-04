@@ -51,7 +51,7 @@
     // Per-band level vs. the mean of the other bands, in dB. hotDiff is the
     // recommendation/score threshold; severeHotDiff drops the letter grade;
     // quietDiff flags a band sitting well below the others in the UI.
-    bandBalance: { hotDiff: 12, severeHotDiff: 15, quietDiff: -15 },
+    bandBalance: { hotDiff: 12, severeHotDiff: 15, quietDiff: -15, bodyDeficitDb: -6 },
     // Spectral centroid in Hz — the "good" tonal-balance window for the pill.
     centroid: { min: 500, max: 4000 },
     // #135 — EBU R128 level targets, used instead of the rms band whenever the
@@ -281,6 +281,72 @@
   }
   function maxSrcBandDiff(src) {
     return Object.keys(src.bands).reduce((m, k) => Math.max(m, srcBandDiff(src, k)), 0);
+  }
+
+  const DEFICIT_LOW_HZ = 60;
+  const DEFICIT_HIGH_HZ = 8000;
+  const DEFICIT_SMOOTHING_HALF_WIDTH = 1;
+  const DEFICIT_EPSILON_DB = 1e-9;
+  const HZ_PER_KHZ = 1000;
+  const FRIENDLY_DEFICIT_HZ = [60, 80, 100, 120, 150, 200, 250, 300, 400, 500, 600, 800, 1000, 1200, 1500, 2000, 2500, 3000, 4000, 5000, 6000, 8000];
+  const DEFICIT_BANDS = [
+    { key: 'bass', lo: 60, hi: 250, region: 'body in the bass' },
+    { key: 'lowMid', lo: 250, hi: 500, region: 'low mids' },
+    { key: 'mid', lo: 500, hi: 2000, region: 'mids' },
+    { key: 'highMid', lo: 2000, hi: 4000, region: 'upper mids' },
+    { key: 'presence', lo: 4000, hi: 6000, region: 'presence' },
+    { key: 'brilliance', lo: 6000, hi: 20000, region: 'highs' },
+  ];
+
+  function meanOf(xs) {
+    return xs.reduce((a, b) => a + b, 0) / xs.length;
+  }
+
+  function friendlyDeficitHz(hz) {
+    return FRIENDLY_DEFICIT_HZ.reduce((best, f) => (Math.abs(Math.log2(f / hz)) < Math.abs(Math.log2(best / hz)) ? f : best));
+  }
+
+  function friendlyHzText(hz) {
+    return hz < HZ_PER_KHZ ? hz + ' Hz' : hz / HZ_PER_KHZ + ' kHz';
+  }
+
+  function levelMatchedDeviation(db, offsets) {
+    const usable = (i) => Number.isFinite(db[i]) && Number.isFinite(offsets[i]);
+    const idx = db.map((_, i) => i).filter(usable);
+    if (idx.length === 0) return null;
+    const dbMean = meanOf(idx.map((i) => db[i]));
+    const offMean = meanOf(idx.map((i) => offsets[i]));
+    return db.map((v, i) => (usable(i) ? (v - dbMean) - (offsets[i] - offMean) : null));
+  }
+
+  function deepestSmoothedDeficit(freqs, dev) {
+    let best = null;
+    for (let i = 0; i < dev.length; i++) {
+      if (dev[i] === null || freqs[i] < DEFICIT_LOW_HZ || freqs[i] > DEFICIT_HIGH_HZ) continue;
+      const near = [];
+      for (let j = i - DEFICIT_SMOOTHING_HALF_WIDTH; j <= i + DEFICIT_SMOOTHING_HALF_WIDTH; j++) {
+        if (j >= 0 && j < dev.length && dev[j] !== null) near.push(dev[j]);
+      }
+      const smooth = meanOf(near);
+      const deeper = !best || smooth < best.smooth - DEFICIT_EPSILON_DB
+        || (Math.abs(smooth - best.smooth) <= DEFICIT_EPSILON_DB && dev[i] < best.raw - DEFICIT_EPSILON_DB);
+      if (deeper) best = { index: i, smooth, raw: dev[i] };
+    }
+    return best;
+  }
+
+  function bandDeficit(src) {
+    const curve = src && src.curve;
+    const b = src && src.baseline;
+    if (!curve || !Array.isArray(curve.db) || !Array.isArray(curve.freqs) || !b || !Array.isArray(b.dbOffsets)) return null;
+    const n = curve.db.length;
+    if (curve.freqs.length !== n || b.dbOffsets.length !== n) return null;
+    const dev = levelMatchedDeviation(curve.db, b.dbOffsets);
+    const deepest = dev && deepestSmoothedDeficit(curve.freqs, dev);
+    if (!deepest || deepest.smooth > CONFIG.bandBalance.bodyDeficitDb + DEFICIT_EPSILON_DB) return null;
+    const f = curve.freqs[deepest.index];
+    const band = DEFICIT_BANDS.find((d) => f >= d.lo && f < d.hi);
+    return { band: band.key, region: band.region, hz: friendlyDeficitHz(f) };
   }
 
   // Fallback label for a live channel with no saved label and no engine-supplied
@@ -670,6 +736,10 @@
         const amount = Math.round(Math.min(diff, MAX_SUGGESTED_CUT_DB)) + ' dB';
         add('band_cut', formatEqMove('Cut', 'the ' + info.plain + ' (' + info.freq + ')', amount, eqControlFor(contributor)), { band: k });
       }
+    }
+    const deficit = bandDeficit(src);
+    if (deficit) {
+      add('band_deficit', formatEqMove('Add more', deficit.region + ' around ' + friendlyHzText(deficit.hz), null, MAIN_EQ_CONTROL), { band: deficit.band, hz: deficit.hz });
     }
     // "Lacks air" is a balance judgment, so it reads the same baseline-relative
     // diff as the band verdicts (the old absolute -40 dBFS cutoff fired on every

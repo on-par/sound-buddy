@@ -21,20 +21,32 @@ const SECONDS = 20;
 const SOURCE_RMS_DBFS = -20;
 const SEED = 1869;
 const FILTER_DELAY_S = 0.1;
+const ENTRIES_PER_OCTAVE = 6;
 const LOWEST_HZ = 20;
 const HIGHEST_HZ = 24000;
 const MEDIA_TIMEOUT = 120_000;
 const BAND_BALANCE_HOT_DIFF_DB = 12;
 
-function ltassGainEntries(): string {
-  const density = BYRNE_1994_LTASS_THIRD_OCTAVE_DB.map(([f, l]) => [f, l - 10 * Math.log10(f)] as const);
-  const peak = Math.max(...density.map(([, d]) => d));
-  const rel = density.map(([f, d]) => [f, d - peak] as const);
-  const points = [[LOWEST_HZ, rel[0][1]] as const, ...rel, [HIGHEST_HZ, rel[rel.length - 1][1]] as const];
-  return points.map(([f, g]) => `entry(${f},${g.toFixed(2)})`).join(";");
+function ltassDensityAt(hz: number): number {
+  const pts = BYRNE_1994_LTASS_THIRD_OCTAVE_DB.map(([f, l]) => [Math.log2(f), l - 10 * Math.log10(f)] as const);
+  const x = Math.log2(hz);
+  if (x <= pts[0][0]) return pts[0][1];
+  if (x >= pts[pts.length - 1][0]) return pts[pts.length - 1][1];
+  let i = 1;
+  while (pts[i][0] < x) i += 1;
+  const t = (x - pts[i - 1][0]) / (pts[i][0] - pts[i - 1][0]);
+  return pts[i - 1][1] + t * (pts[i][1] - pts[i - 1][1]);
 }
 
-function maxBandDiff(bands: Record<string, number>, targets: BandTargets): number {
+function ltassGainEntries(): string {
+  const steps = Math.floor(Math.log2(HIGHEST_HZ / LOWEST_HZ) * ENTRIES_PER_OCTAVE);
+  const freqs = Array.from({ length: steps + 1 }, (_, k) => LOWEST_HZ * Math.pow(2, k / ENTRIES_PER_OCTAVE));
+  const gains = freqs.map(ltassDensityAt);
+  const peak = Math.max(...gains);
+  return freqs.map((f, k) => `entry(${f.toFixed(2)},${(gains[k] - peak).toFixed(2)})`).join(";");
+}
+
+function maxBandDiff(bands: BandTargets, targets: BandTargets): number {
   const keys = Object.keys(targets) as Array<keyof BandTargets>;
   return Math.max(
     ...keys.map((k) => {
@@ -63,7 +75,7 @@ describe.skipIf(skipWithoutTool(HAS_TOOLS))("LTASS shaped noise graded against t
       "-i",
       white,
       "-af",
-      `firequalizer=gain_entry='${ltassGainEntries()}':scale=loglog:delay=${FILTER_DELAY_S}`,
+      `firequalizer=gain_entry='${ltassGainEntries()}':delay=${FILTER_DELAY_S}`,
       "-c:a",
       "pcm_f32le",
       "-f",

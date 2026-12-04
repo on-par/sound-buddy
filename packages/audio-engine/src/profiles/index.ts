@@ -92,12 +92,45 @@ function highShelf(cornerHz: number, gainDb: number, widthOct = 1.5) {
   };
 }
 
-function shape(...terms: Array<(f: number) => number>): number[] {
-  return GRID_FREQS.map((f) => {
-    const sum = terms.reduce((acc, term) => acc + term(f), 0);
+function shapeOn(base: number[], ...terms: Array<(f: number) => number>): number[] {
+  return GRID_FREQS.map((f, i) => {
+    const sum = terms.reduce((acc, term) => acc + term(f), base[i]);
     return Math.round(sum * 100) / 100;
   });
 }
+
+function centeredOnGrid(values: number[]): number[] {
+  const mean = values.reduce((a, b) => a + b, 0) / values.length;
+  return values.map((v) => Math.round((v - mean) * 100) / 100);
+}
+
+export const BYRNE_1994_LTASS_THIRD_OCTAVE_DB: ReadonlyArray<readonly [number, number]> = [
+  [63, 38.6], [80, 43.5], [100, 54.4], [125, 57.7], [160, 56.8], [200, 60.2], [250, 60.3], [315, 59.0],
+  [400, 62.1], [500, 62.1], [630, 60.5], [800, 56.8], [1000, 53.7], [1250, 53.0], [1600, 52.0], [2000, 48.7],
+  [2500, 48.1], [3150, 46.8], [4000, 45.6], [5000, 44.5], [6300, 44.3], [8000, 43.7], [10000, 43.4],
+  [12500, 41.3], [16000, 40.7],
+];
+
+export function densityOffsetsFromThirdOctave(table: ReadonlyArray<readonly [number, number]>): number[] {
+  const points = table.map(([hz, level]) => [log2(hz), level - 10 * Math.log10(hz)] as const);
+  const first = points[0];
+  const last = points[points.length - 1];
+  const densityAt = (hz: number): number => {
+    const x = log2(hz);
+    if (x <= first[0]) return first[1];
+    if (x >= last[0]) return last[1];
+    let i = 1;
+    while (points[i][0] < x) i += 1;
+    const [x0, y0] = points[i - 1];
+    const [x1, y1] = points[i];
+    return y0 + ((x - x0) / (x1 - x0)) * (y1 - y0);
+  };
+  return centeredOnGrid(GRID_FREQS.map(densityAt));
+}
+
+export const LTASS_DENSITY_OFFSETS: number[] = densityOffsetsFromThirdOctave(BYRNE_1994_LTASS_THIRD_OCTAVE_DB);
+
+export const PINK_DENSITY_OFFSETS: number[] = centeredOnGrid(GRID_FREQS.map((f) => -10 * Math.log10(f)));
 
 // ── Built-in profiles ─────────────────────────────────────────────────────────
 export const PROFILES: IdealProfile[] = [
@@ -113,10 +146,11 @@ export const PROFILES: IdealProfile[] = [
     label: "Music – Balanced",
     description: "Balanced mix: gentle low warmth and a soft presence lift.",
     freqs: GRID_FREQS,
-    dbOffsets: shape(
-      lowShelf(120, 3, 1.5), // low-end warmth
-      bell(4500, 2.5, 1.1), // presence lift
-      highShelf(12000, -1.5, 1.2), // gentle air roll-off
+    dbOffsets: shapeOn(
+      PINK_DENSITY_OFFSETS,
+      lowShelf(120, 3, 1.5),
+      bell(4500, 2.5, 1.1),
+      highShelf(12000, -1.5, 1.2),
     ),
   },
   {
@@ -154,22 +188,14 @@ export const PROFILES: IdealProfile[] = [
     label: "Speech – Clear Voice",
     description: "Intelligibility: high-pass tilt, 2–5 kHz presence bump.",
     freqs: GRID_FREQS,
-    dbOffsets: shape(
-      lowShelf(110, -6, 1.4), // reduce sub-bass / rumble
-      bell(3000, 4, 1.0), // intelligibility bump
-      highShelf(9000, -2, 1.2), // tame sibilance/air
-    ),
+    dbOffsets: shapeOn(LTASS_DENSITY_OFFSETS, lowShelf(100, -3, 1.0), bell(3000, 2, 1.0)),
   },
   {
     id: "broadcast",
     label: "Speech – Broadcast",
     description: "Loudness-normalized speech: controlled lows, gentle presence.",
     freqs: GRID_FREQS,
-    dbOffsets: shape(
-      lowShelf(140, -8, 1.2), // steeper low cut for a controlled, dialog-forward tone
-      bell(2500, 2.5, 1.1), // gentle intelligibility
-      highShelf(10000, -3, 1.2), // tame highs for consistent loudness
-    ),
+    dbOffsets: shapeOn(LTASS_DENSITY_OFFSETS, lowShelf(120, -5, 1.0), bell(2500, 1.5, 1.1), highShelf(10000, -1.5, 1.2)),
   },
 ];
 

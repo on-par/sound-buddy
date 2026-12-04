@@ -99,6 +99,22 @@ describe('band_deficit advice (#1869)', () => {
     expect(d[0].band).toBe('bass');
   });
 
+  it('is absent when no curve point is finite', () => {
+    expect(deficits(srcWith(GRID.map(() => -Infinity)))).toEqual([]);
+  });
+
+  it('smooths with the neighbours that exist at the edge of a short grid', () => {
+    const freqs = [100, 1000, 5000];
+    const src = makeSrc({
+      curve: { freqs, db: [-80, -30, -30] },
+      baseline: { label: 'T', bandTargets: {}, freqs, dbOffsets: [0, 0, 0] },
+    });
+    const d = deficits(src);
+    expect(d).toHaveLength(1);
+    expect(d[0].band).toBe('bass');
+    expect(d[0].hz).toBe(100);
+  });
+
   it('rounds to the friendly frequency set in the kHz range', () => {
     const d = deficits(srcWith(hole(2500)));
     expect(d).toHaveLength(1);

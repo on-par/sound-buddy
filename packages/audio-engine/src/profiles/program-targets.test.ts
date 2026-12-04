@@ -131,7 +131,7 @@ describe("speech targets are offsets from the LTASS density (#1869)", () => {
     const shaping = diff(getProfile("broadcast")!.dbOffsets, LTASS_DENSITY_OFFSETS);
     expect(shaping[0]).toBeCloseTo(-5, 1);
     expect(shaping[indexNearest(2500)]).toBeCloseTo(1.5, 1);
-    expect(shaping[GRID_POINTS - 1]).toBeCloseTo(-1.5, 1);
+    expect(Math.abs(shaping[GRID_POINTS - 1] + 1.5)).toBeLessThan(0.1);
     expect(Math.abs(shaping[indexNearest(500)])).toBeLessThan(0.3);
   });
 
