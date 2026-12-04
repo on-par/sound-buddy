@@ -4,7 +4,7 @@
 // source of truth for each locked phrase: it asserts the exact string appears
 // verbatim on every surface that uses it, and that retired paraphrases don't creep
 // back in. Wired into scripts/verify.sh and CI.
-import { readFile } from 'node:fs/promises';
+import { readFile, readdir } from 'node:fs/promises';
 
 const repoRoot = new URL('../', import.meta.url);
 
@@ -29,28 +29,13 @@ const LOCKED = [
     ],
   },
   {
-    // #1527 / ADR-0147 retired this phrase from the public landing: global
-    // local-only claims are banned in marketing copy — any on-device claim
-    // must be scoped to Pro/desktop. (The Free browser product that prompted
-    // the rule was scrapped on 2026-11-30; Sound Buddy is apps only, Mac/iOS.)
-    // It stays locked on the Pro/desktop surfaces below,
-    // and site/src/lib/packaging-copy.ts's GLOBAL_PRIVACY_CLAIM_PATTERNS
-    // keeps it (and its paraphrases) off site landing/FAQ copy.
-    phrase: 'Your audio never leaves your machine',
+    // Patrick, 12:12 CT Dec 1 2026: state positively that analyzed audio
+    // stays on the user's computer. Do not use negative claims such as
+    // "never leaves". The old phrase is retired. packaging-copy.ts still
+    // keeps "never leaves your machine" off site landing/FAQ copy.
+    phrase: 'The audio Sound Buddy analyzes stays on your computer',
     required: [
       'app/renderer/src/settings-help.ts',  // app — usage-signal note copy (#1007 moved the Settings row notes out of SettingsPanel.tsx's JSX into this single-source-of-truth table)
-      'README.md',                          // docs — top-level positioning
-    ],
-    forbidden: [],
-  },
-  {
-    // #91 — Pro/desktop has no usage caps. Sound Buddy is apps only
-    // (Mac/iOS) — there is no free web tier — and this line stays scoped to
-    // Pro.
-    phrase: 'Unlimited recordings. Stored on your machine.',
-    required: [
-      'site/src/lib/packaging-copy.ts',     // landing — Pro tier feature list (#1527)
-      'app/renderer/src/SettingsPanel.tsx', // app — Storage settings tab (#204: index.html's static dialog markup was fully absorbed into this React island)
       'README.md',                          // docs — top-level positioning
     ],
     forbidden: [],
@@ -76,6 +61,36 @@ for (const { phrase, required, forbidden } of LOCKED) {
         problems.push(`${rel}: retired paraphrase "${text}" — use "${phrase}"`);
       }
     }
+  }
+}
+
+// Negative check: site copy must not sell "unlimited recordings" as a Pro
+// feature. This holds until v0.9.20 moves recording to Free. The app
+// Settings ▸ Storage string and the README are narrowed out of this check
+// and are not enforced.
+const UNLIMITED_RECORDINGS_RE = /unlimited recordings/i;
+const SITE_SRC_TEXT = /\.(astro|ts|tsx|js|mjs|md)$/;
+
+async function listSiteSrcFiles(dirUrl, relBase = 'site/src') {
+  const out = [];
+  const entries = await readdir(dirUrl, { withFileTypes: true });
+  for (const ent of entries) {
+    const rel = `${relBase}/${ent.name}`;
+    if (ent.isDirectory()) {
+      out.push(...await listSiteSrcFiles(new URL(`${ent.name}/`, dirUrl), rel));
+    } else if (SITE_SRC_TEXT.test(ent.name)) {
+      out.push(rel);
+    }
+  }
+  return out;
+}
+
+for (const rel of await listSiteSrcFiles(new URL('site/src/', repoRoot))) {
+  const body = await readFile(new URL(rel, repoRoot), 'utf8').catch(() => null);
+  if (body !== null && UNLIMITED_RECORDINGS_RE.test(body)) {
+    problems.push(
+      `${rel}: site copy must not sell "unlimited recordings" as a Pro feature until v0.9.20 moves recording to Free`,
+    );
   }
 }
 

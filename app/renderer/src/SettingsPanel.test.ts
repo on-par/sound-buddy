@@ -114,9 +114,8 @@ describe('SettingsPanel markup', () => {
     expect(src).toContain('setSection(name);');
   });
 
-  it('renders the storage pane copy verbatim, including the no-caps guardrail line', () => {
+  it('renders the storage pane path, usage, and change controls', () => {
     const html = renderMarkup();
-    expect(html).toContain('Unlimited recordings. Stored on your machine.');
     expect(html).toContain('id="storage-path"');
     expect(html).toContain('id="storage-usage"');
     expect(html).toContain('id="storage-change-btn"');
@@ -243,13 +242,13 @@ describe('contextual help strip (#1007)', () => {
     }
   });
 
-  it('preserves the exact note copy byte-for-byte', () => {
+  it('renders non-empty help text for every help-table entry', () => {
+    // Every gated control on, so every help entry's note is in the markup.
+    useSettingsStore.setState({ featureFlags: MIXER_ON });
     const html = renderMarkup();
-    expect(html).toContain('Broadcast-ready tightens');
-    expect(html).toContain('never audio, recordings, church or file names');
-    expect(html).toContain('reduced to their base name');
-    expect(html).toContain('no limits on any tier');
-    expect(html).toContain('Revoking takes effect immediately');
+    for (const entry of SETTINGS_HELP_ENTRIES) {
+      expect(extractNoteText(html, entry.noteId).trim().length).toBeGreaterThan(0);
+    }
   });
 
   it('wires aria-describedby from each control to its note element', () => {

@@ -69,8 +69,8 @@ if (guaranteeIdx === -1) {
 if (!/class="guarantee"[^>]*href="\/refund"|href="\/refund"[^>]*class="guarantee"/.test(html)) {
   problems.push('Guarantee badge must link to /refund (#559).');
 }
-if (/14[-\s]day money-back/i.test(html)) {
-  problems.push('Guarantee window must be 30 days, matching /refund — "14-day money-back" found (#559).');
+if (/30[-\s]day money-back/i.test(html)) {
+  problems.push('Guarantee window must be 14 days, matching /refund — "30-day money-back" found (#559).');
 }
 
 if (problems.length) {

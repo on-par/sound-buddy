@@ -493,7 +493,7 @@ export default function SettingsPanel({ booted = false }: { booted?: boolean }) 
             <p className="storage-usage" id="storage-usage">
               {usageText}
             </p>
-            <p className="storage-unlimited">Unlimited recordings. Stored on your machine.</p>
+            <p className="storage-unlimited">Analyzed files stay in a folder you choose on this Mac.</p>
             <SettingsNote control="storageDir" className="storage-note" />
             <button
               type="button"
