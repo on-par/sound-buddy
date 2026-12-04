@@ -600,20 +600,23 @@ describe('maybeRefreshLicense — tester key status check (TL-9 slice 2)', () =>
     expect(activateLicense(key, NOW).tier).toBe('free');
   });
 
-  it('403 revoked on a key already in subscription grace still records the hash', async () => {
+  it('a tester key one day past expiresAt is expired with no grace (slice 3) and is not sent', async () => {
     const key = testerKey(new Date(NOW.getTime() - DAY_MS).toISOString());
     fs.writeFileSync(path.join(userDataDir, 'license.json'), JSON.stringify({ key }));
-    expect(getLicenseState(NOW).status).toBe('grace');
-    vi.stubGlobal('fetch', refused(403, { error: 'revoked' }));
+    expect(getLicenseState(NOW)).toMatchObject({ tier: 'free', status: 'expired', typ: 'tester' });
+    const fetchMock = refused(403, { error: 'revoked' });
+    vi.stubGlobal('fetch', fetchMock);
 
     const state = await maybeRefreshLicense({}, NOW);
 
+    expect(fetchMock).not.toHaveBeenCalled();
     expect(state.tier).toBe('free');
-    expect(isKeyRevokedLocally(key)).toBe(true);
+    expect(isKeyRevokedLocally(key)).toBe(false);
   });
 
   it('403 expired: keeps the current state, records nothing, and does not lock anything', async () => {
-    const key = testerKey(new Date(NOW.getTime() - DAY_MS).toISOString());
+    // The Mac still sees the key as valid (e.g. a clock behind the server's).
+    const key = testerKey(new Date(NOW.getTime() + DAY_MS).toISOString());
     fs.writeFileSync(path.join(userDataDir, 'license.json'), JSON.stringify({ key, trialStartedAt: NOW.toISOString() }));
     const before = getLicenseState(NOW);
     vi.stubGlobal('fetch', refused(403, { error: 'expired' }));
@@ -671,7 +674,7 @@ describe('maybeRefreshLicense — tester key status check (TL-9 slice 2)', () =>
   });
 
   it('a tester key that no longer grants Pro makes no request, even when forced, and changes nothing', async () => {
-    const key = testerKey(new Date(NOW.getTime() - (GRACE_DAYS + 1) * DAY_MS).toISOString());
+    const key = testerKey(NOW.toISOString());
     const file = path.join(userDataDir, 'license.json');
     fs.writeFileSync(file, JSON.stringify({ key }));
     const before = getLicenseState(NOW);
