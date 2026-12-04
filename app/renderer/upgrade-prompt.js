@@ -43,14 +43,16 @@
    * The Settings → About plan/trial line, derived purely from a LicenseState
    * (#1191). An active paid license ('valid') hides the upgrade CTA; every
    * other state (none/trial/trial-expired/grace/expired/invalid, and a null
-   * state) shows it.
-   * @param {{tier?:string,status?:string,kind?:string,expiresAt?:string,trialEndsAt?:string}|null} state
+   * state) shows it. An active tester key (typ 'tester', TL-9) is 'valid' but
+   * still shows it, so a tester can buy during the term. The tester status
+   * line itself comes from src/tester-access.ts, not this label.
+   * @param {{tier?:string,status?:string,kind?:string,typ?:string,expiresAt?:string,trialEndsAt?:string}|null} state
    * @param {Date} [now]
    * @returns {{label:string, isPro:boolean, showUpgrade:boolean, trialDaysLeft:number|null}}
    */
   function planStatusView(state, now) {
     var isPro = !!state && state.tier === 'pro';
-    var showUpgrade = !(state && state.status === 'valid');
+    var showUpgrade = !(state && state.status === 'valid' && state.typ !== 'tester');
     var days = trialDaysLeft(state, now);
     var status = state ? state.status : 'none';
     var label;

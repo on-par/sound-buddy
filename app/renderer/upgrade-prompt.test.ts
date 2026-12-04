@@ -15,7 +15,7 @@ const {
   DAY_MS: number;
   trialDaysLeft: (state: { status?: string; trialEndsAt?: string } | null, now?: Date) => number | null;
   planStatusView: (
-    state: { tier?: string; status?: string; kind?: string; expiresAt?: string; trialEndsAt?: string } | null,
+    state: { tier?: string; status?: string; kind?: string; typ?: string; expiresAt?: string; trialEndsAt?: string } | null,
     now?: Date
   ) => { label: string; isPro: boolean; showUpgrade: boolean; trialDaysLeft: number | null };
 };
@@ -124,5 +124,21 @@ describe('planStatusView', () => {
   it('status "invalid" -> Free plan, shows upgrade', () => {
     const view = planStatusView({ tier: 'free', status: 'invalid' }, NOW);
     expect(view).toEqual({ label: 'Free plan', isPro: false, showUpgrade: true, trialDaysLeft: null });
+  });
+
+  it('an active tester key (typ tester) keeps the upgrade button visible (TL-9)', () => {
+    const view = planStatusView({ tier: 'pro', status: 'valid', kind: 'subscription', typ: 'tester' }, NOW);
+    expect(view.isPro).toBe(true);
+    expect(view.showUpgrade).toBe(true);
+  });
+
+  it('an ended tester key shows the upgrade button like any expired license', () => {
+    expect(planStatusView({ tier: 'free', status: 'expired', kind: 'subscription', typ: 'tester' }, NOW).showUpgrade).toBe(true);
+    expect(planStatusView({ tier: 'free', status: 'invalid', kind: 'subscription', typ: 'tester' }, NOW).showUpgrade).toBe(true);
+  });
+
+  it('paid valid keys still hide the upgrade button', () => {
+    expect(planStatusView({ tier: 'pro', status: 'valid', kind: 'subscription' }, NOW).showUpgrade).toBe(false);
+    expect(planStatusView({ tier: 'pro', status: 'valid', kind: 'lifetime' }, NOW).showUpgrade).toBe(false);
   });
 });

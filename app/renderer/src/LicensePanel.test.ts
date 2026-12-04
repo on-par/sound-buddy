@@ -5,6 +5,7 @@ import { describe, it, expect, afterEach } from 'vitest';
 import { createElement } from 'react';
 import { renderToString } from 'react-dom/server';
 import LicensePanel, { licenseStatusLine, activate, remove, refresh } from './LicensePanel';
+import { TESTER_COPY } from './tester-copy';
 import { ElectronContext } from './useElectron';
 import { createLicensingStore, useLicensingStore } from './stores/licensingStore';
 import { createMockSoundBuddy } from './mock-sound-buddy';
@@ -24,6 +25,29 @@ function renderMarkup(): string {
   const mock = createMockSoundBuddy();
   return renderToString(createElement(ElectronContext.Provider, { value: mock.api }, createElement(LicensePanel)));
 }
+
+describe('licenseStatusLine: tester keys (TL-9)', () => {
+  const DAY = 24 * 60 * 60 * 1000;
+  it('an active or ended tester key uses the tester status line', () => {
+    const active = {
+      tier: 'pro' as const,
+      status: 'valid' as const,
+      kind: 'subscription' as const,
+      typ: 'tester' as const,
+      expiresAt: new Date(Date.now() + 3 * DAY - 1000).toISOString(),
+    };
+    expect(licenseStatusLine(active, null)).toBe(TESTER_COPY.activeDaysLeft(3));
+    const revoked = { tier: 'free' as const, status: 'invalid' as const, kind: 'subscription' as const, typ: 'tester' as const };
+    expect(licenseStatusLine(revoked, null)).toBe(TESTER_COPY.ended);
+  });
+
+  it('a paid subscription key keeps its existing line', () => {
+    const paid = { tier: 'pro' as const, status: 'valid' as const, kind: 'subscription' as const };
+    const line = licenseStatusLine(paid, null);
+    expect(line).not.toBe(TESTER_COPY.ended);
+    for (let days = 1; days <= 90; days++) expect(line).not.toBe(TESTER_COPY.activeDaysLeft(days));
+  });
+});
 
 describe('licenseStatusLine', () => {
   it('describes the free tier when there is no state', () => {

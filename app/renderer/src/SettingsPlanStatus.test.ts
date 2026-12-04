@@ -7,6 +7,8 @@ import { renderToString } from 'react-dom/server';
 import SettingsPlanStatus from './SettingsPlanStatus';
 import { useLicensingStore } from './stores/licensingStore';
 import type { LicenseState } from '../../electron/ipc/api';
+import { TESTER_COPY } from './tester-copy';
+import { testerStatusLabel } from './tester-access';
 
 // upgrade-prompt.js is a classic script loaded via BOOT_SCRIPTS in the real
 // app; here it's read straight off require() and hung on window, matching
@@ -66,6 +68,29 @@ describe('SettingsPlanStatus', () => {
     });
     const markup = renderMarkup();
     expect(markup).toContain('Pro trial');
+    expect(markup).toContain('id="settings-plan-upgrade"');
+  });
+
+  it('an active tester key shows the tester days left line and keeps the upgrade button (TL-9)', () => {
+    const state = {
+      tier: 'pro',
+      status: 'valid',
+      kind: 'subscription',
+      typ: 'tester',
+      expiresAt: new Date(Date.now() + 12 * 24 * 60 * 60 * 1000 - 1000).toISOString(),
+    } as LicenseState;
+    useLicensingStore.setState({ licenseStatus: state });
+    const markup = renderMarkup();
+    expect(markup).toContain(TESTER_COPY.activeDaysLeft(12));
+    expect(markup).toContain('id="settings-plan-upgrade"');
+  });
+
+  it('an ended tester key shows the tester ended line and the upgrade button', () => {
+    const state = { tier: 'free', status: 'expired', kind: 'subscription', typ: 'tester', expiresAt: '2026-01-01T00:00:00Z' } as LicenseState;
+    useLicensingStore.setState({ licenseStatus: state });
+    const markup = renderMarkup();
+    expect(testerStatusLabel(state)).toBe(TESTER_COPY.ended);
+    expect(markup).toContain(TESTER_COPY.ended);
     expect(markup).toContain('id="settings-plan-upgrade"');
   });
 });
