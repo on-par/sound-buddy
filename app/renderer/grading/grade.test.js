@@ -102,15 +102,16 @@ describe('#135 LUFS / true-peak level rules', () => {
     });
   });
 
-  it('treats -Infinity LUFS as measured — a silent file drops for out-of-band LUFS', () => {
+  it('treats -Infinity LUFS as measured — a silent file drops two letters for LUFS beyond the quiet edge', () => {
     const src = makeSrc({ lufsIntegrated: -Infinity, truePeakDbtp: -Infinity });
-    expect(grading.computeGrade(src)).toBe('B'); // exactly one drop: LUFS out of band, true peak within ceiling
+    expect(grading.computeGrade(src)).toBe('C');
   });
 
-  it('keeps dynamic_service exempt from the LUFS rule too', () => {
+  it('grades dynamic_service on integrated LUFS when it is measured', () => {
     const src = makeSrc({ contentType: 'music', peak: -8, dynamicRange: 20, rms: -30, lufsIntegrated: -30, truePeakDbtp: -5 });
     expect(grading.analyzeRecordingType(src).type).toBe('dynamic_service');
-    expect(grading.computeGrade(src)).toBe('A');
+    expect(grading.computeGrade(src)).toBe('C');
+    expect(grading.computeGrade({ ...src, lufsIntegrated: -18 })).toBe('A');
   });
 
   it('applies the true-peak rule on the low_gain path too', () => {

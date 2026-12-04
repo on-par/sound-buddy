@@ -443,6 +443,51 @@ describe('buildScoreRows', () => {
     expect(row.extra).toBe('Loudness range 6.0 LU');
   });
 
+  it('carries the loudness guidance numbers and advice on a quiet Loudness row (#1870)', () => {
+    const src = makeSrc({ contentType: 'speech', rms: -33, peak: -6.8, dynamicRange: 20, lufsIntegrated: -33.5, truePeakDbtp: -6.8 });
+    const explain = grading.explainGrade(src);
+    const row = buildScoreRows(src, grading, explain).find((r) => r.name === 'Integrated Loudness')!;
+    const ded = explain.deductions[explain.ruleIds.indexOf('lufs')];
+    expect(row.tone).toBe('issue');
+    expect(row.detail).toEqual({ measured: ded.measured, target: ded.target, impact: ded.letterImpact });
+    expect(row.guidance).toEqual(grading.loudnessGuidance(src));
+    expect(row.guidance!.shortfallLu).toBeCloseTo(13.5, 6);
+    expect(row.guidance!.suggestedGainDb).toBeCloseTo(5.8, 6);
+    expect(row.guidance!.needsLimiter).toBe(true);
+    const adviceTexts = grading.loudnessAdvice(grading.loudnessGuidance(src)).map((i: { text: string }) => i.text);
+    expect(row.advice).toEqual(adviceTexts);
+    const html = scoreRowsHTML([row]);
+    for (const text of adviceTexts) expect(html).toContain(text);
+  });
+
+  it('carries no guidance on an in band or RMS Loudness row (#1870)', () => {
+    const inBand = makeSrc({ lufsIntegrated: -16, truePeakDbtp: -5 });
+    const inBandRow = buildScoreRows(inBand, grading, grading.explainGrade(inBand)).find((r) => r.name === 'Integrated Loudness')!;
+    expect(inBandRow.guidance).toBeNull();
+    expect(inBandRow.advice).toEqual([]);
+    const rms = makeSrc({ rms: -22 });
+    const rmsRow = buildScoreRows(rms, grading, grading.explainGrade(rms)).find((r) => r.name === 'RMS Level')!;
+    expect(rmsRow.guidance).toBeNull();
+    expect(rmsRow.advice).toEqual([]);
+  });
+
+  it.each([
+    ['LUFS', { lufsIntegrated: -30, truePeakDbtp: -12 }, 'Integrated Loudness'],
+    ['RMS', { rms: -24 }, 'RMS Level'],
+  ])('shows a multichannel %s Loudness row as the skipped rule (#1870)', (_label, over, name) => {
+    const src = makeSrc({ channelMode: 'multichannel', ...over });
+    const explain = grading.explainGrade(src);
+    const skip = explain.notMeasured[explain.notMeasuredIds.indexOf('loudness')];
+    const row = buildScoreRows(src, grading, explain).find((r) => r.name === name)!;
+    expect(row.tone).toBe('info');
+    expect(row.detail.measured).toBe(skip.measured);
+    expect(row.detail.impact).toBe(skip.letterImpact);
+    expect(row.guidance).toBeNull();
+    const metric = buildMetricRows(src, grading).find((r) => r.name === name)!;
+    expect(metric.tone).toBe('info');
+    expect(metric.target).toBeNull();
+  });
+
   it('shows the True Peak variant of the Peak row when true peak is measured, good in-band and issue over ceiling', () => {
     const goodSrc = makeSrc({ truePeakDbtp: -1.05 });
     const goodRow = buildScoreRows(goodSrc, grading, grading.explainGrade(goodSrc)).find((r) => r.name === 'True Peak')!;
@@ -737,7 +782,26 @@ describe('reportCardSourceFromAnalysis', () => {
       },
     });
     expect(withChannels?.channelActivity).toEqual({ count: 6, active: [2], mode: 'mono' });
+    expect(withChannels?.channelMode).toBe('mono');
     expect(reportCardSourceFromAnalysis(analysis)).not.toHaveProperty('channelActivity');
+    expect(reportCardSourceFromAnalysis(analysis)).not.toHaveProperty('channelMode');
+  });
+
+  it('maps a multichannel payload to a source whose loudness is not graded (#1870)', () => {
+    const src = reportCardSourceFromAnalysis({
+      ...analysis,
+      loudness: { integratedLufs: -30, loudnessRange: 5, truePeakDbtp: -12 },
+      channels: {
+        count: 8,
+        layout: '7.1',
+        active: [1, 2, 3],
+        mode: 'multichannel',
+        perChannel: [1, 2, 3, 4, 5, 6, 7, 8].map((index) => ({ index, rmsDbfs: index <= 3 ? -20 : -120, peakDbfs: index <= 3 ? -8 : -110, active: index <= 3 })),
+      },
+    })!;
+    expect(src.channelMode).toBe('multichannel');
+    expect(grading.explainGrade(src).notMeasuredIds).toContain('loudness');
+    expect(grading.explainGrade(src).ruleIds).not.toContain('lufs');
   });
 
   it.each([null, undefined, 42, {}, { sox: analysis.sox }, { spectrum: analysis.spectrum }])(

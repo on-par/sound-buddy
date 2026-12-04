@@ -214,16 +214,13 @@ describe('explainGrade (#133)', () => {
       expect(deductions).toEqual([]);
     });
 
-    it('formats a silent recording\'s out-of-band LUFS deduction as "-∞ LUFS", matching the app\'s infinity convention (review fix)', () => {
-      // -Infinity is a legitimate, measured LUFS value (ffmpeg's "-inf" for a
-      // fully silent file, #134) — raw toFixed(1) renders it as the literal
-      // string "-Infinity", breaking the "-∞" convention report-card.ts's
-      // fmt() uses for the same value elsewhere on the same card.
+    it('records a silent recording\'s LUFS deduction as two letters, in lockstep with computeGrade', () => {
       const src = makeSrc({ lufsIntegrated: -Infinity, truePeakDbtp: -5 });
-      const { deductions } = grading.explainGrade(src);
-      expect(deductions).toEqual([
-        { rule: 'Integrated loudness out of band', measured: '-∞ LUFS', target: '-20 to -14 LUFS', letterImpact: 'Drops one letter' },
-      ]);
+      const ex = grading.explainGrade(src);
+      expect(ex.ruleIds).toEqual(['lufs']);
+      expect(ex.grade).toBe('C');
+      expect(ex.grade).toBe(grading.computeGrade(src));
+      expect(ex.deductions[0].measured).not.toContain('Infinity');
     });
   });
 
