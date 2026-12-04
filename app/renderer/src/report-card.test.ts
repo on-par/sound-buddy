@@ -24,6 +24,7 @@ import {
   levelColor,
   bandMeterHTML,
   reportCardSourceFromAnalysis,
+  clipNote,
   contentTypeView,
   fmtClock,
   bandBreakdownHTML,
@@ -336,6 +337,61 @@ describe('metricRowsHTML', () => {
   });
 });
 
+const RATE = 48000;
+const briefClip = {
+  threshold: 0.999, events: 2, longestRunSamples: 3, longestRunMs: (3 / RATE) * 1000,
+  totalClippedSamples: 6, totalClippedMs: (6 / RATE) * 1000,
+  worst: [{ t: 90, samples: 3 }, { t: 465, samples: 3 }], sampleRate: RATE, frames: 600 * RATE, durationSeconds: 600,
+};
+const repeatedClip = {
+  ...briefClip, events: 200, totalClippedSamples: 600, totalClippedMs: (600 / RATE) * 1000,
+  worst: [{ t: 3, samples: 3 }],
+};
+const withClip = (clip: typeof briefClip) => makeSrc({ peak: 0, truePeakDbtp: 0.1, clipping: true, clip });
+
+describe('clipNote (#1868)', () => {
+  it('reports brief overs with their count and times', () => {
+    expect(clipNote(withClip(briefClip), grading)).toEqual({ kind: 'brief', events: 2, longestRunMs: briefClip.longestRunMs, times: [90, 465] });
+  });
+
+  it('reports repeated clipping with its count and longest run', () => {
+    expect(clipNote(withClip(repeatedClip), grading)).toEqual({ kind: 'repeated', events: 200, longestRunMs: repeatedClip.longestRunMs, times: [3] });
+  });
+
+  it('has no note for a clean source, a legacy clipping flag, or sustained clipping', () => {
+    expect(clipNote(makeSrc(), grading)).toBeNull();
+    expect(clipNote(makeSrc({ clipping: true }), grading)).toBeNull();
+    expect(clipNote(withClip({ ...briefClip, longestRunSamples: 20 * RATE, longestRunMs: 20000 }), grading)).toBeNull();
+  });
+});
+
+describe('Clipping rows for clip events (#1868)', () => {
+  it('shows brief overs as a warning that costs nothing', () => {
+    const src = withClip(briefClip);
+    const explain = grading.explainGrade(src);
+    const row = buildScoreRows(src, grading, explain).find((r) => r.name === 'Clipping')!;
+    expect(row.tone).toBe('check');
+    expect(row.hardFail).toBe(false);
+    expect(row.detail.impact).toBe('No impact');
+    expect(row.extra).not.toBeNull();
+    expect(row.value).not.toBe(buildScoreRows(makeSrc(), grading, grading.explainGrade(makeSrc())).find((r) => r.name === 'Clipping')!.value);
+    expect(buildScoreRows(src, grading, explain).find((r) => r.name === 'True Peak')!.tone).toBe('good');
+    expect(buildMetricRows(src, grading).find((r) => r.name === 'Clipping')!.tone).toBe('check');
+  });
+
+  it('shows repeated clipping as an issue carrying the deduction', () => {
+    const src = withClip(repeatedClip);
+    const explain = grading.explainGrade(src);
+    const row = buildScoreRows(src, grading, explain).find((r) => r.name === 'Clipping')!;
+    const ded = explain.deductions[explain.ruleIds.indexOf('clipping_repeated')];
+    expect(row.tone).toBe('issue');
+    expect(row.hardFail).toBe(false);
+    expect(row.detail).toEqual({ measured: ded.measured, target: ded.target, impact: ded.letterImpact });
+    expect(row.value).toBe(ded.measured);
+    expect(buildMetricRows(src, grading).find((r) => r.name === 'Clipping')!.tone).toBe('issue');
+  });
+});
+
 describe('buildScoreRows', () => {
   it('returns 6 rows in order, every graded row "good"/"No impact" and Peak/Centroid "Not graded" for a clean fixture', () => {
     const src = makeSrc();
@@ -622,6 +678,20 @@ describe('reportCardSourceFromAnalysis', () => {
     expect(src?.symptoms).toEqual([
       expect.objectContaining({ ruleId: 'muddy', symptom: 'Muddy' }),
     ]);
+  });
+
+  it('carries the clip summary so brief overs on a full scale file do not grade F (#1868)', () => {
+    const src = reportCardSourceFromAnalysis({
+      ...analysis,
+      sox: { ...analysis.sox, peakDbfs: 0, maximumAmplitude: 1, clipping: true },
+      loudness: { integratedLufs: -16, loudnessRange: 5, truePeakDbtp: 0.1 },
+      clip: briefClip,
+    })!;
+    expect(src.clip).toEqual(briefClip);
+    expect(grading.clipSeverity(src)).toBe('brief');
+    expect(grading.computeGrade(src)).not.toBe('F');
+    expect(grading.explainGrade(src).grade).toBe(grading.computeGrade(src));
+    expect(reportCardSourceFromAnalysis(analysis)).not.toHaveProperty('clip');
   });
 
   it('defaults loudness fields to null when the analysis has no loudness block', () => {

@@ -94,6 +94,18 @@ const fixture = {
       { index: 2, rmsDbfs: -120, peakDbfs: -110, active: false },
     ],
   },
+  clip: {
+    threshold: 0.999,
+    events: 2,
+    longestRunSamples: 3,
+    longestRunMs: 0.068,
+    totalClippedSamples: 6,
+    totalClippedMs: 0.136,
+    worst: [{ t: 90, samples: 3 }, { t: 465, samples: 3 }],
+    sampleRate: 44100,
+    frames: 441000,
+    durationSeconds: 10,
+  },
 };
 
 // The fixture must satisfy both shapes at compile time — a field added to one
@@ -115,10 +127,13 @@ type Channels = NonNullable<AnalysisPayload['channels']>;
 type ChannelsDto = NonNullable<AnalysisPayloadDto['channels']>;
 type Basis = NonNullable<NonNullable<AnalysisPayload['loudness']>['basis']>;
 type BasisDto = NonNullable<NonNullable<AnalysisPayloadDto['loudness']>['basis']>;
+type Clip = NonNullable<AnalysisPayload['clip']>;
+type ClipDto = NonNullable<AnalysisPayloadDto['clip']>;
 type Same<A, B> = [A] extends [B] ? ([B] extends [A] ? true : never) : never;
 const decodeSame: Same<Decode, DecodeDto> = true;
 const channelsSame: Same<Channels, ChannelsDto> = true;
 const basisSame: Same<Basis, BasisDto> = true;
+const clipSame: Same<Clip, ClipDto> = true;
 
 describe('AnalysisPayload ↔ AnalysisPayloadDto drift guard (#748)', () => {
   it('the canonical shared contract and the api.ts DTO mirror are one wire shape', () => {
@@ -135,7 +150,8 @@ describe('AnalysisPayload ↔ AnalysisPayloadDto drift guard (#748)', () => {
     // before the runner gets here. These values are only ever `true`.
     expect(forward).toBe(true);
     expect(backward).toBe(true);
-    expect([decodeSame, channelsSame, basisSame]).toEqual([true, true, true]);
+    expect([decodeSame, channelsSame, basisSame, clipSame]).toEqual([true, true, true, true]);
+    expect(shared.clip?.worst.map((w) => w.samples)).toEqual([3, 3]);
     expect(shared.decode?.durationSource).toBe('stream');
     expect(shared.channels?.perChannel.map((c) => c.active)).toEqual([true, false]);
   });
