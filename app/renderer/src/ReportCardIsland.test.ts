@@ -41,6 +41,8 @@ const gradingMock: GradingPillApi & BandDiffApi & {
   rcMetricTarget: () => null,
   clipSeverity: () => 'none',
   clipTimesText: () => '',
+  loudnessGuidance: () => null,
+  loudnessAdvice: () => [],
   bandDiffFromOthers: () => 0,
   CONFIG: { bandBalance: { hotDiff: 5, quietDiff: -5, severeHotDiff: 15 } },
 };

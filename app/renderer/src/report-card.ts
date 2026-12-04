@@ -203,7 +203,20 @@ export interface ReportCardSource {
   loudnessRange?: number | null;
   truePeakDbtp?: number | null;
   channelActivity?: ChannelActivitySummary | null;
+  channelMode?: string | null;
   clip?: AnalysisPayloadClip | null;
+}
+
+export interface LoudnessGuidance {
+  shortfallLu: number;
+  headroomDb: number;
+  suggestedGainDb: number;
+  needsLimiter: boolean;
+}
+
+export interface LoudnessAdviceItem {
+  id: string;
+  text: string;
 }
 
 export type ClipSeverity = 'none' | 'brief' | 'repeated' | 'sustained';
@@ -282,6 +295,8 @@ export interface GradingPillApi {
   rcMetricTarget(key: string): string | null;
   clipSeverity(src: ReportCardSource): ClipSeverity;
   clipTimesText(times: number[]): string;
+  loudnessGuidance(src: ReportCardSource): LoudnessGuidance | null;
+  loudnessAdvice(guidance: LoudnessGuidance | null): LoudnessAdviceItem[];
 }
 
 /* ══ Lucide icon subset (from the design system) ══ */
@@ -438,8 +453,11 @@ export function recTypePillHTML(recType: RecordingType): string {
 // grading rule (#135 non-goal) and stays a plain 'info' pill with no target.
 const measured = (v: number | null | undefined): v is number => typeof v === 'number' && !Number.isNaN(v);
 
+const levelSkipped = (src: ReportCardSource): boolean => src.channelMode === 'multichannel';
+
 export function buildMetricRows(src: ReportCardSource, g: GradingPillApi): MetricRow[] {
   const clip = clipNote(src, g);
+  const skipped = levelSkipped(src);
   const clipFails = g.clipSeverity(src) === 'sustained';
   return [
     { name: 'Peak Level', note: 'Sample peak', value: fmt(src.peak), unit: 'dBFS', tone: g.rcPeakStatus(src.peak, src.clipping), target: g.rcMetricTarget('peak') },
@@ -450,8 +468,8 @@ export function buildMetricRows(src: ReportCardSource, g: GradingPillApi): Metri
     // #131's invariant that the pill never disagrees with the grade. The row
     // becomes informational ('info', no target) once RMS is no longer graded —
     // the fallback (LUFS unmeasured) keeps the original rcRmsStatus behavior.
-    { name: 'RMS Level', note: 'Average level (RMS)', value: fmt(src.rms), unit: 'dBFS', tone: measured(src.lufsIntegrated) ? 'info' as PillTone : g.rcRmsStatus(src.rms), target: measured(src.lufsIntegrated) ? null : g.rcMetricTarget('rms') },
-    ...(measured(src.lufsIntegrated) ? [{ name: 'Integrated Loudness', note: 'Program loudness (EBU R128)', value: fmt(src.lufsIntegrated), unit: 'LUFS', tone: g.rcLufsStatus(src.lufsIntegrated), target: g.rcMetricTarget('lufs') }] : []),
+    { name: 'RMS Level', note: 'Average level (RMS)', value: fmt(src.rms), unit: 'dBFS', tone: measured(src.lufsIntegrated) || skipped ? 'info' as PillTone : g.rcRmsStatus(src.rms), target: measured(src.lufsIntegrated) || skipped ? null : g.rcMetricTarget('rms') },
+    ...(measured(src.lufsIntegrated) ? [{ name: 'Integrated Loudness', note: 'Program loudness (EBU R128)', value: fmt(src.lufsIntegrated), unit: 'LUFS', tone: skipped ? 'info' as PillTone : g.rcLufsStatus(src.lufsIntegrated), target: skipped ? null : g.rcMetricTarget('lufs') }] : []),
     ...(measured(src.loudnessRange) ? [{ name: 'Loudness Range', note: 'LRA (EBU R128)', value: fmt(src.loudnessRange), unit: 'LU', tone: 'info' as PillTone, target: null }] : []),
     { name: 'Dynamic Range', note: src.dynamicRange != null ? null : 'Not measured for live capture', value: src.dynamicRange != null ? fmt(src.dynamicRange) : '—', unit: src.dynamicRange != null ? 'dB' : '', tone: g.rcDrStatus(src.dynamicRange), target: src.dynamicRange != null ? g.rcMetricTarget('dynamicRange') : null },
     { name: 'Clipping', value: clip ? clipValueText(clip) : clipFails ? 'Yes' : 'None', unit: '', tone: clip?.kind === 'brief' ? 'check' : clip || clipFails ? 'issue' : 'good', target: g.rcMetricTarget('clipping') },
@@ -469,7 +487,7 @@ export const DEDUCTION_RULES = {
   rms: 'RMS out of band',
   bandImbalance: 'Band imbalance',
 } as const;
-export const SKIP_RULES = { dynamicRange: 'Dynamic range' } as const; // notMeasured entries
+export const SKIP_RULES = { dynamicRange: 'Dynamic range', loudness: 'Loudness' } as const; // notMeasured entries
 
 export interface ScoreRowDetail { measured: string; target: string; impact: string; }
 export interface ScoreRow {
@@ -480,6 +498,8 @@ export interface ScoreRow {
   hardFail: boolean;
   detail: ScoreRowDetail;
   extra: string | null;
+  guidance?: LoudnessGuidance | null;
+  advice?: string[];
 }
 
 // The score-circle treatment's per-metric expandable rows (#540): the same
@@ -498,24 +518,25 @@ export function buildScoreRows(
   const rows: ScoreRow[] = [];
 
   // 1. Loudness (LUFS when measured, else RMS)
-  if (measured(src.lufsIntegrated)) {
-    const value = fmt(src.lufsIntegrated) + ' LUFS';
-    const d = ded(DEDUCTION_RULES.lufs);
-    const tone: PillTone = d ? 'issue' : 'good';
-    const detail: ScoreRowDetail = d
-      ? { measured: d.measured, target: d.target, impact: d.letterImpact }
-      : { measured: value, target: g.rcMetricTarget('lufs') ?? '—', impact: 'No impact' };
+  {
+    const lufsValue = measured(src.lufsIntegrated) ? src.lufsIntegrated : null;
+    const lufs = lufsValue !== null;
+    const value = lufsValue !== null ? fmt(lufsValue) + ' LUFS' : fmt(src.rms) + ' dBFS';
+    const target = g.rcMetricTarget(lufs ? 'lufs' : 'rms') ?? '—';
+    const d = ded(lufs ? DEDUCTION_RULES.lufs : DEDUCTION_RULES.rms);
+    const s = skip(SKIP_RULES.loudness);
+    const tone: PillTone = s ? 'info' : d ? 'issue' : 'good';
+    const detail: ScoreRowDetail = s
+      ? { measured: s.measured, target, impact: s.letterImpact }
+      : d
+        ? { measured: d.measured, target: d.target, impact: d.letterImpact }
+        : { measured: value, target, impact: 'No impact' };
     const extra = measured(src.loudnessRange) ? 'Loudness range ' + fmt(src.loudnessRange) + ' LU' : null;
-    rows.push({ name: 'Integrated Loudness', note: 'Program loudness (EBU R128)', value, tone, hardFail: false, detail, extra });
-  } else {
-    const value = fmt(src.rms) + ' dBFS';
-    const d = ded(DEDUCTION_RULES.rms);
-    const tone: PillTone = d ? 'issue' : 'good';
-    const detail: ScoreRowDetail = d
-      ? { measured: d.measured, target: d.target, impact: d.letterImpact }
-      : { measured: value, target: g.rcMetricTarget('rms') ?? '—', impact: 'No impact' };
-    const extra = measured(src.loudnessRange) ? 'Loudness range ' + fmt(src.loudnessRange) + ' LU' : null;
-    rows.push({ name: 'RMS Level', note: 'Average level (RMS)', value, tone, hardFail: false, detail, extra });
+    const guidance = g.loudnessGuidance(src);
+    const advice = g.loudnessAdvice(guidance).map((item) => item.text);
+    rows.push(lufs
+      ? { name: 'Integrated Loudness', note: 'Program loudness (EBU R128)', value, tone, hardFail: false, detail, extra, guidance, advice }
+      : { name: 'RMS Level', note: 'Average level (RMS)', value, tone, hardFail: false, detail, extra, guidance, advice });
   }
 
   // 2. Peak / True Peak
@@ -618,6 +639,7 @@ export function scoreRowsHTML(rows: ScoreRow[]): string {
         <span class="impact">${escapeHtml(r.detail.impact)}</span>
       </div>
       ${r.extra ? `<div class="metric-extra">${escapeHtml(r.extra)}</div>` : ''}
+      ${(r.advice ?? []).map((text) => `<div class="metric-extra">${escapeHtml(text)}</div>`).join('')}
     </div>
   </details>`).join('');
 }
@@ -730,7 +752,7 @@ export function reportCardSourceFromAnalysis(analysis: AnalysisPayload, ctx?: Gr
     loudnessRange: loudness ? loudness.loudnessRange ?? null : null,
     truePeakDbtp: loudness ? loudness.truePeakDbtp ?? null : null,
     ...(analysis.channels
-      ? { channelActivity: { count: analysis.channels.count, active: [...analysis.channels.active], mode: analysis.channels.mode } }
+      ? { channelActivity: { count: analysis.channels.count, active: [...analysis.channels.active], mode: analysis.channels.mode }, channelMode: analysis.channels.mode }
       : {}),
     ...(analysis.clip ? { clip: analysis.clip } : {}),
   };

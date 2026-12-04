@@ -82,6 +82,9 @@
   const SECONDS_PER_TEN_MINUTES = 600;
   const SECONDS_PER_MINUTE = 60;
   const MAX_RECOMMENDATIONS = 5;
+  const MIN_SUGGESTED_GAIN_DB = 1;
+  const MULTICHANNEL_MODE = 'multichannel';
+  const LOW_LEVEL_NOTE = 'Recording level is well below the target range.';
 
   // Immutable snapshot of the casual/default thresholds, captured once at
   // module load before any profile is ever applied. configForProfile always
@@ -419,7 +422,68 @@
     return clip.events + ' clip events, longest ' + clip.longestRunMs.toFixed(1) + ' ms';
   }
 
+  function levelGraded(src) {
+    return src.channelMode !== MULTICHANNEL_MODE;
+  }
+
+  function lufsTier(src) {
+    if (!levelGraded(src) || !measuredLoudness(src.lufsIntegrated)) return 0;
+    const c = CONFIG.lufs;
+    const v = src.lufsIntegrated;
+    if (v < c.quietEdge || v > c.hotEdge) return 2;
+    return v < c.acceptableMin || v > c.acceptableMax ? 1 : 0;
+  }
+
+  function lufsBelowBand(src) {
+    return levelGraded(src) && measuredLoudness(src.lufsIntegrated) && src.lufsIntegrated < CONFIG.lufs.acceptableMin;
+  }
+
+  function rmsRuleFires(src, recType) {
+    if (!levelGraded(src) || measuredLoudness(src.lufsIntegrated)) return false;
+    if (recType.type === 'low_gain' || recType.type === 'dynamic_service') return false;
+    return src.rms < CONFIG.rms.acceptableMin || src.rms > CONFIG.rms.acceptableMax;
+  }
+
+  function loudnessGuidance(src) {
+    if (!levelGraded(src) || !Number.isFinite(src.lufsIntegrated) || !Number.isFinite(src.truePeakDbtp)) return null;
+    const shortfallLu = CONFIG.lufs.acceptableMin - src.lufsIntegrated;
+    if (shortfallLu <= 0) return null;
+    const headroomDb = CONFIG.truePeak.ceiling - src.truePeakDbtp;
+    return {
+      shortfallLu,
+      headroomDb,
+      suggestedGainDb: Math.max(0, Math.min(shortfallLu, headroomDb)),
+      needsLimiter: shortfallLu > headroomDb,
+    };
+  }
+
+  function loudnessAdvice(guidance) {
+    if (!guidance) return [];
+    const items = [];
+    const gain = Math.round(guidance.suggestedGainDb);
+    if (gain >= MIN_SUGGESTED_GAIN_DB) {
+      items.push({
+        id: 'raise_level',
+        text: 'This recording is ' + guidance.shortfallLu.toFixed(1) + ' LU quieter than the target range. Raise the record level by about ' + gain + ' dB.',
+        shortfallLu: guidance.shortfallLu,
+        suggestedGainDb: guidance.suggestedGainDb,
+      });
+    }
+    if (guidance.needsLimiter) {
+      items.push({
+        id: 'needs_limiter',
+        text: 'Raising the level alone will not reach the target because the peaks are already close to the limit. Add a limiter or compressor on the record feed.',
+      });
+    }
+    return items;
+  }
+
   function analyzeRecordingType(src) {
+    const recType = classifyRecording(src);
+    return recType.type === 'low_gain' && lufsBelowBand(src) ? Object.assign({}, recType, { note: LOW_LEVEL_NOTE }) : recType;
+  }
+
+  function classifyRecording(src) {
     if (clipFailsLevel(clipSeverity(src))) return { type: 'clipping', label: 'Clipping', note: 'Signal is clipping. Reduce input gain immediately.', tone: 'issue' };
     if (src.peak > -3 && src.rms > -12) return { type: 'hot', label: 'Hot', note: 'Recording level is very hot. Consider reducing gain.', tone: 'check' };
     if ((src.contentType === 'mixed' || src.contentType === 'music') && src.peak > -12 && src.dynamicRange != null && src.dynamicRange > 15 && src.rms < -25)
@@ -444,19 +508,13 @@
     // #135 — true-peak ceiling rule: applies to all recording types.
     if (truePeakRuleFires(src)) drop();
     if (symptomDeduction(src)) drop();
+    for (let i = lufsTier(src); i > 0; i--) drop();
     if (recType.type === 'low_gain') {
       if (src.dynamicRange != null && src.dynamicRange < CONFIG.dynamicRange.check) drop();
       if (maxSrcBandDiff(src) > CONFIG.bandBalance.severeHotDiff) drop();
       return letters[idx];
     }
-    const rmsExempt = recType.type === 'dynamic_service';
-    if (measuredLoudness(src.lufsIntegrated)) {
-      // #135 — real loudness measured: the level rule judges integrated LUFS;
-      // the RMS rule does not run (LUFS replaces it, per config).
-      if (!rmsExempt && (src.lufsIntegrated < CONFIG.lufs.acceptableMin || src.lufsIntegrated > CONFIG.lufs.acceptableMax)) drop();
-    } else if (!rmsExempt && (src.rms < CONFIG.rms.acceptableMin || src.rms > CONFIG.rms.acceptableMax)) {
-      drop();
-    }
+    if (rmsRuleFires(src, recType)) drop();
     if (src.dynamicRange != null && src.dynamicRange < CONFIG.dynamicRange.good) drop();
     if (maxSrcBandDiff(src) > CONFIG.bandBalance.severeHotDiff) drop();
     return letters[idx];
@@ -496,6 +554,15 @@
         measured: 'Not measured',
         note: 'Live capture — dynamic range needs a finished file',
         letterImpact: 'Rule skipped — graded on fewer metrics',
+      });
+    }
+    if (!levelGraded(src)) {
+      ids.push('loudness');
+      skipped.push({
+        rule: 'Loudness',
+        measured: 'Not graded',
+        note: 'This file has more than two channels with audio',
+        letterImpact: 'Rule skipped. Graded on fewer metrics.',
       });
     }
     return { notMeasured: skipped, notMeasuredIds: ids };
@@ -561,6 +628,16 @@
     const symptom = symptomDeduction(src);
     if (symptom) push('symptom', symptom);
 
+    const tier = lufsTier(src);
+    if (tier > 0) {
+      push('lufs', {
+        rule: 'Integrated loudness out of band',
+        measured: fmtLufs(src.lufsIntegrated) + ' LUFS',
+        target: rcMetricTarget('lufs'),
+        letterImpact: tier > 1 ? 'Drops two letters' : 'Drops one letter',
+      });
+    }
+
     if (recType.type === 'low_gain') {
       // Low-gain takes carry their own rule set (RMS ignored, DR floor relaxed
       // to the "check" threshold), matching computeGrade's low_gain branch.
@@ -576,21 +653,7 @@
       return done();
     }
 
-    // Dynamic-service recordings are RMS-exempt (a quiet whole-file RMS is
-    // expected when peaks are healthy), matching computeGrade's rmsExempt.
-    const rmsExempt = recType.type === 'dynamic_service';
-    if (measuredLoudness(src.lufsIntegrated)) {
-      // #135 — real loudness measured: LUFS replaces the RMS deduction, same
-      // guard order as computeGrade.
-      if (!rmsExempt && (src.lufsIntegrated < CONFIG.lufs.acceptableMin || src.lufsIntegrated > CONFIG.lufs.acceptableMax)) {
-        push('lufs', {
-          rule: 'Integrated loudness out of band',
-          measured: fmtLufs(src.lufsIntegrated) + ' LUFS',
-          target: rcMetricTarget('lufs'),
-          letterImpact: 'Drops one letter',
-        });
-      }
-    } else if (!rmsExempt && (src.rms < CONFIG.rms.acceptableMin || src.rms > CONFIG.rms.acceptableMax)) {
+    if (rmsRuleFires(src, recType)) {
       push('rms', {
         rule: 'RMS out of band',
         measured: src.rms.toFixed(1) + ' dBFS',
@@ -625,15 +688,11 @@
     if (severity === 'repeated') score -= REPEATED_CLIP_SCORE_PENALTY;
     if (truePeakRuleFires(src)) score -= 9;
     if (symptomDeduction(src)) score -= SYMPTOM_SCORE_PENALTY;
-    if (rt.type !== 'low_gain' && rt.type !== 'dynamic_service') {
-      if (measuredLoudness(src.lufsIntegrated)) {
-        if (src.lufsIntegrated < CONFIG.lufs.acceptableMin || src.lufsIntegrated > CONFIG.lufs.acceptableMax) score -= 9;
-        if (src.lufsIntegrated < CONFIG.lufs.quietEdge || src.lufsIntegrated > CONFIG.lufs.hotEdge) score -= 7;
-      } else {
-        if (src.rms < CONFIG.rms.acceptableMin || src.rms > CONFIG.rms.acceptableMax) score -= 9;
-        if (src.rms < CONFIG.rms.quietEdge || src.rms > CONFIG.rms.hotEdge) score -= 7;
-      }
-    }
+    const tier = lufsTier(src);
+    if (tier > 0) score -= 9;
+    if (tier > 1) score -= 7;
+    if (rmsRuleFires(src, rt)) score -= 9;
+    if (rmsRuleFires(src, rt) && (src.rms < CONFIG.rms.quietEdge || src.rms > CONFIG.rms.hotEdge)) score -= 7;
     if (src.dynamicRange != null) { if (src.dynamicRange < CONFIG.dynamicRange.check) score -= 15; else if (src.dynamicRange < CONFIG.dynamicRange.good) score -= 8; }
     const maxDiff = maxSrcBandDiff(src);
     if (maxDiff > CONFIG.bandBalance.severeHotDiff) score -= 14; else if (maxDiff > CONFIG.bandBalance.hotDiff) score -= 7;
@@ -656,9 +715,11 @@
       const lead = times.length === 1 ? 'A brief peak hit full scale at ' : 'Brief peaks hit full scale at ';
       add('brief_overs', lead + clipTimesText(times) + '. Check for a bumped mic or leave a little more headroom.', { times });
     }
-    if (recType.type === 'low_gain' || recType.type === 'dynamic_service') add(recType.type, recType.note);
+    if (recType.type === 'low_gain' && lufsBelowBand(src)) add('low_level', recType.note);
+    else if (recType.type === 'low_gain' || recType.type === 'dynamic_service') add(recType.type, recType.note);
     else if (src.rms > -10) add('too_hot', 'Your recording is too hot. Reduce gain to avoid clipping.');
     else if (src.rms < -25 && recType.type !== 'low_gain') add('too_quiet', 'Your recording is too quiet. Increase input gain or fader levels.');
+    loudnessAdvice(loudnessGuidance(src)).forEach((item) => { recs.push(item); });
     if (src.dynamicRange != null && src.dynamicRange < CONFIG.dynamicRange.check) add('compressed', 'Dynamic range is very compressed. Mix may sound lifeless.');
     if (src.bands.subBass > -10) add('sub_bass_hpf', 'Turn on the high-pass filter (low cut) at about 80 Hz on your vocal and instrument channels to clear sub-bass rumble.');
     for (const k of Object.keys(src.bands)) {
@@ -783,6 +844,8 @@
     eqControlFor: eqControlFor,
     formatEqMove: formatEqMove,
     analyzeRecordingType: analyzeRecordingType,
+    loudnessGuidance: loudnessGuidance,
+    loudnessAdvice: loudnessAdvice,
     computeGrade: computeGrade,
     explainGrade: explainGrade,
     computeScore: computeScore,

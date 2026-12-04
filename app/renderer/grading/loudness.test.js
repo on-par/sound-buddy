@@ -63,7 +63,7 @@ describe('loudness on a quiet clean low_gain recording (#1870)', () => {
       quietSpeech({ lufsIntegrated: -18 }),
       quietSpeech({ lufsIntegrated: null }),
       quietSpeech({ peak: -20, rms: -40, lufsIntegrated: -41, truePeakDbtp: -20 }),
-      quietSpeech({ dynamicRange: 2, lufsIntegrated: -30 }),
+      quietSpeech({ peak: -20, rms: -40, dynamicRange: 2, lufsIntegrated: -30, truePeakDbtp: -20 }),
     ];
     for (const src of cases) {
       expect(grading.analyzeRecordingType(src).type).toBe('low_gain');
