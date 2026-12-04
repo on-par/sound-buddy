@@ -10,3 +10,11 @@ export const DEFAULT_SPECTRUM_SCRIPT = join(
   "scripts",
   "spectrum.py",
 );
+
+export const DEFAULT_LEVELS_SCRIPT = join(
+  dirname(fileURLToPath(import.meta.url)),
+  "..",
+  "..",
+  "scripts",
+  "levels.py",
+);

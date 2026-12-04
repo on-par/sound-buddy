@@ -28,6 +28,7 @@ function fakeTools(): AnalysisTools {
     ffprobeBin: '/bin/ffprobe',
     ffmpegBin: '/bin/ffmpeg',
     spectrumScript: '/scripts/spectrum.py',
+    levelsScript: '/scripts/levels.py',
     python: '/bin/python3',
     env: { PATH: '/usr/bin' },
   };
@@ -61,6 +62,7 @@ describe('runAnalysis', () => {
       sox: { bin: tools.soxBin },
       ffprobe: { bin: tools.ffprobeBin },
       spectrum: { scriptPath: tools.spectrumScript, python: tools.python, env: tools.env },
+      levels: { scriptPath: tools.levelsScript, python: tools.python, env: tools.env },
       ebur128: { bin: tools.ffmpegBin },
       decode: { bin: tools.ffmpegBin },
       signal,

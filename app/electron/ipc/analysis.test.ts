@@ -90,7 +90,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import * as os from 'os';
 import { registerAnalysisHandlers, runSox, runFfprobe, runSpectrum, runEbur128, readWhatsNoteFile } from './analysis';
-import { toolBin, pythonBin, childEnv, SPECTRUM_SCRIPT, DEMO_AUDIO, WHATS_NEW_NOTE, defaultRecordDir } from './shared';
+import { toolBin, pythonBin, childEnv, SPECTRUM_SCRIPT, LEVELS_SCRIPT, DEMO_AUDIO, WHATS_NEW_NOTE, defaultRecordDir } from './shared';
 
 /** A minimal event-sender (renderer webContents) that records `send` calls. */
 function fakeSender(opts: { destroyed?: boolean } = {}) {
@@ -153,6 +153,7 @@ describe('analyze-file IPC handler', () => {
       sox: { bin: toolBin('sox') },
       ffprobe: { bin: toolBin('ffprobe') },
       spectrum: { scriptPath: SPECTRUM_SCRIPT, python: pythonBin(), env: childEnv() },
+      levels: { scriptPath: LEVELS_SCRIPT, python: pythonBin(), env: childEnv() },
       ebur128: { bin: toolBin('ffmpeg') },
       decode: { bin: toolBin('ffmpeg') },
       signal: expect.any(AbortSignal),

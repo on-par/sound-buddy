@@ -26,6 +26,8 @@ describe('rubricDefaults', () => {
     expect(d['lufs.acceptableMin']).toBe(-20);
     expect(d['lufs.acceptableMax']).toBe(-14);
     expect(d['truePeak.ceiling']).toBe(-1);
+    expect(d['clipping.briefMaxRunMs']).toBe(0.1);
+    expect(d['clipping.briefTruePeakLetters']).toBe(0);
   });
 
   it('reflects the broadcast shift and ignores any active overrides', () => {

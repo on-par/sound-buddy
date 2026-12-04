@@ -1,4 +1,5 @@
 import { runSox, type RunSoxOptions } from "./sox.js";
+import { runLevels, type RunLevelsOptions } from "./run-levels.js";
 import type { RunFfprobeOptions } from "./ffprobe.js";
 import { runSpectrum, type RunSpectrumOptions } from "./spectrum.js";
 import { runEbur128, type RunEbur128Options } from "./ebur128.js";
@@ -14,7 +15,7 @@ import {
 } from "./decode.js";
 import type { AudioAnalysis, ChannelActivity, LoudnessStats, SpectrumResult } from "../types.js";
 
-export type AnalyzeStage = "decode" | "sox" | "ffprobe" | "spectrum" | "ebur128";
+export type AnalyzeStage = "decode" | "sox" | "levels" | "ffprobe" | "spectrum" | "ebur128";
 
 export type AnalyzeDecodeOptions = Pick<DecodeToScratchOptions, "bin" | "probe" | "freeBytes">;
 
@@ -22,6 +23,7 @@ export interface AnalyzeAudioOptions {
   sox?: RunSoxOptions;
   ffprobe?: RunFfprobeOptions;
   spectrum?: RunSpectrumOptions;
+  levels?: RunLevelsOptions;
   ebur128?: RunEbur128Options;
   decode?: AnalyzeDecodeOptions;
   scratchDir?: string;
@@ -108,8 +110,10 @@ export async function analyzeAudio(
       onStage: (stage) => opts.onProgress?.(stage),
     });
 
-    const [sox, spectrum, loudness] = await Promise.all([
+    const levelsOpts = opts.levels ? { ...opts.levels, signal: opts.signal ?? opts.levels.signal } : null;
+    const [sox, clip, spectrum, loudness] = await Promise.all([
       track("sox", runSox(scratchPath, soxOpts)),
+      levelsOpts ? track("levels", runLevels(scratchPath, levelsOpts)) : Promise.resolve(null),
       spectrumOpts
         ? track("spectrum", runSpectrum(scratchPath, spectrumOpts))
         : track("spectrum", Promise.resolve(SILENT_SPECTRUM)),
@@ -128,6 +132,7 @@ export async function analyzeAudio(
       loudness,
       decode: decoded.decode,
       channels: decoded.channels,
+      ...(clip ? { clip } : {}),
     };
   } finally {
     await removeScratchFile(scratchPath);

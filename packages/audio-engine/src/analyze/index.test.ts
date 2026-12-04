@@ -12,7 +12,7 @@ vi.mock("./orchestrate.js", () => ({
 }));
 
 import { analyzeAudio } from "./index.js";
-import { DEFAULT_SPECTRUM_SCRIPT } from "./spectrum-script.js";
+import { DEFAULT_LEVELS_SCRIPT, DEFAULT_SPECTRUM_SCRIPT } from "./spectrum-script.js";
 
 beforeEach(() => {
   captured.calls.length = 0;
@@ -33,6 +33,16 @@ describe("analyzeAudio (package entry)", () => {
   it("lets a caller supplied spectrum.scriptPath override the default", async () => {
     await analyzeAudio("/tmp/take.wav", { spectrum: { scriptPath: "/custom.py", python: "/py" } });
     expect(captured.calls[0].opts.spectrum).toEqual({ scriptPath: "/custom.py", python: "/py" });
+  });
+
+  it("injects DEFAULT_LEVELS_SCRIPT when the caller passes no levels option", async () => {
+    await analyzeAudio("/tmp/take.wav");
+    expect(captured.calls[0].opts.levels).toEqual({ scriptPath: DEFAULT_LEVELS_SCRIPT });
+  });
+
+  it("lets a caller supplied levels option override the default", async () => {
+    await analyzeAudio("/tmp/take.wav", { levels: { scriptPath: "/levels.py", python: "/py" } });
+    expect(captured.calls[0].opts.levels).toEqual({ scriptPath: "/levels.py", python: "/py" });
   });
 
   it("passes every other option through untouched", async () => {

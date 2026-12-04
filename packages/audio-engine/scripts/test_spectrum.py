@@ -294,5 +294,118 @@ class EndToEndJsonShape(unittest.TestCase):
                 self.assertGreater(mid, value + 20)
 
 
+_LEVELS_PATH = os.path.join(_HERE, "levels.py")
+
+
+def _run_levels(path, block_frames=None):
+    env = dict(os.environ)
+    if block_frames is not None:
+        env["SB_LEVELS_BLOCK_FRAMES"] = str(block_frames)
+    out = subprocess.run(
+        [sys.executable, _LEVELS_PATH, path],
+        capture_output=True, text=True, env=env,
+    )
+    return out.returncode, json.loads(out.stdout)
+
+
+@unittest.skipUnless(HAVE_SOUNDFILE, "soundfile not installed")
+class ClipEvents(unittest.TestCase):
+    sr = 48000
+
+    def _write(self, tmp, channels):
+        path = os.path.join(tmp, "clip.wav")
+        sf.write(path, np.stack(channels, axis=1).astype(np.float32), self.sr, subtype="FLOAT")
+        return path
+
+    def _noise(self, seconds, amplitude=0.1):
+        rng = np.random.default_rng(7)
+        return (rng.uniform(-1.0, 1.0, int(seconds * self.sr)) * amplitude).astype(np.float32)
+
+    def test_two_brief_overs_are_two_events_of_three_samples(self):
+        y = self._noise(10)
+        y[96000:96003] = 1.0
+        y[384000:384003] = -1.0
+        with tempfile.TemporaryDirectory() as tmp:
+            code, clip = _run_levels(self._write(tmp, [y]))
+        self.assertEqual(code, 0)
+        self.assertEqual(clip["events"], 2)
+        self.assertEqual(clip["longestRunSamples"], 3)
+        self.assertEqual(clip["totalClippedSamples"], 6)
+        self.assertEqual([w["samples"] for w in clip["worst"]], [3, 3])
+        self.assertAlmostEqual(clip["worst"][0]["t"], 2.0, places=3)
+        self.assertAlmostEqual(clip["worst"][1]["t"], 8.0, places=3)
+        self.assertAlmostEqual(clip["durationSeconds"], 10.0, places=3)
+        self.assertEqual(clip["sampleRate"], self.sr)
+
+    def test_detects_overs_on_each_channel_before_any_mean(self):
+        left = self._noise(2)
+        right = -left
+        left[1000:1004] = 1.0
+        right[1000:1004] = -1.0
+        with tempfile.TemporaryDirectory() as tmp:
+            code, clip = _run_levels(self._write(tmp, [left, right]))
+        self.assertEqual(code, 0)
+        self.assertEqual(clip["events"], 1)
+        self.assertEqual(clip["longestRunSamples"], 4)
+
+    def test_run_straddling_a_block_boundary_counts_once(self):
+        y = self._noise(1)
+        y[1022:1027] = 1.0
+        with tempfile.TemporaryDirectory() as tmp:
+            path = self._write(tmp, [y])
+            _, small = _run_levels(path, block_frames=1024)
+            _, large = _run_levels(path)
+        self.assertEqual(small["events"], 1)
+        self.assertEqual(small["longestRunSamples"], 5)
+        self.assertEqual(small, large)
+
+    def test_run_spanning_whole_blocks_counts_once(self):
+        y = self._noise(1)
+        y[1000:5000] = 1.0
+        with tempfile.TemporaryDirectory() as tmp:
+            _, clip = _run_levels(self._write(tmp, [y]), block_frames=1024)
+        self.assertEqual(clip["events"], 1)
+        self.assertEqual(clip["longestRunSamples"], 4000)
+
+    def test_sustained_clip_reports_long_run_and_total(self):
+        y = self._noise(30)
+        y[5 * self.sr:25 * self.sr] = 1.0
+        with tempfile.TemporaryDirectory() as tmp:
+            _, clip = _run_levels(self._write(tmp, [y]), block_frames=65536)
+        self.assertEqual(clip["events"], 1)
+        self.assertGreater(clip["totalClippedMs"], 50)
+        self.assertAlmostEqual(clip["longestRunMs"], 20000.0, places=3)
+
+    def test_keeps_only_the_longest_worst_events_in_time_order(self):
+        y = self._noise(10)
+        for i in range(30):
+            y[i * 16000:i * 16000 + 1 + (i % 3)] = 1.0
+        with tempfile.TemporaryDirectory() as tmp:
+            _, clip = _run_levels(self._write(tmp, [y]), block_frames=4096)
+        self.assertEqual(clip["events"], 30)
+        self.assertEqual(len(clip["worst"]), 20)
+        self.assertEqual(sorted(w["samples"] for w in clip["worst"])[0], 2)
+        times = [w["t"] for w in clip["worst"]]
+        self.assertEqual(times, sorted(times))
+
+    def test_near_full_scale_peak_is_not_an_event(self):
+        y = self._noise(2)
+        y[500] = 10 ** (-0.3 / 20)
+        with tempfile.TemporaryDirectory() as tmp:
+            _, clip = _run_levels(self._write(tmp, [y]))
+        self.assertEqual(clip["events"], 0)
+        self.assertEqual(clip["longestRunSamples"], 0)
+        self.assertEqual(clip["worst"], [])
+
+    def test_unreadable_input_prints_error_and_exits_nonzero(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "not-audio.wav")
+            with open(path, "wb") as fh:
+                fh.write(b"not audio")
+            code, out = _run_levels(path)
+        self.assertEqual(code, 1)
+        self.assertIn("error", out)
+
+
 if __name__ == "__main__":
     unittest.main()

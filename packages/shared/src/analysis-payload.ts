@@ -145,6 +145,24 @@ export interface AnalysisPayloadChannels {
   perChannel: AnalysisPayloadChannelLevel[];
 }
 
+export interface AnalysisPayloadClipEvent {
+  t: number;
+  samples: number;
+}
+
+export interface AnalysisPayloadClip {
+  threshold: number;
+  events: number;
+  longestRunSamples: number;
+  longestRunMs: number;
+  totalClippedSamples: number;
+  totalClippedMs: number;
+  worst: AnalysisPayloadClipEvent[];
+  sampleRate: number;
+  frames: number;
+  durationSeconds: number;
+}
+
 export interface AnalysisPayload {
   filePath: string;
   sox: AnalysisPayloadSox;
@@ -153,4 +171,5 @@ export interface AnalysisPayload {
   loudness: AnalysisPayloadLoudness | null;
   decode?: AnalysisPayloadDecode;
   channels?: AnalysisPayloadChannels;
+  clip?: AnalysisPayloadClip;
 }

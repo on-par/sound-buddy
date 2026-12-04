@@ -19,6 +19,7 @@ import {
   silence,
   sine,
   writeWav,
+  insertFullScaleRun,
   toolAvailable,
   ffmpegHasEncoder,
   skipWithoutTool,
@@ -45,6 +46,7 @@ vi.mock("./ebur128.js", async (importOriginal) => {
 
 const REPO_ROOT = fileURLToPath(new URL("../../../../", import.meta.url));
 const SPECTRUM_SCRIPT = fileURLToPath(new URL("../../scripts/spectrum.py", import.meta.url));
+const LEVELS_SCRIPT = fileURLToPath(new URL("../../scripts/levels.py", import.meta.url));
 const fixture = (name: string): string => fileURLToPath(new URL(`../../test-fixtures/${name}`, import.meta.url));
 
 const PYTHON = spectrumPython(REPO_ROOT);
@@ -78,7 +80,12 @@ describe.skipIf(skipWithoutTool(HAS_TOOLS))("analyzeAudio decode first, active c
   });
 
   function opts(extra: Partial<AnalyzeAudioOptions> = {}): AnalyzeAudioOptions {
-    return { spectrum: { scriptPath: SPECTRUM_SCRIPT, python: PYTHON ?? "python3" }, scratchDir, ...extra };
+    return {
+      spectrum: { scriptPath: SPECTRUM_SCRIPT, python: PYTHON ?? "python3" },
+      levels: { scriptPath: LEVELS_SCRIPT, python: PYTHON ?? "python3" },
+      scratchDir,
+      ...extra,
+    };
   }
 
   async function rejection(p: Promise<unknown>): Promise<unknown> {
@@ -216,7 +223,7 @@ describe.skipIf(skipWithoutTool(HAS_TOOLS))("analyzeAudio decode first, active c
 
     const a = await analyzeAudio(src, opts({ onProgress: (s) => seen.push(s) }));
 
-    expect([...seen].sort()).toEqual(["decode", "ebur128", "ffprobe", "sox", "spectrum"]);
+    expect([...seen].sort()).toEqual(["decode", "ebur128", "ffprobe", "levels", "sox", "spectrum"]);
     expect(seen.indexOf("ffprobe")).toBeLessThan(seen.indexOf("decode"));
     expect(a.filePath).toBe(src);
     expect(a.ffprobe.stream.codecName).toBe("pcm_s16le");
@@ -224,6 +231,25 @@ describe.skipIf(skipWithoutTool(HAS_TOOLS))("analyzeAudio decode first, active c
     expect(a.decode).toMatchObject({ container: "wav", codec: "pcm_s16le", sampleRate: RATE, durationSource: "stream", audioStreamCount: 1 });
     expect(a.channels?.mode).toBe("stereo");
     expect(a.loudness?.basis).toBe("program");
+  });
+
+  it("clip events are counted per active channel on the decoded audio", { timeout: MEDIA_TIMEOUT }, async () => {
+    const live = insertFullScaleRun(insertFullScaleRun(scaleToRmsDbfs(pinkNoise(FRAMES, 11), -20), 2 * RATE, 3), 7 * RATE, 3);
+    const src = await writeWav(join(dir, "overs.wav"), eightChannels({ 3: live }), RATE, "f32", CHANNEL_MASK_7_1);
+
+    const a = await analyzeAudio(src, opts());
+
+    expect(a.channels?.active).toEqual([3]);
+    expect(a.clip?.events).toBe(2);
+    expect(a.clip?.longestRunSamples).toBe(3);
+    expect(a.clip?.durationSeconds).toBeCloseTo(SECONDS, 1);
+    expect(a.clip?.worst.map((w) => Math.round(w.t))).toEqual([2, 7]);
+  });
+
+  it("without levels options the clip summary is absent", { timeout: MEDIA_TIMEOUT }, async () => {
+    const src = await writeWav(join(dir, "tone.wav"), [sine(RATE, 1000, RATE, 0.5)], RATE);
+    const a = await analyzeAudio(src, opts({ levels: undefined }));
+    expect(a.clip).toBeUndefined();
   });
 
   it("noSpectrum resolves the silent placeholder and still reports the spectrum stage", { timeout: MEDIA_TIMEOUT }, async () => {
@@ -533,6 +559,18 @@ describe("AnalysisPayload conformance (#748)", () => {
       mode: "mono",
       perChannel: [{ index: 1, rmsDbfs: -18, peakDbfs: -6, active: true }],
     },
+    clip: {
+      threshold: 0.999,
+      events: 2,
+      longestRunSamples: 3,
+      longestRunMs: 0.068,
+      totalClippedSamples: 6,
+      totalClippedMs: 0.136,
+      worst: [{ t: 90, samples: 3 }, { t: 465, samples: 3 }],
+      sampleRate: 44100,
+      frames: 441000,
+      durationSeconds: 10,
+    },
   } satisfies AnalysisPayload & AudioAnalysis;
 
   it("the fixture literal above is the real wire shape (compile-time checked via satisfies)", () => {
@@ -542,6 +580,7 @@ describe("AnalysisPayload conformance (#748)", () => {
     expect(emitted.loudness?.integratedLufs).toBe(-20);
     expect(emitted.decode.durationSource).toBe("stream");
     expect(emitted.channels.perChannel[0].index).toBe(1);
+    expect(emitted.clip.events).toBe(2);
     expect(conforms).toBeNull();
   });
 });

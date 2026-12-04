@@ -777,6 +777,24 @@ export interface AnalysisPayloadChannelsDto {
   perChannel: AnalysisPayloadChannelLevelDto[];
 }
 
+export interface AnalysisPayloadClipEventDto {
+  t: number;
+  samples: number;
+}
+
+export interface AnalysisPayloadClipDto {
+  threshold: number;
+  events: number;
+  longestRunSamples: number;
+  longestRunMs: number;
+  totalClippedSamples: number;
+  totalClippedMs: number;
+  worst: AnalysisPayloadClipEventDto[];
+  sampleRate: number;
+  frames: number;
+  durationSeconds: number;
+}
+
 export interface AnalysisPayloadDto {
   filePath: string;
   sox: AnalysisPayloadSoxDto;
@@ -785,6 +803,7 @@ export interface AnalysisPayloadDto {
   loudness: AnalysisPayloadLoudnessDto | null;
   decode?: AnalysisPayloadDecodeDto;
   channels?: AnalysisPayloadChannelsDto;
+  clip?: AnalysisPayloadClipDto;
 }
 
 /** analyze-file resolves to a typed envelope; `data` is the audio-engine analysis
