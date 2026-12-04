@@ -11,18 +11,27 @@
 // are on.
 
 import { ipcMain } from 'electron';
-import { getLicenseState, activateLicense, removeLicense, licenseActivatedPlan, type LicenseState } from '../license';
+import {
+  getLicenseState,
+  activateLicense,
+  removeLicense,
+  licenseActivatedPlan,
+  getStoredKey,
+  type LicenseState,
+} from '../license';
 import { maybeRefreshLicense } from '../license-refresh';
 import { recordTelemetryEvent } from '../telemetry';
 
 /**
- * Activate a pasted key and, when it was saved, record `license_activated`
- * with its plan only (TL-9): no email, key, jti or hash leaves the Mac.
+ * Activate a pasted key and, when a different key was saved, record
+ * `license_activated` with its plan only (TL-9): no email, key, jti or hash
+ * leaves the Mac. Pasting the stored key again records nothing.
  */
 function activateAndRecord(key: string): LicenseState {
+  const before = getStoredKey();
   const state = activateLicense(key);
   const plan = licenseActivatedPlan(state);
-  if (plan) recordTelemetryEvent('license_activated', { props: { plan } });
+  if (plan && getStoredKey() !== before) recordTelemetryEvent('license_activated', { props: { plan } });
   return state;
 }
 

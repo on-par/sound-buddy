@@ -42,9 +42,13 @@ export function graceBannerText(state: LicenseState, now: Date): string | null {
 }
 
 // Verbatim port of inline-app.js:3243–3264.
-export function licenseStatusLine(state: LicenseState | null, trialDaysLeft: number | null): string {
+export function licenseStatusLine(
+  state: LicenseState | null,
+  trialDaysLeft: number | null,
+  now: Date = new Date()
+): string {
   // TL-9: a tester key (active, ended or revoked) shows its tester-copy.ts line.
-  const tester = testerStatusLabel(state);
+  const tester = testerStatusLabel(state, now);
   if (tester) return tester;
   if (!state || state.status === 'none') return 'Free tier — full report card included.';
   if (state.status === 'trial') {
@@ -60,7 +64,7 @@ export function licenseStatusLine(state: LicenseState | null, trialDaysLeft: num
     const until = state.expiresAt ? ` until ${new Date(state.expiresAt).toLocaleDateString()}` : '';
     return `Pro — active${until}${who}.`;
   }
-  if (state.status === 'grace') return graceBannerText(state, new Date()) || 'License expired — grace period active.';
+  if (state.status === 'grace') return graceBannerText(state, now) || 'License expired — grace period active.';
   if (state.status === 'expired') return 'License expired — back on the free tier. Renew to restore Pro features.';
   // Invalid: surface the specific reason the validator computed rather than a
   // generic shrug.

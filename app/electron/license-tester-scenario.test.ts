@@ -123,6 +123,9 @@ describe('TL-9 slice 3 scenario', () => {
       activate(key);
     }
     activate('SB1.not.valid');
+    activate(lifetimeKey); // the same key pasted again is not a new activation
+    activate(testerKey); // refused: a tester key never replaces a paid key that grants Pro
+    expect(getLicenseState(justBefore)).toMatchObject({ tier: 'pro', kind: 'lifetime' });
     expect(recorded).toEqual([
       { name: 'license_activated', props: { plan: 'tester' } },
       { name: 'license_activated', props: { plan: 'subscription' } },

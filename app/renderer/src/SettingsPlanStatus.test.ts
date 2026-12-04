@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Patrick Robinson (on-par). All rights reserved.
 // Licensed under the Sound Buddy Desktop Application License (app/LICENSE).
 
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { createElement } from 'react';
 import { renderToString } from 'react-dom/server';
 import SettingsPlanStatus from './SettingsPlanStatus';
@@ -72,24 +72,32 @@ describe('SettingsPlanStatus', () => {
   });
 
   it('an active tester key shows the tester days left line and keeps the upgrade button (TL-9)', () => {
-    const state = {
-      tier: 'pro',
-      status: 'valid',
-      kind: 'subscription',
-      typ: 'tester',
-      expiresAt: new Date(Date.now() + 12 * 24 * 60 * 60 * 1000 - 1000).toISOString(),
-    } as LicenseState;
-    useLicensingStore.setState({ licenseStatus: state });
-    const markup = renderMarkup();
-    expect(markup).toContain(TESTER_COPY.activeDaysLeft(12));
-    expect(markup).toContain('id="settings-plan-upgrade"');
+    // The component reads the clock; pin it so the days math is deterministic.
+    const now = new Date('2026-12-04T12:00:00Z');
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(now);
+    try {
+      const state = {
+        tier: 'pro',
+        status: 'valid',
+        kind: 'subscription',
+        typ: 'tester',
+        expiresAt: new Date(now.getTime() + 12 * 24 * 60 * 60 * 1000 - 1000).toISOString(),
+      } as LicenseState;
+      useLicensingStore.setState({ licenseStatus: state });
+      const markup = renderMarkup();
+      expect(markup).toContain(TESTER_COPY.activeDaysLeft(12));
+      expect(markup).toContain('id="settings-plan-upgrade"');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('an ended tester key shows the tester ended line and the upgrade button', () => {
     const state = { tier: 'free', status: 'expired', kind: 'subscription', typ: 'tester', expiresAt: '2026-01-01T00:00:00Z' } as LicenseState;
     useLicensingStore.setState({ licenseStatus: state });
     const markup = renderMarkup();
-    expect(testerStatusLabel(state)).toBe(TESTER_COPY.ended);
+    expect(testerStatusLabel(state, new Date('2026-12-04T12:00:00Z'))).toBe(TESTER_COPY.ended);
     expect(markup).toContain(TESTER_COPY.ended);
     expect(markup).toContain('id="settings-plan-upgrade"');
   });

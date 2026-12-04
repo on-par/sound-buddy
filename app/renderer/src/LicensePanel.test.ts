@@ -28,22 +28,25 @@ function renderMarkup(): string {
 
 describe('licenseStatusLine: tester keys (TL-9)', () => {
   const DAY = 24 * 60 * 60 * 1000;
+  const NOW = new Date('2026-12-04T12:00:00Z');
   it('an active or ended tester key uses the tester status line', () => {
     const active = {
       tier: 'pro' as const,
       status: 'valid' as const,
       kind: 'subscription' as const,
       typ: 'tester' as const,
-      expiresAt: new Date(Date.now() + 3 * DAY - 1000).toISOString(),
+      expiresAt: new Date(NOW.getTime() + 3 * DAY - 1000).toISOString(),
     };
-    expect(licenseStatusLine(active, null)).toBe(TESTER_COPY.activeDaysLeft(3));
+    expect(licenseStatusLine(active, null, NOW)).toBe(TESTER_COPY.activeDaysLeft(3));
+    // The same key read after expiresAt shows the ended line.
+    expect(licenseStatusLine(active, null, new Date(NOW.getTime() + 3 * DAY))).toBe(TESTER_COPY.ended);
     const revoked = { tier: 'free' as const, status: 'invalid' as const, kind: 'subscription' as const, typ: 'tester' as const };
-    expect(licenseStatusLine(revoked, null)).toBe(TESTER_COPY.ended);
+    expect(licenseStatusLine(revoked, null, NOW)).toBe(TESTER_COPY.ended);
   });
 
   it('a paid subscription key keeps its existing line', () => {
     const paid = { tier: 'pro' as const, status: 'valid' as const, kind: 'subscription' as const };
-    const line = licenseStatusLine(paid, null);
+    const line = licenseStatusLine(paid, null, NOW);
     expect(line).not.toBe(TESTER_COPY.ended);
     for (let days = 1; days <= 90; days++) expect(line).not.toBe(TESTER_COPY.activeDaysLeft(days));
   });

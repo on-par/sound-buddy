@@ -6,7 +6,8 @@
 // copy is not approved yet and lives only in tester-copy.ts.
 
 import { describe, it, expect } from 'vitest';
-import { testerAccess, testerStatusLabel } from './tester-access';
+import { testerAccess, testerStatusLabel, TESTER_TYP, DAY_MS as RENDERER_DAY_MS } from './tester-access';
+import { TESTER_TYP as POLICY_TESTER_TYP, DAY_MS as POLICY_DAY_MS } from '../../../packages/license-policy/src/index';
 import { TESTER_COPY } from './tester-copy';
 import type { LicenseState } from '../../electron/ipc/api';
 
@@ -20,6 +21,13 @@ const tester = (over: Partial<LicenseState>): LicenseState => ({
   typ: 'tester',
   expiresAt: at(12 * DAY_MS),
   ...over,
+});
+
+describe('shared constants', () => {
+  it('the renderer TESTER_TYP and DAY_MS match the license policy', () => {
+    expect(TESTER_TYP).toBe(POLICY_TESTER_TYP);
+    expect(RENDERER_DAY_MS).toBe(POLICY_DAY_MS);
+  });
 });
 
 describe('testerAccess', () => {

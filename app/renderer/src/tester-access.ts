@@ -10,7 +10,12 @@
 import type { LicenseState } from '../../electron/ipc/api';
 import { TESTER_COPY } from './tester-copy';
 
-const DAY_MS = 24 * 60 * 60 * 1000;
+// Renderer-side mirrors of packages/license-policy's TESTER_TYP and DAY_MS.
+// The renderer bundle does not import workspace packages, so they are
+// restated here once and pinned to the policy values by tester-access.test.ts.
+/** The `typ` value of an admin-issued tester key (TL-9). */
+export const TESTER_TYP = 'tester';
+export const DAY_MS = 24 * 60 * 60 * 1000;
 
 export type TesterAccess = { phase: 'active'; daysLeft: number } | { phase: 'ended' };
 
@@ -20,7 +25,7 @@ export type TesterAccess = { phase: 'active'; daysLeft: number } | { phase: 'end
  * A state read just before expiresAt but shown after it reads as ended.
  */
 export function testerAccess(state: LicenseState | null, now: Date = new Date()): TesterAccess | null {
-  if (!state || state.typ !== 'tester') return null;
+  if (!state || state.typ !== TESTER_TYP) return null;
   if (state.status !== 'valid') return { phase: 'ended' };
   const msLeft = Date.parse(state.expiresAt ?? '') - now.getTime();
   if (!(msLeft > 0)) return { phase: 'ended' };

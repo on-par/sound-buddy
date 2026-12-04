@@ -701,3 +701,69 @@ describe('licenseActivatedPlan (license_activated telemetry, TL-9)', () => {
     expect(licenseActivatedPlan(activateLicense(makeKey({ kind: 'lifetime' }), NOW))).toBe('lifetime');
   });
 });
+
+describe('tester keys vs the trial and paid keys (TL-9 slice 3 review)', () => {
+  const expiresAt = future;
+  const expiresMs = Date.parse(expiresAt);
+  const testerKey = (jti = 'j-1') =>
+    makeKey({ kind: 'subscription', expiresAt, typ: 'tester', jti, email: 't@b.co' });
+  const paidKey = () => makeKey({ kind: 'subscription', expiresAt, sub: 'sub_1' });
+  const lifetimeKey = () => makeKey({ kind: 'lifetime' });
+  const lapsedTrialStart = new Date(NOW.getTime() - (TRIAL_DAYS + 1) * DAY_MS).toISOString();
+
+  it('an expired tester key wins over a lapsed trial', () => {
+    fs.writeFileSync(licenseFile(), JSON.stringify({ key: testerKey(), trialStartedAt: lapsedTrialStart }));
+    const state = getLicenseState(new Date(expiresMs));
+    expect(state).toMatchObject({ tier: 'free', status: 'expired', typ: 'tester' });
+  });
+
+  it('a revoked tester key wins over a lapsed trial', () => {
+    const key = testerKey();
+    fs.writeFileSync(licenseFile(), JSON.stringify({ key, trialStartedAt: lapsedTrialStart }));
+    markKeyRevoked(key);
+    expect(getLicenseState(NOW)).toMatchObject({ tier: 'free', status: 'invalid', typ: 'tester' });
+  });
+
+  it('a lapsed trial still wins over an expired paid key (unchanged)', () => {
+    const lapsedPaid = makeKey({ kind: 'subscription', expiresAt: new Date(NOW.getTime() - (GRACE_DAYS + 1) * DAY_MS).toISOString() });
+    fs.writeFileSync(licenseFile(), JSON.stringify({ key: lapsedPaid, trialStartedAt: lapsedTrialStart }));
+    expect(getLicenseState(NOW).status).toBe('trial-expired');
+  });
+
+  it('a tester key cannot replace a stored paid subscription or lifetime key that grants Pro', () => {
+    for (const paid of [paidKey(), lifetimeKey()]) {
+      removeLicense(NOW);
+      activateLicense(paid, NOW);
+      const refused = activateLicense(testerKey(), NOW);
+      expect(refused.tier).toBe('free');
+      expect(refused.status).toBe('invalid');
+      expect(refused.typ).toBeUndefined();
+      expect(refused.error).toBeUndefined();
+      expect(getStoredKey()).toBe(paid);
+      expect(getLicenseState(NOW).tier).toBe('pro');
+    }
+  });
+
+  it('a tester key replaces another tester key', () => {
+    activateLicense(testerKey('j-1'), NOW);
+    const next = testerKey('j-2');
+    expect(activateLicense(next, NOW)).toMatchObject({ tier: 'pro', status: 'valid', typ: 'tester' });
+    expect(getStoredKey()).toBe(next);
+  });
+
+  it('a tester key replaces a stored key that no longer grants Pro', () => {
+    const lapsedPaid = makeKey({ kind: 'subscription', expiresAt: new Date(NOW.getTime() - (GRACE_DAYS + 1) * DAY_MS).toISOString() });
+    fs.writeFileSync(licenseFile(), JSON.stringify({ key: lapsedPaid }));
+    const key = testerKey();
+    expect(activateLicense(key, NOW).tier).toBe('pro');
+    expect(getStoredKey()).toBe(key);
+  });
+
+  it('a paid key still replaces a tester key', () => {
+    activateLicense(testerKey(), NOW);
+    for (const paid of [paidKey(), lifetimeKey()]) {
+      expect(activateLicense(paid, NOW).tier).toBe('pro');
+      expect(getStoredKey()).toBe(paid);
+    }
+  });
+});

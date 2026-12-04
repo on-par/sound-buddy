@@ -316,10 +316,11 @@ function trialState(trialStartedAt: string | undefined, now: Date): LicenseState
 
 /**
  * The current license state, re-derived offline on every read. Precedence:
- * a paid key granting Pro (valid/grace) always wins; otherwise the first-launch
- * trial (active ⇒ Pro, lapsed ⇒ trial-expired free); otherwise a lapsed/invalid
- * key's messaging; otherwise free ({ status: 'none' }). The app works fully
- * unlicensed (report card only).
+ * a paid key granting Pro (valid/grace) always wins; otherwise an active
+ * first-launch trial; otherwise an ended or revoked tester key's messaging
+ * (TL-9); otherwise a lapsed trial (trial-expired free); otherwise a
+ * lapsed/invalid key's messaging; otherwise free ({ status: 'none' }). The app
+ * works fully unlicensed (report card only).
  */
 export function getLicenseState(now: Date = new Date()): LicenseState {
   const store = readStore();
@@ -327,6 +328,10 @@ export function getLicenseState(now: Date = new Date()): LicenseState {
   if (keyState && keyState.tier === 'pro') return keyState;
 
   const trial = trialState(store.trialStartedAt, now);
+  if (trial?.tier === 'pro') return trial;
+  // TL-9: an ended or revoked tester key outranks a lapsed trial, so the app
+  // shows that tester access ended rather than the trial ended line.
+  if (keyState?.typ === TESTER_TYP) return keyState;
   if (trial) return trial;
 
   if (keyState) return keyState; // invalid/expired paid key — keep its messaging
@@ -357,13 +362,20 @@ export function ensureTrialStarted(now: Date = new Date()): LicenseState {
  * Validate a pasted key and, when it grants Pro (valid or in-grace), persist it
  * — unlocking takes effect immediately, no restart. An invalid or expired key
  * is returned for messaging but never overwrites a stored key, and never locks
- * the app. Rethrows a write failure so a lost save surfaces to the caller.
+ * the app. A tester key (TL-9) is refused, as a generic invalid result, when a
+ * paid key that still grants Pro is stored. Rethrows a write failure so a lost
+ * save surfaces to the caller.
  */
 export function activateLicense(key: string, now: Date = new Date()): LicenseState {
   const state = verifyLicenseKey(key, now);
   if (state.tier !== 'pro') return state;
   const store = readStore();
   if (revokedIn(store, key)) return revokedState(state);
+  if (state.typ === TESTER_TYP && store.key && paidKeyGrantsPro(store, store.key, now)) {
+    // TL-9: a tester key never replaces a paid key that still grants Pro. The
+    // generic invalid result reuses the existing failure message.
+    return { tier: 'free', status: 'invalid' };
+  }
   try {
     // Preserve any trial stamp so buy→remove can't reset the trial clock (#61).
     // A lifetime activation starts its offline window now.
@@ -379,6 +391,12 @@ export function activateLicense(key: string, now: Date = new Date()): LicenseSta
     throw err;
   }
   return state;
+}
+
+/** True when the stored `key` is a non-tester key that currently grants Pro. */
+function paidKeyGrantsPro(store: LicenseStore, key: string, now: Date): boolean {
+  const stored = storedKeyState(store, key, now);
+  return stored.tier === 'pro' && stored.typ !== TESTER_TYP;
 }
 
 /** The `plan` a `license_activated` telemetry event reports (TL-9). */

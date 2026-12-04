@@ -21,6 +21,9 @@
   var UPGRADE_CTA_PLAN = 'monthly';
   var UPGRADE_CTA_LABEL = 'Upgrade to Pro';
   var DAY_MS = 24 * 60 * 60 * 1000;
+  // The `typ` value of an admin-issued tester key (TL-9) — mirrors
+  // TESTER_TYP in packages/license-policy (pinned by upgrade-prompt.test.ts).
+  var TESTER_TYP = 'tester';
 
   /**
    * Whole days of trial left (ceiling, min 1 while active), or null when the
@@ -52,7 +55,7 @@
    */
   function planStatusView(state, now) {
     var isPro = !!state && state.tier === 'pro';
-    var showUpgrade = !(state && state.status === 'valid' && state.typ !== 'tester');
+    var showUpgrade = !(state && state.status === 'valid' && state.typ !== TESTER_TYP);
     var days = trialDaysLeft(state, now);
     var status = state ? state.status : 'none';
     var label;
@@ -89,6 +92,7 @@
     UPGRADE_CTA_PLAN: UPGRADE_CTA_PLAN,
     UPGRADE_CTA_LABEL: UPGRADE_CTA_LABEL,
     DAY_MS: DAY_MS,
+    TESTER_TYP: TESTER_TYP,
     trialDaysLeft: trialDaysLeft,
     planStatusView: planStatusView,
   };
