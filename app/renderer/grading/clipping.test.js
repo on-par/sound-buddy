@@ -7,8 +7,8 @@ const RATE = 48000;
 const TEN_MINUTES = 600;
 const LETTERS = ['A', 'B', 'C', 'D', 'F'];
 
-const clipSummary = (events, runSamples, { durationSeconds = TEN_MINUTES, times } = {}) => {
-  const ms = (n) => (n / RATE) * 1000;
+const clipSummary = (events, runSamples, { durationSeconds = TEN_MINUTES, times, rate = RATE } = {}) => {
+  const ms = (n) => (n / rate) * 1000;
   const t = times || Array.from({ length: Math.min(events, 20) }, (_, i) => ((i + 1) * durationSeconds) / (events + 1));
   return {
     threshold: 0.999,
@@ -18,8 +18,8 @@ const clipSummary = (events, runSamples, { durationSeconds = TEN_MINUTES, times 
     totalClippedSamples: events * runSamples,
     totalClippedMs: ms(events * runSamples),
     worst: t.map((x) => ({ t: x, samples: runSamples })),
-    sampleRate: RATE,
-    frames: durationSeconds * RATE,
+    sampleRate: rate,
+    frames: durationSeconds * rate,
     durationSeconds,
   };
 };
@@ -30,6 +30,65 @@ const lettersBelow = (a, b) => LETTERS.indexOf(b) - LETTERS.indexOf(a);
 const lockstep = (src) => expect(grading.explainGrade(src).grade).toBe(grading.computeGrade(src));
 
 afterEach(() => grading.setRubricOverrides(null));
+
+describe('brief over budget on short files and short runs (#1865)', () => {
+  const RATE_44K = 44100;
+  const expectBriefLikeClean = (src) => {
+    expect(grading.clipSeverity(src)).toBe('brief');
+    expect(grading.computeGrade(src)).toBe(grading.computeGrade(good()));
+    expect(grading.computeScore(src)).toBe(grading.computeScore(good()));
+    expect(grading.explainGrade(src).ruleIds).toEqual([]);
+    expect(grading.computeRecommendationItems(src).some((i) => i.id === 'clipping')).toBe(false);
+    lockstep(src);
+  };
+
+  it('grades one 3 sample over on a 30 s file as brief with no letter change', () => {
+    expectBriefLikeClean(overs(clipSummary(1, 3, { durationSeconds: 30, times: [12] })));
+  });
+
+  it('grades one 3 sample over on a 90 s file as brief with no letter change', () => {
+    expectBriefLikeClean(overs(clipSummary(1, 3, { durationSeconds: 90, times: [41] })));
+  });
+
+  it('grades two 5 sample overs at 48 kHz on a 10 minute file as brief', () => {
+    expectBriefLikeClean(overs(clipSummary(2, 5)));
+  });
+
+  it('grades two 5 sample overs at 44.1 kHz on a 10 minute file as brief', () => {
+    expectBriefLikeClean(overs(clipSummary(2, 5, { rate: RATE_44K })));
+  });
+
+  it('keeps many events repeated on long and short files', () => {
+    const many = overs(clipSummary(20, 3, { durationSeconds: 2 * TEN_MINUTES }));
+    expect(grading.clipSeverity(many)).toBe('repeated');
+    lockstep(many);
+    const shortMany = overs(clipSummary(grading.CONFIG.clipping.briefMaxPer10Min + 1, 3, { durationSeconds: 30 }));
+    expect(grading.clipSeverity(shortMany)).toBe('repeated');
+    lockstep(shortMany);
+  });
+
+  it('keeps a run at the sustained limit sustained on a short file', () => {
+    const runSamples = Math.ceil((grading.CONFIG.clipping.sustainedRunMs * RATE) / 1000);
+    const src = overs(clipSummary(1, runSamples, { durationSeconds: 30 }));
+    expect(grading.clipSeverity(src)).toBe('sustained');
+    expect(grading.computeGrade(src)).toBe('F');
+    lockstep(src);
+  });
+
+  it('keeps total clipped time at the sustained limit sustained', () => {
+    const src = overs(clipSummary(100, 24, { durationSeconds: 30 * TEN_MINUTES }));
+    expect(grading.clipSeverity(src)).toBe('sustained');
+    lockstep(src);
+  });
+
+  it('keeps a run well over the brief run limit with few events repeated', () => {
+    const runSamples = Math.ceil((2 * grading.CONFIG.clipping.briefMaxRunMs * RATE) / 1000);
+    const src = overs(clipSummary(1, runSamples));
+    expect(grading.clipSeverity(src)).toBe('repeated');
+    expect(lettersBelow(grading.computeGrade(good()), grading.computeGrade(src))).toBeGreaterThanOrEqual(2);
+    lockstep(src);
+  });
+});
 
 describe('clipSeverity (#1868)', () => {
   it('reads none, brief, repeated and sustained from the clip summary', () => {
