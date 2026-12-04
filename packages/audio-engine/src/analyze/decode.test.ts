@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { spawnSync } from "node:child_process";
 import { chmod, mkdtemp, readdir, rm, symlink, utimes, writeFile, mkdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -25,9 +25,15 @@ import {
   decodeToScratch,
 } from "./decode.js";
 import { probeAudio, type ProbeResult } from "./ffprobe.js";
-import { isAnalysisError } from "./errors.js";
+import { AnalysisError, isAnalysisError } from "./errors.js";
 import type { FfprobeResult } from "../types.js";
 import { pinkNoise, scaleToRmsDbfs, silence, sine, writeWav, toolAvailable, skipWithoutTool, ffmpegHasEncoder } from "./test-audio.js";
+import { execFileWithTimeout, SubprocessTimeoutError } from "./timeout.js";
+
+vi.mock("./timeout.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./timeout.js")>();
+  return { ...actual, execFileWithTimeout: vi.fn(actual.execFileWithTimeout) };
+});
 
 const HAS_FFMPEG = toolAvailable("ffmpeg", ["-version"]) && toolAvailable("ffprobe", ["-version"]);
 const HAS_VIDEO_ENCODER = HAS_FFMPEG && ffmpegHasEncoder("mpeg4");
@@ -375,5 +381,175 @@ describe.skipIf(skipWithoutTool(HAS_FFMPEG))("decodeToScratch (real ffmpeg)", ()
     let caught: unknown = null;
     await decodeToScratch(src, join(dir, "sb-analysis-j.wav"), {}).catch((err) => (caught = err));
     expect(codeOf(caught)).toBe("no_audio_stream");
+  });
+});
+
+describe("decodeToScratch (fake ffmpeg and probe, no tools needed)", () => {
+  const exec = vi.mocked(execFileWithTimeout);
+  const SRC = "/in/take.wav";
+  const SCRATCH_DIR = tmpdir();
+  const SCRATCH = join(SCRATCH_DIR, "sb-analysis-fake.wav");
+  const BIG_DISK = async (): Promise<number> => Number.MAX_SAFE_INTEGER;
+  const UNEXPECTED = Object.assign(new Error("unexpected ffmpeg call"), { code: "ENOENT" });
+
+  function astats(levels: Array<[rms: number, peak: number]>): string {
+    return levels
+      .map(([rms, peak], i) => `[Parsed_astats_0 @ 0x1] Channel: ${i + 1}\n[Parsed_astats_0 @ 0x1] Peak level dB: ${peak}\n[Parsed_astats_0 @ 0x1] RMS level dB: ${rms}`)
+      .join("\n");
+  }
+
+  function probeSeq(original: FfprobeResult, decodedSeconds: number) {
+    const calls: string[] = [];
+    const probe = async (path: string): Promise<ProbeResult> => {
+      calls.push(path);
+      if (path === SRC) return { ffprobe: original, audioStreamCount: 2 };
+      return { ffprobe: probeOf({ streamDuration: decodedSeconds, formatDuration: decodedSeconds }), audioStreamCount: 1 };
+    };
+    return { probe, calls };
+  }
+
+  function queue(...stderrs: string[]): void {
+    for (const stderr of stderrs) exec.mockResolvedValueOnce({ stdout: "", stderr });
+  }
+
+  async function rejectionOf(p: Promise<unknown>): Promise<unknown> {
+    return p.then(() => null, (err: unknown) => err);
+  }
+
+  beforeEach(() => {
+    exec.mockReset();
+    exec.mockRejectedValue(UNEXPECTED);
+  });
+
+  it("scans, pans the live channels into scratch and returns the original probe with per channel activity", async () => {
+    const original = probeOf({ formatName: "wav", streamDuration: 10, channels: 3 });
+    const { probe, calls } = probeSeq(original, 10);
+    queue(astats([[-90, -80], [-20, -6], [-95, -85]]), "");
+    const stages: string[] = [];
+
+    const decoded = await decodeToScratch(SRC, SCRATCH, { bin: "ff", probe, freeBytes: BIG_DISK, onStage: (s) => stages.push(s) });
+
+    expect(calls).toEqual([SRC, SCRATCH]);
+    expect(stages).toEqual(["ffprobe", "decode"]);
+    expect(exec.mock.calls.map((c) => [c[0], c[3]])).toEqual([["ff", "ffmpeg channel scan"], ["ff", "ffmpeg decode"]]);
+    expect(exec.mock.calls[1][1]).toEqual(buildDecodeArgs(SRC, SCRATCH, "pan=mono|c0=c1"));
+    expect(decoded.ffprobe).toBe(original);
+    expect(decoded.decode).toEqual({
+      container: "wav",
+      codec: "pcm_s16le",
+      sampleRate: RATE,
+      probeDurationSeconds: 10,
+      decodedDurationSeconds: 10,
+      durationSource: "stream",
+      audioStreamCount: 2,
+    });
+    expect(decoded.channels).toEqual({
+      count: 3,
+      layout: "mono",
+      active: [2],
+      mode: "mono",
+      perChannel: [
+        { index: 1, rmsDbfs: -90, peakDbfs: -80, active: false },
+        { index: 2, rmsDbfs: -20, peakDbfs: -6, active: true },
+        { index: 3, rmsDbfs: -95, peakDbfs: -85, active: false },
+      ],
+    });
+  });
+
+  it("measures free space on the scratch directory itself when none is injected", async () => {
+    const { probe } = probeSeq(probeOf({ formatDuration: 1 }), 1);
+    queue(astats([[-20, -6]]), "");
+    const decoded = await decodeToScratch(SRC, SCRATCH, { probe });
+    expect(decoded.decode.durationSource).toBe("format");
+    expect(exec.mock.calls[1][1]).toEqual(buildDecodeArgs(SRC, SCRATCH, null));
+  });
+
+  it("rejects decode_failed when the scan prints no channel levels", async () => {
+    const { probe } = probeSeq(probeOf({ streamDuration: 10 }), 10);
+    queue("nothing useful");
+    expect(codeOf(await rejectionOf(decodeToScratch(SRC, SCRATCH, { probe, freeBytes: BIG_DISK })))).toBe("decode_failed");
+  });
+
+  it("rejects no_active_channels before checking space or decoding", async () => {
+    const { probe } = probeSeq(probeOf({ streamDuration: 10 }), 10);
+    queue(astats([[-95, -85], [-99, -90]]));
+    let spaceChecked = false;
+    const freeBytes = async (): Promise<number> => {
+      spaceChecked = true;
+      return Number.MAX_SAFE_INTEGER;
+    };
+    expect(codeOf(await rejectionOf(decodeToScratch(SRC, SCRATCH, { probe, freeBytes })))).toBe("no_active_channels");
+    expect(spaceChecked).toBe(false);
+  });
+
+  it("rejects insufficient_scratch_space from the injected free space before decoding", async () => {
+    const { probe } = probeSeq(probeOf({ streamDuration: 10 }), 10);
+    queue(astats([[-20, -6]]));
+    const err = await rejectionOf(decodeToScratch(SRC, SCRATCH, { probe, freeBytes: async () => 1000 }));
+    expect(codeOf(err)).toBe("insufficient_scratch_space");
+  });
+
+  it("rejects duration_mismatch for a non estimated format without a packet pass", async () => {
+    const { probe } = probeSeq(probeOf({ formatName: "wav", streamDuration: 30 }), 10);
+    queue(astats([[-20, -6]]), "");
+    const err = await rejectionOf(decodeToScratch(SRC, SCRATCH, { probe, freeBytes: BIG_DISK }));
+    expect(codeOf(err)).toBe("duration_mismatch");
+    expect(isAnalysisError(err) && err.details).toEqual({ expectedSeconds: 30, decodedSeconds: 10 });
+  });
+
+  it("accepts an estimated format when the packet pass agrees with the decode", async () => {
+    const { probe } = probeSeq(probeOf({ formatName: "mp3", formatDuration: 30 }), 10);
+    queue(astats([[-20, -6]]), "", "size=N/A time=00:00:10.02 bitrate=N/A");
+    const decoded = await decodeToScratch(SRC, SCRATCH, { bin: "ff", probe, freeBytes: BIG_DISK });
+    expect(decoded.decode.durationSource).toBe("packets");
+    expect(exec.mock.calls[2].slice(0, 2)).toEqual(["ff", buildPacketArgs(SRC)]);
+    expect(exec.mock.calls[2][3]).toBe("ffmpeg packet duration");
+  });
+
+  it("rejects an estimated format when the packet pass prints no time or disagrees", async () => {
+    for (const packetStderr of ["no timing", "time=00:00:30.00"]) {
+      exec.mockReset();
+      exec.mockRejectedValue(UNEXPECTED);
+      const { probe } = probeSeq(probeOf({ formatName: "mp3", formatDuration: 30 }), 10);
+      queue(astats([[-20, -6]]), "", packetStderr);
+      expect(codeOf(await rejectionOf(decodeToScratch(SRC, SCRATCH, { probe, freeBytes: BIG_DISK })))).toBe("duration_mismatch");
+    }
+  });
+
+  it("wraps an unknown subprocess failure as decode_failed with the cause", async () => {
+    const { probe } = probeSeq(probeOf({ streamDuration: 10 }), 10);
+    const boom = new Error("ffmpeg exited 1");
+    exec.mockRejectedValueOnce(boom);
+    const err = await rejectionOf(decodeToScratch(SRC, SCRATCH, { probe, freeBytes: BIG_DISK }));
+    expect(codeOf(err)).toBe("decode_failed");
+    expect((err as Error).cause).toBe(boom);
+  });
+
+  it("passes a missing binary, a timeout, an abort and an analysis error through unchanged", async () => {
+    const enoent = Object.assign(new Error("spawn ff ENOENT"), { code: "ENOENT" });
+    const timeout = new SubprocessTimeoutError("ffmpeg decode", 1);
+    const abort = Object.assign(new Error("aborted"), { name: "AbortError" });
+    for (const failure of [enoent, timeout, abort]) {
+      exec.mockReset();
+      exec.mockRejectedValue(UNEXPECTED);
+      const { probe } = probeSeq(probeOf({ streamDuration: 10 }), 10);
+      queue(astats([[-20, -6]]));
+      exec.mockRejectedValueOnce(failure);
+      expect(await rejectionOf(decodeToScratch(SRC, SCRATCH, { probe, freeBytes: BIG_DISK }))).toBe(failure);
+    }
+    const noStream = new AnalysisError("no_audio_stream");
+    expect(await rejectionOf(decodeToScratch(SRC, SCRATCH, { probe: () => Promise.reject(noStream) }))).toBe(noStream);
+  });
+
+  it("probes with ffprobe by default, so a missing ffprobe surfaces as a tool error", async () => {
+    const enoent = Object.assign(new Error("spawn ffprobe ENOENT"), { code: "ENOENT" });
+    exec.mockRejectedValueOnce(enoent);
+    expect(await rejectionOf(decodeToScratch(SRC, SCRATCH, { ffprobeBin: "fp" }))).toBe(enoent);
+    expect(exec.mock.calls[0][0]).toBe("fp");
+  });
+
+  it("wraps a null rejection as decode_failed", async () => {
+    const err = await rejectionOf(decodeToScratch(SRC, SCRATCH, { probe: () => Promise.reject(null) }));
+    expect(codeOf(err)).toBe("decode_failed");
   });
 });
