@@ -670,6 +670,23 @@ describe('maybeRefreshLicense — tester key status check (TL-9 slice 2)', () =>
     expect(state.expiresAt).toBe(new Date(NOW.getTime() + DAY_MS).toISOString());
   });
 
+  it('a tester key that no longer grants Pro makes no request, even when forced, and changes nothing', async () => {
+    const key = testerKey(new Date(NOW.getTime() - (GRACE_DAYS + 1) * DAY_MS).toISOString());
+    const file = path.join(userDataDir, 'license.json');
+    fs.writeFileSync(file, JSON.stringify({ key }));
+    const before = getLicenseState(NOW);
+    expect(before.tier).toBe('free');
+    const fileBefore = fs.readFileSync(file, 'utf8');
+    const fetchMock = ok({ key: makeKey({ kind: 'subscription', expiresAt: FAR }) });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const state = await maybeRefreshLicense({ force: true }, NOW);
+
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(state).toEqual(before);
+    expect(fs.readFileSync(file, 'utf8')).toBe(fileBefore);
+  });
+
   it('the kill-switch disables the tester check too', async () => {
     activateLicense(testerKey(), NOW);
     process.env.SOUND_BUDDY_DISABLE_LICENSE_REFRESH = '1';

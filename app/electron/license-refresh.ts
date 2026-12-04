@@ -157,9 +157,10 @@ export async function maybeRefreshLicense(
     return dedupe(() => doStatusCheck(LIFETIME_CHECK, key, current, now));
   }
 
-  // A tester key (valid or in grace) gets a status check, never a renewal.
-  if (raw.tier === 'pro' && isTesterKey(key)) {
-    if (isKeyRevokedLocally(key)) return current;
+  // A tester key is never renewed: while it grants Pro (valid or in grace) it
+  // gets a status check; once it no longer does, there is nothing to ask.
+  if (isTesterKey(key)) {
+    if (raw.tier !== 'pro' || isKeyRevokedLocally(key)) return current;
     if (!opts.force && !shouldCheckLifetime(getTesterCheckedAt(), now)) return current;
     return dedupe(() => doStatusCheck(TESTER_CHECK, key, current, now));
   }

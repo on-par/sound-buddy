@@ -516,6 +516,9 @@ export type TesterKeyStatus = GrantStatus | "invalid";
  * extends a tester key. Revocation (Revoke, or the old jti of a Replace)
  * outranks expiry so the app can record the revoked hash. Expiry is the hard
  * stop from the signed `expiresAt`, no grace.
+ *
+ * It deliberately does NOT check that `tester:grant:<jti>` exists: Revoke is
+ * the only way to cut off a key. Deleting a grant row does not revoke it.
  */
 export async function testerKeyStatus(
   claims: { jti?: unknown; expiresAt?: unknown },
