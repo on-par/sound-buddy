@@ -17,6 +17,14 @@
 // lifetime key: `lifetime` restarts the offline window (license.ts
 // LIFETIME_OFFLINE_GRACE_DAYS), `revoked` drops Pro and flags the key. Any
 // other outcome (offline, timeout, 5xx, 429) changes nothing.
+//
+// TESTER STATUS CHECK (TL-9 slice 2): an admin-issued tester key (`typ:
+// "tester"`) is never renewed. On the same triggers and the same once-a-day
+// limit (any time for the manual button), the app posts it for a status check
+// instead: 200 `{ status: "tester" }` stamps the check, 403 `{ error:
+// "revoked" }` (Revoke, or the old key of a Replace) records the key's hash so
+// it stops granting Pro, offline too. `expired`, any other refusal, and any
+// network failure change nothing, and a key in the response is never used.
 
 import { app } from 'electron';
 import {
@@ -28,6 +36,9 @@ import {
   recordLifetimeCheck,
   markKeyRevoked,
   isKeyRevokedLocally,
+  isTesterKey,
+  getTesterCheckedAt,
+  recordTesterCheck,
   GRACE_DAYS,
   DAY_MS,
   LicenseState,
@@ -44,6 +55,10 @@ const LIFETIME_CHECK_INTERVAL_DAYS = 1;
 /** HTTP status + error code the Worker uses for a refunded (revoked) key. */
 const HTTP_FORBIDDEN = 403;
 const REVOKED_ERROR = 'revoked';
+
+/** The Worker's 200 status for a lifetime key, and for an entitled tester key. */
+const LIFETIME_STATUS = 'lifetime';
+const TESTER_STATUS = 'tester';
 
 /**
  * Resolve the refresh endpoint: a dev/e2e-only env override (mirrors how
@@ -99,7 +114,7 @@ export function shouldAutoRefresh(
 /**
  * Pure predicate: is an automatic lifetime revocation check due? True when the
  * key has never passed one (or the stamp is unreadable), or the last one is at
- * least a day old.
+ * least a day old. The tester status check (TL-9) uses the same daily limit.
  */
 export function shouldCheckLifetime(lastCheckedAt: string | undefined, now: Date): boolean {
   const checkedMs = Date.parse(lastCheckedAt ?? '');
@@ -139,7 +154,14 @@ export async function maybeRefreshLicense(
   if (raw.tier === 'pro' && raw.kind === 'lifetime') {
     if (isKeyRevokedLocally(key)) return current;
     if (!opts.force && !shouldCheckLifetime(getLifetimeCheckedAt(), now)) return current;
-    return dedupe(() => doLifetimeCheck(key, current, now));
+    return dedupe(() => doStatusCheck(LIFETIME_CHECK, key, current, now));
+  }
+
+  // A tester key (valid or in grace) gets a status check, never a renewal.
+  if (raw.tier === 'pro' && isTesterKey(key)) {
+    if (isKeyRevokedLocally(key)) return current;
+    if (!opts.force && !shouldCheckLifetime(getTesterCheckedAt(), now)) return current;
+    return dedupe(() => doStatusCheck(TESTER_CHECK, key, current, now));
   }
 
   if (!opts.force) {
@@ -170,18 +192,46 @@ function postKey(key: string): Promise<Response> {
   });
 }
 
-/** Ask the Worker whether a lifetime key is still entitled. Never throws. */
-async function doLifetimeCheck(key: string, current: LicenseState, now: Date): Promise<LicenseState> {
+/** What a status check (lifetime or tester) expects and records. */
+interface StatusCheck {
+  /** Log label, e.g. "lifetime key revoked (refunded purchase)". */
+  revokedLog: string;
+  /** The 200 `status` that confirms the key is still entitled. */
+  entitledStatus: string;
+  /** Stamp a successful check. */
+  recordCheck: (now: Date) => void;
+}
+
+const LIFETIME_CHECK: StatusCheck = {
+  revokedLog: 'lifetime key revoked (refunded purchase)',
+  entitledStatus: LIFETIME_STATUS,
+  recordCheck: (now) => recordLifetimeCheck(now),
+};
+
+const TESTER_CHECK: StatusCheck = {
+  revokedLog: 'tester key revoked',
+  entitledStatus: TESTER_STATUS,
+  recordCheck: (now) => recordTesterCheck(now),
+};
+
+/** Ask the Worker whether a non-renewing key is still entitled. Never throws,
+ *  and never activates a key from the response. */
+async function doStatusCheck(
+  check: StatusCheck,
+  key: string,
+  current: LicenseState,
+  now: Date,
+): Promise<LicenseState> {
   try {
     const res = await postKey(key);
     const body = (await res.json()) as { status?: unknown; error?: unknown };
     if (res.status === HTTP_FORBIDDEN && body?.error === REVOKED_ERROR) {
-      logWarn('license check: lifetime key revoked (refunded purchase) — Pro off');
+      logWarn(`license check: ${check.revokedLog} — Pro off`);
       markKeyRevoked(key);
       return getLicenseState(now);
     }
-    if (res.ok && body?.status === 'lifetime') {
-      recordLifetimeCheck(now);
+    if (res.ok && body?.status === check.entitledStatus) {
+      check.recordCheck(now);
       return getLicenseState(now);
     }
     logWarn(`license check: server responded ${res.status}`);
