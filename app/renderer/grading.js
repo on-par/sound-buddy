@@ -64,6 +64,7 @@
     // drops a letter even when the sample-peak heuristics look acceptable.
     truePeak: { ceiling: -1 },
     clipping: { briefMaxRunMs: 0.1, briefMaxPer10Min: 5, sustainedRunMs: 1, sustainedTotalMs: 50, briefTruePeakLetters: 0 },
+    raiseLevel: { minSuggestedGainDb: 1 },
   };
 
   // #266 — Broadcast-ready tightens every grade/score-gating threshold by this
@@ -82,7 +83,6 @@
   const SECONDS_PER_TEN_MINUTES = 600;
   const SECONDS_PER_MINUTE = 60;
   const MAX_RECOMMENDATIONS = 5;
-  const MIN_SUGGESTED_GAIN_DB = 1;
   const MULTICHANNEL_MODE = 'multichannel';
   const LOW_LEVEL_NOTE = 'Recording level is well below the target range.';
 
@@ -461,7 +461,7 @@
     if (!guidance) return [];
     const items = [];
     const gain = Math.round(guidance.suggestedGainDb);
-    if (gain >= MIN_SUGGESTED_GAIN_DB) {
+    if (gain >= CONFIG.raiseLevel.minSuggestedGainDb) {
       items.push({
         id: 'raise_level',
         text: 'This recording is ' + guidance.shortfallLu.toFixed(1) + ' LU quieter than the target range. Raise the record level by about ' + gain + ' dB.',
@@ -715,11 +715,15 @@
       const lead = times.length === 1 ? 'A brief peak hit full scale at ' : 'Brief peaks hit full scale at ';
       add('brief_overs', lead + clipTimesText(times) + '. Check for a bumped mic or leave a little more headroom.', { times });
     }
-    if (recType.type === 'low_gain' && lufsBelowBand(src)) add('low_level', recType.note);
-    else if (recType.type === 'low_gain' || recType.type === 'dynamic_service') add(recType.type, recType.note);
-    else if (src.rms > -10) add('too_hot', 'Your recording is too hot. Reduce gain to avoid clipping.');
-    else if (src.rms < -25 && recType.type !== 'low_gain') add('too_quiet', 'Your recording is too quiet. Increase input gain or fader levels.');
-    loudnessAdvice(loudnessGuidance(src)).forEach((item) => { recs.push(item); });
+    const levelAdvice = levelGraded(src);
+    const guidance = loudnessGuidance(src);
+    if (recType.type === 'low_gain') {
+      if (levelAdvice) add(lufsBelowBand(src) ? 'low_level' : 'low_gain', recType.note);
+    } else if (recType.type === 'dynamic_service') {
+      if (lufsTier(src) === 0) add('dynamic_service', recType.note);
+    } else if (levelAdvice && src.rms > -10) add('too_hot', 'Your recording is too hot. Reduce gain to avoid clipping.');
+    else if (levelAdvice && src.rms < -25 && !guidance) add('too_quiet', 'Your recording is too quiet. Increase input gain or fader levels.');
+    loudnessAdvice(guidance).forEach((item) => { recs.push(item); });
     if (src.dynamicRange != null && src.dynamicRange < CONFIG.dynamicRange.check) add('compressed', 'Dynamic range is very compressed. Mix may sound lifeless.');
     if (src.bands.subBass > -10) add('sub_bass_hpf', 'Turn on the high-pass filter (low cut) at about 80 Hz on your vocal and instrument channels to clear sub-bass rumble.');
     for (const k of Object.keys(src.bands)) {
@@ -844,6 +848,7 @@
     eqControlFor: eqControlFor,
     formatEqMove: formatEqMove,
     analyzeRecordingType: analyzeRecordingType,
+    levelGraded: levelGraded,
     loudnessGuidance: loudnessGuidance,
     loudnessAdvice: loudnessAdvice,
     computeGrade: computeGrade,
