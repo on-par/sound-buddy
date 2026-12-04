@@ -302,6 +302,25 @@ describe('level advice beside the loudness guidance (#1870 review)', () => {
   it('keeps too_quiet when LUFS is measured but true peak is not', () => {
     expect(recIds(makeSrc({ rms: -28, lufsIntegrated: -26 }))).toContain('too_quiet');
   });
+
+  it('keeps too_quiet when the guidance yields no advice items', () => {
+    const src = makeSrc({ rms: -26, lufsIntegrated: -20.3, truePeakDbtp: -5 });
+    expect(grading.loudnessGuidance(src)).not.toBeNull();
+    expect(grading.loudnessAdvice(grading.loudnessGuidance(src))).toEqual([]);
+    expect(lettersDropped(src)).toBeGreaterThan(0);
+    expect(recIds(src)).toContain('too_quiet');
+  });
+
+  it('shows exactly one level advice item for quiet files', () => {
+    const levelIds = ['raise_level', 'needs_limiter', 'too_quiet'];
+    for (const over of [
+      { rms: -26, lufsIntegrated: -20.3, truePeakDbtp: -5 },
+      { rms: -28, lufsIntegrated: -26, truePeakDbtp: -1.2 },
+      { rms: -28 },
+    ]) {
+      expect(recIds(makeSrc(over)).filter((id) => levelIds.includes(id))).toHaveLength(1);
+    }
+  });
 });
 
 describe('the dynamic_service note beside a loudness deduction (#1870 review)', () => {
@@ -330,6 +349,14 @@ describe('multichannel files get no level advice (#1870 review)', () => {
   ])('leaves out %s', (id, over) => {
     expect(recIds(makeSrc(over))).toContain(id);
     expect(recIds(makeSrc({ channelMode: 'multichannel', ...over }))).not.toContain(id);
+  });
+
+  it('leaves out the dynamic_service note', () => {
+    const over = { contentType: 'music', peak: -8, dynamicRange: 20, rms: -30 };
+    expect(recIds(makeSrc(over))).toContain('dynamic_service');
+    const src = makeSrc({ channelMode: 'multichannel', ...over });
+    expect(grading.analyzeRecordingType(src).type).toBe('dynamic_service');
+    expect(recIds(src)).not.toContain('dynamic_service');
   });
 
   it('leaves out the low level note when LUFS is measured', () => {
