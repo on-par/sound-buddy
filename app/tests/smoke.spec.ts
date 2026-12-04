@@ -2,7 +2,9 @@ import { test, expect, type ElectronApplication, type Page } from '@playwright/t
 import { launchElectron } from './launch-electron';
 import * as path from 'path';
 import * as fs from 'fs';
+import * as os from 'os';
 import { gotoReportCard } from './e2e/e2e-helpers';
+import { writeToneWav } from './tone-wav';
 
 // Instrumented smoke run: launches the REAL app (no IPC stubs) and exercises
 // every flow so genuine runtime/environment errors surface, capturing renderer
@@ -57,8 +59,7 @@ test('smoke: exercise all flows and collect errors', async () => {
   await win.waitForTimeout(120);
   await win.locator('#settings-dialog-done').click();
 
-  // 3. Load + analyze a real fixture (real sox/ffprobe/python — surfaces missing tools)
-  const fixture = path.join(__dirname, 'fixtures', 'silence.wav');
+  const fixture = writeToneWav(path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'sb-smoke-')), 'tone.wav'));
   await win.evaluate((fp) => (window as unknown as { loadFile: (p: string) => void }).loadFile(fp), fixture);
   await win.locator('#analyze-btn').click().catch(() => {});
   await win.waitForTimeout(2500);
@@ -72,6 +73,7 @@ test('smoke: exercise all flows and collect errors', async () => {
   await win.waitForTimeout(1500);
 
   await app.close();
+  fs.rmSync(path.dirname(fixture), { recursive: true, force: true });
 
   // ── Report ────────────────────────────────────────────────────────────────
   const section = (title: string, items: string[]) =>
@@ -98,7 +100,7 @@ test('smoke: exercise all flows and collect errors', async () => {
   // Fires locally via ./scripts/verify.sh — NOT in CI, which runs Vitest, not
   // Playwright (see scripts/verify.sh + CLAUDE.md).
   //
-  // The happy-path run on silence.wav produces zero renderer/page errors, so we
+  // The happy-path run on a generated tone produces zero renderer/page errors, so we
   // assert strictly empty — no allowlist. Handled error states (e.g. analysis
   // error surfaces #148/#125) log to the renderer as warnings or are caught,
   // not emitted as console errors, so they don't trip this gate. If a

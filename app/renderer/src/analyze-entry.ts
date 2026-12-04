@@ -24,13 +24,14 @@ export function effectiveSecondaryDeviceName(liveName: string, persistedName: st
 export interface AnalyzeHomeAutoListenInput {
   currentMode: string;
   listening: boolean;
+  fileResult: boolean;
 }
 
 // 'skip' covers not-on-Analyze and already-listening.
 export type AnalyzeHomeAutoListenDecision = 'startListening' | 'skip';
 
 export function decideAnalyzeHomeAutoListen(input: AnalyzeHomeAutoListenInput): AnalyzeHomeAutoListenDecision {
-  if (input.currentMode !== 'analyze' || input.listening) return 'skip';
+  if (input.currentMode !== 'analyze' || input.listening || input.fileResult) return 'skip';
   return 'startListening';
 }
 

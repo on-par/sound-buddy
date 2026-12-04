@@ -107,10 +107,42 @@ export interface AnalysisPayloadSpectrum {
   contentType?: AnalysisPayloadContentType;
 }
 
+export type AnalysisPayloadLoudnessBasis = 'program' | 'channel_mean';
+
 export interface AnalysisPayloadLoudness {
   integratedLufs: number;
   loudnessRange: number;
   truePeakDbtp: number;
+  basis?: AnalysisPayloadLoudnessBasis;
+}
+
+export type AnalysisPayloadDurationSource = 'stream' | 'format' | 'packets';
+
+export interface AnalysisPayloadDecode {
+  container: string;
+  codec: string;
+  sampleRate: number;
+  probeDurationSeconds: number;
+  decodedDurationSeconds: number;
+  durationSource: AnalysisPayloadDurationSource;
+  audioStreamCount: number;
+}
+
+export type AnalysisPayloadChannelMode = 'mono' | 'stereo' | 'multichannel' | 'none';
+
+export interface AnalysisPayloadChannelLevel {
+  index: number;
+  rmsDbfs: number;
+  peakDbfs: number;
+  active: boolean;
+}
+
+export interface AnalysisPayloadChannels {
+  count: number;
+  layout: string;
+  active: number[];
+  mode: AnalysisPayloadChannelMode;
+  perChannel: AnalysisPayloadChannelLevel[];
 }
 
 export interface AnalysisPayload {
@@ -119,4 +151,6 @@ export interface AnalysisPayload {
   ffprobe: AnalysisPayloadFfprobe;
   spectrum: AnalysisPayloadSpectrum;
   loudness: AnalysisPayloadLoudness | null;
+  decode?: AnalysisPayloadDecode;
+  channels?: AnalysisPayloadChannels;
 }

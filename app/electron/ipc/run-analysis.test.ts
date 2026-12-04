@@ -2,10 +2,7 @@
 // Licensed under the Sound Buddy Desktop Application License (app/LICENSE).
 
 import { describe, it, expect, vi } from 'vitest';
-import * as fs from 'fs';
-import * as os from 'os';
-import * as path from 'path';
-import { runAnalysis, UI_STAGE, type AnalysisEngine, type AnalysisTools } from './run-analysis';
+import { runAnalysis, analysisErrorCode, UI_STAGE, type AnalysisEngine, type AnalysisTools } from './run-analysis';
 
 const SOX_STUB = { rmsDbfs: -9, peakDbfs: -6 };
 const FFPROBE_STUB = { stream: { channels: 1 } };
@@ -38,33 +35,77 @@ function fakeTools(): AnalysisTools {
 
 function fakeEngine(overrides: Partial<AnalysisEngine> = {}): AnalysisEngine {
   return {
-    isVideoFile: vi.fn().mockReturnValue(false),
-    extractAudioToWav: vi.fn().mockResolvedValue('/tmp/sb-extract-abc123.wav'),
     analyzeAudio: vi.fn().mockResolvedValue(ANALYSIS_STUB),
     ...overrides,
   };
 }
 
 describe('runAnalysis', () => {
-  it('resolves { success: true, data } and calls analyzeAudio with the exact injected option object', async () => {
-    const engine = fakeEngine();
+  it('resolves { success: true, data } and hands analyzeAudio the injected tools, including the decode ffmpeg', async () => {
+    const calls: Array<{ path: string; opts: Record<string, unknown> }> = [];
+    const engine = fakeEngine({
+      analyzeAudio: async (p, o) => {
+        calls.push({ path: p, opts: o as unknown as Record<string, unknown> });
+        return ANALYSIS_STUB;
+      },
+    });
     const tools = fakeTools();
-    const log = vi.fn();
-    const logError = vi.fn();
     const signal = new AbortController().signal;
 
-    const result = await runAnalysis('/tmp/service.wav', { engine, tools, signal, log, logError });
+    const result = await runAnalysis('/tmp/service.wav', { engine, tools, signal, log: vi.fn(), logError: vi.fn() });
 
     expect(result).toEqual({ success: true, data: ANALYSIS_STUB });
-    expect(engine.analyzeAudio).toHaveBeenCalledWith('/tmp/service.wav', {
+    expect(calls).toHaveLength(1);
+    expect(calls[0].path).toBe('/tmp/service.wav');
+    expect(calls[0].opts).toEqual({
       sox: { bin: tools.soxBin },
       ffprobe: { bin: tools.ffprobeBin },
       spectrum: { scriptPath: tools.spectrumScript, python: tools.python, env: tools.env },
       ebur128: { bin: tools.ffmpegBin },
+      decode: { bin: tools.ffmpegBin },
       signal,
       onProgress: expect.any(Function),
       onEbur128Error: expect.any(Function),
     });
+  });
+
+  it('passes a video file straight to analyzeAudio, which owns decoding and scratch cleanup', async () => {
+    const paths: string[] = [];
+    const engine = fakeEngine({
+      analyzeAudio: async (p) => {
+        paths.push(p);
+        return ANALYSIS_STUB;
+      },
+    });
+
+    const result = await runAnalysis('/tmp/service.mp4', { engine, tools: fakeTools(), log: vi.fn(), logError: vi.fn() });
+
+    expect(result).toEqual({ success: true, data: ANALYSIS_STUB });
+    expect(paths).toEqual(['/tmp/service.mp4']);
+  });
+
+  it.each([
+    ['no_audio_stream'],
+    ['no_active_channels'],
+    ['decode_failed'],
+    ['duration_mismatch'],
+    ['insufficient_scratch_space'],
+  ])('carries the %s analysis code and the engine message on the error outcome', async (code) => {
+    const err = Object.assign(new Error(`engine message for ${code}`), { name: 'AnalysisError', code });
+    const engine = fakeEngine({ analyzeAudio: async () => Promise.reject(err) });
+
+    const result = await runAnalysis('/tmp/service.wav', { engine, tools: fakeTools(), log: vi.fn(), logError: vi.fn() });
+
+    expect(result).toEqual({ success: false, error: err.message, code });
+  });
+
+  it('keeps an unknown code off the outcome', async () => {
+    const err = Object.assign(new Error('odd'), { name: 'AnalysisError', code: 'something_else' });
+    const engine = fakeEngine({ analyzeAudio: async () => Promise.reject(err) });
+
+    const result = await runAnalysis('/tmp/service.wav', { engine, tools: fakeTools(), log: vi.fn(), logError: vi.fn() });
+
+    expect(result).toEqual({ success: false, error: 'AnalysisError: odd' });
   });
 
   it('maps sox/ffprobe/spectrum onProgress stages to UI stages and ignores ebur128', async () => {
@@ -148,141 +189,6 @@ describe('runAnalysis', () => {
     expect(logError).toHaveBeenCalledTimes(1);
   });
 
-  describe('video pre-extraction', () => {
-    it('extracts audio and analyzes the extracted wav, then removes it on success', async () => {
-      const removeFile = vi.fn();
-      const engine = fakeEngine({
-        isVideoFile: vi.fn().mockReturnValue(true),
-        extractAudioToWav: vi.fn().mockResolvedValue('/tmp/sb-extract-abc123.wav'),
-      });
-      const tools = fakeTools();
-      const signal = new AbortController().signal;
-
-      const result = await runAnalysis('/tmp/service.mp4', {
-        engine,
-        tools,
-        signal,
-        removeFile,
-        log: vi.fn(),
-        logError: vi.fn(),
-      });
-
-      expect(engine.extractAudioToWav).toHaveBeenCalledWith('/tmp/service.mp4', { bin: tools.ffmpegBin, signal });
-      expect(engine.analyzeAudio).toHaveBeenCalledWith('/tmp/sb-extract-abc123.wav', expect.anything());
-      expect(result).toEqual({ success: true, data: ANALYSIS_STUB });
-      expect(removeFile).toHaveBeenCalledWith('/tmp/sb-extract-abc123.wav');
-    });
-
-    it('removes the extracted wav even when analyzeAudio fails', async () => {
-      const removeFile = vi.fn();
-      const engine = fakeEngine({
-        isVideoFile: vi.fn().mockReturnValue(true),
-        analyzeAudio: vi.fn().mockRejectedValue(new Error('boom')),
-      });
-
-      const result = await runAnalysis('/tmp/service.mp4', {
-        engine,
-        tools: fakeTools(),
-        removeFile,
-        log: vi.fn(),
-        logError: vi.fn(),
-      });
-
-      expect(result).toEqual({ success: false, error: 'Error: boom' });
-      expect(removeFile).toHaveBeenCalledWith('/tmp/sb-extract-abc123.wav');
-    });
-
-    it('removes the extracted wav even when the run is cancelled', async () => {
-      const removeFile = vi.fn();
-      const controller = new AbortController();
-      const engine = fakeEngine({
-        isVideoFile: vi.fn().mockReturnValue(true),
-        analyzeAudio: vi.fn().mockImplementation(
-          (_path: string, opts: { signal?: AbortSignal }) =>
-            new Promise((_resolve, reject) => {
-              // extractAudioToWav has already resolved by the time this mock
-              // runs, so the signal may already be aborted — check first
-              // rather than relying solely on a future 'abort' event.
-              if (opts.signal?.aborted) {
-                reject(abortError());
-                return;
-              }
-              opts.signal?.addEventListener('abort', () => reject(abortError()));
-            }),
-        ),
-      });
-
-      const promise = runAnalysis('/tmp/service.mp4', {
-        engine,
-        tools: fakeTools(),
-        signal: controller.signal,
-        removeFile,
-        log: vi.fn(),
-        logError: vi.fn(),
-      });
-      controller.abort();
-
-      await expect(promise).resolves.toEqual({ success: false, cancelled: true });
-      expect(removeFile).toHaveBeenCalledWith('/tmp/sb-extract-abc123.wav');
-    });
-
-    it('swallows a removeFile failure and still returns the success outcome, logging the removal error', async () => {
-      const removeFile = vi.fn().mockImplementation(() => {
-        throw new Error('EACCES');
-      });
-      const engine = fakeEngine({ isVideoFile: vi.fn().mockReturnValue(true) });
-      const logError = vi.fn();
-
-      const result = await runAnalysis('/tmp/service.mp4', {
-        engine,
-        tools: fakeTools(),
-        removeFile,
-        log: vi.fn(),
-        logError,
-      });
-
-      expect(result).toEqual({ success: true, data: ANALYSIS_STUB });
-      expect(logError).toHaveBeenCalledWith(expect.stringContaining('/tmp/sb-extract-abc123.wav'), expect.any(Error));
-    });
-
-    it('swallows a removeFile failure and still returns the error outcome, logging the removal error', async () => {
-      const removeFile = vi.fn().mockImplementation(() => {
-        throw new Error('EACCES');
-      });
-      const engine = fakeEngine({
-        isVideoFile: vi.fn().mockReturnValue(true),
-        analyzeAudio: vi.fn().mockRejectedValue(new Error('boom')),
-      });
-      const logError = vi.fn();
-
-      const result = await runAnalysis('/tmp/service.mp4', {
-        engine,
-        tools: fakeTools(),
-        removeFile,
-        log: vi.fn(),
-        logError,
-      });
-
-      expect(result).toEqual({ success: false, error: 'Error: boom' });
-      expect(logError).toHaveBeenCalledWith(expect.stringContaining('/tmp/sb-extract-abc123.wav'), expect.any(Error));
-      expect(logError).toHaveBeenCalledWith('analyze-file failed for /tmp/service.mp4', expect.any(Error));
-    });
-
-    it('uses the default fs.rmSync-based removeFile when none is injected', async () => {
-      const extractedPath = path.join(os.tmpdir(), 'sb-run-analysis-default-cleanup.wav');
-      fs.writeFileSync(extractedPath, '');
-      const engine = fakeEngine({
-        isVideoFile: vi.fn().mockReturnValue(true),
-        extractAudioToWav: vi.fn().mockResolvedValue(extractedPath),
-      });
-
-      const result = await runAnalysis('/tmp/service.mp4', { engine, tools: fakeTools(), log: vi.fn(), logError: vi.fn() });
-
-      expect(result).toEqual({ success: true, data: ANALYSIS_STUB });
-      expect(fs.existsSync(extractedPath)).toBe(false);
-    });
-  });
-
   it('invokes onEbur128Error via log and does not change the outcome', async () => {
     const boom = new Error('ffmpeg not found');
     const engine = fakeEngine({
@@ -299,5 +205,14 @@ describe('runAnalysis', () => {
 
     expect(result).toEqual({ success: true, data: ANALYSIS_STUB });
     expect(log).toHaveBeenCalledWith(expect.stringContaining('ebur128 unavailable for /tmp/service.wav'));
+  });
+});
+
+describe('analysisErrorCode', () => {
+  it('reads a known code from an AnalysisError shaped value and nothing else', () => {
+    expect(analysisErrorCode(Object.assign(new Error('x'), { name: 'AnalysisError', code: 'decode_failed' }))).toBe('decode_failed');
+    expect(analysisErrorCode(Object.assign(new Error('x'), { code: 'decode_failed' }))).toBeNull();
+    expect(analysisErrorCode('decode_failed')).toBeNull();
+    expect(analysisErrorCode(null)).toBeNull();
   });
 });

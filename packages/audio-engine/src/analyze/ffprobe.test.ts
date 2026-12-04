@@ -7,7 +7,8 @@ vi.mock("node:child_process", () => ({
   }),
 }));
 
-import { runFfprobe } from "./ffprobe.js";
+import { runFfprobe, probeAudio } from "./ffprobe.js";
+import { isAnalysisError } from "./errors.js";
 
 function stdoutOf(raw: unknown): { stdout: string; stderr: string } {
   return { stdout: JSON.stringify(raw), stderr: "" };
@@ -74,7 +75,43 @@ describe("runFfprobe", () => {
       stdoutOf({ streams: [{ codec_type: "video" }], format: {} }),
     );
 
-    await expect(runFfprobe("/audio/no-audio.mp4")).rejects.toThrow(/no audio stream/);
+    await expect(runFfprobe("/audio/no-audio.mp4")).rejects.toSatisfy(
+      (err: unknown) => isAnalysisError(err) && err.code === "no_audio_stream",
+    );
+  });
+
+  it("asks ffprobe for audio streams only and counts them", async () => {
+    execFileAsyncMock.mockResolvedValueOnce(
+      stdoutOf({
+        streams: [
+          { codec_type: "audio", codec_name: "aac", channels: 2 },
+          { codec_type: "audio", codec_name: "ac3", channels: 6 },
+        ],
+        format: { format_name: "mov,mp4,m4a,3gp,3g2,mj2", duration: "60.0" },
+      }),
+    );
+
+    const probed = await probeAudio("/audio/service.mov");
+
+    const args: string[] = execFileAsyncMock.mock.calls[0][1];
+    const at = args.indexOf("-select_streams");
+    expect(args.slice(at, at + 2)).toEqual(["-select_streams", "a"]);
+    expect(args[args.length - 1]).toBe("/audio/service.mov");
+    expect(probed.audioStreamCount).toBe(2);
+    expect(probed.ffprobe.stream.codecName).toBe("aac");
+    expect(probed.ffprobe.stream.channels).toBe(2);
+    expect(probed.ffprobe.format.formatName).toBe("mov,mp4,m4a,3gp,3g2,mj2");
+  });
+
+  it("an empty audio stream list is no_audio_stream with zero streams counted", async () => {
+    execFileAsyncMock.mockResolvedValueOnce(stdoutOf({ streams: [], format: { format_name: "mov" } }));
+    await expect(probeAudio("/audio/silent-video.mp4")).rejects.toSatisfy(
+      (err: unknown) => isAnalysisError(err) && err.code === "no_audio_stream",
+    );
+    execFileAsyncMock.mockResolvedValueOnce(stdoutOf({ format: {} }));
+    await expect(probeAudio("/audio/none.mp4")).rejects.toSatisfy(
+      (err: unknown) => isAnalysisError(err) && err.code === "no_audio_stream",
+    );
   });
 
   it("falls back to bits_per_sample when bits_per_raw_sample is invalid/<=0", async () => {

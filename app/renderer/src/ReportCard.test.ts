@@ -163,6 +163,15 @@ describe('ReportCard', () => {
     expect(html).toContain('Target: Worship service (auto)');
   });
 
+  it('renders the channel note line only when the grade carries one (#1867)', () => {
+    const src: ReportCardSource = { ...makeSrc(), filename: 'multi.wav' };
+    const without = renderMarkup({ analysis: src, grade: buildGrade(src), dateText: 'now' });
+    expect(without).not.toContain('id="rc-channel-note"');
+    const html = renderMarkup({ analysis: src, grade: { ...buildGrade(src), channelNote: 'note for channel 2 of 6' }, dateText: 'now' });
+    expect(html).toContain('id="rc-channel-note"');
+    expect(html).toContain('note for channel 2 of 6');
+  });
+
   it('passes the source baseline into the band breakdown so verdicts are baseline-relative', () => {
     const pink = { subBass: -60, bass: -64.9, lowMid: -69.7, mid: -74, highMid: -78.8, presence: -81, brilliance: -84.8 };
     const baseline = { label: 'Worship service', bandTargets: { subBass: 12, bass: 7.1, lowMid: 2.3, mid: -2, highMid: -6.8, presence: -9, brilliance: -12.8 } };

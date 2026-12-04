@@ -74,7 +74,26 @@ const fixture = {
     spectralRolloff85: 4800,
     dynamicRange: 12,
   },
-  loudness: { integratedLufs: -20, loudnessRange: 5, truePeakDbtp: -1 },
+  loudness: { integratedLufs: -20, loudnessRange: 5, truePeakDbtp: -1, basis: 'program' as const },
+  decode: {
+    container: 'wav',
+    codec: 'pcm_s16le',
+    sampleRate: 44100,
+    probeDurationSeconds: 10,
+    decodedDurationSeconds: 10,
+    durationSource: 'stream' as const,
+    audioStreamCount: 1,
+  },
+  channels: {
+    count: 2,
+    layout: 'stereo',
+    active: [1],
+    mode: 'mono' as const,
+    perChannel: [
+      { index: 1, rmsDbfs: -18, peakDbfs: -6, active: true },
+      { index: 2, rmsDbfs: -120, peakDbfs: -110, active: false },
+    ],
+  },
 };
 
 // The fixture must satisfy both shapes at compile time — a field added to one
@@ -89,6 +108,17 @@ type Forward = AnalysisPayload extends AnalysisPayloadDto ? true : never;
 type Backward = AnalysisPayloadDto extends AnalysisPayload ? true : never;
 const forward: Forward = true;
 const backward: Backward = true;
+
+type Decode = NonNullable<AnalysisPayload['decode']>;
+type DecodeDto = NonNullable<AnalysisPayloadDto['decode']>;
+type Channels = NonNullable<AnalysisPayload['channels']>;
+type ChannelsDto = NonNullable<AnalysisPayloadDto['channels']>;
+type Basis = NonNullable<NonNullable<AnalysisPayload['loudness']>['basis']>;
+type BasisDto = NonNullable<NonNullable<AnalysisPayloadDto['loudness']>['basis']>;
+type Same<A, B> = [A] extends [B] ? ([B] extends [A] ? true : never) : never;
+const decodeSame: Same<Decode, DecodeDto> = true;
+const channelsSame: Same<Channels, ChannelsDto> = true;
+const basisSame: Same<Basis, BasisDto> = true;
 
 describe('AnalysisPayload ↔ AnalysisPayloadDto drift guard (#748)', () => {
   it('the canonical shared contract and the api.ts DTO mirror are one wire shape', () => {
@@ -105,5 +135,8 @@ describe('AnalysisPayload ↔ AnalysisPayloadDto drift guard (#748)', () => {
     // before the runner gets here. These values are only ever `true`.
     expect(forward).toBe(true);
     expect(backward).toBe(true);
+    expect([decodeSame, channelsSame, basisSame]).toEqual([true, true, true]);
+    expect(shared.decode?.durationSource).toBe('stream');
+    expect(shared.channels?.perChannel.map((c) => c.active)).toEqual([true, false]);
   });
 });
