@@ -54,17 +54,17 @@ third octave band levels in dB SPL for an overall level of 70 dB SPL. They are h
 | 2000 | 48.7 | 2500 | 48.1 | 3150 | 46.8 | 4000 | 45.6 | 5000 | 44.5 |
 | 6300 | 44.3 | 8000 | 43.7 | 10000 | 43.4 | 12500 | 41.3 | 16000 | 40.7 |
 
-Verification status: these numbers come from the sweep plan, written from the planner's recollection of the
-publication. They could not be checked against the paper or a public reference page while this change was made. The
-publisher and PubMed Central pages were not readable by an automated fetch. Two checks hold:
+Verification status: verified. All 25 values were checked against Byrne et al. 1994, Table II, "Combined" column
+(normalized to 70 dB SPL overall), and they match exactly. The paper notes that the 63, 80, 12500 and 16000 Hz values
+were extrapolated, and that the 63 Hz value may be influenced by noise. Two further checks hold:
 
 - The 25 band levels sum in power to 70.03 dB, which matches the 70 dB SPL overall level the table is published at.
 - Converted to density, the table reproduces the independently measured +19.9 dB bass imbalance of textbook LTASS noise
   against the old flat based target: +19.8 dB from the grid reduction, and +19.9 dB for LTASS shaped noise run through
   the analyzer in the end to end test.
 
-Someone with access to the paper should confirm the table before this is treated as final. A correction is a data
-change in one constant. The iOS fixture and bundled curves must be regenerated with it (section 5).
+The source and the numbers live in this ADR, not in a code comment on the profile. A future correction is a data change
+in one constant. The iOS fixture and bundled curves must be regenerated with it (section 5).
 
 `LTASS_DENSITY_OFFSETS` is `densityOffsetsFromThirdOctave(BYRNE_1994_LTASS_THIRD_OCTAVE_DB)`.
 
@@ -121,12 +121,19 @@ A missing band is now reported as advice. The grading baseline on the source (`g
 `app/renderer/src/report-card.ts`) also carries the profile's `freqs` and `dbOffsets`. `computeRecommendationItems` in
 `app/renderer/grading.js` adds a `band_deficit` item when:
 
-1. The level matched deviation of `src.curve` from the baseline shape is taken on the grid points from 60 Hz to 8 kHz.
-2. It is smoothed over 3 adjacent grid points.
+1. The level matched deviation of `src.curve` from the baseline shape is taken on the grid points from 100 Hz to 8 kHz.
+   The window starts at 100 Hz so a normal vocal high pass (24 dB per octave at 120 Hz, or 12 dB per octave at 150 Hz)
+   is not read as missing body.
+2. It is smoothed over up to 3 adjacent grid points, using only points inside the window. On a tie, the point with the
+   fuller neighborhood wins.
 3. The deepest smoothed point is at or below `CONFIG.bandBalance.bodyDeficitDb` (new, -6 dB).
 
-The item carries the band key and a friendly frequency, the nearest (in log frequency) of 60, 80, 100, 120, 150, 200,
-250, 300, 400, 500, 600, 800, 1000, 1200, 1500, 2000, 2500, 3000, 4000, 5000, 6000 and 8000 Hz. It is advice only.
+The item carries a friendly frequency, the nearest (in log frequency) of 100, 120, 150, 200, 250, 300, 400, 500, 600,
+800, 1000, 1200, 1500, 2000, 2500, 3000, 4000, 5000, 6000 and 8000 Hz, and the band key of that friendly frequency, so
+the frequency shown and the band agree at band edges (250 Hz is the low mids). The item comes after `lacks_air` and the
+tonal symptom, so it can never push a symptom's fix off the 5 item list. When the deepest point is in the highs and
+`lacks_air` already fires, only `lacks_air` is shown. A tilt within 1.5 dB per octave of the target gets no
+`band_deficit` item. A darker mix, about -2 dB per octave, does get advice to add highs around 8 kHz. It is advice only.
 `computeGrade`, `explainGrade` and `computeScore` never read it. `bodyDeficitDb` is not shifted by the broadcast
 strictness profile, and a user rubric override applies to it like any other `CONFIG` leaf. Sources without baseline
 offsets, such as history entries and the committed golden cases, get no `band_deficit` item, so none of the 13
@@ -142,5 +149,5 @@ committed golden cases moves.
   threshold until #1865 calibrates it.
 - The iOS live speech target and the iOS Music Balanced curve change with the regenerated data. This must not ship in a
   TestFlight build that is already in flight.
-- If the LTASS table is corrected after checking the publication, the change is one constant plus regenerating the iOS
-  data, and the tests here show the effect.
+- If the LTASS table is ever corrected, the change is one constant plus regenerating the iOS data, and the tests here
+  show the effect.
