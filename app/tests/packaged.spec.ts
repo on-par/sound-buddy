@@ -51,9 +51,7 @@ test('packaged app analyzes a file with no external tools on PATH', async () => 
   // click can never land; #1840 hit this the first time CI ran this spec. Use
   // the canonical e2e path instead: loadFile + runFileAnalysis, the same calls
   // File > Open File makes. runFileAnalysis resolves when the real bundled
-  // sox/ffprobe/python analysis finishes. Await boot hydration first. A
-  // generated tone, not the silent fixture: silence is rejected as
-  // no_active_channels (#1867), which would log analyze-file failed.
+  // sox/ffprobe/python analysis finishes. Await boot hydration first.
   const fixture = writeToneWav(path.join(workdir, 'tone.wav'));
   await win.evaluate(() => (window as unknown as { rendererHydration: Promise<unknown> }).rendererHydration);
   await loadAndAnalyze(win, fixture);

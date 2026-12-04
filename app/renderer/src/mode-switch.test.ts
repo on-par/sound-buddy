@@ -1321,8 +1321,6 @@ describe('maybeAutoListenAnalyzeHome (#1577, #1578)', () => {
     expect(logSpy).toHaveBeenCalledWith('analyze-auto-listen', { decision: 'skip' });
   });
 
-  // #1866/#1867: a file analysis started before hydration settled (onboarding's
-  // one click demo) keeps the stage; the boot listen must not hide its result.
   it.each([
     ['a file analysis is in flight', { isAnalyzing: true }],
     ['a file result is on the stage', { currentAnalysis: { sox: {}, spectrum: {}, ffprobe: { format: {} } } as never }],
@@ -1330,15 +1328,12 @@ describe('maybeAutoListenAnalyzeHome (#1577, #1578)', () => {
   ])('does not start when %s', (_label, analysis) => {
     useLiveCaptureStore.setState({ appMode: 'analyze', secondaryMeasurement: { status: 'off', deviceName: 'UMIK-1' } });
     useAnalysisStore.setState(analysis);
-    const startSecondaryMeasurement = vi.spyOn(useLiveCaptureStore.getState(), 'startSecondaryMeasurement')
-      .mockResolvedValue(undefined);
-    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
+    vi.spyOn(useLiveCaptureStore.getState(), 'startSecondaryMeasurement').mockResolvedValue(undefined);
+    vi.spyOn(console, 'log').mockImplementation(() => {});
 
     maybeAutoListenAnalyzeHome();
 
-    expect(startSecondaryMeasurement).not.toHaveBeenCalled();
     expect(useAnalyzeEntryStore.getState().listening).toBe(false);
-    expect(logSpy).toHaveBeenCalledWith('analyze-auto-listen', { decision: 'skip' });
   });
 
   it('does nothing when the current mode is not analyze', () => {

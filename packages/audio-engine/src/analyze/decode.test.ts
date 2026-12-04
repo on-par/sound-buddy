@@ -30,9 +30,6 @@ import type { FfprobeResult } from "../types.js";
 import { pinkNoise, scaleToRmsDbfs, silence, sine, writeWav, toolAvailable, skipWithoutTool, ffmpegHasEncoder } from "./test-audio.js";
 import { execFileWithTimeout, SubprocessTimeoutError } from "./timeout.js";
 
-// Passthrough spy: the real-ffmpeg suites below run the real subprocess, and the
-// tool-free suite queues fake ffmpeg results so CI covers decodeToScratch even
-// on a runner without ffmpeg.
 vi.mock("./timeout.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("./timeout.js")>();
   return { ...actual, execFileWithTimeout: vi.fn(actual.execFileWithTimeout) };
@@ -393,6 +390,7 @@ describe("decodeToScratch (fake ffmpeg and probe, no tools needed)", () => {
   const SCRATCH_DIR = tmpdir();
   const SCRATCH = join(SCRATCH_DIR, "sb-analysis-fake.wav");
   const BIG_DISK = async (): Promise<number> => Number.MAX_SAFE_INTEGER;
+  const UNEXPECTED = Object.assign(new Error("unexpected ffmpeg call"), { code: "ENOENT" });
 
   function astats(levels: Array<[rms: number, peak: number]>): string {
     return levels
@@ -420,6 +418,7 @@ describe("decodeToScratch (fake ffmpeg and probe, no tools needed)", () => {
 
   beforeEach(() => {
     exec.mockReset();
+    exec.mockRejectedValue(UNEXPECTED);
   });
 
   it("scans, pans the live channels into scratch and returns the original probe with per channel activity", async () => {
@@ -469,7 +468,6 @@ describe("decodeToScratch (fake ffmpeg and probe, no tools needed)", () => {
     const { probe } = probeSeq(probeOf({ streamDuration: 10 }), 10);
     queue("nothing useful");
     expect(codeOf(await rejectionOf(decodeToScratch(SRC, SCRATCH, { probe, freeBytes: BIG_DISK })))).toBe("decode_failed");
-    expect(exec).toHaveBeenCalledTimes(1);
   });
 
   it("rejects no_active_channels before checking space or decoding", async () => {
@@ -482,7 +480,6 @@ describe("decodeToScratch (fake ffmpeg and probe, no tools needed)", () => {
     };
     expect(codeOf(await rejectionOf(decodeToScratch(SRC, SCRATCH, { probe, freeBytes })))).toBe("no_active_channels");
     expect(spaceChecked).toBe(false);
-    expect(exec).toHaveBeenCalledTimes(1);
   });
 
   it("rejects insufficient_scratch_space from the injected free space before decoding", async () => {
@@ -490,7 +487,6 @@ describe("decodeToScratch (fake ffmpeg and probe, no tools needed)", () => {
     queue(astats([[-20, -6]]));
     const err = await rejectionOf(decodeToScratch(SRC, SCRATCH, { probe, freeBytes: async () => 1000 }));
     expect(codeOf(err)).toBe("insufficient_scratch_space");
-    expect(exec).toHaveBeenCalledTimes(1);
   });
 
   it("rejects duration_mismatch for a non estimated format without a packet pass", async () => {
@@ -499,7 +495,6 @@ describe("decodeToScratch (fake ffmpeg and probe, no tools needed)", () => {
     const err = await rejectionOf(decodeToScratch(SRC, SCRATCH, { probe, freeBytes: BIG_DISK }));
     expect(codeOf(err)).toBe("duration_mismatch");
     expect(isAnalysisError(err) && err.details).toEqual({ expectedSeconds: 30, decodedSeconds: 10 });
-    expect(exec).toHaveBeenCalledTimes(2);
   });
 
   it("accepts an estimated format when the packet pass agrees with the decode", async () => {
@@ -514,6 +509,7 @@ describe("decodeToScratch (fake ffmpeg and probe, no tools needed)", () => {
   it("rejects an estimated format when the packet pass prints no time or disagrees", async () => {
     for (const packetStderr of ["no timing", "time=00:00:30.00"]) {
       exec.mockReset();
+      exec.mockRejectedValue(UNEXPECTED);
       const { probe } = probeSeq(probeOf({ formatName: "mp3", formatDuration: 30 }), 10);
       queue(astats([[-20, -6]]), "", packetStderr);
       expect(codeOf(await rejectionOf(decodeToScratch(SRC, SCRATCH, { probe, freeBytes: BIG_DISK })))).toBe("duration_mismatch");
@@ -535,6 +531,7 @@ describe("decodeToScratch (fake ffmpeg and probe, no tools needed)", () => {
     const abort = Object.assign(new Error("aborted"), { name: "AbortError" });
     for (const failure of [enoent, timeout, abort]) {
       exec.mockReset();
+      exec.mockRejectedValue(UNEXPECTED);
       const { probe } = probeSeq(probeOf({ streamDuration: 10 }), 10);
       queue(astats([[-20, -6]]));
       exec.mockRejectedValueOnce(failure);

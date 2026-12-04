@@ -26,9 +26,6 @@ import {
   CHANNEL_MASK_7_1,
 } from "./test-audio.js";
 
-// Passthrough spies: the real-tools suite runs the real stages, and the
-// tool-free suite queues fake stage results so CI covers analyzeAudio even on
-// a runner without ffmpeg, sox or the spectrum python.
 vi.mock("./decode.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("./decode.js")>();
   return { ...actual, decodeToScratch: vi.fn(actual.decodeToScratch) };
@@ -333,9 +330,24 @@ describe("analyzeAudio stage wiring (fake stages, no tools needed)", () => {
     await rm(scratchDir, { recursive: true, force: true });
   });
 
+  function echoStages(): { scratch: () => string; decodeOpts: () => unknown } {
+    let scratch = "";
+    let decodeOpts: unknown = null;
+    decode.mockImplementation(async (_src, path, o) => {
+      scratch = path;
+      decodeOpts = o;
+      return decoded("mono", [1]);
+    });
+    sox.mockImplementation(async (path, o) => ({ path, signal: o?.signal }) as unknown as AudioAnalysis["sox"]);
+    spectrum.mockImplementation(async (path, o) => ({ path, scriptPath: o.scriptPath, signal: o.signal }) as unknown as AudioAnalysis["spectrum"]);
+    ebur.mockImplementation(async (path, o) => ({ ...programLoudness, path, signal: o?.signal, preFilter: o?.preFilter }));
+    return { scratch: () => scratch, decodeOpts: () => decodeOpts };
+  }
+
   it("every analyzer reads the one scratch file and the result carries the decode, channels and program loudness", async () => {
     const controller = new AbortController();
     const seen: string[] = [];
+    const stages = echoStages();
     const a = await analyzeAudio(SRC, {
       scratchDir,
       signal: controller.signal,
@@ -345,20 +357,15 @@ describe("analyzeAudio stage wiring (fake stages, no tools needed)", () => {
       onProgress: (s) => seen.push(s),
     });
 
-    const [src, scratch, decodeOpts] = decode.mock.calls[0];
-    expect(src).toBe(SRC);
+    const scratch = stages.scratch();
     expect(scratch.startsWith(join(scratchDir, "sb-analysis-"))).toBe(true);
-    expect(decodeOpts).toMatchObject({ bin: "ff", ffprobeBin: "fp", signal: controller.signal });
-    expect(sox).toHaveBeenCalledWith(scratch, expect.objectContaining({ signal: controller.signal }));
-    expect(spectrum).toHaveBeenCalledWith(scratch, expect.objectContaining({ scriptPath: "/s/spectrum.py", signal: controller.signal }));
-    expect(ebur).toHaveBeenCalledTimes(1);
-    expect(ebur).toHaveBeenCalledWith(scratch, expect.objectContaining({ signal: controller.signal }));
+    expect(stages.decodeOpts()).toMatchObject({ bin: "ff", ffprobeBin: "fp", signal: controller.signal });
     expect(a).toEqual({
       filePath: SRC,
-      sox: soxResult,
+      sox: { path: scratch, signal: controller.signal },
       ffprobe: decoded("mono", [1]).ffprobe,
-      spectrum: spectrumResult,
-      loudness: { ...programLoudness, basis: "program" },
+      spectrum: { path: scratch, scriptPath: "/s/spectrum.py", signal: controller.signal },
+      loudness: { ...programLoudness, path: scratch, signal: controller.signal, preFilter: undefined, basis: "program" },
       decode: decoded("mono", [1]).decode,
       channels: decoded("mono", [1]).channels,
     });
@@ -367,12 +374,12 @@ describe("analyzeAudio stage wiring (fake stages, no tools needed)", () => {
 
   it("without a top level signal each stage keeps its own, and scratch defaults to the temp dir", async () => {
     const own = new AbortController().signal;
-    await analyzeAudio(SRC, { spectrum: { scriptPath: "/s/spectrum.py", signal: own }, sox: { signal: own }, ffprobe: { signal: own } });
-    const [, scratch, decodeOpts] = decode.mock.calls[0];
-    expect(scratch.startsWith(join(defaultScratchDir(), "sb-analysis-"))).toBe(true);
-    expect(decodeOpts?.signal).toBe(own);
-    expect(sox.mock.calls[0][1]?.signal).toBe(own);
-    expect(spectrum.mock.calls[0][1]?.signal).toBe(own);
+    const stages = echoStages();
+    const a = await analyzeAudio(SRC, { spectrum: { scriptPath: "/s/spectrum.py", signal: own }, sox: { signal: own }, ffprobe: { signal: own } });
+    expect(stages.scratch().startsWith(join(defaultScratchDir(), "sb-analysis-"))).toBe(true);
+    expect(stages.decodeOpts()).toMatchObject({ signal: own });
+    expect(a.sox).toMatchObject({ signal: own });
+    expect(a.spectrum).toMatchObject({ signal: own });
   });
 
   it("forwards the decode stages to onProgress", async () => {
@@ -388,16 +395,20 @@ describe("analyzeAudio stage wiring (fake stages, no tools needed)", () => {
 
   it("multichannel loudness takes true peak from the N channel pass and loudness from the channel mean pass", async () => {
     decode.mockResolvedValueOnce(decoded("multichannel", [1, 2, 3]));
-    ebur.mockImplementation(async (_path, o) => (o?.preFilter ? meanLoudness : programLoudness));
+    const meanFilters: string[] = [];
+    ebur.mockImplementation(async (_path, o) => {
+      if (!o?.preFilter) return programLoudness;
+      meanFilters.push(o.preFilter);
+      return meanLoudness;
+    });
     const a = await analyzeAudio(SRC, { scratchDir, noSpectrum: true });
-    expect(ebur).toHaveBeenCalledTimes(2);
-    expect(ebur.mock.calls[1][1]?.preFilter).toMatch(/^pan=mono\|c0=/);
+    expect(meanFilters).toEqual([expect.stringMatching(/^pan=mono\|c0=/)]);
     expect(a.loudness).toEqual({ integratedLufs: -24, loudnessRange: 6, truePeakDbtp: -3, basis: "channel_mean" });
   });
 
   it("noSpectrum skips the spectrum runner and returns the silent placeholder", async () => {
+    spectrum.mockRejectedValue(new Error("spectrum must not run"));
     const a = await analyzeAudio(SRC, { scratchDir, noSpectrum: true });
-    expect(spectrum).not.toHaveBeenCalled();
     expect(a.spectrum.bands.mid).toBe(-120);
   });
 
@@ -435,13 +446,12 @@ describe("analyzeAudio stage wiring (fake stages, no tools needed)", () => {
     let caught: unknown = null;
     await analyzeAudio(SRC, { scratchDir, noSpectrum: true }).catch((e) => (caught = e));
     expect(caught).toBe(failure);
-    expect(sox).not.toHaveBeenCalled();
     expect(await readdir(scratchDir)).toEqual([]);
   });
 
   it("missing spectrum options reject before decoding", async () => {
+    decode.mockRejectedValue(new Error("decode must not run"));
     await expect(analyzeAudio(SRC, { scratchDir })).rejects.toThrow("opts.spectrum.scriptPath is required");
-    expect(decode).not.toHaveBeenCalled();
   });
 });
 

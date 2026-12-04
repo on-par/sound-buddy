@@ -58,8 +58,6 @@ describe('decideAnalyzeHomeAutoListen (#1577, #1646)', () => {
     expect(decideAnalyzeHomeAutoListen({ currentMode, listening: false, fileResult: false })).toBe('skip');
   });
 
-  // #1866/#1867: onboarding's demo analysis can start before hydration settles;
-  // a late boot listen would hide its result behind the Live rail.
   it('does not start while a file result is in flight or on the stage', () => {
     expect(decideAnalyzeHomeAutoListen({ currentMode: 'analyze', listening: false, fileResult: true })).toBe('skip');
   });

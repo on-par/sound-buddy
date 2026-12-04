@@ -3,9 +3,6 @@
 
 import * as fs from 'fs';
 
-// A one second 1 kHz mono tone at -6 dBFS, written at test time. The real
-// analyze path rejects a silent file (no_active_channels, #1867), so the media
-// specs that need an analysis to succeed analyze this instead of a fixture.
 const TONE_RATE = 44100;
 const TONE_HZ = 1000;
 const TONE_AMPLITUDE = 0.5;
