@@ -717,13 +717,14 @@
     }
     const levelAdvice = levelGraded(src);
     const guidance = loudnessGuidance(src);
+    const advice = loudnessAdvice(guidance);
     if (recType.type === 'low_gain') {
       if (levelAdvice) add(lufsBelowBand(src) ? 'low_level' : 'low_gain', recType.note);
     } else if (recType.type === 'dynamic_service') {
-      if (lufsTier(src) === 0) add('dynamic_service', recType.note);
+      if (levelAdvice && lufsTier(src) === 0) add('dynamic_service', recType.note);
     } else if (levelAdvice && src.rms > -10) add('too_hot', 'Your recording is too hot. Reduce gain to avoid clipping.');
-    else if (levelAdvice && src.rms < -25 && !guidance) add('too_quiet', 'Your recording is too quiet. Increase input gain or fader levels.');
-    loudnessAdvice(guidance).forEach((item) => { recs.push(item); });
+    else if (levelAdvice && src.rms < -25 && advice.length === 0) add('too_quiet', 'Your recording is too quiet. Increase input gain or fader levels.');
+    advice.forEach((item) => { recs.push(item); });
     if (src.dynamicRange != null && src.dynamicRange < CONFIG.dynamicRange.check) add('compressed', 'Dynamic range is very compressed. Mix may sound lifeless.');
     if (src.bands.subBass > -10) add('sub_bass_hpf', 'Turn on the high-pass filter (low cut) at about 80 Hz on your vocal and instrument channels to clear sub-bass rumble.');
     for (const k of Object.keys(src.bands)) {
