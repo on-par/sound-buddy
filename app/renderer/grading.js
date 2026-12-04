@@ -63,7 +63,7 @@
     // True-peak ceiling in dBTP (EBU R128 / streaming-safe maximum). Exceeding it
     // drops a letter even when the sample-peak heuristics look acceptable.
     truePeak: { ceiling: -1 },
-    clipping: { briefMaxRunMs: 0.1, briefMaxPer10Min: 5, sustainedRunMs: 1, sustainedTotalMs: 50, briefTruePeakLetters: 0 },
+    clipping: { briefMaxRunMs: 0.25, briefMaxPer10Min: 5, rateFloorSeconds: 600, sustainedRunMs: 1, sustainedTotalMs: 50, briefTruePeakLetters: 0 },
   };
 
   // #266 — Broadcast-ready tightens every grade/score-gating threshold by this
@@ -386,7 +386,7 @@
     if (c.events <= 0) return 'none';
     const k = CONFIG.clipping;
     if (c.longestRunMs >= k.sustainedRunMs || c.totalClippedMs >= k.sustainedTotalMs) return 'sustained';
-    const per10Min = c.durationSeconds > 0 ? (c.events * SECONDS_PER_TEN_MINUTES) / c.durationSeconds : Infinity;
+    const per10Min = c.durationSeconds > 0 ? (c.events * SECONDS_PER_TEN_MINUTES) / Math.max(c.durationSeconds, k.rateFloorSeconds) : Infinity;
     return c.longestRunMs <= k.briefMaxRunMs && per10Min <= k.briefMaxPer10Min ? 'brief' : 'repeated';
   }
 
