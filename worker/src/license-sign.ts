@@ -42,6 +42,13 @@ export { GRACE_DAYS, type LicenseKind, type LicensePayload };
 /** Issuer claim stamped into every minted payload (security review v2). */
 export const LICENSE_ISSUER = "soundbuddy.online";
 
+/**
+ * Informational grant-type claim (TL-9). Today's offline policy ignores it —
+ * a `typ: "tester"` key is a plain `subscription` key to current apps — but it
+ * marks the grant for analytics, Settings copy, and refresh in later slices.
+ */
+export type LicenseTyp = "tester";
+
 /** Inputs for minting a key. `issuedAt`/`jti` default to now / a fresh UUID. */
 export interface MintParams {
   kind: LicenseKind;
@@ -65,6 +72,8 @@ export interface MintParams {
   issuedAt?: string;
   /** Override the unique key id (default: crypto.randomUUID()). */
   jti?: string;
+  /** Informational grant type (TL-9). Omitted from the payload when unset. */
+  typ?: LicenseTyp;
 }
 
 /** Result of verifying a key — an alias of the shared policy's result type
@@ -148,7 +157,7 @@ export async function mintLicenseKey(
   }
 
   // Insertion order here is cosmetic (see LicensePayload doc) but kept stable.
-  const payload: LicensePayload = {
+  const payload: LicensePayload & { typ?: LicenseTyp } = {
     ...(params.email ? { email: params.email } : {}),
     kind: params.kind,
     issuedAt: params.issuedAt ?? new Date().toISOString(),
@@ -156,6 +165,7 @@ export async function mintLicenseKey(
     kid: params.kid,
     jti: params.jti ?? crypto.randomUUID(),
     iss: LICENSE_ISSUER,
+    ...(params.typ ? { typ: params.typ } : {}),
     ...(params.kind === "subscription" && params.sub ? { sub: params.sub } : {}),
     ...(params.kind === "lifetime" && params.sid ? { sid: params.sid } : {}),
   };
