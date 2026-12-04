@@ -14,6 +14,7 @@ describe('CONFIG — single source of truth (#131)', () => {
       lufs: { acceptableMin: -20, acceptableMax: -14, quietEdge: -25, hotEdge: -10 },
       truePeak: { ceiling: -1 },
       clipping: { briefMaxRunMs: 0.1, briefMaxPer10Min: 5, sustainedRunMs: 1, sustainedTotalMs: 50, briefTruePeakLetters: 0 },
+      raiseLevel: { minSuggestedGainDb: 1 },
     });
   });
 });

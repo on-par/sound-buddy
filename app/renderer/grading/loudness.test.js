@@ -280,3 +280,78 @@ describe('loudness recommendations (#1870)', () => {
     expect(items.map((i) => i.id)).toEqual(['raise_level', 'needs_limiter']);
   });
 });
+
+describe('level advice beside the loudness guidance (#1870 review)', () => {
+  it('drops too_quiet when the raise level advice shows', () => {
+    const ids = recIds(makeSrc({ rms: -28, lufsIntegrated: -26, truePeakDbtp: -12 }));
+    expect(ids).toContain('raise_level');
+    expect(ids).not.toContain('too_quiet');
+  });
+
+  it('drops too_quiet when only the limiter advice shows', () => {
+    const ids = recIds(makeSrc({ rms: -28, lufsIntegrated: -26, truePeakDbtp: -1.2 }));
+    expect(ids).toContain('needs_limiter');
+    expect(ids).not.toContain('raise_level');
+    expect(ids).not.toContain('too_quiet');
+  });
+
+  it('keeps too_quiet when LUFS is not measured', () => {
+    expect(recIds(makeSrc({ rms: -28 }))).toContain('too_quiet');
+  });
+
+  it('keeps too_quiet when LUFS is measured but true peak is not', () => {
+    expect(recIds(makeSrc({ rms: -28, lufsIntegrated: -26 }))).toContain('too_quiet');
+  });
+});
+
+describe('the dynamic_service note beside a loudness deduction (#1870 review)', () => {
+  const service = (over = {}) => makeSrc({ contentType: 'music', peak: -8, dynamicRange: 20, rms: -30, ...over });
+
+  it('is left out when LUFS is measured outside the band', () => {
+    const src = service({ lufsIntegrated: -22, truePeakDbtp: -8 });
+    expect(grading.analyzeRecordingType(src).type).toBe('dynamic_service');
+    expect(recIds(src)).not.toContain('dynamic_service');
+  });
+
+  it('stays when LUFS is measured inside the band', () => {
+    expect(recIds(service({ lufsIntegrated: -18, truePeakDbtp: -8 }))).toContain('dynamic_service');
+  });
+
+  it('stays when LUFS is not measured', () => {
+    expect(recIds(service())).toContain('dynamic_service');
+  });
+});
+
+describe('multichannel files get no level advice (#1870 review)', () => {
+  it.each([
+    ['too_quiet', { rms: -28 }],
+    ['too_hot', { rms: -8, peak: -2 }],
+    ['low_gain', { contentType: 'speech', rms: -33, peak: -6.8, dynamicRange: 20 }],
+  ])('leaves out %s', (id, over) => {
+    expect(recIds(makeSrc(over))).toContain(id);
+    expect(recIds(makeSrc({ channelMode: 'multichannel', ...over }))).not.toContain(id);
+  });
+
+  it('leaves out the low level note when LUFS is measured', () => {
+    const ids = recIds(quietSpeech({ channelMode: 'multichannel' }));
+    expect(ids).not.toContain('low_gain');
+    expect(ids).not.toContain('low_level');
+  });
+
+  it('shares the level skipped check with the grade', () => {
+    for (const channelMode of ['multichannel', 'stereo', 'mono', undefined]) {
+      const src = makeSrc({ channelMode });
+      expect(grading.levelGraded(src)).toBe(!grading.explainGrade(src).notMeasuredIds.includes('loudness'));
+    }
+  });
+});
+
+describe('the smallest raise level suggestion (#1870 review)', () => {
+  it('reads the minimum suggested gain from CONFIG', () => {
+    expect(grading.CONFIG.raiseLevel.minSuggestedGainDb).toBe(1);
+    expect(recIds(quietSpeech())).toContain('raise_level');
+    grading.setRubricOverrides({ 'raiseLevel.minSuggestedGainDb': 7 });
+    expect(recIds(quietSpeech())).not.toContain('raise_level');
+    expect(recIds(quietSpeech())).toContain('needs_limiter');
+  });
+});

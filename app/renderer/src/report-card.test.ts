@@ -43,6 +43,7 @@ import {
   type ReportCardSource,
 } from './report-card';
 import type { AnalysisPayload } from '@sound-buddy/shared';
+import { escapeHtml } from './spectrum-display';
 
 const require = createRequire(import.meta.url);
 const grading = require('../grading.js');
@@ -443,32 +444,25 @@ describe('buildScoreRows', () => {
     expect(row.extra).toBe('Loudness range 6.0 LU');
   });
 
-  it('carries the loudness guidance numbers and advice on a quiet Loudness row (#1870)', () => {
+  it('shows the measured numbers on a quiet Loudness row and leaves the advice to the recommendations (#1870)', () => {
     const src = makeSrc({ contentType: 'speech', rms: -33, peak: -6.8, dynamicRange: 20, lufsIntegrated: -33.5, truePeakDbtp: -6.8 });
     const explain = grading.explainGrade(src);
     const row = buildScoreRows(src, grading, explain).find((r) => r.name === 'Integrated Loudness')!;
     const ded = explain.deductions[explain.ruleIds.indexOf('lufs')];
     expect(row.tone).toBe('issue');
     expect(row.detail).toEqual({ measured: ded.measured, target: ded.target, impact: ded.letterImpact });
-    expect(row.guidance).toEqual(grading.loudnessGuidance(src));
-    expect(row.guidance!.shortfallLu).toBeCloseTo(13.5, 6);
-    expect(row.guidance!.suggestedGainDb).toBeCloseTo(5.8, 6);
-    expect(row.guidance!.needsLimiter).toBe(true);
-    const adviceTexts = grading.loudnessAdvice(grading.loudnessGuidance(src)).map((i: { text: string }) => i.text);
-    expect(row.advice).toEqual(adviceTexts);
+    expect(Object.keys(row)).not.toContain('guidance');
+    expect(Object.keys(row)).not.toContain('advice');
     const html = scoreRowsHTML([row]);
-    for (const text of adviceTexts) expect(html).toContain(text);
-  });
-
-  it('carries no guidance on an in band or RMS Loudness row (#1870)', () => {
-    const inBand = makeSrc({ lufsIntegrated: -16, truePeakDbtp: -5 });
-    const inBandRow = buildScoreRows(inBand, grading, grading.explainGrade(inBand)).find((r) => r.name === 'Integrated Loudness')!;
-    expect(inBandRow.guidance).toBeNull();
-    expect(inBandRow.advice).toEqual([]);
-    const rms = makeSrc({ rms: -22 });
-    const rmsRow = buildScoreRows(rms, grading, grading.explainGrade(rms)).find((r) => r.name === 'RMS Level')!;
-    expect(rmsRow.guidance).toBeNull();
-    expect(rmsRow.advice).toEqual([]);
+    expect(html).toContain(escapeHtml(ded.measured));
+    expect(html).toContain(escapeHtml(ded.target));
+    const adviceTexts = grading.loudnessAdvice(grading.loudnessGuidance(src)).map((i: { text: string }) => i.text);
+    expect(adviceTexts).toHaveLength(2);
+    const recs = grading.computeRecommendations(src);
+    for (const text of adviceTexts) {
+      expect(html).not.toContain(escapeHtml(text));
+      expect(recs.filter((r: string) => r === text)).toHaveLength(1);
+    }
   });
 
   it.each([
@@ -482,7 +476,6 @@ describe('buildScoreRows', () => {
     expect(row.tone).toBe('info');
     expect(row.detail.measured).toBe(skip.measured);
     expect(row.detail.impact).toBe(skip.letterImpact);
-    expect(row.guidance).toBeNull();
     const metric = buildMetricRows(src, grading).find((r) => r.name === name)!;
     expect(metric.tone).toBe('info');
     expect(metric.target).toBeNull();
