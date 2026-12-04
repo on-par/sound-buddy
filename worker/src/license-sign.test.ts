@@ -426,3 +426,38 @@ describe("verifyLicenseKey — additional catch/branch coverage", () => {
     expect(state.tier).toBe("free");
   });
 });
+
+describe("mintLicenseKey — informational typ claim (TL-9 tester access)", () => {
+  it("stamps typ when given, and the key still verifies as a plain subscription", async () => {
+    const { pkcs8Pem, spkiPem } = throwawayKeypair();
+    const signingKey = await importSigningKey(pkcs8Pem);
+    const verifyKey = await importVerifyKey(spkiPem);
+
+    const key = await mintLicenseKey(signingKey, {
+      kind: "subscription",
+      kid: "k1",
+      email: "tester@example.test",
+      expiresAt: future,
+      typ: "tester",
+    });
+
+    const payload = decodePayload(key);
+    expect(payload.typ).toBe("tester");
+    expect(payload.sub).toBeUndefined();
+    expect(payload.sid).toBeUndefined();
+    const state = await verifyLicenseKey(key, verifyKey, now);
+    expect(state).toMatchObject({ tier: "pro", status: "valid", kind: "subscription" });
+  });
+
+  it("omits typ when not given, so paid keys are byte-for-byte unchanged in shape", async () => {
+    const { pkcs8Pem } = throwawayKeypair();
+    const signingKey = await importSigningKey(pkcs8Pem);
+    const key = await mintLicenseKey(signingKey, {
+      kind: "subscription",
+      kid: "k1",
+      expiresAt: future,
+      sub: "sub_123",
+    });
+    expect("typ" in decodePayload(key)).toBe(false);
+  });
+});

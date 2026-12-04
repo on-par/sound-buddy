@@ -33,6 +33,12 @@ export interface LicensePayload {
   iss?: string;
   sub?: string;
   sid?: string;
+  /**
+   * Informational grant type, e.g. `"tester"` (TL-9). Not read by
+   * {@link resolvePolicyState} yet: a tester key resolves like any
+   * subscription key until the app slice changes the policy.
+   */
+  typ?: string;
 }
 
 /** Policy result — the interop subset shared by app LicenseState & worker VerifyResult. */
