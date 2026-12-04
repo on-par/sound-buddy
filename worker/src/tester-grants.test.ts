@@ -567,3 +567,102 @@ describe("listGrants", () => {
     expect(out.outstanding).toBe(0);
   });
 });
+
+// --- review round: hardening ---------------------------------------------------
+
+describe("malformed KV metadata (review #1)", () => {
+  function rawGrant(jti: string, emailHash: string, issuedAt: Date): GrantRecord {
+    return {
+      jti,
+      type: "tester",
+      emailHash,
+      keyHash: "k",
+      termDays: 30,
+      issuedAt: issuedAt.toISOString(),
+      expiresAt: new Date(issuedAt.getTime() + 30 * DAY_MS).toISOString(),
+      issuer: "p",
+      reason: "r",
+    };
+  }
+
+  it("falls back to the grant record when metadata is missing, so an active grant still counts", async () => {
+    const t = await setup();
+    const record = rawGrant("no-meta", "h1", T0);
+    await t.kv.put(grantKey(record.jti), JSON.stringify(record)); // no metadata at all
+    const out = await listGrants({}, { kv: t.kv, now: T0 });
+    expect(out.outstanding).toBe(1);
+    expect(out.grants.map((g) => g.jti)).toEqual(["no-meta"]);
+  });
+
+  it("falls back when metadata fields are the wrong type", async () => {
+    const t = await setup();
+    const record = rawGrant("bad-meta", "h1", T0);
+    await t.kv.put(grantKey(record.jti), JSON.stringify(record), {
+      metadata: { emailHash: 7, issuedAt: null, expiresAt: {} },
+    });
+    expect((await listGrants({}, { kv: t.kv, now: T0 })).outstanding).toBe(1);
+  });
+
+  it("skips a row whose metadata and record are both unusable, without throwing in the sort", async () => {
+    const t = await setup();
+    const good = issued(await issueKey(req({ email: "a@example.test" }), t.deps()));
+    await t.kv.put(grantKey("corrupt-json"), "{not json", { metadata: "nope" });
+    await t.kv.put(grantKey("record-no-fields"), JSON.stringify({ jti: "record-no-fields" }));
+    t.store.set(grantKey("vanished"), { value: "", metadata: undefined });
+    t.spies.get.mockImplementation(async (key: string) =>
+      key === grantKey("vanished") ? null : (t.store.get(key)?.value ?? null),
+    );
+
+    const out = await listGrants({}, { kv: t.kv, now: T0 });
+    expect(out.grants.map((g) => g.jti)).toEqual([good.grant.jti]);
+    expect(out.outstanding).toBe(1);
+    // and issuing still works with the junk rows present
+    issued(await issueKey(req({ email: "b@example.test" }), t.deps()));
+  });
+});
+
+describe("duplicate active grants for one email (review #2: race orphans)", () => {
+  it("marks every active row of an email that has more than one, and lists the hash", async () => {
+    const t = await setup();
+    const emailHash = await sha256Hex("dup@example.test");
+    // Simulate a concurrent double-issue: two active grants for one email.
+    for (const jti of ["dup-1", "dup-2"]) {
+      const record: GrantRecord = {
+        jti,
+        type: "tester",
+        emailHash,
+        keyHash: `k-${jti}`,
+        termDays: 30,
+        issuedAt: T0.toISOString(),
+        expiresAt: new Date(T0.getTime() + 30 * DAY_MS).toISOString(),
+        issuer: "p",
+        reason: "r",
+      };
+      await t.kv.put(grantKey(jti), JSON.stringify(record), {
+        metadata: { emailHash, issuedAt: record.issuedAt, expiresAt: record.expiresAt },
+      });
+    }
+    const single = issued(await issueKey(req({ email: "solo@example.test" }), t.deps()));
+
+    const out = await listGrants({}, { kv: t.kv, now: T0 });
+    expect(out.duplicateActiveEmailHashes).toEqual([emailHash]);
+    const flags = Object.fromEntries(out.grants.map((g) => [g.jti, g.duplicateActive === true]));
+    expect(flags).toEqual({ "dup-1": true, "dup-2": true, [single.grant.jti]: false });
+    expect(out.grants.find((g) => g.jti === single.grant.jti)).not.toHaveProperty("duplicateActive");
+
+    // Revoking one clears the flag.
+    await revokeGrant({ jti: "dup-1", issuer: "p", reason: "orphan" }, { kv: t.kv, now: T0 });
+    const after = await listGrants({}, { kv: t.kv, now: T0 });
+    expect(after.duplicateActiveEmailHashes).toEqual([]);
+    expect(after.grants.some((g) => g.duplicateActive)).toBe(false);
+  });
+
+  it("does not flag an email with one active and one expired grant", async () => {
+    const t = await setup();
+    const first = issued(await issueKey(req(), t.deps()));
+    t.setNow(new Date(Date.parse(first.grant.expiresAt)));
+    issued(await issueKey(req(), t.deps()));
+    const out = await listGrants({}, { kv: t.kv, now: new Date(Date.parse(first.grant.expiresAt)) });
+    expect(out.duplicateActiveEmailHashes).toEqual([]);
+  });
+});

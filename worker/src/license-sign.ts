@@ -157,7 +157,7 @@ export async function mintLicenseKey(
   }
 
   // Insertion order here is cosmetic (see LicensePayload doc) but kept stable.
-  const payload: LicensePayload & { typ?: LicenseTyp } = {
+  const payload: LicensePayload = {
     ...(params.email ? { email: params.email } : {}),
     kind: params.kind,
     issuedAt: params.issuedAt ?? new Date().toISOString(),

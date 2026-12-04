@@ -36,6 +36,19 @@ export interface TesterDeps {
 const respond = (body: unknown, status: number) => json(body, status, NO_STORE);
 const nowOf = (deps: TesterDeps) => (deps.now ?? (() => new Date()))();
 
+/**
+ * Constant-time equality for two hex digests: XOR-accumulates every character
+ * code so the time taken does not depend on where the first mismatch is.
+ * Lengths are not secret (both are SHA-256 hex), so a length mismatch returns
+ * early.
+ */
+export function digestsEqual(a: string, b: string): boolean {
+  if (a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return diff === 0;
+}
+
 export async function isTesterAdminAuthorized(request: Request, env: Env): Promise<boolean> {
   if (!env.TESTER_ADMIN_TOKEN) {
     console.error(
@@ -46,7 +59,7 @@ export async function isTesterAdminAuthorized(request: Request, env: Env): Promi
   const header = request.headers.get("Authorization");
   if (!header || !header.startsWith(BEARER_PREFIX)) return false;
   const presented = header.slice(BEARER_PREFIX.length);
-  return (await sha256Hex(presented)) === (await sha256Hex(env.TESTER_ADMIN_TOKEN));
+  return digestsEqual(await sha256Hex(presented), await sha256Hex(env.TESTER_ADMIN_TOKEN));
 }
 
 type BodyResult<T> = { ok: true; value: T } | { ok: false; response: Response };

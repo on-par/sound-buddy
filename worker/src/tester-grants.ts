@@ -32,7 +32,7 @@
 // SECURITY: never log the minted key, emails, or KV values.
 
 import { mintLicenseKey, sha256Hex, type LicenseTyp } from "./license-sign";
-import { EMAIL_PATTERN, MAX_EMAIL_LENGTH, isPlainObject } from "./handlers/waitlist";
+import { EMAIL_PATTERN, MAX_EMAIL_LENGTH, isPlainObject } from "./validation";
 
 // --- policy ------------------------------------------------------------------
 
@@ -134,6 +134,9 @@ export type GrantStatus = "active" | "expired" | "revoked";
  * America/Chicago display times. */
 export interface GrantView extends GrantRecord {
   status: GrantStatus;
+  /** Set on list rows when this email has more than one active grant — only
+   * possible if two issues raced past the KV check. Revoke the extras. */
+  duplicateActive?: true;
   revoked?: Pick<RevokedRecord, "revokedAt" | "revokedBy" | "reason">;
   issuedAtCentral: string;
   expiresAtCentral: string;
@@ -283,27 +286,64 @@ async function listAll(
   }
 }
 
+type IndexedGrant = GrantMetadata & { jti: string };
+
+function asGrantMetadata(value: unknown): GrantMetadata | null {
+  if (!isPlainObject(value)) return null;
+  const { emailHash, issuedAt, expiresAt } = value;
+  if (typeof emailHash !== "string" || typeof issuedAt !== "string" || typeof expiresAt !== "string") {
+    return null;
+  }
+  return { emailHash, issuedAt, expiresAt };
+}
+
+/** Index fields for a grant row whose key metadata is missing or malformed:
+ * read the record itself, so an active grant still counts against the cap.
+ * A row that is unusable either way is skipped rather than thrown on. */
+async function indexFromRecord(kv: KVNamespace, key: string): Promise<GrantMetadata | null> {
+  const raw = await kv.get(key);
+  if (raw === null) return null;
+  try {
+    return asGrantMetadata(JSON.parse(raw));
+  } catch {
+    return null;
+  }
+}
+
 /** Grant index from key metadata, plus the set of revoked jtis — two list
- * scans, no per-key reads. */
+ * scans, and per-key reads only for rows with unusable metadata. */
 async function scanGrants(
   kv: KVNamespace,
   p: GrantPolicy,
-): Promise<{ grants: (GrantMetadata & { jti: string })[]; revoked: Set<string> }> {
+): Promise<{ grants: IndexedGrant[]; revoked: Set<string> }> {
   const grantPrefix = `${p.prefix}grant:`;
   const revokedPrefix = `${p.prefix}revoked:`;
-  const grants = (await listAll(kv, grantPrefix)).map((k) => ({
-    jti: k.name.slice(grantPrefix.length),
-    ...(k.metadata as GrantMetadata),
-  }));
+  const grants: IndexedGrant[] = [];
+  for (const k of await listAll(kv, grantPrefix)) {
+    const meta = asGrantMetadata(k.metadata) ?? (await indexFromRecord(kv, k.name));
+    if (meta) grants.push({ jti: k.name.slice(grantPrefix.length), ...meta });
+  }
   const revoked = new Set((await listAll(kv, revokedPrefix)).map((k) => k.name.slice(revokedPrefix.length)));
   return { grants, revoked };
 }
 
-function countOutstanding(
-  scan: Awaited<ReturnType<typeof scanGrants>>,
-  now: Date,
-): number {
-  return scan.grants.filter((g) => grantStatus(g, scan.revoked.has(g.jti), now) === "active").length;
+function activeGrants(scan: Awaited<ReturnType<typeof scanGrants>>, now: Date): IndexedGrant[] {
+  return scan.grants.filter((g) => grantStatus(g, scan.revoked.has(g.jti), now) === "active");
+}
+
+function countOutstanding(scan: Awaited<ReturnType<typeof scanGrants>>, now: Date): number {
+  return activeGrants(scan, now).length;
+}
+
+/** Email hashes holding more than one active grant (race orphans). */
+function duplicateActiveHashes(active: IndexedGrant[]): Set<string> {
+  const seen = new Set<string>();
+  const dupes = new Set<string>();
+  for (const g of active) {
+    if (seen.has(g.emailHash)) dupes.add(g.emailHash);
+    seen.add(g.emailHash);
+  }
+  return dupes;
 }
 
 async function readJson<T>(kv: KVNamespace, key: string): Promise<T | null> {
@@ -437,11 +477,18 @@ export async function revokeGrant(req: RevokeRequest, deps: StoreDeps): Promise<
 }
 
 /** Tester grants newest first (optionally for one email), with the global
- * outstanding count against the cap. Hashed records only. */
+ * outstanding count against the cap and any email hashes holding more than
+ * one active grant. Hashed records only. */
 export async function listGrants(
   filter: { email?: string },
   deps: StoreDeps,
-): Promise<{ grants: GrantView[]; outstanding: number; cap: number; truncated: boolean }> {
+): Promise<{
+  grants: GrantView[];
+  outstanding: number;
+  cap: number;
+  truncated: boolean;
+  duplicateActiveEmailHashes: string[];
+}> {
   const policy = TESTER_POLICY;
   const scan = await scanGrants(deps.kv, policy);
   const emailHash = filter.email !== undefined ? await sha256Hex(normalizeEmail(filter.email)) : undefined;
@@ -450,16 +497,21 @@ export async function listGrants(
     .filter((g) => emailHash === undefined || g.emailHash === emailHash)
     .sort((a, b) => b.issuedAt.localeCompare(a.issuedAt));
 
+  const active = activeGrants(scan, deps.now);
+  const dupes = duplicateActiveHashes(active);
+
   const grants: GrantView[] = [];
   for (const g of matching.slice(0, MAX_GRANTS_RETURNED)) {
     const view = await loadView(deps.kv, policy, g.jti, deps.now);
-    if (view) grants.push(view);
+    if (!view) continue;
+    grants.push(view.status === "active" && dupes.has(view.emailHash) ? { ...view, duplicateActive: true } : view);
   }
 
   return {
     grants,
-    outstanding: countOutstanding(scan, deps.now),
+    outstanding: active.length,
     cap: policy.cap,
     truncated: matching.length > MAX_GRANTS_RETURNED,
+    duplicateActiveEmailHashes: [...dupes].sort(),
   };
 }

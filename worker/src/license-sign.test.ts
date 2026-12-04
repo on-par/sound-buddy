@@ -441,7 +441,7 @@ describe("mintLicenseKey — informational typ claim (TL-9 tester access)", () =
       typ: "tester",
     });
 
-    const payload = decodePayload(key) as LicensePayload & { typ?: string };
+    const payload = decodePayload(key);
     expect(payload.typ).toBe("tester");
     expect(payload.sub).toBeUndefined();
     expect(payload.sid).toBeUndefined();

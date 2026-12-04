@@ -5,6 +5,7 @@ import {
   handleTesterIssue,
   handleTesterRevoke,
   isTesterAdminAuthorized,
+  digestsEqual,
   type TesterDeps,
 } from "./tester";
 import worker, { type Env } from "../index";
@@ -123,6 +124,21 @@ async function setup() {
 }
 
 // --- auth --------------------------------------------------------------------
+
+describe("digestsEqual — constant-time digest compare (review #5)", () => {
+  const a = "ab".repeat(32);
+  it("is true for identical digests", () => {
+    expect(digestsEqual(a, `${a}`)).toBe(true);
+  });
+  it("is false when any character differs, including the last", () => {
+    expect(digestsEqual(a, `${a.slice(0, -1)}c`)).toBe(false);
+    expect(digestsEqual(a, `c${a.slice(1)}`)).toBe(false);
+  });
+  it("is false for different lengths", () => {
+    expect(digestsEqual(a, a.slice(1))).toBe(false);
+    expect(digestsEqual("", a)).toBe(false);
+  });
+});
 
 describe("isTesterAdminAuthorized — TESTER_ADMIN_TOKEN bearer gate", () => {
   it("is false when the secret is unset, even with a header", async () => {
