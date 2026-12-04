@@ -104,6 +104,19 @@ describe('two brief overs do not fail a good mix (#1868)', () => {
   });
 });
 
+describe('brief over times (#1868)', () => {
+  it('formats one, two and three event times as clock times', () => {
+    expect(grading.clipTimesText([90])).toBe('1:30');
+    expect(grading.clipTimesText([90, 465])).toBe('1:30 and 7:45');
+    expect(grading.clipTimesText([90, 240, 465])).toBe('1:30, 4:00 and 7:45');
+  });
+
+  it('carries a single brief over time on its recommendation', () => {
+    const item = grading.computeRecommendationItems(overs(clipSummary(1, 3, { times: [90] }))).find((i) => i.id === 'brief_overs');
+    expect(item.times).toEqual([90]);
+  });
+});
+
 describe('sustained clipping still fails (#1868)', () => {
   const src = overs(clipSummary(1, 20 * RATE));
 

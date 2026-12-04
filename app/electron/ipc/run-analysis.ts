@@ -28,6 +28,7 @@ export interface AnalysisTools {
   ffprobeBin: string;
   ffmpegBin: string;
   spectrumScript: string;
+  levelsScript: string;
   python: string;
   env: NodeJS.ProcessEnv;
 }
@@ -71,6 +72,7 @@ export async function runAnalysis(filePath: string, opts: RunAnalysisOptions): P
       sox: { bin: tools.soxBin },
       ffprobe: { bin: tools.ffprobeBin },
       spectrum: { scriptPath: tools.spectrumScript, python: tools.python, env: tools.env },
+      levels: { scriptPath: tools.levelsScript, python: tools.python, env: tools.env },
       ebur128: { bin: tools.ffmpegBin },
       decode: { bin: tools.ffmpegBin },
       signal: opts.signal,

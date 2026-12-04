@@ -379,6 +379,23 @@ describe('Clipping rows for clip events (#1868)', () => {
     expect(buildMetricRows(src, grading).find((r) => r.name === 'Clipping')!.tone).toBe('check');
   });
 
+  it('shows a single brief over as a warning too', () => {
+    const one = { ...briefClip, events: 1, totalClippedSamples: 3, worst: [{ t: 90, samples: 3 }] };
+    const src = withClip(one);
+    const row = buildScoreRows(src, grading, grading.explainGrade(src)).find((r) => r.name === 'Clipping')!;
+    expect(clipNote(src, grading)?.events).toBe(1);
+    expect(row.tone).toBe('check');
+    expect(row.extra).not.toBeNull();
+    expect(buildMetricRows(src, grading).find((r) => r.name === 'Clipping')!.tone).toBe('check');
+  });
+
+  it('shows a brief over count beyond ten as a warning', () => {
+    const many = { ...briefClip, events: 12, durationSeconds: 3600, frames: 3600 * RATE };
+    const src = withClip(many);
+    expect(grading.clipSeverity(src)).toBe('brief');
+    expect(buildScoreRows(src, grading, grading.explainGrade(src)).find((r) => r.name === 'Clipping')!.extra).not.toBeNull();
+  });
+
   it('shows repeated clipping as an issue carrying the deduction', () => {
     const src = withClip(repeatedClip);
     const explain = grading.explainGrade(src);

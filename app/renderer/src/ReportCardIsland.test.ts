@@ -39,6 +39,8 @@ const gradingMock: GradingPillApi & BandDiffApi & {
   rcLufsStatus: () => 'good',
   rcTruePeakStatus: () => 'good',
   rcMetricTarget: () => null,
+  clipSeverity: () => 'none',
+  clipTimesText: () => '',
   bandDiffFromOthers: () => 0,
   CONFIG: { bandBalance: { hotDiff: 5, quietDiff: -5, severeHotDiff: 15 } },
 };

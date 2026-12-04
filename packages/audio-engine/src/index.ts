@@ -9,7 +9,7 @@ import type { ChannelFile } from "./types.js";
 export { analyzeAudio, extractChannels, loadChannelFiles, compareChannels, formatMultiChannelReport };
 export { cleanup as cleanupChannelFiles };
 export type { AudioAnalysis, LoudnessStats, ChannelFile, ChannelAnalysis } from "./types.js";
-export type { DecodeInfo, ChannelActivity, ChannelMode, LoudnessBasis } from "./types.js";
+export type { DecodeInfo, ChannelActivity, ChannelMode, LoudnessBasis, ClipSummary, ClipEvent } from "./types.js";
 export { AnalysisError, isAnalysisError, ANALYSIS_ERROR_CODES } from "./analyze/errors.js";
 export type { AnalysisErrorCode, AnalysisErrorDetails } from "./analyze/errors.js";
 

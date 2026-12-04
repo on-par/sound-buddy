@@ -92,6 +92,24 @@ export interface ChannelActivity {
   perChannel: ChannelActivityLevel[];
 }
 
+export interface ClipEvent {
+  t: number;
+  samples: number;
+}
+
+export interface ClipSummary {
+  threshold: number;
+  events: number;
+  longestRunSamples: number;
+  longestRunMs: number;
+  totalClippedSamples: number;
+  totalClippedMs: number;
+  worst: ClipEvent[];
+  sampleRate: number;
+  frames: number;
+  durationSeconds: number;
+}
+
 export interface FrequencyBands {
   /** Sub-bass 20–60 Hz */
   subBass: number;
@@ -172,6 +190,7 @@ export interface AudioAnalysis {
   loudness: LoudnessStats | null;
   decode?: DecodeInfo;
   channels?: ChannelActivity;
+  clip?: ClipSummary;
 }
 
 export interface ChannelFile {

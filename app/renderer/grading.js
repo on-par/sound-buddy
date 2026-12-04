@@ -63,6 +63,7 @@
     // True-peak ceiling in dBTP (EBU R128 / streaming-safe maximum). Exceeding it
     // drops a letter even when the sample-peak heuristics look acceptable.
     truePeak: { ceiling: -1 },
+    clipping: { briefMaxRunMs: 0.1, briefMaxPer10Min: 5, sustainedRunMs: 1, sustainedTotalMs: 50, briefTruePeakLetters: 0 },
   };
 
   // #266 — Broadcast-ready tightens every grade/score-gating threshold by this
@@ -76,6 +77,11 @@
   // single-letter miss. Named rather than inline because it is a graded
   // threshold, not a formatting number.
   const SYMPTOM_SCORE_PENALTY = 9;
+
+  const REPEATED_CLIP_SCORE_PENALTY = 22;
+  const SECONDS_PER_TEN_MINUTES = 600;
+  const SECONDS_PER_MINUTE = 60;
+  const MAX_RECOMMENDATIONS = 5;
 
   // Immutable snapshot of the casual/default thresholds, captured once at
   // module load before any profile is ever applied. configForProfile always
@@ -172,6 +178,7 @@
     order(cfg.bandBalance, 'hotDiff', 'severeHotDiff');
     order(cfg.centroid, 'min', 'max');
     order(cfg.peak, 'checkAbove', 'issueAbove');
+    order(cfg.clipping, 'briefMaxRunMs', 'sustainedRunMs');
     return cfg;
   }
 
@@ -373,8 +380,47 @@
     };
   }
 
+  function clipSeverity(src) {
+    const c = src.clip;
+    if (!c || !Number.isFinite(c.events)) return src.clipping ? 'sustained' : 'none';
+    if (c.events <= 0) return 'none';
+    const k = CONFIG.clipping;
+    if (c.longestRunMs >= k.sustainedRunMs || c.totalClippedMs >= k.sustainedTotalMs) return 'sustained';
+    const per10Min = c.durationSeconds > 0 ? (c.events * SECONDS_PER_TEN_MINUTES) / c.durationSeconds : Infinity;
+    return c.longestRunMs <= k.briefMaxRunMs && per10Min <= k.briefMaxPer10Min ? 'brief' : 'repeated';
+  }
+
+  function clipFailsLevel(severity) {
+    return severity === 'sustained' || severity === 'repeated';
+  }
+
+  function truePeakRuleFires(src) {
+    if (!measuredLoudness(src.truePeakDbtp) || src.truePeakDbtp <= CONFIG.truePeak.ceiling) return false;
+    return clipSeverity(src) !== 'brief' || CONFIG.clipping.briefTruePeakLetters > 0;
+  }
+
+  function clipTimes(src) {
+    return src.clip.worst.map((w) => w.t);
+  }
+
+  function fmtClipClock(seconds) {
+    const m = Math.floor(seconds / SECONDS_PER_MINUTE);
+    const sec = Math.floor(seconds % SECONDS_PER_MINUTE);
+    return m + ':' + String(sec).padStart(2, '0');
+  }
+
+  function clipTimesText(times) {
+    const clocks = times.map(fmtClipClock);
+    if (clocks.length <= 1) return clocks.join('');
+    return clocks.slice(0, -1).join(', ') + ' and ' + clocks[clocks.length - 1];
+  }
+
+  function clipEventsText(clip) {
+    return clip.events + ' clip events, longest ' + clip.longestRunMs.toFixed(1) + ' ms';
+  }
+
   function analyzeRecordingType(src) {
-    if (src.clipping || src.peak >= -0.5) return { type: 'clipping', label: 'Clipping', note: 'Signal is clipping. Reduce input gain immediately.', tone: 'issue' };
+    if (clipFailsLevel(clipSeverity(src))) return { type: 'clipping', label: 'Clipping', note: 'Signal is clipping. Reduce input gain immediately.', tone: 'issue' };
     if (src.peak > -3 && src.rms > -12) return { type: 'hot', label: 'Hot', note: 'Recording level is very hot. Consider reducing gain.', tone: 'check' };
     if ((src.contentType === 'mixed' || src.contentType === 'music') && src.peak > -12 && src.dynamicRange != null && src.dynamicRange > 15 && src.rms < -25)
       return { type: 'dynamic_service', label: 'Dynamic Service', note: 'Peaks are healthy; quiet sections are lowering whole-file RMS.', tone: 'info' };
@@ -389,12 +435,14 @@
 
   function computeGrade(src) {
     const letters = ['A', 'B', 'C', 'D', 'F'];
-    if (src.clipping) return 'F';
+    const severity = clipSeverity(src);
+    if (severity === 'sustained') return 'F';
     let idx = 0;
     const drop = () => { idx = Math.min(idx + 1, letters.length - 1); };
     const recType = analyzeRecordingType(src);
+    if (severity === 'repeated') { drop(); drop(); }
     // #135 — true-peak ceiling rule: applies to all recording types.
-    if (measuredLoudness(src.truePeakDbtp) && src.truePeakDbtp > CONFIG.truePeak.ceiling) drop();
+    if (truePeakRuleFires(src)) drop();
     if (symptomDeduction(src)) drop();
     if (recType.type === 'low_gain') {
       if (src.dynamicRange != null && src.dynamicRange < CONFIG.dynamicRange.check) drop();
@@ -440,7 +488,9 @@
   // applied (so it reads as disclosure, never as a penalty).
   function skippedRules(src) {
     const skipped = [];
+    const ids = [];
     if (src.dynamicRange == null) {
+      ids.push('dynamic_range');
       skipped.push({
         rule: 'Dynamic range',
         measured: 'Not measured',
@@ -448,7 +498,7 @@
         letterImpact: 'Rule skipped — graded on fewer metrics',
       });
     }
-    return skipped;
+    return { notMeasured: skipped, notMeasuredIds: ids };
   }
 
   function explainGrade(src) {
@@ -458,7 +508,8 @@
     // notMeasured is empty here: clipping alone forces the F (a file clips to F
     // too), so no rule was skipped in a way that changed the outcome — disclosing
     // "graded on fewer metrics" would misattribute a forced F.
-    if (src.clipping) {
+    const severity = clipSeverity(src);
+    if (severity === 'sustained') {
       return {
         grade: 'F',
         clipping: true,
@@ -468,11 +519,16 @@
           target: 'No clipping',
           letterImpact: 'Automatic F',
         }],
+        ruleIds: ['clipping_sustained'],
         notMeasured: [],
+        notMeasuredIds: [],
       };
     }
 
     const deductions = [];
+    const ruleIds = [];
+    const push = (id, deduction) => { ruleIds.push(id); deductions.push(deduction); };
+    const done = () => Object.assign({ grade: computeGrade(src), clipping: false, deductions, ruleIds }, skippedRules(src));
     const recType = analyzeRecordingType(src);
     const maxBandDiff = maxSrcBandDiff(src);
     // Against an ideal curve the deduction's target names the curve, so the
@@ -484,8 +540,17 @@
       letterImpact: 'Drops one letter',
     });
 
-    if (measuredLoudness(src.truePeakDbtp) && src.truePeakDbtp > CONFIG.truePeak.ceiling) {
-      deductions.push({
+    if (severity === 'repeated') {
+      push('clipping_repeated', {
+        rule: 'Clipping',
+        measured: clipEventsText(src.clip),
+        target: 'No clipping',
+        letterImpact: 'Drops two letters',
+      });
+    }
+
+    if (truePeakRuleFires(src)) {
+      push('true_peak', {
         rule: 'True peak over ceiling',
         measured: src.truePeakDbtp.toFixed(1) + ' dBTP',
         target: rcMetricTarget('truePeak'),
@@ -494,21 +559,21 @@
     }
 
     const symptom = symptomDeduction(src);
-    if (symptom) deductions.push(symptom);
+    if (symptom) push('symptom', symptom);
 
     if (recType.type === 'low_gain') {
       // Low-gain takes carry their own rule set (RMS ignored, DR floor relaxed
       // to the "check" threshold), matching computeGrade's low_gain branch.
       if (src.dynamicRange != null && src.dynamicRange < CONFIG.dynamicRange.check) {
-        deductions.push({
+        push('dynamic_range', {
           rule: 'Dynamic range too low',
           measured: src.dynamicRange.toFixed(1) + ' dB',
           target: '≥ ' + CONFIG.dynamicRange.check + ' dB',
           letterImpact: 'Drops one letter',
         });
       }
-      if (maxBandDiff > CONFIG.bandBalance.severeHotDiff) deductions.push(bandImbalanceDeduction());
-      return { grade: computeGrade(src), clipping: false, deductions, notMeasured: skippedRules(src) };
+      if (maxBandDiff > CONFIG.bandBalance.severeHotDiff) push('band_imbalance', bandImbalanceDeduction());
+      return done();
     }
 
     // Dynamic-service recordings are RMS-exempt (a quiet whole-file RMS is
@@ -518,7 +583,7 @@
       // #135 — real loudness measured: LUFS replaces the RMS deduction, same
       // guard order as computeGrade.
       if (!rmsExempt && (src.lufsIntegrated < CONFIG.lufs.acceptableMin || src.lufsIntegrated > CONFIG.lufs.acceptableMax)) {
-        deductions.push({
+        push('lufs', {
           rule: 'Integrated loudness out of band',
           measured: fmtLufs(src.lufsIntegrated) + ' LUFS',
           target: rcMetricTarget('lufs'),
@@ -526,7 +591,7 @@
         });
       }
     } else if (!rmsExempt && (src.rms < CONFIG.rms.acceptableMin || src.rms > CONFIG.rms.acceptableMax)) {
-      deductions.push({
+      push('rms', {
         rule: 'RMS out of band',
         measured: src.rms.toFixed(1) + ' dBFS',
         target: rcMetricTarget('rms'),
@@ -534,7 +599,7 @@
       });
     }
     if (src.dynamicRange != null && src.dynamicRange < CONFIG.dynamicRange.good) {
-      deductions.push({
+      push('dynamic_range', {
         rule: 'Dynamic range too low',
         measured: src.dynamicRange.toFixed(1) + ' dB',
         // Same config-sourced target the metrics table shows (#132), so the
@@ -544,9 +609,9 @@
         letterImpact: 'Drops one letter',
       });
     }
-    if (maxBandDiff > CONFIG.bandBalance.severeHotDiff) deductions.push(bandImbalanceDeduction());
+    if (maxBandDiff > CONFIG.bandBalance.severeHotDiff) push('band_imbalance', bandImbalanceDeduction());
 
-    return { grade: computeGrade(src), clipping: false, deductions, notMeasured: skippedRules(src) };
+    return done();
   }
 
   // Ring arc score, kept within the letter grade's band so the two agree.
@@ -555,8 +620,10 @@
     const bands = { A: [90, 99], B: [80, 89], C: [70, 79], D: [60, 69], F: [38, 55] };
     let score = 100;
     const rt = analyzeRecordingType(src);
-    if (src.clipping) score -= 45;
-    if (measuredLoudness(src.truePeakDbtp) && src.truePeakDbtp > CONFIG.truePeak.ceiling) score -= 9;
+    const severity = clipSeverity(src);
+    if (severity === 'sustained') score -= 45;
+    if (severity === 'repeated') score -= REPEATED_CLIP_SCORE_PENALTY;
+    if (truePeakRuleFires(src)) score -= 9;
     if (symptomDeduction(src)) score -= SYMPTOM_SCORE_PENALTY;
     if (rt.type !== 'low_gain' && rt.type !== 'dynamic_service') {
       if (measuredLoudness(src.lufsIntegrated)) {
@@ -578,15 +645,22 @@
   // channel's EQ on a multi-channel feed) so the operator knows what to turn,
   // not just what sounds wrong. A single-strip source (the Analyze room mic)
   // is never attributed to itself.
-  function computeRecommendations(src) {
+  function computeRecommendationItems(src) {
     const recs = [];
+    const add = (id, text, extra) => { recs.push(Object.assign({ id, text }, extra)); };
     const recType = analyzeRecordingType(src);
-    if (src.clipping) recs.push('CRITICAL: Clipping detected. Reduce input gain immediately.');
-    if (recType.type === 'low_gain' || recType.type === 'dynamic_service') recs.push(recType.note);
-    else if (src.rms > -10) recs.push('Your recording is too hot. Reduce gain to avoid clipping.');
-    else if (src.rms < -25 && recType.type !== 'low_gain') recs.push('Your recording is too quiet. Increase input gain or fader levels.');
-    if (src.dynamicRange != null && src.dynamicRange < CONFIG.dynamicRange.check) recs.push('Dynamic range is very compressed. Mix may sound lifeless.');
-    if (src.bands.subBass > -10) recs.push('Turn on the high-pass filter (low cut) at about 80 Hz on your vocal and instrument channels to clear sub-bass rumble.');
+    const severity = clipSeverity(src);
+    if (clipFailsLevel(severity)) add('clipping', 'CRITICAL: Clipping detected. Reduce input gain immediately.');
+    else if (severity === 'brief') {
+      const times = clipTimes(src);
+      const lead = times.length === 1 ? 'A brief peak hit full scale at ' : 'Brief peaks hit full scale at ';
+      add('brief_overs', lead + clipTimesText(times) + '. Check for a bumped mic or leave a little more headroom.', { times });
+    }
+    if (recType.type === 'low_gain' || recType.type === 'dynamic_service') add(recType.type, recType.note);
+    else if (src.rms > -10) add('too_hot', 'Your recording is too hot. Reduce gain to avoid clipping.');
+    else if (src.rms < -25 && recType.type !== 'low_gain') add('too_quiet', 'Your recording is too quiet. Increase input gain or fader levels.');
+    if (src.dynamicRange != null && src.dynamicRange < CONFIG.dynamicRange.check) add('compressed', 'Dynamic range is very compressed. Mix may sound lifeless.');
+    if (src.bands.subBass > -10) add('sub_bass_hpf', 'Turn on the high-pass filter (low cut) at about 80 Hz on your vocal and instrument channels to clear sub-bass rumble.');
     for (const k of Object.keys(src.bands)) {
       const diff = srcBandDiff(src, k);
       if (diff > CONFIG.bandBalance.hotDiff) {
@@ -594,7 +668,7 @@
         const contributor = Array.isArray(src.channels) && src.channels.length >= MIN_CHANNELS_FOR_ATTRIBUTION
           ? loudestBandContributor(src.channels, k) : null;
         const amount = Math.round(Math.min(diff, MAX_SUGGESTED_CUT_DB)) + ' dB';
-        recs.push(formatEqMove('Cut', 'the ' + info.plain + ' (' + info.freq + ')', amount, eqControlFor(contributor)));
+        add('band_cut', formatEqMove('Cut', 'the ' + info.plain + ' (' + info.freq + ')', amount, eqControlFor(contributor)), { band: k });
       }
     }
     // "Lacks air" is a balance judgment, so it reads the same baseline-relative
@@ -602,7 +676,7 @@
     // normally-levelled recording — brilliance density always sits far below
     // -40 dBFS in a real mix).
     if (srcBandDiff(src, 'brilliance') < CONFIG.bandBalance.quietDiff) {
-      recs.push(formatEqMove('Boost', 'the highs (above 8 kHz)', '2-3 dB', MAIN_EQ_CONTROL));
+      add('lacks_air', formatEqMove('Boost', 'the highs (above 8 kHz)', '2-3 dB', MAIN_EQ_CONTROL));
     }
     // #1246 — a named symptom must never sit beside "Great job! No major issues
     // detected". The fix text is the rule's own suggestion.instruction, so the
@@ -612,10 +686,14 @@
     const top = topSymptom(src);
     if (top) {
       const fix = typeof top.instruction === 'string' && top.instruction !== '' ? ': ' + top.instruction + ' on ' + MAIN_EQ_CONTROL + '.' : '';
-      recs.push(top.symptom + fix);
+      add('symptom', top.symptom + fix);
     }
-    if (recs.length === 0) recs.push('Great job! No major issues detected — levels and balance are solid.');
-    return recs.slice(0, 5);
+    if (recs.length === 0) add('all_clear', 'Great job! No major issues detected — levels and balance are solid.');
+    return recs.slice(0, MAX_RECOMMENDATIONS);
+  }
+
+  function computeRecommendations(src) {
+    return computeRecommendationItems(src).map((item) => item.text);
   }
 
   // Report-card metric status pills. rcRmsStatus shares the RMS band with the
@@ -709,6 +787,9 @@
     explainGrade: explainGrade,
     computeScore: computeScore,
     computeRecommendations: computeRecommendations,
+    computeRecommendationItems: computeRecommendationItems,
+    clipSeverity: clipSeverity,
+    clipTimesText: clipTimesText,
     symptomDeduction: symptomDeduction,
     rcRmsStatus: rcRmsStatus,
     rcPeakStatus: rcPeakStatus,
