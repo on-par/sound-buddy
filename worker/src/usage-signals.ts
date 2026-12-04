@@ -26,6 +26,11 @@ export type UsageSignalBand = (typeof USAGE_SIGNAL_BANDS)[number];
 export const COACHING_BANDS = [...USAGE_SIGNAL_BANDS, "broadband"] as const;
 export const COACHING_CATEGORIES = ["tonal", "clipping"] as const;
 export const EQ_CHANGE_SOURCES = ["coaching", "manual"] as const;
+/**
+ * TL-9: the plan a license activation reports. `tester` is an admin-issued
+ * tester key and is never a sale; any "licenses sold" count must exclude it.
+ */
+export const LICENSE_PLANS = ["tester", "subscription", "lifetime"] as const;
 
 export type PropRule =
   | { kind: "enum"; values: readonly string[] }
@@ -50,6 +55,7 @@ export const TELEMETRY_EVENT_PROPS: Readonly<Record<string, Readonly<Record<stri
   coaching_shown: { category: enumOf(COACHING_CATEGORIES), band: enumOf(COACHING_BANDS) },
   eq_change: { band: enumOf(USAGE_SIGNAL_BANDS), source: enumOf(EQ_CHANGE_SOURCES) },
   eq_moved_toward_target: { band: enumOf(USAGE_SIGNAL_BANDS), value: BOOLEAN },
+  license_activated: { plan: enumOf(LICENSE_PLANS) },
 };
 
 export type UsagePropsResult =

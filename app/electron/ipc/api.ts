@@ -875,6 +875,8 @@ export interface LicenseState {
   trialEndsAt?: string;
   /** Human-readable reason when status === 'invalid'. */
   error?: string;
+  /** `'tester'` for an admin-issued tester key (TL-9), active, ended or revoked. */
+  typ?: 'tester';
 }
 
 // ─── Misc new mirrored DTOs ──────────────────────────────────────────────────
