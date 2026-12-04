@@ -266,7 +266,7 @@ export function channelNoteText(note: ChannelNote | null): string | null {
   if (note.kind === 'pair_of_many') {
     return `Channels ${note.active[0]} and ${note.active[1]} of ${note.count} have audio. Sound Buddy graded them as a stereo pair.`;
   }
-  return `This file has ${note.active.length} channels with audio. Sound Buddy checked each one for clipping and graded their tone together. Loudness is not graded for a file like this.`;
+  return `This file has ${note.active.length} channels with audio. Sound Buddy checked each one for clipping and graded their tone together.`;
 }
 
 // The narrow slice of grading.js's report-card pill classifiers this module
