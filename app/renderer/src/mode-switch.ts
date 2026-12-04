@@ -158,9 +158,11 @@ export function maybeAutoStartLive(): void {
 export function maybeAutoListenAnalyzeHome(): void {
   const live = useLiveCaptureStore.getState();
   const entry = useAnalyzeEntryStore.getState();
+  const analysis = useAnalysisStore.getState();
   const decision = decideAnalyzeHomeAutoListen({
     currentMode: live.appMode,
     listening: entry.listening,
+    fileResult: analysis.isAnalyzing || analysis.currentAnalysis !== null || analysis.historySummary !== null,
   });
   console.log('analyze-auto-listen', { decision });
   if (decision !== 'startListening') return;

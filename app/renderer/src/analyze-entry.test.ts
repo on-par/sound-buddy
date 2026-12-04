@@ -47,15 +47,21 @@ describe('analyzeModeOf (#1522)', () => {
 // longer factors into the boot verdict at all.
 describe('decideAnalyzeHomeAutoListen (#1577, #1646)', () => {
   it('starts listening on the Analyze home when not already listening', () => {
-    expect(decideAnalyzeHomeAutoListen({ currentMode: 'analyze', listening: false })).toBe('startListening');
+    expect(decideAnalyzeHomeAutoListen({ currentMode: 'analyze', listening: false, fileResult: false })).toBe('startListening');
   });
 
   it('does not start when already listening', () => {
-    expect(decideAnalyzeHomeAutoListen({ currentMode: 'analyze', listening: true })).toBe('skip');
+    expect(decideAnalyzeHomeAutoListen({ currentMode: 'analyze', listening: true, fileResult: false })).toBe('skip');
   });
 
   it.each(['live', 'reportcard'])('does not start when the current mode is %s, not analyze', (currentMode) => {
-    expect(decideAnalyzeHomeAutoListen({ currentMode, listening: false })).toBe('skip');
+    expect(decideAnalyzeHomeAutoListen({ currentMode, listening: false, fileResult: false })).toBe('skip');
+  });
+
+  // #1866/#1867: onboarding's demo analysis can start before hydration settles;
+  // a late boot listen would hide its result behind the Live rail.
+  it('does not start while a file result is in flight or on the stage', () => {
+    expect(decideAnalyzeHomeAutoListen({ currentMode: 'analyze', listening: false, fileResult: true })).toBe('skip');
   });
 });
 

@@ -21,16 +21,21 @@ export function effectiveSecondaryDeviceName(liveName: string, persistedName: st
 // with no room mic configured listens on the system default input, exactly
 // like one with a device configured listens on it. Still never resolves to
 // opening any dialog, and is a no-op once already listening.
+// `fileResult` (#1866/#1867): a file analysis is in flight or a file result is
+// on the stage — e.g. onboarding's one click demo, which can start before
+// hydration settles. shouldYieldLiveToFileResult only fires on the edge, so a
+// listen started after it would hide that result behind the Live rail.
 export interface AnalyzeHomeAutoListenInput {
   currentMode: string;
   listening: boolean;
+  fileResult: boolean;
 }
 
-// 'skip' covers not-on-Analyze and already-listening.
+// 'skip' covers not-on-Analyze, already-listening and a file result.
 export type AnalyzeHomeAutoListenDecision = 'startListening' | 'skip';
 
 export function decideAnalyzeHomeAutoListen(input: AnalyzeHomeAutoListenInput): AnalyzeHomeAutoListenDecision {
-  if (input.currentMode !== 'analyze' || input.listening) return 'skip';
+  if (input.currentMode !== 'analyze' || input.listening || input.fileResult) return 'skip';
   return 'startListening';
 }
 
