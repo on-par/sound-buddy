@@ -23,6 +23,7 @@ describe('configForProfile (#266)', () => {
       lufs: { acceptableMin: -18, acceptableMax: -16, quietEdge: -23, hotEdge: -12 },
       truePeak: { ceiling: -3 },
       clipping: { briefMaxRunMs: 0.1, briefMaxPer10Min: 5, sustainedRunMs: 1, sustainedTotalMs: 50, briefTruePeakLetters: 0 },
+      raiseLevel: { minSuggestedGainDb: 1 },
     });
   });
 

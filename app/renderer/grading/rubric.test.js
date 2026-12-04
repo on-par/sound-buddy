@@ -28,6 +28,7 @@ describe('rubricDefaults', () => {
     expect(d['truePeak.ceiling']).toBe(-1);
     expect(d['clipping.briefMaxRunMs']).toBe(0.1);
     expect(d['clipping.briefTruePeakLetters']).toBe(0);
+    expect(d['raiseLevel.minSuggestedGainDb']).toBe(1);
   });
 
   it('reflects the broadcast shift and ignores any active overrides', () => {
