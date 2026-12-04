@@ -1,0 +1,122 @@
+import { describe, it, expect, afterEach } from 'vitest';
+
+const grading = require('../grading.js');
+const { makeSrc } = require('./fixtures.js');
+
+afterEach(() => {
+  grading.setRubricOverrides({});
+  grading.setGradingProfile('casual');
+});
+
+const GRID = Array.from({ length: 48 }, (_, i) => 20 * Math.pow(1000, i / 47));
+const FLAT = GRID.map(() => 0);
+const LEVEL = -40;
+
+const near = (hz) => GRID.reduce((best, f, i) => (Math.abs(Math.log2(f / hz)) < Math.abs(Math.log2(GRID[best] / hz)) ? i : best), 0);
+
+function srcWith(curveDb, opts = {}) {
+  return makeSrc({
+    curve: { freqs: GRID, db: curveDb },
+    baseline: {
+      label: 'Target',
+      bandTargets: { subBass: 0, bass: 0, lowMid: 0, mid: 0, highMid: 0, presence: 0, brilliance: 0 },
+      freqs: GRID,
+      dbOffsets: opts.dbOffsets || FLAT,
+    },
+    ...opts.over,
+  });
+}
+
+function hole(centerHz, depthDb = -24, halfWidthPoints = 0) {
+  const c = near(centerHz);
+  return GRID.map((_, i) => LEVEL + (Math.abs(i - c) <= halfWidthPoints ? depthDb : 0));
+}
+
+const deficits = (src) => grading.computeRecommendationItems(src).filter((i) => i.id === 'band_deficit');
+
+describe('CONFIG.bandBalance.bodyDeficitDb (#1869)', () => {
+  it('defaults to -6 dB and is not shifted by the broadcast strictness profile', () => {
+    expect(grading.CONFIG.bandBalance.bodyDeficitDb).toBe(-6);
+    expect(grading.configForProfile('broadcast').bandBalance.bodyDeficitDb).toBe(-6);
+    expect(grading.rubricDefaults('casual')['bandBalance.bodyDeficitDb']).toBe(-6);
+  });
+});
+
+describe('band_deficit advice (#1869)', () => {
+  it('is absent without a curve, without baseline offsets, or on a grid mismatch', () => {
+    const deep = hole(150);
+    expect(deficits(makeSrc({ baseline: { label: 'T', bandTargets: {}, freqs: GRID, dbOffsets: FLAT } }))).toEqual([]);
+    expect(deficits(makeSrc({ curve: { freqs: GRID, db: deep }, baseline: { label: 'T', bandTargets: {} } }))).toEqual([]);
+    expect(deficits(makeSrc({ curve: { freqs: GRID, db: deep }, baseline: null }))).toEqual([]);
+    expect(deficits(srcWith(deep, { dbOffsets: FLAT.slice(1) }))).toEqual([]);
+    expect(deficits(makeSrc({ curve: { freqs: GRID.slice(1), db: deep.slice(1) }, baseline: { label: 'T', bandTargets: {}, freqs: GRID, dbOffsets: FLAT } }))).toEqual([]);
+  });
+
+  it('is absent when the curve matches the target', () => {
+    expect(deficits(srcWith(GRID.map(() => LEVEL)))).toEqual([]);
+  });
+
+  it('reports one item with band and a friendly frequency for a deep hole', () => {
+    const d = deficits(srcWith(hole(150)));
+    expect(d).toHaveLength(1);
+    expect(d[0].band).toBe('bass');
+    expect(d[0].hz).toBe(150);
+  });
+
+  it('names the low mids for a hole around 300 Hz', () => {
+    const d = deficits(srcWith(hole(330)));
+    expect(d).toHaveLength(1);
+    expect(d[0].band).toBe('lowMid');
+    expect(d[0].hz).toBe(300);
+  });
+
+  it('reads the deviation from the target shape, not from flat', () => {
+    const offsets = GRID.map((f) => -10 * Math.log10(f));
+    const onShape = offsets.map((v) => v + LEVEL);
+    expect(deficits(srcWith(onShape, { dbOffsets: offsets }))).toEqual([]);
+    expect(deficits(srcWith(GRID.map(() => LEVEL), { dbOffsets: offsets }))).toHaveLength(1);
+  });
+
+  it('fires at the threshold and not just above it, after smoothing over three points', () => {
+    const atThreshold = 3 * -6 * (48 / 45);
+    const fires = hole(1000, atThreshold, 0);
+    const misses = hole(1000, atThreshold + 0.3, 0);
+    expect(deficits(srcWith(fires))).toHaveLength(1);
+    expect(deficits(srcWith(misses))).toEqual([]);
+  });
+
+  it('ignores holes below 60 Hz and above 8 kHz', () => {
+    expect(deficits(srcWith(hole(30, -20, 1)))).toEqual([]);
+    expect(deficits(srcWith(hole(14000, -20, 1)))).toEqual([]);
+  });
+
+  it('skips non finite curve points', () => {
+    const db = hole(200);
+    db[0] = -Infinity;
+    db[47] = Number.NaN;
+    const d = deficits(srcWith(db));
+    expect(d).toHaveLength(1);
+    expect(d[0].band).toBe('bass');
+  });
+
+  it('rounds to the friendly frequency set in the kHz range', () => {
+    const d = deficits(srcWith(hole(2500)));
+    expect(d).toHaveLength(1);
+    expect(d[0].band).toBe('highMid');
+    expect(d[0].hz).toBe(2500);
+  });
+
+  it('follows a rubric override of the threshold', () => {
+    grading.setRubricOverrides({ 'bandBalance.bodyDeficitDb': -20 });
+    expect(deficits(srcWith(hole(150)))).toEqual([]);
+  });
+
+  it('never changes the grade, the score or the deductions', () => {
+    const withHole = srcWith(hole(150, -20));
+    const without = srcWith(GRID.map(() => LEVEL));
+    expect(deficits(withHole)).toHaveLength(1);
+    expect(grading.computeGrade(withHole)).toBe(grading.computeGrade(without));
+    expect(grading.computeScore(withHole)).toBe(grading.computeScore(without));
+    expect(grading.explainGrade(withHole)).toEqual(grading.explainGrade(without));
+  });
+});
