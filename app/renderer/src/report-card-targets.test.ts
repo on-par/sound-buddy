@@ -141,6 +141,22 @@ describe('average speech against the speech targets (#1869)', () => {
   });
 });
 
+describe('a normal vocal high pass is not a deficit (#1869)', () => {
+  const NORMAL_HPFS = [
+    { order: 8, cornerHz: 120 },
+    { order: 4, cornerHz: 150 },
+  ];
+  for (const id of ['speech-podcast', 'broadcast']) {
+    for (const { order, cornerHz } of NORMAL_HPFS) {
+      it(`${id}: LTASS speech through a ${order * 3} dB per octave high pass at ${cornerHz} Hz gets no band_deficit`, () => {
+        const hpf = (f: number) => -10 * Math.log10(1 + Math.pow(cornerHz / f, order));
+        const src = sourceFor(shift(LTASS_DENSITY_OFFSETS, hpf), id);
+        expect(items(src).map((i) => i.id)).not.toContain('band_deficit');
+      });
+    }
+  }
+});
+
 describe('pink music against the balanced music target (#1869)', () => {
   it('a pink curve has no band over hotDiff and no band_deficit', () => {
     const src = sourceFor(shift(PINK_DENSITY_OFFSETS, () => 0), 'music-fullrange');
@@ -160,6 +176,7 @@ describe('taste is not graded (#1869 addendum invariants)', () => {
         expect(grading.computeGrade(src)).toBe('A');
         const ids = items(src).map((i) => i.id);
         for (const cut of CUT_IDS) expect(ids).not.toContain(cut);
+        expect(ids).not.toContain('band_deficit');
       });
     }
 
