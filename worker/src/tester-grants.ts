@@ -255,6 +255,34 @@ export function validateIssueRequest(body: unknown): Validation<IssueRequest> {
   };
 }
 
+/** Lowercase SHA-256 hex, the only email-derived value a grants query takes. */
+const EMAIL_HASH_PATTERN = /^[0-9a-f]{64}$/;
+const GRANTS_QUERY_FIELDS = new Set(["emailHash"]);
+
+/** Filter for {@link listGrants}: the SHA-256 of the normalized email. */
+export interface GrantsFilter {
+  emailHash?: string;
+}
+
+/**
+ * Validate the `GET /api/tester/grants` query. The filter is the email's hash
+ * (`sha256(trim(lowercase(email)))`), never the email itself: request URLs land
+ * in Cloudflare logs. The removed `?email=` filter is refused by name, like any
+ * other unknown parameter, rather than silently returning every grant.
+ */
+export function validateGrantsQuery(params: URLSearchParams): Validation<GrantsFilter> {
+  const names = [...new Set(params.keys())];
+  const extra = names.find((name) => !GRANTS_QUERY_FIELDS.has(name));
+  if (extra !== undefined) return { ok: false, error: "unknown_field", field: extra };
+  const values = params.getAll("emailHash");
+  if (values.length === 0) return { ok: true, value: {} };
+  const emailHash = values[0].toLowerCase();
+  if (values.length > 1 || !EMAIL_HASH_PATTERN.test(emailHash)) {
+    return { ok: false, error: "invalid_field", field: "emailHash" };
+  }
+  return { ok: true, value: { emailHash } };
+}
+
 export function validateRevokeRequest(body: unknown): Validation<RevokeRequest> {
   if (!isPlainObject(body)) return { ok: false, error: "invalid_body" };
   const extra = unknownField(body, REVOKE_FIELDS);
@@ -476,11 +504,38 @@ export async function revokeGrant(req: RevokeRequest, deps: StoreDeps): Promise<
   return { outcome: "revoked", grant: toView(record, revoked, deps.now) };
 }
 
-/** Tester grants newest first (optionally for one email), with the global
+/** Refresh-time verdict for a presented tester key: a {@link GrantStatus}, or
+ * `invalid` when the claims cannot name a grant. */
+export type TesterKeyStatus = GrantStatus | "invalid";
+
+/**
+ * Status of a tester key for `POST /api/license/refresh` (slice 2). The caller
+ * MUST have verified the key's Ed25519 signature first; these claims come
+ * from that verified payload. Reads exactly one KV row,
+ * `tester:revoked:<jti>`, and never writes: refresh never mints, renews, or
+ * extends a tester key. Revocation (Revoke, or the old jti of a Replace)
+ * outranks expiry so the app can record the revoked hash. Expiry is the hard
+ * stop from the signed `expiresAt`, no grace.
+ *
+ * It deliberately does NOT check that `tester:grant:<jti>` exists: Revoke is
+ * the only way to cut off a key. Deleting a grant row does not revoke it.
+ */
+export async function testerKeyStatus(
+  claims: { jti?: unknown; expiresAt?: unknown },
+  deps: StoreDeps,
+): Promise<TesterKeyStatus> {
+  const { jti, expiresAt } = claims;
+  if (!isBoundedText(jti, MAX_JTI_LENGTH)) return "invalid";
+  if (typeof expiresAt !== "string" || Number.isNaN(Date.parse(expiresAt))) return "invalid";
+  const revoked = (await deps.kv.get(revokedKey(TESTER_POLICY, jti))) !== null;
+  return grantStatus({ expiresAt }, revoked, deps.now);
+}
+
+/** Tester grants newest first (optionally for one email hash), with the global
  * outstanding count against the cap and any email hashes holding more than
  * one active grant. Hashed records only. */
 export async function listGrants(
-  filter: { email?: string },
+  filter: GrantsFilter,
   deps: StoreDeps,
 ): Promise<{
   grants: GrantView[];
@@ -491,7 +546,7 @@ export async function listGrants(
 }> {
   const policy = TESTER_POLICY;
   const scan = await scanGrants(deps.kv, policy);
-  const emailHash = filter.email !== undefined ? await sha256Hex(normalizeEmail(filter.email)) : undefined;
+  const { emailHash } = filter;
 
   const matching = scan.grants
     .filter((g) => emailHash === undefined || g.emailHash === emailHash)
