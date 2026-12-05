@@ -44,10 +44,6 @@ private let epsilon = 1e-9
         #expect(curve.dbOffsets.last == -18)
     }
 
-    /// Mirrors packages/audio-engine/src/profiles/index.ts's `speech-podcast`
-    /// shape terms (#1690): lowShelf(110,-6,1.4) + bell(3000,4,1.0) +
-    /// highShelf(9000,-2,1.2), re-evaluated here on the Mac grid so the
-    /// bundled JSON can't silently drift from the TS source of truth.
     @Test func speechPodcastMatchesTheMacProfile() throws {
         let curve = try IdealCurveLibrary.builtIn(id: IdealCurveLibrary.speechPodcastId)
         #expect(curve.label == "Speech – Clear Voice")
@@ -56,6 +52,27 @@ private let epsilon = 1e-9
         for (a, b) in zip(curve.freqs, worship.freqs) {
             #expect(abs(a - b) < epsilon)
         }
+
+        let ltass: [(Double, Double)] = [
+            (63, 38.6), (80, 43.5), (100, 54.4), (125, 57.7), (160, 56.8), (200, 60.2), (250, 60.3), (315, 59.0),
+            (400, 62.1), (500, 62.1), (630, 60.5), (800, 56.8), (1000, 53.7), (1250, 53.0), (1600, 52.0), (2000, 48.7),
+            (2500, 48.1), (3150, 46.8), (4000, 45.6), (5000, 44.5), (6300, 44.3), (8000, 43.7), (10000, 43.4),
+            (12500, 41.3), (16000, 40.7),
+        ]
+        let density = ltass.map { (log2($0.0), $0.1 - 10 * log10($0.0)) }
+        func densityAt(_ hz: Double) -> Double {
+            let x = log2(hz)
+            if x <= density[0].0 { return density[0].1 }
+            if x >= density[density.count - 1].0 { return density[density.count - 1].1 }
+            var i = 1
+            while density[i].0 < x { i += 1 }
+            let t = (x - density[i - 1].0) / (density[i].0 - density[i - 1].0)
+            return density[i - 1].1 + t * (density[i].1 - density[i - 1].1)
+        }
+        let gridFreqs = (0..<IdealCurve.gridPoints).map { 20 * pow(1000, Double($0) / Double(IdealCurve.gridPoints - 1)) }
+        let raw = gridFreqs.map(densityAt)
+        let rawMean = raw.reduce(0, +) / Double(raw.count)
+        let base = raw.map { (($0 - rawMean) * 100).rounded() / 100 }
 
         func clamp01(_ x: Double) -> Double { Swift.max(0, Swift.min(1, x)) }
         func bell(centerHz: Double, gainDb: Double, bw: Double) -> (Double) -> Double {
@@ -67,19 +84,13 @@ private let epsilon = 1e-9
                 return gainDb * (t * t * (3 - 2 * t))
             }
         }
-        func highShelf(cornerHz: Double, gainDb: Double, widthOct: Double) -> (Double) -> Double {
-            { f in
-                let t = clamp01((log2(f) - log2(cornerHz)) / (2 * widthOct) + 0.5)
-                return gainDb * (t * t * (3 - 2 * t))
-            }
-        }
         let terms = [
-            lowShelf(cornerHz: 110, gainDb: -6, widthOct: 1.4),
-            bell(centerHz: 3000, gainDb: 4, bw: 1.0),
-            highShelf(cornerHz: 9000, gainDb: -2, widthOct: 1.2),
+            lowShelf(cornerHz: 100, gainDb: -3, widthOct: 1.0),
+            bell(centerHz: 3000, gainDb: 2, bw: 1.0),
         ]
-        for (hz, offset) in zip(curve.freqs, curve.dbOffsets) {
-            let expected = (terms.reduce(0.0) { $0 + $1(hz) } * 100).rounded() / 100
+        for (i, offset) in curve.dbOffsets.enumerated() {
+            let hz = gridFreqs[i]
+            let expected = (terms.reduce(base[i]) { $0 + $1(hz) } * 100).rounded() / 100
             #expect(abs(offset - expected) < 0.011)
         }
     }

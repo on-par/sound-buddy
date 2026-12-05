@@ -18,13 +18,13 @@
     {
       "id": "music-fullrange",
       "targets": {
-        "subBass": 2.961141,
-        "bass": 1.212712,
-        "lowMid": 0.036138,
-        "mid": 0.671191,
-        "highMid": 2.101886,
-        "presence": 2.438596,
-        "brilliance": 0.419044
+        "subBass": 15.372635,
+        "bass": 8.306107,
+        "lowMid": 2.480367,
+        "mid": -1.821974,
+        "highMid": -4.550557,
+        "presence": -6.478467,
+        "brilliance": -11.87586
       }
     },
     {
@@ -42,13 +42,13 @@
     {
       "id": "speech-podcast",
       "targets": {
-        "subBass": -5.895429,
-        "bass": -1.676024,
-        "lowMid": 0.047973,
-        "mid": 1.888844,
-        "highMid": 3.833376,
-        "presence": 2.933789,
-        "brilliance": -0.620819
+        "subBass": -2.790911,
+        "bass": 14.505547,
+        "lowMid": 14.8875,
+        "mid": 6.502937,
+        "highMid": -5.672356,
+        "presence": -10.985888,
+        "brilliance": -17.84407
       }
     },
     {

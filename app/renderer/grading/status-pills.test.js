@@ -9,7 +9,7 @@ describe('CONFIG — single source of truth (#131)', () => {
       rms: { acceptableMin: -20, acceptableMax: -14, quietEdge: -25, hotEdge: -10 },
       peak: { issueAbove: -1, checkAbove: -3 },
       dynamicRange: { good: 6, check: 3 },
-      bandBalance: { hotDiff: 12, severeHotDiff: 15, quietDiff: -15 },
+      bandBalance: { hotDiff: 12, severeHotDiff: 15, quietDiff: -15, bodyDeficitDb: -6 },
       centroid: { min: 500, max: 4000 },
       lufs: { acceptableMin: -20, acceptableMax: -14, quietEdge: -25, hotEdge: -10 },
       truePeak: { ceiling: -1 },
