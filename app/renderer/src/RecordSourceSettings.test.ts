@@ -40,7 +40,7 @@ describe('RecordSourceSettings (#1648)', () => {
 
     expect(html.match(/<select/g)).toHaveLength(2);
     expect(html).toMatch(/Main input[\s\S]*X32 USB/);
-    expect(html).toMatch(/Measurement input[\s\S]*UMIK-1/);
+    expect(html).toMatch(/· UMIK-1<\/span>[\s\S]*?id="record-measurement-channels"/);
     expect(html).toMatch(/id="record-main-channels"[\s\S]*<option value="2-3" selected="">Ch 3–4 \(stereo\)<\/option>/);
     expect(html).toMatch(/id="record-measurement-channels"[^>]*>[\s\S]*<option value="0" selected="">Ch 1 \(mono\)<\/option><\/select>/);
     expect(html).not.toMatch(/disabled=""/);

@@ -463,7 +463,7 @@ export function eqPaneHTML(view: EqPaneView): string {
     html += `<div class="eq-pane-section eq-pane-primary">${eqPaneSectionHTML(view.primary, header, 'pane-a', primaryParts)}</div>`;
   }
   if (view.secondary) {
-    const suffix = view.secondaryIsPrimary ? ' · Measurement source' : '';
+    const suffix = view.secondaryIsPrimary ? ' · Board measurement channel' : '';
     const header = `Selected — ${escapeHtml(view.secondary.label)}${suffix}`;
     const secondaryParts = view.secondaryIsPrimary && primaryParts ? primaryParts : eqPaneSectionParts(view.secondary);
     html += `<div class="eq-pane-section eq-pane-secondary">${eqPaneSectionHTML(view.secondary, header, 'pane-b', secondaryParts)}</div>`;

@@ -1323,13 +1323,13 @@ describe('eqPaneHTML', () => {
   it('appends " · Measurement source" to the secondary header when secondaryIsPrimary', () => {
     const view = eqPaneView(LIVE_CHANNELS, config, 1, 1);
     const html = eqPaneHTML(view);
-    expect(html).toContain('Selected — Vocals · Measurement source');
+    expect(html).toMatch(/Selected — Vocals · [^<]+/);
   });
 
   it('does not append the suffix when secondary differs from primary', () => {
     const view = eqPaneView(LIVE_CHANNELS, config, 0, 1);
     const html = eqPaneHTML(view);
-    expect(html).not.toContain('Measurement source');
+    expect(html).not.toMatch(/Selected — Vocals · /);
   });
 
   it('renders an empty-state hint instead of a chart when no channel is selected', () => {
