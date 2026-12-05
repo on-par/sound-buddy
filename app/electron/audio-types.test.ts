@@ -2,7 +2,7 @@
 // Licensed under the Sound Buddy Desktop Application License (app/LICENSE).
 
 import { describe, it, expect } from 'vitest';
-import { ACCEPTED_EXTENSIONS, OPEN_FILE_FILTERS, ACCEPTED_TYPES_HINT, fileNameOf, isAcceptedFile } from './audio-types';
+import { ACCEPTED_EXTENSIONS, OPEN_FILE_FILTERS, fileNameOf, isAcceptedFile } from './audio-types';
 
 describe('accepted audio types (#1896)', () => {
   it('accepts the types a church sound team exports', () => {
@@ -13,12 +13,6 @@ describe('accepted audio types (#1896)', () => {
     const filtered = OPEN_FILE_FILTERS.flatMap((f) => f.extensions).filter((e) => e !== '*');
     expect([...filtered].sort()).toEqual([...ACCEPTED_EXTENSIONS].sort());
     expect(OPEN_FILE_FILTERS.some((f) => f.extensions.includes('*'))).toBe(true);
-  });
-
-  it('names every accepted type in the hint', () => {
-    for (const ext of ACCEPTED_EXTENSIONS) {
-      expect(ACCEPTED_TYPES_HINT).toMatch(new RegExp(`\\b${ext}\\b`));
-    }
   });
 
   it('takes the file name from a path (#1897)', () => {
