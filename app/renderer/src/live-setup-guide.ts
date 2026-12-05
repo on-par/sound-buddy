@@ -33,7 +33,7 @@ export const LIVE_SETUP_STEPS: readonly LiveSetupStep[] = [
   {
     id: 'room-mic',
     title: 'Use a room mic',
-    body: 'Put a mic where the congregation sits, or aim one at the main speakers. Plug it into this computer and choose it as the Measurement Mic in Settings ▸ Audio.',
+    body: 'Put a mic where the congregation sits, or aim one at the main speakers. Plug it into this computer and choose it as the Measurement Input in Settings ▸ Audio.',
   },
   {
     id: 'laptop-mic',
@@ -43,7 +43,7 @@ export const LIVE_SETUP_STEPS: readonly LiveSetupStep[] = [
   {
     id: 'board',
     title: 'Or connect from the board',
-    body: 'Run a USB or audio cable from the board to this computer and choose it as the Measurement Mic in Settings ▸ Audio. A board feed shows the mix you send out, not how the room sounds.',
+    body: 'Run a USB or audio cable from the board to this computer and choose it as the Measurement Input in Settings ▸ Audio. A board feed shows the mix you send out, not how the room sounds.',
   },
   {
     id: 'grades',
