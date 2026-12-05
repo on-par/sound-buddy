@@ -13,7 +13,8 @@ import { useLicensingStore } from './stores/licensingStore';
 import { useLiveCaptureStore } from './stores/liveCaptureStore';
 import { useRecordTakeStore } from './stores/recordTakeStore';
 import { useAnalyzeRecordStore } from './stores/analyzeRecordStore';
-import { proUiGated, recordingInFlight } from './pro-gate-hold';
+import { useSoundcheckStore } from './stores/soundcheckStore';
+import { proUiGated, audioSessionInFlight } from './pro-gate-hold';
 import { graceBannerText } from './LicensePanel';
 import { iconSvg } from './report-card';
 import type { LicenseState } from '../../electron/ipc/api';
@@ -125,7 +126,7 @@ export function trialBannerView(state: LicenseState | null, now: Date): TrialBan
    currently supported by the server renderer"), so renderToString can't
    render it either. Every unit of actual logic it wires together — badge/
    trialBadgeText/graceBannerText/trialBannerView/trialDismissed/
-   isInRefreshWindow, and the LicenseBadgeButton/LicenseBanner/TrialBanner
+   isInRefreshWindow, proUiGated/audioSessionInFlight (pro-gate-hold.ts), and the LicenseBadgeButton/LicenseBanner/TrialBanner
    presentational pieces — is exhaustively unit-tested above/below. This
    function is exercised end-to-end by tests/e2e/license.spec.ts,
    trial.spec.ts, entitlement-matrix.spec.ts, and momentum.spec.ts. */
@@ -164,13 +165,18 @@ export default function LicenseChrome(): JSX.Element {
       void useLicensingStore.getState().refreshLicense();
     }
   });
-  // #1899: a recording started under Pro keeps the Pro UI (and its Stop)
-  // until it ends, even if the trial or license lapses mid-take.
-  const liveCapturing = useStoreShallow(useLiveCaptureStore, (s) => s.isCapturing);
-  const liveMode = useStoreShallow(useLiveCaptureStore, (s) => s.liveMode);
-  const recordTakePhase = useStoreShallow(useRecordTakeStore, (s) => s.phase);
+  // #1899: a recording or speaker playback started under Pro keeps the Pro
+  // UI (and its Stop) until it ends, even if the trial or license lapses
+  // midway. See pro-gate-hold.ts.
+  const live = useStoreShallow(useLiveCaptureStore, (s) => ({
+    liveCapturing: s.isCapturing, liveStopping: s.stopping, liveMode: s.liveMode,
+  }));
+  const take = useStoreShallow(useRecordTakeStore, (s) => ({
+    recordTakePhase: s.phase, takePlayback: s.playback, hear: s.hear, armedInputs: s.armed.length,
+  }));
   const analyzeRecordPhase = useStoreShallow(useAnalyzeRecordStore, (s) => s.phase);
-  const gated = proUiGated(b.pro, recordingInFlight({ liveCapturing, liveMode, recordTakePhase, analyzeRecordPhase }));
+  const soundcheckPlaying = useStoreShallow(useSoundcheckStore, (s) => s.playing);
+  const gated = proUiGated(b.pro, audioSessionInFlight({ ...live, ...take, analyzeRecordPhase, soundcheckPlaying }));
   useEffect(() => {
     // The single gating hook: every Pro surface keys off body.not-pro in CSS.
     document.body.classList.toggle('not-pro', gated);

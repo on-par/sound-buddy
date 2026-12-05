@@ -185,7 +185,7 @@ test.describe.serial('Trial expiry end to end (#1899)', () => {
     );
   });
 
-  test('a trial that lapses mid-recording keeps Stop reachable, saves the take, then locks Pro', async () => {
+  test('a trial that lapses mid-recording keeps Stop reachable, hands back the take, then locks Pro', async () => {
     test.setTimeout(60_000);
     const LEFT_MS = 8_000;
     fs.rmSync(USER_DATA, { recursive: true, force: true });

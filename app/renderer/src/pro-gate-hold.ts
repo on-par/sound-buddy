@@ -2,33 +2,58 @@
 // Licensed under the Sound Buddy Desktop Application License (app/LICENSE).
 
 // When the body.not-pro gate engages (#1899). The gate hides every Pro
-// surface, and those surfaces hold the only Stop controls for a recording.
-// The main process checks entitlement only when a capture starts, so a
-// recording started under Pro keeps running when the trial or license lapses
-// mid-session. Hiding its Stop at that moment left the take running with no
-// way to end it short of quitting. So the gate waits until no recording is in
-// flight: the user stops the take as normal, it saves, and Pro locks. New
-// captures stay refused by the main-process start gates throughout.
+// surface, and those surfaces hold the only Stop controls for a recording or
+// for audio going out to the speakers. The main process checks entitlement
+// only when a session starts, so a session started under Pro keeps running
+// when the trial or license lapses midway. Hiding its Stop at that moment
+// left a take recording, or playback running through the PA, with no way to
+// end it short of quitting. So the gate waits until no such session is in
+// flight: the user stops it as normal, and then Pro locks. New sessions stay
+// refused by the main-process start gates throughout. A monitor-only Live
+// session (meters, nothing written or played) does not hold the gate.
 
-import type { RecordTakePhase } from './record-take';
+import type { RecordTakePhase, TakePlaybackPhase } from './record-take';
 import type { AnalyzeRecordPhase } from './stores/analyzeRecordStore';
+import type { LiveCaptureState } from './stores/liveCaptureStore';
 
-export interface RecordingSignals {
+export interface SessionSignals {
   /** liveCaptureStore.isCapturing */
   liveCapturing: boolean;
-  /** liveCaptureStore.liveMode ('record' while a Live record session runs) */
-  liveMode: string;
+  /** liveCaptureStore.stopping (isCapturing clears before stop-live resolves) */
+  liveStopping: boolean;
+  liveMode: LiveCaptureState['liveMode'];
   recordTakePhase: RecordTakePhase;
   analyzeRecordPhase: AnalyzeRecordPhase;
+  takePlayback: TakePlaybackPhase;
+  /** recordTakeStore.hear: armed inputs sent to the speakers */
+  hear: boolean;
+  armedInputs: number;
+  /** soundcheckStore.playing */
+  soundcheckPlaying: boolean;
 }
 
-/** True while anything is writing a recording to disk (or starting/stopping one). */
-export function recordingInFlight(s: RecordingSignals): boolean {
-  if (s.liveCapturing && s.liveMode === 'record') return true;
-  return s.recordTakePhase !== 'idle' || s.analyzeRecordPhase !== 'idle';
+export const IDLE_SESSION_SIGNALS: SessionSignals = {
+  liveCapturing: false,
+  liveStopping: false,
+  liveMode: 'monitor',
+  recordTakePhase: 'idle',
+  analyzeRecordPhase: 'idle',
+  takePlayback: 'stopped',
+  hear: false,
+  armedInputs: 0,
+  soundcheckPlaying: false,
+};
+
+/** True while a recording or speaker playback started under Pro is still running, starting, or stopping. */
+export function audioSessionInFlight(s: SessionSignals): boolean {
+  if (s.liveMode === 'record' && (s.liveCapturing || s.liveStopping)) return true;
+  if (s.recordTakePhase !== 'idle' || s.analyzeRecordPhase !== 'idle') return true;
+  if (s.takePlayback !== 'stopped') return true;
+  if (s.hear && s.armedInputs > 0) return true;
+  return s.soundcheckPlaying;
 }
 
-/** Whether body.not-pro should be on: not Pro, and no recording left to stop. */
-export function proUiGated(pro: boolean, recording: boolean): boolean {
-  return !pro && !recording;
+/** Whether body.not-pro should be on: not Pro, and no session left to stop. */
+export function proUiGated(pro: boolean, sessionInFlight: boolean): boolean {
+  return !pro && !sessionInFlight;
 }

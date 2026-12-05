@@ -4,7 +4,7 @@
 import { describe, it, expect } from 'vitest';
 import { badge, trialBadgeText, trialBannerView } from './LicenseChrome';
 import { projectLicense } from './stores/licensingStore';
-import { proUiGated, recordingInFlight } from './pro-gate-hold';
+import { proUiGated, audioSessionInFlight, IDLE_SESSION_SIGNALS } from './pro-gate-hold';
 import type { LicenseState } from '../../electron/ipc/api';
 
 // Trial expiry (#1899), renderer side: the state the main process resolves
@@ -22,7 +22,7 @@ const { planStatusView, UPGRADE_CTA_PLAN } = require('../upgrade-prompt.js') as 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const END = new Date('2026-12-05T15:30:00Z');
 const EXPIRED: LicenseState = { tier: 'free', status: 'trial-expired', trialEndsAt: END.toISOString() };
-const IDLE = { liveCapturing: false, liveMode: 'monitor', recordTakePhase: 'idle', analyzeRecordPhase: 'idle' } as const;
+const IDLE = IDLE_SESSION_SIGNALS;
 
 describe.each([
   ['day 0', 0],
@@ -53,10 +53,10 @@ describe.each([
   });
 
   it('the Pro gate engages when nothing is recording', () => {
-    expect(proUiGated(badge(EXPIRED).pro, recordingInFlight(IDLE))).toBe(true);
+    expect(proUiGated(badge(EXPIRED).pro, audioSessionInFlight(IDLE))).toBe(true);
   });
 
   it('the Pro gate holds while a recording started under Pro is still running', () => {
-    expect(proUiGated(badge(EXPIRED).pro, recordingInFlight({ ...IDLE, liveCapturing: true, liveMode: 'record' }))).toBe(false);
+    expect(proUiGated(badge(EXPIRED).pro, audioSessionInFlight({ ...IDLE, liveCapturing: true, liveMode: 'record' }))).toBe(false);
   });
 });
