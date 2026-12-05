@@ -233,6 +233,28 @@ describe('ReportCardIsland', () => {
     expect(useAnalysisStore.getState().selectedFilePath).toBe(resolved);
   });
 
+  it('refuses a picked file Sound Buddy cannot analyze, keeping the earlier pick (#1897)', async () => {
+    useAnalysisStore.setState({ selectedFilePath: '/Users/someone/service.m4a' });
+    const mock = createMockSoundBuddy({ openFileDialog: async () => '/Users/someone/notes.txt' });
+    let tree: ReactNode = null;
+    const Probe = () => {
+      tree = EmptyState({ visible: true, selectedFilePath: null, status: 'idle' });
+      return tree;
+    };
+    renderToString(createElement(ElectronContext.Provider, { value: mock.api }, createElement(Probe)));
+
+    const find = (node: ReactNode): ReactElement<{ id?: string; children?: ReactNode; onClick?: () => void }> | undefined => {
+      if (!isValidElement<{ id?: string; children?: ReactNode }>(node)) return undefined;
+      if (node.props.id === 'file-dropzone') return node;
+      return [node.props.children].flat().map(find).find(Boolean);
+    };
+    find(tree)!.props.onClick!();
+    await new Promise((r) => setTimeout(r, 0));
+
+    expect(useAnalysisStore.getState().fileNotice).toContain('notes.txt');
+    expect(useAnalysisStore.getState().selectedFilePath).toBe('/Users/someone/service.m4a');
+  });
+
   it('shows the picked filename and enables Analyze once a file is selected', () => {
     useAnalysisStore.setState({ selectedFilePath: '/fake/path/silence.wav' });
 

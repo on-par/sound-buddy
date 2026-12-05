@@ -117,7 +117,6 @@ export async function chooseAndAnalyzeFile(): Promise<void> {
   try {
     const fp = await getSoundBuddy().openFileDialog();
     if (fp && useAnalysisStore.getState().acceptFile(fp)) {
-      useAnalysisStore.getState().selectFile(fp);
       await useAnalysisStore.getState().startAnalysis(fp);
     }
   } catch { /* user cancelled */ }
