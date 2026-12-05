@@ -7,6 +7,7 @@ import { renderToString } from 'react-dom/server';
 import GradeOwnGuideDialog from './GradeOwnGuideDialog';
 import { useGradeOwnGuideStore } from './stores/gradeOwnGuideStore';
 import { createMockSoundBuddy } from './mock-sound-buddy';
+import { ACCEPTED_EXTENSIONS } from '../../electron/audio-types';
 
 function renderMarkup(): string {
   return renderToString(createElement(GradeOwnGuideDialog));
@@ -50,6 +51,14 @@ describe('GradeOwnGuideDialog', () => {
 
     expect(pathsHtml).toHaveBeenCalled();
     expect(html).toContain('data-guide-path="usb"');
+  });
+
+  it('names every accepted type next to Choose a file (#1896)', () => {
+    const html = renderMarkup();
+
+    for (const ext of ACCEPTED_EXTENSIONS) {
+      expect(html).toMatch(new RegExp(`class="guide-have-file-hint"[^>]*>[^<]*\\b${ext}\\b`));
+    }
   });
 
   it('renders icons inline rather than via data-icon', () => {
