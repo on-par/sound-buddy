@@ -194,17 +194,6 @@ export async function loadAndAnalyze(window: Page, fp: string) {
   }, fp);
 }
 
-// #1508: the canonical e2e path to the Report Card workspace. Goes through
-// the production mode-switch entry (window.modeSwitch.openReportCard, the
-// same resolve -> switch a tab click runs), never the peer
-// .mode-tab[data-mode="reportcard"] button, which #1507 removed.
-//
-// #1520: openReportCard flows through switchMode's feature-flag gate, which
-// reads settingsStore.featureFlags — all-off until loadSettings's
-// getFeatureFlags() round trip resolves. Awaiting window.rendererHydration
-// first (the same signal restoreBootMode awaits) avoids a race where a spec
-// calls this before boot hydration settles and gets redirected to Analyze
-// even though SOUND_BUDDY_FEATURES=all is set.
 // Drops real files through a dropzone's own onDrop handler. The File objects
 // come from a file input, so webUtils.getPathForFile resolves real paths.
 export async function dropFiles(page: Page, selector: string, files: string[]): Promise<void> {
@@ -226,6 +215,17 @@ export async function dropFiles(page: Page, selector: string, files: string[]): 
   }, selector);
 }
 
+// #1508: the canonical e2e path to the Report Card workspace. Goes through
+// the production mode-switch entry (window.modeSwitch.openReportCard, the
+// same resolve -> switch a tab click runs), never the peer
+// .mode-tab[data-mode="reportcard"] button, which #1507 removed.
+//
+// #1520: openReportCard flows through switchMode's feature-flag gate, which
+// reads settingsStore.featureFlags — all-off until loadSettings's
+// getFeatureFlags() round trip resolves. Awaiting window.rendererHydration
+// first (the same signal restoreBootMode awaits) avoids a race where a spec
+// calls this before boot hydration settles and gets redirected to Analyze
+// even though SOUND_BUDDY_FEATURES=all is set.
 export async function gotoReportCard(page: Page): Promise<void> {
   await page.evaluate(() => (window as unknown as { rendererHydration: Promise<unknown> }).rendererHydration);
   await page.evaluate(() => {
