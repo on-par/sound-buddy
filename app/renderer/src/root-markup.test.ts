@@ -22,7 +22,7 @@ const inlineApp = fs.readFileSync(fileURLToPath(new URL('./inline-app.js', impor
 const lifecycleTs = fs.readFileSync(fileURLToPath(new URL('./capture-lifecycle.ts', import.meta.url)), 'utf8');
 // Phase 2 slice 9: the session chrome actions moved into the liveCaptureStore
 // session-chrome slice.
-const liveCaptureStoreTs = fs.readFileSync(fileURLToPath(new URL('./stores/liveCapture/sessionChrome.ts', import.meta.url)), 'utf8');
+const sessionChromeTs = fs.readFileSync(fileURLToPath(new URL('./stores/liveCapture/sessionChrome.ts', import.meta.url)), 'utf8');
 const liveStatusLineTsx = fs.readFileSync(fileURLToPath(new URL('./LiveStatusLine.tsx', import.meta.url)), 'utf8');
 const liveSessionOffersTsx = fs.readFileSync(fileURLToPath(new URL('./LiveSessionOffers.tsx', import.meta.url)), 'utf8');
 const windowBadgeTsx = fs.readFileSync(fileURLToPath(new URL('./WindowBadge.tsx', import.meta.url)), 'utf8');
@@ -101,7 +101,7 @@ describe('Live monitoring visibly leads to a Report Card (#488)', () => {
   });
 
   it('hides the cue while a capture runs and restores it on stop', () => {
-    expect(liveCaptureStoreTs).toContain('setLiveCueVisible(visible)');
+    expect(sessionChromeTs).toContain('setLiveCueVisible(visible)');
     // onCaptureStarting (fresh session) + promoteToRecording hide it;
     // onCaptureStopped restores it.
     expect(lifecycleTs).toContain('lc.setLiveCueVisible(false)');

@@ -1,9 +1,9 @@
 // Copyright (c) 2026 Patrick Robinson (on-par). All rights reserved.
 // Licensed under the Sound Buddy Desktop Application License (app/LICENSE).
 
-// App shell: the active mode-tab (liveCaptureStore slice). Context map 4.3.3
-// plans a later move of this into a shell store; it stays in
-// liveCaptureStore's state shape for now.
+// App shell: the active mode-tab (liveCaptureStore slice). The context map
+// section 4.3, item 3 plans a later move of this into a shell store; it
+// stays in liveCaptureStore's state shape for now.
 
 import type { LiveCaptureSet } from './types';
 

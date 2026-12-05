@@ -1,6 +1,8 @@
 // Copyright (c) 2026 Patrick Robinson (on-par). All rights reserved.
 // Licensed under the Sound Buddy Desktop Application License (app/LICENSE).
 
+// Shared typed window helpers for the strip classic scripts (liveCaptureStore slice).
+
 import type { StripConfig, ChannelGroup } from '../../live-capture-panel';
 
 /* ── Typed `window.*` accessors for the pure helper classic-scripts ──
