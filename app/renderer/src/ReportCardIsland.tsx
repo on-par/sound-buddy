@@ -33,6 +33,8 @@ import ReportCard, { type GradeResult } from './ReportCard';
 import { historySummaryCardBody } from './HistorySummaryCard';
 import SceneChanges from './SceneChanges';
 import { topSceneChanges } from '../../electron/scene-diff-format';
+import { ACCEPTED_TYPES_HINT } from '../../electron/audio-types';
+import { droppedAudioPath } from './analyze-entry';
 import {
   iconSvg,
   buildMetricRows,
@@ -129,7 +131,7 @@ interface EmptyStateProps {
 // toggles `display` rather than conditionally mounting/unmounting, matching
 // today's behavior (architecture decision 4) and keeping local drag-state
 // intact across a source/live-source flicker.
-function EmptyState({ visible, selectedFilePath, status }: EmptyStateProps) {
+export function EmptyState({ visible, selectedFilePath, status }: EmptyStateProps) {
   const sb = useElectron();
   const [dragOver, setDragOver] = useState(false);
   const [sceneDragOver, setSceneDragOver] = useState(false);
@@ -168,8 +170,8 @@ function EmptyState({ visible, selectedFilePath, status }: EmptyStateProps) {
           onDrop={(e) => {
             e.preventDefault();
             setDragOver(false);
-            const file = e.dataTransfer?.files?.[0] as (File & { path?: string }) | undefined;
-            if (file?.path) useAnalysisStore.getState().selectFile(file.path);
+            const fp = droppedAudioPath(e.dataTransfer?.files, sb.getPathForFile);
+            if (fp) useAnalysisStore.getState().selectFile(fp);
           }}
         >
           <div className="dz-icon" dangerouslySetInnerHTML={{ __html: iconSvg('file-audio', 16) }} />
@@ -186,7 +188,7 @@ function EmptyState({ visible, selectedFilePath, status }: EmptyStateProps) {
           )}
         </div>
         <p className="dz-hint" style={{ textAlign: 'center' }}>
-          Supports wav · aif · aiff · flac · mp3 · ogg · m4a · mp4 · mov · mkv · webm (video: audio track is extracted)
+          {ACCEPTED_TYPES_HINT}
         </p>
         <button
           className="btn btn-primary full"

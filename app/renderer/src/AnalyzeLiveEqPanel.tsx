@@ -38,6 +38,7 @@ import { analyzeModeOf, droppedAudioPath } from './analyze-entry';
 import { iconSvg } from './report-card';
 import AnalyzeResultsPanel from './AnalyzeResultsPanel';
 import AnalyzeRecordInputs from './AnalyzeRecordInputs';
+import { ACCEPTED_TYPES_HINT } from '../../electron/audio-types';
 
 export default function AnalyzeLiveEqPanel(): JSX.Element | null {
   const sb = useElectron();
@@ -216,6 +217,7 @@ export default function AnalyzeLiveEqPanel(): JSX.Element | null {
                 <span className="dz-hint">or click to browse</span>
               </div>
             </div>
+            <p className="dz-hint" style={{ textAlign: 'center' }}>{ACCEPTED_TYPES_HINT}</p>
           </div>
           : <div className="eq-pane-section eq-pane-primary eq-pane-empty">
             <div className="eq-pane-header">Room</div>

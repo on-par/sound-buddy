@@ -15,6 +15,7 @@ const handlers = new Map<string, (event: unknown, ...args: unknown[]) => unknown
 let focusedWindow: object | null = {};
 let saveDialogResult: { canceled: boolean; filePath?: string } = { canceled: false, filePath: '' };
 let openDialogResult: { canceled: boolean; filePaths: string[] } = { canceled: true, filePaths: [] };
+const showOpenDialogMock = vi.hoisted(() => vi.fn());
 
 vi.mock('electron', () => ({
   app: { getPath: () => userDataDir, getVersion: () => '0.0.0', isPackaged: false },
@@ -25,7 +26,7 @@ vi.mock('electron', () => ({
   },
   dialog: {
     showSaveDialog: () => Promise.resolve(saveDialogResult),
-    showOpenDialog: () => Promise.resolve(openDialogResult),
+    showOpenDialog: (...args: unknown[]) => showOpenDialogMock(...args),
   },
   BrowserWindow: {
     getFocusedWindow: () => focusedWindow,
@@ -68,6 +69,7 @@ import {
   sanitizeShareChurchName,
 } from './settings';
 import { APP_ROOT } from './shared';
+import { OPEN_FILE_FILTERS } from '../audio-types';
 
 const settingsFile = () => path.join(userDataDir, 'settings.json');
 const readFile = () => JSON.parse(fs.readFileSync(settingsFile(), 'utf8'));
@@ -78,6 +80,7 @@ beforeEach(() => {
   focusedWindow = {};
   saveDialogResult = { canceled: false, filePath: '' };
   openDialogResult = { canceled: true, filePaths: [] };
+  showOpenDialogMock.mockReset().mockImplementation(() => Promise.resolve(openDialogResult));
   recordTelemetryEventMock.mockClear();
   clearTelemetryStateMock.mockClear();
   scheduleWeeklyReminderMock.mockClear();
@@ -283,6 +286,12 @@ describe('open-file-dialog / open-dir-dialog', () => {
     openDialogResult = { canceled: false, filePaths: ['/x/audio.wav'] };
     const handler = handlers.get('open-file-dialog')!;
     expect(await handler(null)).toBe('/x/audio.wav');
+  });
+
+  it('open-file-dialog offers exactly the accepted types (#1896)', async () => {
+    openDialogResult = { canceled: false, filePaths: ['/x/service.m4a'] };
+    await handlers.get('open-file-dialog')!(null);
+    expect(showOpenDialogMock).toHaveBeenLastCalledWith(focusedWindow, expect.objectContaining({ filters: OPEN_FILE_FILTERS }));
   });
 
   it('open-file-dialog returns null when canceled', async () => {

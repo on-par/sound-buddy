@@ -117,6 +117,7 @@ import {
   sendFeedbackFromMenu,
   type MenuDeps,
 } from './main';
+import { OPEN_FILE_FILTERS } from './audio-types';
 
 const flushMicrotasks = () => new Promise((r) => setTimeout(r, 0));
 
@@ -311,7 +312,7 @@ describe('openFileFromMenu', () => {
       win,
       expect.objectContaining({
         properties: ['openFile'],
-        filters: expect.arrayContaining([expect.objectContaining({ extensions: expect.arrayContaining(['wav', 'flac']) })]),
+        filters: OPEN_FILE_FILTERS,
       })
     );
   });

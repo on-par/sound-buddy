@@ -2,12 +2,13 @@
 // Licensed under the Sound Buddy Desktop Application License (app/LICENSE).
 
 import { describe, it, expect, afterEach, beforeEach } from 'vitest';
-import { createElement } from 'react';
+import { createElement, isValidElement, type ReactElement, type ReactNode } from 'react';
 import { renderToString } from 'react-dom/server';
 import { createRequire } from 'node:module';
-import ReportCardIsland from './ReportCardIsland';
+import ReportCardIsland, { EmptyState } from './ReportCardIsland';
 import { TROUBLESHOOTING_EMPTY_MESSAGE } from './report-card-troubleshooting';
 import { ElectronContext } from './useElectron';
+import { ACCEPTED_EXTENSIONS } from '../../electron/audio-types';
 import { useAnalysisStore } from './stores/analysisStore';
 import { useSpectrumStore } from './stores/spectrumStore';
 import { useSettingsStore } from './stores/settingsStore';
@@ -189,6 +190,36 @@ describe('ReportCardIsland', () => {
     expect(html).toContain('id="analyze-btn"');
     expect(html).toMatch(/id="analyze-btn"[^>]*disabled/);
     expect(html).not.toContain('id="rc-content"><div class="rc-header"');
+  });
+
+  it('lists every accepted type at the dropzone (#1896)', () => {
+    const html = renderMarkup();
+    for (const ext of ACCEPTED_EXTENSIONS) {
+      expect(html).toMatch(new RegExp(`class="dz-hint"[^>]*>[^<]*\\b${ext}\\b`));
+    }
+  });
+
+  // No jsdom here, so render EmptyState inside a probe (hooks need a render)
+  // and call the real onDrop it returned.
+  it('selects a dropped file by the path Electron resolves for it (#1896)', () => {
+    const dropped = {} as File;
+    const resolved = '/Users/someone/service.m4a';
+    const mock = createMockSoundBuddy({ getPathForFile: (f) => (f === dropped ? resolved : '') });
+    let tree: ReactNode = null;
+    const Probe = () => {
+      tree = EmptyState({ visible: true, selectedFilePath: null, status: 'idle' });
+      return tree;
+    };
+    renderToString(createElement(ElectronContext.Provider, { value: mock.api }, createElement(Probe)));
+
+    const find = (node: ReactNode): ReactElement<{ id?: string; children?: ReactNode; onDrop?: (e: unknown) => void }> | undefined => {
+      if (!isValidElement<{ id?: string; children?: ReactNode }>(node)) return undefined;
+      if (node.props.id === 'file-dropzone') return node;
+      return [node.props.children].flat().map(find).find(Boolean);
+    };
+    find(tree)!.props.onDrop!({ preventDefault: () => {}, dataTransfer: { files: [dropped] } });
+
+    expect(useAnalysisStore.getState().selectedFilePath).toBe(resolved);
   });
 
   it('shows the picked filename and enables Analyze once a file is selected', () => {
