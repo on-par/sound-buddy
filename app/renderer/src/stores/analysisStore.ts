@@ -113,7 +113,7 @@ export function createAnalysisStore(getApi: () => AnalysisApi) {
       return fileNotice === null;
     },
     clearAnalysis() {
-      set({ currentAnalysis: null, selectedFilePath: null, status: 'idle', prevSummary: null, lastSavedSummaryFile: null });
+      set({ currentAnalysis: null, selectedFilePath: null, status: 'idle', prevSummary: null, lastSavedSummaryFile: null, fileNotice: null });
     },
     setHistorySummary(summary) {
       set({ historySummary: summary, lastSavedSummaryFile: null });

@@ -416,6 +416,15 @@ describe('createAnalysisStore', () => {
     expect(store.getState().lastSavedSummaryFile).toBeNull();
   });
 
+  it('clearAnalysis also drops a file notice, so Clear leaves nothing stale (#1897)', () => {
+    const store = createAnalysisStore(() => createMockSoundBuddy().api);
+    store.setState({ fileNotice: 'old notice' });
+
+    store.getState().clearAnalysis();
+
+    expect(store.getState().fileNotice).toBeNull();
+  });
+
   it('setLastSavedSummaryFile stores/clears the just-written record basename (#267)', () => {
     const mock = createMockSoundBuddy();
     const store = createAnalysisStore(() => mock.api);

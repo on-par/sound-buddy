@@ -205,6 +205,15 @@ describe('ReportCardIsland', () => {
     expect(renderMarkup()).toMatch(/role="alert"[^>]*>refused</);
   });
 
+  it('announces a file refused from Load a file while a report is showing (#1897)', () => {
+    useAnalysisStore.setState({ currentAnalysis: ANALYSIS, status: 'done', fileNotice: 'refused' });
+    const html = renderMarkup();
+    expect(html.match(/role="alert"[^>]*>refused</g)).toHaveLength(1);
+    // The empty state is hidden (display:none) while a report shows, so the
+    // notice must sit outside it.
+    expect(html.indexOf('role="alert"')).toBeLessThan(html.indexOf('id="rc-empty"'));
+  });
+
   it('leaves a failed analysis to the spectrum panel, which already shows it (#1897)', () => {
     useAnalysisStore.setState({ status: 'error', analysisError: 'failed' });
     expect(renderMarkup()).not.toMatch(/role="alert"[^>]*>failed</);

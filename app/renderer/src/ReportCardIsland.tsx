@@ -191,7 +191,7 @@ export function EmptyState({ visible, selectedFilePath, status }: EmptyStateProp
         <p className="dz-hint" style={{ textAlign: 'center' }}>
           {ACCEPTED_TYPES_HINT}
         </p>
-        <FileNotice includeAnalysisError={false} />
+        {visible && <FileNotice includeAnalysisError={false} />}
         <button
           className="btn btn-primary full"
           id="analyze-btn"
@@ -428,6 +428,8 @@ export default function ReportCardIsland() {
 
   return (
     <>
+      {/* #1897: Load a file can refuse a pick while a report shows. */}
+      {!showEmpty && <FileNotice includeAnalysisError={false} />}
       <EmptyState visible={showEmpty} selectedFilePath={selectedFilePath} status={status} />
       {isHistoryCard && historySummary ? (
         <HistoryCard summary={historySummary} delta={delta} />
