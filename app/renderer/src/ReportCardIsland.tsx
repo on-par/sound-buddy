@@ -131,7 +131,7 @@ interface EmptyStateProps {
 // toggles `display` rather than conditionally mounting/unmounting, matching
 // today's behavior (architecture decision 4) and keeping local drag-state
 // intact across a source/live-source flicker.
-function EmptyState({ visible, selectedFilePath, status }: EmptyStateProps) {
+export function EmptyState({ visible, selectedFilePath, status }: EmptyStateProps) {
   const sb = useElectron();
   const [dragOver, setDragOver] = useState(false);
   const [sceneDragOver, setSceneDragOver] = useState(false);
