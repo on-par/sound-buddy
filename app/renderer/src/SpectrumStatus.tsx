@@ -13,37 +13,16 @@
 // hydrateIcons() boot pass can't find and double-insert it.
 
 import { iconSvg } from './report-card';
-import { useAnalysisStore } from './stores/analysisStore';
-import { ANALYSIS_STAGES, type AnalysisStage } from './stores/spectrumStore';
+import { AnalysisStages, CancelAnalysisButton } from './AnalysisWorking';
+import type { AnalysisStage } from './stores/spectrumStore';
 import type { SpectrumStatusView } from './spectrum-chrome';
 
 export default function SpectrumStatus({ view, stagesDone }: { view: SpectrumStatusView; stagesDone: readonly AnalysisStage[] }) {
   if (view.kind === 'loading') {
     return (
       <div className="spectrum-empty">
-        <p>Analyzing audio…</p>
-        <div className="stage-stepper">
-          {ANALYSIS_STAGES.map(({ stage, label }) => (
-            <div className={'stage-row' + (stagesDone.includes(stage) ? ' done' : '')} data-stage={stage} key={stage}>
-              <span className="stage-icon">
-                <span className="stage-spin" />
-                <span className="stage-check" dangerouslySetInnerHTML={{ __html: iconSvg('check', 14) }} />
-              </span>
-              <span className="stage-label">{label}</span>
-            </div>
-          ))}
-        </div>
-        <button
-          type="button"
-          id="analysis-cancel-btn"
-          className="btn btn-secondary sm"
-          /* c8 ignore next -- interaction-only glue; no jsdom in this harness to
-             click the button (renderToString doesn't run DOM events). */
-          onClick={() => { void useAnalysisStore.getState().cancelAnalysis(); }}
-        >
-          <span dangerouslySetInnerHTML={{ __html: iconSvg('x', 16) }} />
-          Cancel
-        </button>
+        <AnalysisStages stagesDone={stagesDone} />
+        <CancelAnalysisButton id="analysis-cancel-btn" />
       </div>
     );
   }

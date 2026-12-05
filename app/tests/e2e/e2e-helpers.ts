@@ -205,6 +205,27 @@ export async function loadAndAnalyze(window: Page, fp: string) {
 // first (the same signal restoreBootMode awaits) avoids a race where a spec
 // calls this before boot hydration settles and gets redirected to Analyze
 // even though SOUND_BUDDY_FEATURES=all is set.
+// Drops real files through a dropzone's own onDrop handler. The File objects
+// come from a file input, so webUtils.getPathForFile resolves real paths.
+export async function dropFiles(page: Page, selector: string, files: string[]): Promise<void> {
+  await page.evaluate(() => {
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.multiple = true;
+    input.id = 'e2e-drop-source';
+    input.style.display = 'none';
+    document.getElementById('e2e-drop-source')?.remove();
+    document.body.appendChild(input);
+  });
+  if (files.length > 0) await page.setInputFiles('#e2e-drop-source', files);
+  await page.evaluate((sel) => {
+    const input = document.getElementById('e2e-drop-source') as HTMLInputElement;
+    const dt = new DataTransfer();
+    for (const f of Array.from(input.files ?? [])) dt.items.add(f);
+    document.querySelector(sel)!.dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true }));
+  }, selector);
+}
+
 export async function gotoReportCard(page: Page): Promise<void> {
   await page.evaluate(() => (window as unknown as { rendererHydration: Promise<unknown> }).rendererHydration);
   await page.evaluate(() => {

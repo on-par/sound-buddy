@@ -301,6 +301,21 @@ describe('AnalyzeLiveEqPanel (#1469, lc-06)', () => {
       }
     });
 
+    it('shows the run working at the file dropzone, since Analyze hides the spectrum panel (#1895)', () => {
+      useAnalyzeEntryStore.setState({ listening: false, analyzeStage: true });
+      useLiveCaptureStore.setState({
+        appMode: 'analyze',
+        secondaryMeasurement: { status: 'off', deviceName: '' },
+        lastMeasurementChannels: null,
+      });
+      useAnalysisStore.setState({ status: 'analyzing' });
+      expect(renderMarkup()).toMatch(/id="analyze-file-dropzone"[^]*role="status"[^]*class="stage-row/);
+
+      useAnalysisStore.setState({ status: 'cancelled' });
+      expect(renderMarkup()).toContain('role="status"');
+      expect(renderMarkup()).not.toContain('stage-row');
+    });
+
     it('announces a failed analysis beside the file dropzone, since Analyze hides the spectrum panel (#1897)', () => {
       useAnalyzeEntryStore.setState({ listening: false, analyzeStage: true });
       useLiveCaptureStore.setState({

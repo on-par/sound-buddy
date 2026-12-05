@@ -5,7 +5,7 @@ import { test, expect, type ElectronApplication, type Page } from '@playwright/t
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { launchApp, gotoReportCard, FAKE_ANALYSIS } from './e2e-helpers';
+import { launchApp, gotoReportCard, dropFiles, FAKE_ANALYSIS } from './e2e-helpers';
 import { writeToneWav } from '../tone-wav';
 
 // #1897: a dropped file that is not used, or does not finish analysis, gets a
@@ -20,25 +20,6 @@ let dir: string;
 let goodWav: string;
 let brokenM4a: string;
 let notesTxt: string;
-
-async function dropFiles(page: Page, selector: string, files: string[]): Promise<void> {
-  await page.evaluate(() => {
-    const input = document.createElement('input');
-    input.type = 'file';
-    input.multiple = true;
-    input.id = 'e2e-drop-source';
-    input.style.display = 'none';
-    document.getElementById('e2e-drop-source')?.remove();
-    document.body.appendChild(input);
-  });
-  if (files.length > 0) await page.setInputFiles('#e2e-drop-source', files);
-  await page.evaluate((sel) => {
-    const input = document.getElementById('e2e-drop-source') as HTMLInputElement;
-    const dt = new DataTransfer();
-    for (const f of Array.from(input.files ?? [])) dt.items.add(f);
-    document.querySelector(sel)!.dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true }));
-  }, selector);
-}
 
 async function analyzeCalls(): Promise<number> {
   return electronApp.evaluate(() => (globalThis as unknown as { __analyzeCalls: number }).__analyzeCalls);

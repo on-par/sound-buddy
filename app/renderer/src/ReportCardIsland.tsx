@@ -36,6 +36,7 @@ import { topSceneChanges } from '../../electron/scene-diff-format';
 import { ACCEPTED_TYPES_HINT } from '../../electron/audio-types';
 import { droppedAudioPath } from './analyze-entry';
 import FileNotice from './FileNotice';
+import AnalysisWorking from './AnalysisWorking';
 import {
   iconSvg,
   buildMetricRows,
@@ -191,6 +192,7 @@ export function EmptyState({ visible, selectedFilePath, status }: EmptyStateProp
         <p className="dz-hint" style={{ textAlign: 'center' }}>
           {ACCEPTED_TYPES_HINT}
         </p>
+        <AnalysisWorking />
         <FileNotice includeAnalysisError={false} />
         <button
           className="btn btn-primary full"

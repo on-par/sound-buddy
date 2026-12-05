@@ -205,6 +205,15 @@ describe('ReportCardIsland', () => {
     expect(renderMarkup()).toMatch(/role="alert"[^>]*>refused</);
   });
 
+  it('shows the run working at the dropzone while analyzing, and drops it when the run ends (#1895)', () => {
+    const atDropzone = () => renderMarkup().split('id="rc-content"')[0].split('id="rc-empty"')[1];
+    useAnalysisStore.setState({ selectedFilePath: '/x/service.m4a', status: 'analyzing' });
+    expect(atDropzone()).toMatch(/role="status"[^]*class="stage-row/);
+    useAnalysisStore.setState({ status: 'error' });
+    expect(atDropzone()).toContain('role="status"');
+    expect(atDropzone()).not.toContain('stage-row');
+  });
+
   it('leaves a failed analysis to the spectrum panel, which already shows it (#1897)', () => {
     useAnalysisStore.setState({ status: 'error', analysisError: 'failed' });
     expect(renderMarkup()).not.toMatch(/role="alert"[^>]*>failed</);
