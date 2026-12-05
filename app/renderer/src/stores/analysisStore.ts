@@ -6,6 +6,7 @@ import { getSoundBuddy } from '../useElectron';
 import type { AnalysisApi, AnalysisProgress, AnalysisSummary } from '../../../electron/ipc/api';
 import type { AnalysisPayload } from '@sound-buddy/shared';
 import type { ReportCardSource } from '../report-card';
+import { rejectedFileNotice, analysisFailureNotice } from '../file-notice';
 
 export type AnalysisStatus = 'idle' | 'analyzing' | 'done' | 'cancelled' | 'error';
 
@@ -17,6 +18,9 @@ export interface AnalysisState {
   status: AnalysisStatus;
   analysisProgress: AnalysisProgress | null;
   analysisError: string | null;
+  // #1897: why the last dropped or picked file was not used. Cleared by the
+  // next accepted file or analysis start.
+  fileNotice: string | null;
   // The file path picked in the report-card dropzone, ahead of Analyze being
   // clicked — drives the Analyze button's enabled state and its "Re-analyze"
   // label once an analysis has landed for it.
@@ -41,6 +45,9 @@ export interface AnalysisState {
   cancelAnalysis(): Promise<void>;
   bindIpcEvents(): void;
   selectFile(filePath: string): void;
+  // #1897: selects a usable file, or says why it was not used. null is a
+  // drop that carried no file. Returns whether the file was selected.
+  acceptFile(filePath: string | null): filePath is string;
   clearAnalysis(): void;
   setHistorySummary(summary: AnalysisSummary | null): void;
   setLiveSource(source: ReportCardSource | null): void;
@@ -52,6 +59,11 @@ export interface AnalysisState {
   setAnalysisFromEvent(data: unknown): void;
 }
 
+// #1897: a failed file shows its error and no grade, not an earlier file's.
+function failed(analysisError: string): Partial<AnalysisState> {
+  return { isAnalyzing: false, status: 'error', analysisError, currentAnalysis: null, historySummary: null };
+}
+
 export function createAnalysisStore(getApi: () => AnalysisApi) {
   return create<AnalysisState>()((set) => ({
     currentAnalysis: null,
@@ -59,13 +71,14 @@ export function createAnalysisStore(getApi: () => AnalysisApi) {
     status: 'idle',
     analysisProgress: null,
     analysisError: null,
+    fileNotice: null,
     selectedFilePath: null,
     historySummary: null,
     liveSource: null,
     prevSummary: null,
     lastSavedSummaryFile: null,
     async startAnalysis(filePath) {
-      set({ isAnalyzing: true, status: 'analyzing', analysisProgress: null, analysisError: null });
+      set({ isAnalyzing: true, status: 'analyzing', analysisProgress: null, analysisError: null, fileNotice: null });
       try {
         const result = await getApi().analyzeFile({ filePath });
         if (result.success) {
@@ -75,19 +88,10 @@ export function createAnalysisStore(getApi: () => AnalysisApi) {
           // Cancelled leaves currentAnalysis untouched (#206 semantics).
           set({ isAnalyzing: false, status: 'cancelled' });
         } else {
-          set({
-            isAnalyzing: false,
-            status: 'error',
-            analysisError:
-              result.error ?? 'Analysis failed — check the file is a readable audio file and try again.',
-          });
+          set(failed(analysisFailureNotice(filePath, result)));
         }
-      } catch (err) {
-        set({
-          isAnalyzing: false,
-          status: 'error',
-          analysisError: err instanceof Error ? err.message : String(err),
-        });
+      } catch {
+        set(failed(analysisFailureNotice(filePath, {})));
       }
     },
     async cancelAnalysis() {
@@ -103,8 +107,13 @@ export function createAnalysisStore(getApi: () => AnalysisApi) {
     selectFile(filePath) {
       set({ selectedFilePath: filePath });
     },
+    acceptFile(filePath): filePath is string {
+      const fileNotice = rejectedFileNotice(filePath);
+      set(fileNotice === null ? { fileNotice, selectedFilePath: filePath } : { fileNotice });
+      return fileNotice === null;
+    },
     clearAnalysis() {
-      set({ currentAnalysis: null, selectedFilePath: null, status: 'idle', prevSummary: null, lastSavedSummaryFile: null });
+      set({ currentAnalysis: null, selectedFilePath: null, status: 'idle', prevSummary: null, lastSavedSummaryFile: null, fileNotice: null });
     },
     setHistorySummary(summary) {
       set({ historySummary: summary, lastSavedSummaryFile: null });
