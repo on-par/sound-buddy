@@ -10,6 +10,10 @@ import { useEffect, useRef, useState, type JSX } from 'react';
 import { createPortal } from 'react-dom';
 import { useStoreShallow } from './stores/useStoreShallow';
 import { useLicensingStore } from './stores/licensingStore';
+import { useLiveCaptureStore } from './stores/liveCaptureStore';
+import { useRecordTakeStore } from './stores/recordTakeStore';
+import { useAnalyzeRecordStore } from './stores/analyzeRecordStore';
+import { proUiGated, recordingInFlight } from './pro-gate-hold';
 import { graceBannerText } from './LicensePanel';
 import { iconSvg } from './report-card';
 import type { LicenseState } from '../../electron/ipc/api';
@@ -160,10 +164,17 @@ export default function LicenseChrome(): JSX.Element {
       void useLicensingStore.getState().refreshLicense();
     }
   });
+  // #1899: a recording started under Pro keeps the Pro UI (and its Stop)
+  // until it ends, even if the trial or license lapses mid-take.
+  const liveCapturing = useStoreShallow(useLiveCaptureStore, (s) => s.isCapturing);
+  const liveMode = useStoreShallow(useLiveCaptureStore, (s) => s.liveMode);
+  const recordTakePhase = useStoreShallow(useRecordTakeStore, (s) => s.phase);
+  const analyzeRecordPhase = useStoreShallow(useAnalyzeRecordStore, (s) => s.phase);
+  const gated = proUiGated(b.pro, recordingInFlight({ liveCapturing, liveMode, recordTakePhase, analyzeRecordPhase }));
   useEffect(() => {
     // The single gating hook: every Pro surface keys off body.not-pro in CSS.
-    document.body.classList.toggle('not-pro', !b.pro);
-  }, [b.pro]);
+    document.body.classList.toggle('not-pro', gated);
+  }, [gated]);
 
   const badgeEl = document.getElementById('license-badge-island');
   const bannerEl = document.getElementById('license-banner-island');
