@@ -64,6 +64,9 @@ function failed(analysisError: string): Partial<AnalysisState> {
 }
 
 export function createAnalysisStore(getApi: () => AnalysisApi) {
+  // #1895: main supersedes an in-flight run when a new one starts; only the
+  // latest run may settle the status.
+  let latestRun = 0;
   return create<AnalysisState>()((set) => ({
     currentAnalysis: null,
     isAnalyzing: false,
@@ -77,9 +80,11 @@ export function createAnalysisStore(getApi: () => AnalysisApi) {
     prevSummary: null,
     lastSavedSummaryFile: null,
     async startAnalysis(filePath) {
+      const run = ++latestRun;
       set({ isAnalyzing: true, status: 'analyzing', analysisProgress: null, analysisError: null, fileNotice: null });
       try {
         const result = await getApi().analyzeFile({ filePath });
+        if (run !== latestRun) return;
         if (result.success) {
           // A fresh analysis always wins over a loaded history entry (#147).
           set({ currentAnalysis: result.data, isAnalyzing: false, status: 'done', historySummary: null });
@@ -90,6 +95,7 @@ export function createAnalysisStore(getApi: () => AnalysisApi) {
           set(failed(analysisFailureNotice(filePath, result)));
         }
       } catch {
+        if (run !== latestRun) return;
         set(failed(analysisFailureNotice(filePath, {})));
       }
     },
