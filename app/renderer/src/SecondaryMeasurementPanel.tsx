@@ -86,7 +86,7 @@ export default function SecondaryMeasurementPanel(): JSX.Element {
 
   return (
     <label className="select-label" id="secondary-measurement-block">
-      <span>Secondary Measurement Device</span>
+      <span>Measurement Mic</span>
       <div className="select-row">
         <div className="select-wrap">
           <select
