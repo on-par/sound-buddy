@@ -3,12 +3,15 @@
 
 // Renders the first-time live setup walkthrough (#1898) one step at a time
 // inside the Analyze results rail's live empty state. Step data and
-// navigation are pure (live-setup-guide.ts); this leaf only holds the current
-// step. Styling is inline on purpose, built from the existing design tokens,
+// navigation are pure (live-setup-guide.ts). The current step is controlled
+// by AnalyzeResultsPanel, so it survives the rail switching from its empty
+// branch to its result branch (a near silence grade). Styling is inline on purpose, built from the existing design tokens,
 // so the walkthrough adds no new stylesheet rules.
 
-import { useState, type CSSProperties, type JSX } from 'react';
+import { type CSSProperties, type JSX } from 'react';
 import { liveSetupStepView, nextLiveSetupStep, prevLiveSetupStep, LIVE_SETUP_STEPS } from './live-setup-guide';
+
+const DOT = { width: '6px', height: '6px', borderRadius: '50%' } satisfies CSSProperties;
 
 const STYLES = {
   root: {
@@ -38,13 +41,12 @@ const STYLES = {
   },
   nav: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', marginTop: '4px' },
   dots: { display: 'flex', gap: '6px' },
-  dot: { width: '6px', height: '6px', borderRadius: '50%', background: 'var(--surface-active)' },
-  dotCurrent: { width: '6px', height: '6px', borderRadius: '50%', background: 'var(--gold-500)' },
+  dot: { ...DOT, background: 'var(--surface-active)' },
+  dotCurrent: { ...DOT, background: 'var(--gold-500)' },
 } satisfies Record<string, CSSProperties>;
 
-export default function LiveSetupGuide({ initialStep = 0 }: { initialStep?: number }): JSX.Element {
-  const [index, setIndex] = useState(initialStep);
-  const view = liveSetupStepView(index);
+export default function LiveSetupGuide({ step, onStepChange }: { step: number; onStepChange: (next: number) => void }): JSX.Element {
+  const view = liveSetupStepView(step);
 
   return (
     <div
@@ -53,11 +55,11 @@ export default function LiveSetupGuide({ initialStep = 0 }: { initialStep?: numb
       role="region"
       aria-label="Live setup"
       data-step={view.step.id}
-      data-step-number={view.number}
+      data-step-number={view.position}
       data-step-total={view.total}
       style={STYLES.root}
     >
-      <div style={STYLES.count}>{`Step ${view.number} of ${view.total}`}</div>
+      <div style={STYLES.count}>{`Step ${view.position} of ${view.total}`}</div>
       <h3 style={STYLES.title}>{view.step.title}</h3>
       <p style={STYLES.body}>{view.step.body}</p>
       <div style={STYLES.nav}>
@@ -69,7 +71,7 @@ export default function LiveSetupGuide({ initialStep = 0 }: { initialStep?: numb
           /* c8 ignore next -- click dispatch, no jsdom in this harness
              (renderToString doesn't run DOM events); prevLiveSetupStep is
              unit tested and the e2e clicks through every step. */
-          onClick={() => setIndex(prevLiveSetupStep)}
+          onClick={() => onStepChange(prevLiveSetupStep(view.index))}
         >
           Back
         </button>
@@ -88,7 +90,7 @@ export default function LiveSetupGuide({ initialStep = 0 }: { initialStep?: numb
           className="btn btn-secondary sm"
           disabled={!view.canNext}
           /* c8 ignore next -- click dispatch, no jsdom (see Back above). */
-          onClick={() => setIndex(nextLiveSetupStep)}
+          onClick={() => onStepChange(nextLiveSetupStep(view.index))}
         >
           Next
         </button>

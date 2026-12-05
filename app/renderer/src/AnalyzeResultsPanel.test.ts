@@ -9,6 +9,7 @@ import { useAnalysisStore } from './stores/analysisStore';
 import { useAnalyzeEntryStore } from './stores/analyzeEntryStore';
 import { ElectronContext } from './useElectron';
 import { createMockSoundBuddy } from './mock-sound-buddy';
+import { USABLE_SIGNAL_FLOOR_DBFS } from './live-setup-guide';
 import type { ReportCardSource, RecordingType } from './report-card';
 import type { AnalysisPayload } from '@sound-buddy/shared';
 import type { AnalysisSummary } from '../../electron/ipc/api';
@@ -116,6 +117,25 @@ describe('AnalyzeResultsPanel (#1487)', () => {
   it('yields the live setup walkthrough once a live grade arrives', () => {
     useAnalyzeEntryStore.setState({ listening: true });
     useAnalysisStore.setState({ liveSource: makeLiveSource('live.wav') });
+
+    const html = renderMarkup();
+
+    expect(html).toContain('id="arc-ring"');
+    expect(html).not.toContain('id="arc-live-setup"');
+  });
+
+  it('keeps the live setup walkthrough beside a live grade taken from near silence', () => {
+    useAnalyzeEntryStore.setState({ listening: true });
+    useAnalysisStore.setState({ liveSource: { ...makeLiveSource('live.wav'), rms: USABLE_SIGNAL_FLOOR_DBFS - 20 } });
+
+    const html = renderMarkup();
+
+    expect(html).toContain('id="arc-ring"');
+    expect(html).toContain('id="arc-live-setup"');
+  });
+
+  it('does not show the live setup walkthrough over a quiet File result', () => {
+    useAnalysisStore.setState({ liveSource: { ...makeLiveSource('live.wav'), rms: USABLE_SIGNAL_FLOOR_DBFS - 20 } });
 
     const html = renderMarkup();
 

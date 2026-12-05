@@ -5,20 +5,22 @@ import { describe, it, expect } from 'vitest';
 import { createElement } from 'react';
 import { renderToString } from 'react-dom/server';
 import LiveSetupGuide from './LiveSetupGuide';
-import { LIVE_SETUP_STEPS } from './live-setup-guide';
+import { FIRST_LIVE_SETUP_STEP, LIVE_SETUP_STEPS } from './live-setup-guide';
 
-function renderMarkup(initialStep?: number): string {
-  return renderToString(createElement(LiveSetupGuide, initialStep === undefined ? {} : { initialStep }));
+// Controlled: AnalyzeResultsPanel owns the step so it survives the rail
+// switching between its empty and result branches.
+function renderMarkup(step: number = FIRST_LIVE_SETUP_STEP): string {
+  return renderToString(createElement(LiveSetupGuide, { step, onStepChange: () => {} }));
 }
 
-function attr(html: string, id: string): string {
+function buttonTag(html: string, id: string): string {
   const m = html.match(new RegExp(`<button[^>]*id="${id}"[^>]*>`));
   if (!m) throw new Error(`no #${id} in markup`);
   return m[0];
 }
 
 describe('LiveSetupGuide (#1898)', () => {
-  it('starts on the first step, labelled as a live setup region', () => {
+  it('renders the first step, labelled as a live setup region', () => {
     const html = renderMarkup();
     expect(html).toContain('id="arc-live-setup"');
     expect(html).toMatch(/role="region"/);
@@ -42,14 +44,14 @@ describe('LiveSetupGuide (#1898)', () => {
 
   it('disables Back on the first step and enables Next', () => {
     const html = renderMarkup(0);
-    expect(attr(html, 'arc-live-setup-back')).toMatch(/disabled/);
-    expect(attr(html, 'arc-live-setup-next')).not.toMatch(/disabled/);
+    expect(buttonTag(html, 'arc-live-setup-back')).toMatch(/disabled/);
+    expect(buttonTag(html, 'arc-live-setup-next')).not.toMatch(/disabled/);
   });
 
   it('disables Next on the last step and enables Back', () => {
     const html = renderMarkup(LIVE_SETUP_STEPS.length - 1);
-    expect(attr(html, 'arc-live-setup-back')).not.toMatch(/disabled/);
-    expect(attr(html, 'arc-live-setup-next')).toMatch(/disabled/);
+    expect(buttonTag(html, 'arc-live-setup-back')).not.toMatch(/disabled/);
+    expect(buttonTag(html, 'arc-live-setup-next')).toMatch(/disabled/);
   });
 
   it('renders one progress dot per step and marks only the current one', () => {
