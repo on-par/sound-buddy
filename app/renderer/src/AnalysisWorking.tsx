@@ -30,6 +30,9 @@ export function AnalysisStages({ stagesDone }: { stagesDone: readonly AnalysisSt
   );
 }
 
+// The icon renders inline (dangerouslySetInnerHTML) rather than via a
+// `data-icon` attribute, so inline-app.js's document-wide hydrateIcons() boot
+// pass can't find and double-insert it.
 export function CancelAnalysisButton({ id }: { id?: string }): JSX.Element {
   return (
     <button

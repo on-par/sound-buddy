@@ -7,10 +7,6 @@
 // stage stepper reads spectrumStore's stagesDone directly via SpectrumPanel's
 // props so the checklist re-renders reactively instead of a manual
 // classList.add per completed stage.
-//
-// Note: the Cancel button renders its icon inline (dangerouslySetInnerHTML)
-// rather than via a `data-icon` attribute, so inline-app.js's document-wide
-// hydrateIcons() boot pass can't find and double-insert it.
 
 import { iconSvg } from './report-card';
 import { AnalysisStages, CancelAnalysisButton } from './AnalysisWorking';
