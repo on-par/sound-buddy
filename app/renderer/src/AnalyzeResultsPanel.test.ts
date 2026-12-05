@@ -94,6 +94,35 @@ describe('AnalyzeResultsPanel (#1487)', () => {
     expect(html).toContain('Listening');
   });
 
+  // #1898: the live empty state walks a first-time user through getting a
+  // usable signal, then what the live grades mean.
+  it('shows the live setup walkthrough on the live empty state, starting at its first step', () => {
+    useAnalyzeEntryStore.setState({ listening: true });
+
+    const html = renderMarkup();
+
+    expect(html).toContain('id="arc-empty"');
+    expect(html).toContain('id="arc-live-setup"');
+    expect(html).toContain('data-step="room-mic"');
+  });
+
+  it('does not show the live setup walkthrough on the idle File empty state', () => {
+    const html = renderMarkup();
+
+    expect(html).toContain('id="arc-empty"');
+    expect(html).not.toContain('id="arc-live-setup"');
+  });
+
+  it('yields the live setup walkthrough once a live grade arrives', () => {
+    useAnalyzeEntryStore.setState({ listening: true });
+    useAnalysisStore.setState({ liveSource: makeLiveSource('live.wav') });
+
+    const html = renderMarkup();
+
+    expect(html).toContain('id="arc-ring"');
+    expect(html).not.toContain('id="arc-live-setup"');
+  });
+
   it('folds a completed file analysis into the grade ring, rec-type pill, and recommendations', () => {
     useAnalysisStore.setState({ currentAnalysis: ANALYSIS });
 

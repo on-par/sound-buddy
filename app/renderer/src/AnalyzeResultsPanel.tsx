@@ -29,6 +29,8 @@ import {
   MAX_NOTE_LENGTH,
 } from './report-card';
 import { historySummaryCardBody } from './HistorySummaryCard';
+import LiveSetupGuide from './LiveSetupGuide';
+import { showsLiveSetupGuide } from './live-setup-guide';
 import type { AnalysisSummary } from '../../electron/ipc/api';
 
 function getGrading(): AnalyzeResultsGradingApi {
@@ -90,6 +92,9 @@ export default function AnalyzeResultsPanel(): JSX.Element {
               ? 'Listening — your grade, pills, and recommendations appear here once the room measurement settles.'
               : 'Load a file or start listening to see your grade, pills, and recommendations here.'}
           </div>
+          {/* #1898: the live empty state is the first-time moment. The
+              walkthrough yields as soon as a live grade replaces it. */}
+          {showsLiveSetupGuide(view) && <LiveSetupGuide />}
         </div>
       </div>
     );
