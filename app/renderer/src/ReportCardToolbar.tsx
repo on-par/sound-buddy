@@ -130,8 +130,9 @@ export function applyStatusTransition(status: string, currentAnalysis: AnalysisP
 }
 
 export default function ReportCardToolbar(): JSX.Element {
-  const { status, currentAnalysis, liveSource, historySummary } = useStoreShallow(useAnalysisStore, (s) => ({
+  const { status, analysisRun, currentAnalysis, liveSource, historySummary } = useStoreShallow(useAnalysisStore, (s) => ({
     status: s.status,
+    analysisRun: s.analysisRun,
     currentAnalysis: s.currentAnalysis,
     liveSource: s.liveSource,
     historySummary: s.historySummary,
@@ -147,8 +148,9 @@ export default function ReportCardToolbar(): JSX.Element {
     // Deliberately keyed on `status` alone, matching syncReportCardChrome's
     // original `state.status !== prevState.status` guard — currentAnalysis/
     // liveSource are read for their value at the moment status transitions,
-    // not to re-run this effect on their own changes.
-  }, [status]);
+    // not to re-run this effect on their own changes. #1895: plus
+    // analysisRun, so a run that supersedes another resets the stage ticks.
+  }, [status, analysisRun]);
   /* c8 ignore stop */
 
   return (

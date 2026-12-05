@@ -4,7 +4,7 @@
 import { describe, it, expect, afterEach } from 'vitest';
 import { createAnalysisStore, useAnalysisStore } from './analysisStore';
 import { createMockSoundBuddy } from '../mock-sound-buddy';
-import type { AnalysisPayloadDto, AnalysisSummary } from '../../../electron/ipc/api';
+import type { AnalysisPayloadDto, AnalysisSummary, AnalyzeFileResult } from '../../../electron/ipc/api';
 import type { ReportCardSource } from '../report-card';
 
 // A complete contract-shaped analyze-file payload (#748) so mock overrides
@@ -233,6 +233,50 @@ describe('createAnalysisStore', () => {
     expect(store.getState().isAnalyzing).toBe(false);
     expect(store.getState().status).toBe('cancelled');
     expect(store.getState().analysisError).toBeNull();
+  });
+
+  it('keeps analyzing when a second file supersedes the first, so the earlier run cannot end the newer one (#1895)', async () => {
+    const pending: Array<(r: AnalyzeFileResult) => void> = [];
+    const mock = createMockSoundBuddy({
+      analyzeFile: () => new Promise((resolve) => { pending.push(resolve); }),
+    });
+    const store = createAnalysisStore(() => mock.api);
+
+    const first = store.getState().startAnalysis('/path/to/first.wav');
+    const second = store.getState().startAnalysis('/path/to/second.wav');
+    pending[0]({ success: false, cancelled: true });
+    await first;
+    expect(store.getState().status).toBe('analyzing');
+    expect(store.getState().isAnalyzing).toBe(true);
+
+    pending[1]({ success: false });
+    await second;
+    expect(store.getState().status).toBe('error');
+    expect(store.getState().analysisError).toContain('second.wav');
+  });
+
+  it('numbers each run, so a run that supersedes another still counts as a new start (#1895)', () => {
+    const mock = createMockSoundBuddy({ analyzeFile: () => new Promise(() => {}) });
+    const store = createAnalysisStore(() => mock.api);
+    void store.getState().startAnalysis('/path/to/first.wav');
+    const first = store.getState().analysisRun;
+    void store.getState().startAnalysis('/path/to/second.wav');
+    expect(store.getState().status).toBe('analyzing');
+    expect(store.getState().analysisRun).not.toBe(first);
+  });
+
+  it('ignores a superseded run that throws (#1895)', async () => {
+    const pending: Array<(e: Error) => void> = [];
+    const mock = createMockSoundBuddy({
+      analyzeFile: () => new Promise((_, reject) => { pending.push(reject); }),
+    });
+    const store = createAnalysisStore(() => mock.api);
+
+    const first = store.getState().startAnalysis('/path/to/first.wav');
+    void store.getState().startAnalysis('/path/to/second.wav');
+    pending[0](new Error('aborted'));
+    await first;
+    expect(store.getState().status).toBe('analyzing');
   });
 
   it('captures a rejected IPC promise as a readable error (#1897)', async () => {
