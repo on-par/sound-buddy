@@ -161,4 +161,38 @@ test.describe.serial('Cancel + stage progress during analysis (#125)', () => {
       fs.rmSync(dir, { recursive: true, force: true });
     }
   });
+
+  // #1895: a second drop while the first is still running starts over, so
+  // the first file's finished stages must not show as done for the second.
+  test('a second drop mid run starts its stage progress over', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sb-1895-'));
+    const wav = writeToneWav(path.join(dir, 'service.wav'));
+    const working = win.locator('#analyze-live-island .dz-working [role="status"]');
+    try {
+      await stubHangingAnalysis();
+      await app.evaluate(({ ipcMain }) => {
+        ipcMain.removeHandler('analyze-file');
+        let calls = 0;
+        ipcMain.handle('analyze-file', (event) => {
+          (globalThis as Record<string, unknown>).__cancelProgressSender = event.sender;
+          for (const stage of ['reading', 'levels', 'spectrum']) event.sender.send('analysis-progress', { stage, status: 'start' });
+          if (++calls === 1) event.sender.send('analysis-progress', { stage: 'reading', status: 'done' });
+          return new Promise((resolve) => {
+            (globalThis as Record<string, unknown>).__resolveAnalyze = resolve;
+          });
+        });
+      });
+      await dropFiles(win, '#analyze-file-dropzone', [wav]);
+      await expect(working.locator('.stage-row.done')).toHaveCount(1);
+
+      await dropFiles(win, '#analyze-file-dropzone', [wav]);
+      await expect(working.locator('.stage-row')).toHaveCount(3);
+      await expect(working.locator('.stage-row.done')).toHaveCount(0);
+
+      await win.locator('#analyze-live-island .dz-working button').click();
+      await expect(working).toBeEmpty();
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });

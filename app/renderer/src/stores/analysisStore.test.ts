@@ -255,6 +255,16 @@ describe('createAnalysisStore', () => {
     expect(store.getState().analysisError).toContain('second.wav');
   });
 
+  it('numbers each run, so a run that supersedes another still counts as a new start (#1895)', () => {
+    const mock = createMockSoundBuddy({ analyzeFile: () => new Promise(() => {}) });
+    const store = createAnalysisStore(() => mock.api);
+    void store.getState().startAnalysis('/path/to/first.wav');
+    const first = store.getState().analysisRun;
+    void store.getState().startAnalysis('/path/to/second.wav');
+    expect(store.getState().status).toBe('analyzing');
+    expect(store.getState().analysisRun).not.toBe(first);
+  });
+
   it('ignores a superseded run that throws (#1895)', async () => {
     const pending: Array<(e: Error) => void> = [];
     const mock = createMockSoundBuddy({
