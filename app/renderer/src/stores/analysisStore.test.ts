@@ -106,6 +106,7 @@ afterEach(() => {
     status: 'idle',
     analysisProgress: null,
     analysisError: null,
+    fileNotice: null,
     selectedFilePath: null,
     historySummary: null,
     liveSource: null,
@@ -168,9 +169,10 @@ describe('createAnalysisStore', () => {
     expect(store.getState().historySummary).toBeNull();
   });
 
-  it('surfaces the failure envelope error message', async () => {
+  it('shows the engine message for a known failure (#1897)', async () => {
+    const engineMessage = 'Sound Buddy could not read the audio in this file.';
     const mock = createMockSoundBuddy({
-      analyzeFile: async () => ({ success: false, error: 'sox exploded' }),
+      analyzeFile: async () => ({ success: false, error: engineMessage, code: 'decode_failed' }),
     });
     const store = createAnalysisStore(() => mock.api);
 
@@ -178,11 +180,37 @@ describe('createAnalysisStore', () => {
 
     expect(store.getState().isAnalyzing).toBe(false);
     expect(store.getState().status).toBe('error');
-    expect(store.getState().analysisError).toBe('sox exploded');
+    expect(store.getState().analysisError).toBe(engineMessage);
     expect(store.getState().currentAnalysis).toBeNull();
   });
 
-  it('falls back to an actionable message when the failure envelope has no error string', async () => {
+  it('never shows raw tool output for an unknown failure (#1897)', async () => {
+    const mock = createMockSoundBuddy({
+      analyzeFile: async () => ({ success: false, error: 'sox exploded at /path/to' }),
+    });
+    const store = createAnalysisStore(() => mock.api);
+
+    await store.getState().startAnalysis('/path/to/file.wav');
+
+    expect(store.getState().status).toBe('error');
+    expect(store.getState().analysisError).not.toContain('sox exploded');
+    expect(store.getState().analysisError).toContain('file.wav');
+  });
+
+  it('leaves no grade from an earlier file when the next one fails (#1897)', async () => {
+    const mock = createMockSoundBuddy({
+      analyzeFile: async () => ({ success: false, error: 'Could not read.', code: 'decode_failed' }),
+    });
+    const store = createAnalysisStore(() => mock.api);
+    store.setState({ currentAnalysis: makePayload(), historySummary: makeSummary({ sourceFilename: 'old.wav' }) });
+
+    await store.getState().startAnalysis('/path/to/bad.m4a');
+
+    expect(store.getState().currentAnalysis).toBeNull();
+    expect(store.getState().historySummary).toBeNull();
+  });
+
+  it('explains a failure envelope that has no error string', async () => {
     const mock = createMockSoundBuddy({
       analyzeFile: async () => ({ success: false }),
     });
@@ -191,7 +219,7 @@ describe('createAnalysisStore', () => {
     await store.getState().startAnalysis('/path/to/file.wav');
 
     expect(store.getState().isAnalyzing).toBe(false);
-    expect(store.getState().analysisError).toMatch(/try again/i);
+    expect(store.getState().analysisError).toContain('file.wav');
   });
 
   it('treats a cancelled envelope as not an error', async () => {
@@ -207,7 +235,7 @@ describe('createAnalysisStore', () => {
     expect(store.getState().analysisError).toBeNull();
   });
 
-  it('captures a rejected IPC promise as an error', async () => {
+  it('captures a rejected IPC promise as a readable error (#1897)', async () => {
     const mock = createMockSoundBuddy({
       analyzeFile: () => Promise.reject(new Error('spawn failed')),
     });
@@ -217,19 +245,42 @@ describe('createAnalysisStore', () => {
 
     expect(store.getState().isAnalyzing).toBe(false);
     expect(store.getState().status).toBe('error');
-    expect(store.getState().analysisError).toContain('spawn failed');
+    expect(store.getState().analysisError).not.toContain('spawn failed');
+    expect(store.getState().analysisError).toContain('file.wav');
   });
 
-  it('captures a rejected IPC promise that is not an Error instance', async () => {
-    const mock = createMockSoundBuddy({
-      analyzeFile: () => Promise.reject('spawn failed'),
-    });
-    const store = createAnalysisStore(() => mock.api);
+  it('accepts a supported file, clearing an earlier notice (#1897)', () => {
+    const store = createAnalysisStore(() => createMockSoundBuddy().api);
+    store.setState({ fileNotice: 'old notice' });
 
-    await store.getState().startAnalysis('/path/to/file.wav');
+    expect(store.getState().acceptFile('/a/service.m4a')).toBe(true);
+    expect(store.getState().fileNotice).toBeNull();
+  });
 
-    expect(store.getState().isAnalyzing).toBe(false);
-    expect(store.getState().analysisError).toBe('spawn failed');
+  it('refuses an unsupported file with a notice, leaving the selected file alone (#1897)', () => {
+    const store = createAnalysisStore(() => createMockSoundBuddy().api);
+    store.getState().selectFile('/a/service.m4a');
+
+    expect(store.getState().acceptFile('/a/notes.txt')).toBe(false);
+    expect(store.getState().fileNotice).toContain('notes.txt');
+    expect(store.getState().selectedFilePath).toBe('/a/service.m4a');
+    expect(store.getState().status).toBe('idle');
+  });
+
+  it('refuses a drop that carried no file (#1897)', () => {
+    const store = createAnalysisStore(() => createMockSoundBuddy().api);
+
+    expect(store.getState().acceptFile(null)).toBe(false);
+    expect(store.getState().fileNotice).not.toBeNull();
+  });
+
+  it('clears a notice when an analysis starts from any entry point (#1897)', () => {
+    const store = createAnalysisStore(() => createMockSoundBuddy({ analyzeFile: () => new Promise(() => {}) }).api);
+    store.setState({ fileNotice: 'old notice' });
+
+    void store.getState().startAnalysis('/a/service.m4a');
+
+    expect(store.getState().fileNotice).toBeNull();
   });
 
   it('clears stale progress/error state when a new run starts', () => {

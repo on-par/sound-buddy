@@ -19,3 +19,13 @@ export const OPEN_FILE_FILTERS = [
 ];
 
 export const ACCEPTED_TYPES_HINT = `Supports ${ACCEPTED_EXTENSIONS.join(' · ')} (video: audio track is extracted)`;
+
+export function fileNameOf(filePath: string): string {
+  return filePath.slice(filePath.lastIndexOf('/') + 1);
+}
+
+export function isAcceptedFile(filePath: string): boolean {
+  const name = fileNameOf(filePath);
+  const dot = name.lastIndexOf('.');
+  return dot > 0 && ACCEPTED_EXTENSIONS.includes(name.slice(dot + 1).toLowerCase());
+}

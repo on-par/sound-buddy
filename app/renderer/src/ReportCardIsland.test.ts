@@ -156,6 +156,7 @@ afterEach(() => {
     status: 'idle',
     analysisProgress: null,
     analysisError: null,
+    fileNotice: null,
     selectedFilePath: null,
     historySummary: null,
     liveSource: null,
@@ -197,6 +198,16 @@ describe('ReportCardIsland', () => {
     for (const ext of ACCEPTED_EXTENSIONS) {
       expect(html).toMatch(new RegExp(`class="dz-hint"[^>]*>[^<]*\\b${ext}\\b`));
     }
+  });
+
+  it('announces a refused file beside the dropzone (#1897)', () => {
+    useAnalysisStore.setState({ fileNotice: 'refused' });
+    expect(renderMarkup()).toMatch(/role="alert"[^>]*>refused</);
+  });
+
+  it('leaves a failed analysis to the spectrum panel, which already shows it (#1897)', () => {
+    useAnalysisStore.setState({ status: 'error', analysisError: 'failed' });
+    expect(renderMarkup()).not.toMatch(/role="alert"[^>]*>failed</);
   });
 
   it('shows the picked filename and enables Analyze once a file is selected', () => {

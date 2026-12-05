@@ -35,6 +35,7 @@ import SceneChanges from './SceneChanges';
 import { topSceneChanges } from '../../electron/scene-diff-format';
 import { ACCEPTED_TYPES_HINT } from '../../electron/audio-types';
 import { droppedAudioPath } from './analyze-entry';
+import FileNotice from './FileNotice';
 import {
   iconSvg,
   buildMetricRows,
@@ -147,7 +148,7 @@ function EmptyState({ visible, selectedFilePath, status }: EmptyStateProps) {
 
   const pickFile = async () => {
     const fp = await sb.openFileDialog();
-    if (fp) useAnalysisStore.getState().selectFile(fp);
+    if (fp && useAnalysisStore.getState().acceptFile(fp)) useAnalysisStore.getState().selectFile(fp);
   };
 
   // Scene-file diff (#264) — the extension check lives in computeSceneDiff
@@ -171,7 +172,7 @@ function EmptyState({ visible, selectedFilePath, status }: EmptyStateProps) {
             e.preventDefault();
             setDragOver(false);
             const fp = droppedAudioPath(e.dataTransfer?.files, sb.getPathForFile);
-            if (fp) useAnalysisStore.getState().selectFile(fp);
+            if (useAnalysisStore.getState().acceptFile(fp)) useAnalysisStore.getState().selectFile(fp);
           }}
         >
           <div className="dz-icon" dangerouslySetInnerHTML={{ __html: iconSvg('file-audio', 16) }} />
@@ -190,6 +191,7 @@ function EmptyState({ visible, selectedFilePath, status }: EmptyStateProps) {
         <p className="dz-hint" style={{ textAlign: 'center' }}>
           {ACCEPTED_TYPES_HINT}
         </p>
+        <FileNotice includeAnalysisError={false} />
         <button
           className="btn btn-primary full"
           id="analyze-btn"
