@@ -417,7 +417,7 @@ describe('Audio pane composition (#727)', () => {
     expect(note).not.toMatch(/rig[^.]*locked/i);
     expect(note).toMatch(/Rig and input device changes restart capture/i);
     expect(note).not.toMatch(/input device[^.]*locked/i);
-    expect(note).not.toMatch(/measurement source[^.]*locked/i);
+    expect(note).not.toMatch(/channel[^.]*locked/i);
     expect(note).not.toMatch(/measurement[^.]*locked/i);
   });
 

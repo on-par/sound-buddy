@@ -105,7 +105,7 @@ export const SETTINGS_HELP_ENTRIES: readonly SettingsHelpEntry[] = [
 
 export const SETTINGS_SECTION_HELP: Record<SettingsSection, string> = {
   general: 'Workspace tabs, grading strictness, weekly reminders, and what appears on shared images.',
-  audio: 'Rig, input device, measurement source, and meter cadence for live capture.',
+  audio: 'Rig, input device, board measurement channel, and meter cadence for live capture.',
   console: 'Read-only network access to your digital mixer.',
   storage: 'Where recordings and reports are saved on this Mac.',
   privacy: 'What Sound Buddy sends off this machine. Everything here is off unless you turn it on.',

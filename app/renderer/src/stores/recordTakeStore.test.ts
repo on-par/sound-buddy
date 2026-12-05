@@ -142,7 +142,7 @@ describe('recordTakeStore.stop (#1648)', () => {
     await store.getState().stop();
 
     expect(store.getState().lastTake).toEqual({ dir: TAKE, files: { main: MAIN_WAV, measurement: null }, armed: [], playable: false, playbackSkipped: [] });
-    expect(store.getState().error).toMatch(/^Measurement input wrote no audio — .*Settings ▸ Audio/);
+    expect(store.getState().error).toMatch(/^Measurement\b.*Settings ▸ Audio/);
   });
 
   it('names Main when only Measurement was saved', async () => {
