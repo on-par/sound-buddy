@@ -8,6 +8,7 @@ import { createRequire } from 'node:module';
 import ReportCardIsland from './ReportCardIsland';
 import { TROUBLESHOOTING_EMPTY_MESSAGE } from './report-card-troubleshooting';
 import { ElectronContext } from './useElectron';
+import { ACCEPTED_EXTENSIONS } from '../../electron/audio-types';
 import { useAnalysisStore } from './stores/analysisStore';
 import { useSpectrumStore } from './stores/spectrumStore';
 import { useSettingsStore } from './stores/settingsStore';
@@ -189,6 +190,13 @@ describe('ReportCardIsland', () => {
     expect(html).toContain('id="analyze-btn"');
     expect(html).toMatch(/id="analyze-btn"[^>]*disabled/);
     expect(html).not.toContain('id="rc-content"><div class="rc-header"');
+  });
+
+  it('lists every accepted type at the dropzone (#1896)', () => {
+    const html = renderMarkup();
+    for (const ext of ACCEPTED_EXTENSIONS) {
+      expect(html).toMatch(new RegExp(`class="dz-hint"[^>]*>[^<]*\\b${ext}\\b`));
+    }
   });
 
   it('shows the picked filename and enables Analyze once a file is selected', () => {

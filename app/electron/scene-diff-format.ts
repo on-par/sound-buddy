@@ -4,9 +4,9 @@
 // Renderer-safe pure formatting for scene-diff results (#264). Deliberately
 // split out of ./scene-diff.ts, which the renderer never imports (it needs
 // node/fs and the ESM-only scene-inspector loader) — every other renderer
-// import that reaches into app/electron/ uses `import type` only, so this is
-// the one file in that tree the renderer takes a real (non-type) runtime
-// import from (ReportCardIsland). Keeping it isolated here, with nothing but
+// import that reaches into app/electron/ uses `import type` only, except this
+// file and ./audio-types.ts, the only files in that tree the renderer takes a
+// real (non-type) runtime import from. Keeping it isolated here, with nothing but
 // a type-only @sound-buddy/shared import, keeps that boundary honest: a
 // future node-builtin import landing in ./scene-diff.ts can't silently ship
 // inside the renderer's single-file Vite bundle.

@@ -3,7 +3,8 @@
 
 import { describe, it, expect } from 'vitest';
 import * as path from 'path';
-import { collectAudioFiles, AUDIO_EXTENSIONS, type FolderReader } from './audio-files';
+import { collectAudioFiles, type FolderReader } from './audio-files';
+import { ACCEPTED_EXTENSIONS } from '../audio-types';
 
 function stubReader(files: Record<string, boolean>): FolderReader {
   return {
@@ -71,13 +72,13 @@ describe('collectAudioFiles', () => {
     expect(collectAudioFiles('/recordings', io)).toEqual([]);
   });
 
-  it('covers every declared extension', () => {
+  it('picks up every accepted type (#1896)', () => {
     const files: Record<string, boolean> = {};
-    AUDIO_EXTENSIONS.forEach((ext, i) => {
-      files[`track${i}${ext}`] = true;
+    ACCEPTED_EXTENSIONS.forEach((ext, i) => {
+      files[`track${i}.${ext}`] = true;
     });
     const io = stubReader(files);
     const result = collectAudioFiles('/recordings', io);
-    expect(result).toHaveLength(AUDIO_EXTENSIONS.length);
+    expect(result).toHaveLength(ACCEPTED_EXTENSIONS.length);
   });
 });
