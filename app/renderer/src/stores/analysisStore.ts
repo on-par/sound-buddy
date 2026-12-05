@@ -45,7 +45,8 @@ export interface AnalysisState {
   cancelAnalysis(): Promise<void>;
   bindIpcEvents(): void;
   selectFile(filePath: string): void;
-  // #1897: null is a drop that carried no file. Returns whether to use it.
+  // #1897: selects a usable file, or says why it was not used. null is a
+  // drop that carried no file. Returns whether the file was selected.
   acceptFile(filePath: string | null): filePath is string;
   clearAnalysis(): void;
   setHistorySummary(summary: AnalysisSummary | null): void;
@@ -114,11 +115,11 @@ export function createAnalysisStore(getApi: () => AnalysisApi) {
     },
     acceptFile(filePath): filePath is string {
       const fileNotice = rejectedFileNotice(filePath);
-      set({ fileNotice });
+      set(fileNotice === null ? { fileNotice, selectedFilePath: filePath } : { fileNotice });
       return fileNotice === null;
     },
     clearAnalysis() {
-      set({ currentAnalysis: null, selectedFilePath: null, status: 'idle', prevSummary: null, lastSavedSummaryFile: null });
+      set({ currentAnalysis: null, selectedFilePath: null, status: 'idle', prevSummary: null, lastSavedSummaryFile: null, fileNotice: null });
     },
     setHistorySummary(summary) {
       set({ historySummary: summary, lastSavedSummaryFile: null });

@@ -14,8 +14,8 @@ export interface FolderReader {
   isFile(fullPath: string): boolean;
 }
 
-/** Whole-mix candidates in `dir`: accepted files (isAcceptedFile)
- *  (case-insensitive), dotfiles excluded, sorted by name for a stable order.
+/** Whole-mix candidates in `dir`: accepted files (isAcceptedFile), dotfiles
+ *  excluded, sorted by name for a stable order.
  *  Non-recursive — subfolders are ignored (per-channel stem trees are out of scope). */
 export function collectAudioFiles(dir: string, io: FolderReader): string[] {
   return io

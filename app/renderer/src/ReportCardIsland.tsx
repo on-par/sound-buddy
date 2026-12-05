@@ -33,7 +33,7 @@ import ReportCard, { type GradeResult } from './ReportCard';
 import { historySummaryCardBody } from './HistorySummaryCard';
 import SceneChanges from './SceneChanges';
 import { topSceneChanges } from '../../electron/scene-diff-format';
-import { ACCEPTED_TYPES_HINT } from '../../electron/audio-types';
+import { ACCEPTED_TYPES_HINT, fileNameOf } from '../../electron/audio-types';
 import { droppedAudioPath } from './analyze-entry';
 import FileNotice from './FileNotice';
 import AnalysisWorking from './AnalysisWorking';
@@ -145,11 +145,11 @@ export function EmptyState({ visible, selectedFilePath, status }: EmptyStateProp
   if (status === 'done') everAnalyzedRef.current = true;
 
   const loaded = !!selectedFilePath;
-  const name = selectedFilePath ? selectedFilePath.split('/').pop() || selectedFilePath : '';
+  const name = selectedFilePath ? fileNameOf(selectedFilePath) : '';
 
   const pickFile = async () => {
     const fp = await sb.openFileDialog();
-    if (fp && useAnalysisStore.getState().acceptFile(fp)) useAnalysisStore.getState().selectFile(fp);
+    if (fp) useAnalysisStore.getState().acceptFile(fp);
   };
 
   // Scene-file diff (#264) — the extension check lives in computeSceneDiff
@@ -173,7 +173,7 @@ export function EmptyState({ visible, selectedFilePath, status }: EmptyStateProp
             e.preventDefault();
             setDragOver(false);
             const fp = droppedAudioPath(e.dataTransfer?.files, sb.getPathForFile);
-            if (useAnalysisStore.getState().acceptFile(fp)) useAnalysisStore.getState().selectFile(fp);
+            useAnalysisStore.getState().acceptFile(fp);
           }}
         >
           <div className="dz-icon" dangerouslySetInnerHTML={{ __html: iconSvg('file-audio', 16) }} />
@@ -193,7 +193,7 @@ export function EmptyState({ visible, selectedFilePath, status }: EmptyStateProp
           {ACCEPTED_TYPES_HINT}
         </p>
         <AnalysisWorking />
-        <FileNotice includeAnalysisError={false} />
+        {visible && <FileNotice includeAnalysisError={false} />}
         <button
           className="btn btn-primary full"
           id="analyze-btn"
@@ -430,6 +430,8 @@ export default function ReportCardIsland() {
 
   return (
     <>
+      {/* #1897: Load a file can refuse a pick while a report shows. */}
+      {!showEmpty && <FileNotice includeAnalysisError={false} />}
       <EmptyState visible={showEmpty} selectedFilePath={selectedFilePath} status={status} />
       {isHistoryCard && historySummary ? (
         <HistoryCard summary={historySummary} delta={delta} />

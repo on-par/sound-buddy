@@ -283,12 +283,13 @@ describe('createAnalysisStore', () => {
     expect(store.getState().analysisError).toContain('file.wav');
   });
 
-  it('accepts a supported file, clearing an earlier notice (#1897)', () => {
+  it('accepts a supported file, selecting it and clearing an earlier notice (#1897)', () => {
     const store = createAnalysisStore(() => createMockSoundBuddy().api);
     store.setState({ fileNotice: 'old notice' });
 
     expect(store.getState().acceptFile('/a/service.m4a')).toBe(true);
     expect(store.getState().fileNotice).toBeNull();
+    expect(store.getState().selectedFilePath).toBe('/a/service.m4a');
   });
 
   it('refuses an unsupported file with a notice, leaving the selected file alone (#1897)', () => {
@@ -447,6 +448,15 @@ describe('createAnalysisStore', () => {
     store.getState().clearAnalysis();
 
     expect(store.getState().lastSavedSummaryFile).toBeNull();
+  });
+
+  it('clearAnalysis also drops a file notice, so Clear leaves nothing stale (#1897)', () => {
+    const store = createAnalysisStore(() => createMockSoundBuddy().api);
+    store.setState({ fileNotice: 'old notice' });
+
+    store.getState().clearAnalysis();
+
+    expect(store.getState().fileNotice).toBeNull();
   });
 
   it('setLastSavedSummaryFile stores/clears the just-written record basename (#267)', () => {
