@@ -9,9 +9,10 @@
 // default). There is no route to Settings > Audio and no File-or-live dialog
 // any more: both were the "Live opens Settings" / "File is the default" bug.
 // Listening starts the existing room-mic secondary-source state machine
-// (measurement-device-state.ts / liveCaptureStore) — never startLiveCapture,
-// a console connect, channelConfig or appMode: 'live' (Analyze's live entry
-// stays room-mic-only; see the plan for #1468). Factory pattern with injected
+// (measurement-device-state.ts / liveCaptureStore) — never a console
+// connect, channelConfig or appMode: 'live' (see the plan for #1468); the one
+// exception is the board channel listen below (ADR 0168), which runs
+// startLiveCapture. Factory pattern with injected
 // deps (constitution: side effects injected, not imported globally).
 //
 // #1604: "a configured secondary measurement device" means the effective
@@ -34,6 +35,7 @@ import { captureOptsFromCadence, deviceInputCount, type StartCaptureOpts } from 
 import { normalizeMeasurementSource } from '../live-capture-panel';
 import { runtime, startLiveCapture, stopCaptureIfRunning } from '../LiveControls';
 import { chooseAndAnalyzeFile } from '../report-card-chrome';
+import type { WorkspaceMode } from '../mode-switch';
 import { useLiveCaptureStore } from './liveCaptureStore';
 import { useSettingsStore } from './settingsStore';
 import { useAnalysisStore } from './analysisStore';
@@ -116,7 +118,7 @@ export interface AnalyzeEntryState {
   stopListening(): Promise<void>;
   enterAnalyze(): Promise<void>;
   // nextMode is the workspace switchMode() is leaving for ('live' is Session).
-  exitAnalyze(nextMode?: string): void;
+  exitAnalyze(nextMode?: WorkspaceMode): void;
   // #1510: the non-interactive stage opener used by boot and Simple-mode
   // Report Card redirects (mode-switch.ts's showAnalyzeStage()) — sets
   // analyzeStage only, never `listening`, so landing here never starts a
@@ -139,8 +141,8 @@ export interface AnalyzeEntryState {
   selectListenChannel(channel: number): Promise<void>;
 }
 
-// appMode of the Session workspace (mode-switch.ts's 'live').
-const SESSION_MODE = 'live';
+// The Session workspace's WorkspaceMode.
+const SESSION_MODE: WorkspaceMode = 'live';
 
 export function createAnalyzeEntryStore(
   deps: AnalyzeEntryDeps
@@ -155,6 +157,24 @@ export function createAnalyzeEntryStore(
   // it. A capture that was already running (Session's) is never stopped here,
   // and one handed off on exitAnalyze() becomes Session's.
   let startedBoardCapture = false;
+  // The board start while its start-live IPC is in flight. A stop waits for
+  // it, so a stop sent before stream.py spawns can never orphan the capture.
+  let boardStart: Promise<void> | null = null;
+
+  const startBoard = async (endListen: () => void): Promise<void> => {
+    try {
+      await deps.startBoardCapture();
+    } catch (err) {
+      console.warn('analyze-board-capture', { action: 'start', code: err instanceof Error ? err.name : 'unknown' });
+    }
+    if (deps.isBoardCapturing()) return;
+    // A failed or blocked start (capture-lifecycle already showed why): end
+    // the listen so Live can be pressed again, and own nothing.
+    if (!startedBoardCapture) return;
+    startedBoardCapture = false;
+    endListen();
+    console.warn('analyze-board-capture', { action: 'start', code: 'not-capturing' });
+  };
 
   return create<AnalyzeEntryState>()((set, get) => ({
     listening: false,
@@ -241,7 +261,9 @@ export function createAnalyzeEntryStore(
         set({ listening: true, listenSource: 'board' });
         if (deps.isBoardCapturing()) return;
         startedBoardCapture = true;
-        await deps.startBoardCapture();
+        boardStart = startBoard(() => set({ listening: false }));
+        await boardStart;
+        boardStart = null;
         return;
       }
       if (decision.reason !== 'measurement-input') {
@@ -272,6 +294,7 @@ export function createAnalyzeEntryStore(
       await deps.stopRecording();
       if (get().listenSource === 'board') {
         // Only a board capture this store started; Session's is left running.
+        if (boardStart) await boardStart;
         if (!startedBoardCapture) return;
         startedBoardCapture = false;
         await deps.stopBoardCapture();
@@ -347,5 +370,13 @@ export const useAnalyzeEntryStore = createAnalyzeEntryStore({
     const opts = captureOptsFromCadence(live.windowSecs, live.meterIntervalMs);
     await startLiveCapture(runtime(), opts.windowSecs, opts.intervalSecs);
   },
-  stopBoardCapture: () => stopCaptureIfRunning(runtime()),
+  // A capture the user promoted to a recording (the top-bar Record button)
+  // is theirs now: Analyze never stops it.
+  stopBoardCapture: async () => {
+    if (useLiveCaptureStore.getState().liveMode === 'record') {
+      console.debug('analyze-board-capture', { action: 'stop', code: 'recording' });
+      return;
+    }
+    await stopCaptureIfRunning(runtime());
+  },
 });

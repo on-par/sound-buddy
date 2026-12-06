@@ -764,13 +764,25 @@ describe('Analyze Live on the board measurement channel', () => {
   const DANTE = '3'; // selectedDevice value for "Dante Virtual Soundcard"
   const CROWD_MIC = 1; // board strip index of "Crowd Mic"
   function boardRig(overrides: Partial<AnalyzeEntryDeps> = {}) {
-    return createFakeDeps({
+    // Like the real capture: a start leaves it running, a stop ends it.
+    let capturing = false;
+    const startBoardCapture = vi.fn(async () => { capturing = true; });
+    const stopBoardCapture = vi.fn(async () => { capturing = false; });
+    const fake = createFakeDeps({
       getSecondaryDeviceName: () => '',
       getPersistedSecondaryDeviceName: () => '',
       getBoardDevice: () => DANTE,
       getBoardMeasurementChannel: () => CROWD_MIC,
+      isBoardCapturing: () => capturing,
+      startBoardCapture,
+      stopBoardCapture,
       ...overrides,
     });
+    return {
+      ...fake,
+      startBoardCapture: overrides.startBoardCapture ?? startBoardCapture,
+      stopBoardCapture: overrides.stopBoardCapture ?? stopBoardCapture,
+    };
   }
 
   it('None + a board device + a Board measurement channel starts the board capture, never the default input', async () => {
@@ -900,6 +912,85 @@ describe('Analyze Live on the board measurement channel', () => {
     expect(stopSecondaryMeasurement).not.toHaveBeenCalled();
   });
 
+  it('a board start that leaves nothing running ends the listen, drops ownership and logs one warn line', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    let capturing = false;
+    const { deps, stopBoardCapture } = boardRig({ isBoardCapturing: () => capturing });
+    const store = createAnalyzeEntryStore(deps);
+
+    await store.getState().enterAnalyze();
+
+    expect(store.getState().listening).toBe(false);
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn).toHaveBeenCalledWith('analyze-board-capture', { action: 'start', code: 'not-capturing' });
+    // A capture someone else starts later is never Analyze's to stop.
+    capturing = true;
+    await store.getState().stopListening();
+    expect(stopBoardCapture).not.toHaveBeenCalled();
+    warn.mockRestore();
+  });
+
+  it('a board start that rejects ends the listen and logs the error name, never throwing', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const { deps } = boardRig({ startBoardCapture: vi.fn(async () => { throw new TypeError('ipc gone'); }) });
+    const store = createAnalyzeEntryStore(deps);
+
+    await expect(store.getState().enterAnalyze()).resolves.toBeUndefined();
+
+    expect(store.getState().listening).toBe(false);
+    expect(warn).toHaveBeenCalledWith('analyze-board-capture', { action: 'start', code: 'TypeError' });
+    warn.mockRestore();
+  });
+
+  it('a board start that rejects with a non-Error logs code unknown', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const { deps } = boardRig({ startBoardCapture: vi.fn(() => Promise.reject('nope')) });
+    const store = createAnalyzeEntryStore(deps);
+
+    await store.getState().enterAnalyze();
+
+    expect(warn).toHaveBeenCalledWith('analyze-board-capture', { action: 'start', code: 'unknown' });
+    warn.mockRestore();
+  });
+
+  it('a board start handed to Session before it fails is left to Session, with no Analyze warn', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    let failStart = (): void => {};
+    const startBoardCapture = vi.fn(() => new Promise<void>((resolve) => { failStart = resolve; }));
+    const { deps } = boardRig({ isBoardCapturing: () => false, startBoardCapture });
+    const store = createAnalyzeEntryStore(deps);
+
+    const entering = store.getState().enterAnalyze();
+    store.getState().exitAnalyze('live');
+    failStart();
+    await entering;
+
+    expect(store.getState().listening).toBe(false);
+    expect(warn).not.toHaveBeenCalled();
+    warn.mockRestore();
+  });
+
+  it('leaving Analyze while the board start is in flight stops the capture only after the start lands', async () => {
+    let capturing = false;
+    let finishStart = (): void => {};
+    const order: string[] = [];
+    const startBoardCapture = vi.fn(() => new Promise<void>((resolve) => {
+      finishStart = () => { capturing = true; order.push('started'); resolve(); };
+    }));
+    const stopBoardCapture = vi.fn(async () => { order.push('stopped'); capturing = false; });
+    const { deps } = boardRig({ isBoardCapturing: () => capturing, startBoardCapture, stopBoardCapture });
+    const store = createAnalyzeEntryStore(deps);
+
+    const entering = store.getState().enterAnalyze();
+    store.getState().exitAnalyze('recent');
+    await Promise.resolve();
+    expect(stopBoardCapture).not.toHaveBeenCalled();
+
+    finishStart();
+    await entering;
+    await vi.waitFor(() => expect(order).toEqual(['started', 'stopped']));
+  });
+
   it('a listen channel change while on the board only records the channel, never restarts a stream', async () => {
     const { deps, startSecondaryMeasurement, stopSecondaryMeasurement, startBoardCapture } = boardRig();
     const store = createAnalyzeEntryStore(deps);
@@ -933,6 +1024,8 @@ describe('useAnalyzeEntryStore board wiring', () => {
       secondaryMeasurement: { status: 'off', deviceName: '' },
       ...overrides,
     });
+    // Like the real one: startCapture flips isCapturing as it starts.
+    vi.mocked(startLiveCapture).mockImplementation(async () => { useLiveCaptureStore.setState({ isCapturing: true }); });
   }
 
   afterEach(() => {
@@ -953,6 +1046,20 @@ describe('useAnalyzeEntryStore board wiring', () => {
 
     await useAnalyzeEntryStore.getState().switchToFile();
     expect(stopCaptureIfRunning).toHaveBeenCalledTimes(1);
+  });
+
+  it('never stops a board capture Analyze started once the user promoted it to a recording', async () => {
+    const debug = vi.spyOn(console, 'debug').mockImplementation(() => {});
+    rigOnBoard();
+    await useAnalyzeEntryStore.getState().listenLive();
+    // The top-bar Record button promotes the running monitor capture in place.
+    useLiveCaptureStore.setState({ liveMode: 'record' });
+
+    await useAnalyzeEntryStore.getState().switchToFile();
+
+    expect(stopCaptureIfRunning).not.toHaveBeenCalled();
+    expect(debug).toHaveBeenCalledWith('analyze-board-capture', { action: 'stop', code: 'recording' });
+    debug.mockRestore();
   });
 
   it('reuses a board capture that is already running', async () => {
