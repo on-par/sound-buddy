@@ -125,6 +125,11 @@ describe('showsLiveSetupGuide (#1898)', () => {
     expect(showsLiveSetupGuide(liveResult(Number.NaN), 'live')).toBe(true);
   });
 
+  it('keeps showing over the live No signal view, and never in File mode', () => {
+    expect(showsLiveSetupGuide({ kind: 'noSignal' }, 'live')).toBe(true);
+    expect(showsLiveSetupGuide({ kind: 'noSignal' }, 'file')).toBe(false);
+  });
+
   it('never shows in File mode, even over a quiet result', () => {
     expect(showsLiveSetupGuide(liveResult(USABLE_SIGNAL_FLOOR_DBFS - ABOVE_FLOOR_DB), 'file')).toBe(false);
   });

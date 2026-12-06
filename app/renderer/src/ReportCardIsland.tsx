@@ -53,6 +53,8 @@ import {
   noteSubmitPayload,
   commitReportCardNote,
   isStrongGrade,
+  NO_SIGNAL_TITLE,
+  NO_SIGNAL_NOTE,
   type ReportCardSource,
   type ProfileComparison,
   type RecordingType,
@@ -340,7 +342,10 @@ export default function ReportCardIsland() {
   let saveTargetSaved = false;
   let troubleshooting: TroubleshootingItem[] | null = null;
 
-  if (!isHistoryCard && source) {
+  // A live source with no signal shows "No signal" and is never graded.
+  const noSignal = !isHistoryCard && !!source?.noSignal;
+
+  if (!isHistoryCard && source && !noSignal) {
     const grading = getGrading();
     grade = {
       letter: grading.computeGrade(source),
@@ -407,7 +412,7 @@ export default function ReportCardIsland() {
   });
   /* c8 ignore stop */
 
-  const showEmpty = !isHistoryCard && !(source && grade);
+  const showEmpty = !isHistoryCard && !noSignal && !(source && grade);
   const cardVisible = !showEmpty || isHistoryCard;
 
   // report_viewed telemetry (#474): fires once per false→true visibility
@@ -435,6 +440,11 @@ export default function ReportCardIsland() {
       <EmptyState visible={showEmpty} selectedFilePath={selectedFilePath} status={status} />
       {isHistoryCard && historySummary ? (
         <HistoryCard summary={historySummary} delta={delta} />
+      ) : noSignal ? (
+        <div id="rc-no-signal" className="rc-empty" role="status">
+          <div className="rc-no-signal-title">{NO_SIGNAL_TITLE}</div>
+          <p className="rc-no-signal-note">{NO_SIGNAL_NOTE}</p>
+        </div>
       ) : source && grade ? (
         <ReportCard
           analysis={source}

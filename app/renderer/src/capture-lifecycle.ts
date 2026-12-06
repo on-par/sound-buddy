@@ -375,7 +375,8 @@ export function createCaptureLifecycle(deps: CaptureLifecycleDeps): {
       if (sessionSrc) {
         deps.getAna().setLiveSource(sessionSrc); // freeze the session card onto the Report Card tab
         frozenLiveSourceForResume = sessionSrc; // #776: survive the auto-resume's liveWindows reset (see onCaptureStarting)
-        deps.reportCardChrome.persistSummary(sessionSrc, 'live');
+        // A session with no signal shows "No signal" and is never saved as graded.
+        if (!sessionSrc.noSignal) deps.reportCardChrome.persistSummary(sessionSrc, 'live');
         lc.setSessionOffers({ reportCard: true });
       } else {
         lc.setSessionOffers({ notEnoughData: true });

@@ -38,6 +38,11 @@ function windowTick(n: number): WindowData {
   };
 }
 
+function silentTick(n: number): WindowData {
+  const silent = { sub_bass: -120, bass: -120, low_mid: -120, mid: -120, high_mid: -120, presence: -120, brilliance: -120 };
+  return { ...windowTick(n), channels: [{ index: 0, name: 'Main', rms: -240, peak: -240, clipping: false, centroid: 0, rolloff: 0, bands: silent }] };
+}
+
 function makeFakeEl() {
   return {
     style: {} as Record<string, string>,
@@ -583,6 +588,31 @@ describe('createCaptureLifecycle — onCaptureStopped', () => {
     expect(offers.notEnoughData).toBe(false);
     expect(offers.sessionDir).toBeNull();
     expect(useAnalysisStore.getState().liveSource).not.toBeNull();
+    expect(reportCardChrome.persistSummary).toHaveBeenCalledWith(useAnalysisStore.getState().liveSource, 'live');
+  });
+
+  it('shows a silent session as No signal and never saves it to History as graded', () => {
+    const { lifecycle, reportCardChrome } = makeLifecycle();
+    const ticks = [silentTick(1), silentTick(2), silentTick(3)];
+    useLiveCaptureStore.setState({ liveWindows: ticks, measurementSource: 0, channelConfig: [{ kind: 'mono', a: 0, b: 1 }], isCapturing: false });
+    ticks.forEach((t) => lifecycle.onWindowTick(t));
+
+    lifecycle.runtime.onCaptureStopped({ success: true, sessionDir: null });
+
+    expect(useAnalysisStore.getState().liveSource?.noSignal).toBe(true);
+    expect(reportCardChrome.persistSummary).not.toHaveBeenCalled();
+    expect(useLiveCaptureStore.getState().sessionOffers).toEqual({ sessionDir: null, reportCard: true, notEnoughData: false });
+  });
+
+  it('still saves a session with any real signal window to History', () => {
+    const { lifecycle, reportCardChrome } = makeLifecycle();
+    const ticks = [silentTick(1), windowTick(2), silentTick(3)];
+    useLiveCaptureStore.setState({ liveWindows: ticks, measurementSource: 0, channelConfig: [{ kind: 'mono', a: 0, b: 1 }], isCapturing: false });
+    ticks.forEach((t) => lifecycle.onWindowTick(t));
+
+    lifecycle.runtime.onCaptureStopped({ success: true, sessionDir: null });
+
+    expect(useAnalysisStore.getState().liveSource).not.toHaveProperty('noSignal');
     expect(reportCardChrome.persistSummary).toHaveBeenCalledWith(useAnalysisStore.getState().liveSource, 'live');
   });
 

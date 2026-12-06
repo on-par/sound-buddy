@@ -100,6 +100,7 @@ export const USABLE_SIGNAL_FLOOR_DBFS = -60;
 export function showsLiveSetupGuide(view: AnalyzeResultsView, mode: AnalyzeMode): boolean {
   if (mode !== 'live') return false;
   if (view.kind === 'empty') return view.state === 'listening';
+  if (view.kind === 'noSignal') return true;
   if (view.kind === 'result') return !(view.source.rms >= USABLE_SIGNAL_FLOOR_DBFS);
   return false;
 }
