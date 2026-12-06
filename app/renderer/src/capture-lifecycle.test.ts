@@ -601,7 +601,27 @@ describe('createCaptureLifecycle — onCaptureStopped', () => {
 
     expect(useAnalysisStore.getState().liveSource?.noSignal).toBe(true);
     expect(reportCardChrome.persistSummary).not.toHaveBeenCalled();
-    expect(useLiveCaptureStore.getState().sessionOffers).toEqual({ sessionDir: null, reportCard: true, notEnoughData: false });
+    expect(useLiveCaptureStore.getState().sessionOffers).toEqual({ sessionDir: null, reportCard: false, notEnoughData: false });
+  });
+
+  it('does not offer the report card for a gated session, but still offers it once the session has signal', () => {
+    const { lifecycle } = makeLifecycle();
+    const silent = [silentTick(1), silentTick(2), silentTick(3)];
+    useLiveCaptureStore.setState({ liveWindows: silent, measurementSource: 0, channelConfig: [{ kind: 'mono', a: 0, b: 1 }], isCapturing: false });
+    silent.forEach((t) => lifecycle.onWindowTick(t));
+    lifecycle.runtime.onCaptureStopped({ success: true, sessionDir: '/tmp/gated' });
+
+    expect(useAnalysisStore.getState().liveSource?.noSignal).toBe(true);
+    expect(useLiveCaptureStore.getState().sessionOffers.reportCard).toBe(false);
+    expect(useLiveCaptureStore.getState().sessionOffers.sessionDir).toBe('/tmp/gated');
+
+    const loud = [windowTick(4), windowTick(5)];
+    useLiveCaptureStore.setState({ liveWindows: [...silent, ...loud] });
+    loud.forEach((t) => lifecycle.onWindowTick(t));
+    lifecycle.runtime.onCaptureStopped({ success: true, sessionDir: null });
+
+    expect(useAnalysisStore.getState().liveSource).not.toHaveProperty('noSignal');
+    expect(useLiveCaptureStore.getState().sessionOffers.reportCard).toBe(true);
   });
 
   it('still saves a session with any real signal window to History', () => {
