@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Patrick Robinson (on-par). All rights reserved.
 // Licensed under the Sound Buddy Desktop Application License (app/LICENSE).
 
-import { describe, it, expect, afterEach } from 'vitest';
+import { describe, it, expect, afterEach, vi } from 'vitest';
 import { createAnalysisStore, useAnalysisStore } from './analysisStore';
 import { createMockSoundBuddy } from '../mock-sound-buddy';
 import type { AnalysisPayloadDto, AnalysisSummary } from '../../../electron/ipc/api';
@@ -247,6 +247,17 @@ describe('createAnalysisStore', () => {
     expect(store.getState().status).toBe('error');
     expect(store.getState().analysisError).not.toContain('spawn failed');
     expect(store.getState().analysisError).toContain('file.wav');
+  });
+
+  it('logs a rejected IPC promise instead of dropping it (#1897)', async () => {
+    const err = new Error('spawn failed');
+    const store = createAnalysisStore(() => createMockSoundBuddy({ analyzeFile: () => Promise.reject(err) }).api);
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    await store.getState().startAnalysis('/path/to/file.wav');
+
+    expect(logged).toHaveBeenCalledWith(expect.any(String), err);
+    logged.mockRestore();
   });
 
   it('accepts a supported file, selecting it and clearing an earlier notice (#1897)', () => {
