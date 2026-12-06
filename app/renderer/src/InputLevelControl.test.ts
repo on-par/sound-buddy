@@ -23,6 +23,11 @@ function sliderAttrs(html: string): Record<string, string> {
   return Object.fromEntries([...tag.matchAll(/(\w+)="([^"]*)"/g)].map((m) => [m[1], m[2]]));
 }
 
+function attrsOf(html: string, tagName: string, className: string): Record<string, string> {
+  const tag = new RegExp(`<${tagName}[^>]*class="${className}"[^>]*>`).exec(html)![0];
+  return Object.fromEntries([...tag.matchAll(/([\w-]+)="([^"]*)"/g)].map((m) => [m[1], m[2]]));
+}
+
 describe('InputLevelPanel', () => {
   it('drives the hardware volume as a 0 to 100 percent slider', () => {
     const html = render(hardware);
@@ -53,8 +58,29 @@ describe('InputLevelPanel', () => {
     expect(html).toContain('id="input-level-trim-note"');
   });
 
-  it('names the device the control is setting', () => {
-    expect(render(trim)).toContain('Fixed Gain Mic');
+  it('names the device the control is setting in the label tooltip, not as inline text', () => {
+    const html = render(trim);
+    expect(attrsOf(html, 'span', 'input-level-label')).toMatchObject({ title: 'Fixed Gain Mic' });
+    expect(html).not.toContain('>Fixed Gain Mic<');
+  });
+
+  it('keeps the trim note behind an info icon: no inline paragraph, the note is its tooltip and accessible name', () => {
+    const html = render(trim);
+    expect(html).not.toMatch(/<p[^>]*id="input-level-trim-note"/);
+    const note = /<span[^>]*id="input-level-trim-note"[^>]*>(.*?)<\/span>/.exec(html)!;
+    const attrs = Object.fromEntries([...note[0].matchAll(/([\w-]+)="([^"]*)"/g)].map((m) => [m[1], m[2]]));
+    expect(attrs).toMatchObject({ role: 'img', tabindex: '0' });
+    expect(attrs['aria-label'].length).toBeGreaterThan(0);
+    expect(attrs.title).toBe(attrs['aria-label']);
+    expect(note[1]).toContain('<svg');
+  });
+
+  it('puts the peak reading in the meter tooltip rather than inline text', () => {
+    const meter = attrsOf(render(hardware, -6.04), 'div', 'input-level-meter');
+    expect(meter).toMatchObject({ role: 'meter', 'aria-label': 'Input peak' });
+    expect(meter.title).toContain('-6.0');
+    expect(attrsOf(render(hardware, null), 'div', 'input-level-meter').title).toBeUndefined();
+    expect(render(hardware, -6.04)).not.toContain('input-level-peak');
   });
 
   it('fills the peak meter from the latest peak and empties it with no signal', () => {

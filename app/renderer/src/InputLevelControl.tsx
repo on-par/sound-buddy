@@ -3,7 +3,7 @@
 
 // Input level control: a slider for the room input Analyze listens to in Live
 // mode, plus a live peak meter to set it by eye. Rendered by
-// AnalyzeLiveEqPanel beside the Room source header, only while the room
+// AnalyzeLiveEqPanel inline on the Live/File toggle row, only while the room
 // stream is active (start-measurement is Pro gated in main, so this is Pro
 // only with no feature flag). All decisions live in input-level.ts; this file
 // is the view plus the effect wiring (read on open, push the trim to the
@@ -15,6 +15,7 @@ import { useLiveCaptureStore } from './stores/liveCaptureStore';
 import { useSettingsStore } from './stores/settingsStore';
 import { getSoundBuddy } from './useElectron';
 import { levelPercent } from './live-capture-panel';
+import { iconSvg } from './report-card';
 import {
   createInputLevelController,
   roomPeakDb,
@@ -31,6 +32,8 @@ import {
 import { TRIM_MIN_DB, TRIM_MAX_DB } from '../../electron/ipc/input-trim';
 
 const PERCENT = 100;
+const INFO_ICON_PX = 14;
+const TRIM_NOTE = 'This input has no level control Sound Buddy can set, so this slider is a software trim. It only changes the level Sound Buddy analyzes. It cannot prevent clipping that already happened upstream in the console, Dante, or the converter.';
 
 let sharedController: InputLevelController | null = null;
 /* c8 ignore start -- binds the controller to the real IPC bridge and settings
@@ -71,42 +74,46 @@ export function InputLevelPanel({ view, peakDb, onVolume, onTrim }: InputLevelPa
   const readout = hardware ? `${value}%` : formatTrimDb(view.trimDb);
   const meterPct = levelPercent(peakDb ?? Number.NEGATIVE_INFINITY, peakDb === null);
   return (
+    // One compact inline group on the Live/File toggle row. The device name,
+    // the peak reading, and the trim note live in tooltips (title), so the
+    // row stays one line and the graph keeps its height.
     <div id="input-level" className="input-level" data-mode={view.mode}>
-      <div className="input-level-row">
-        <span className="input-level-label">Input level</span>
-        <span className="input-level-device">{view.key}</span>
-        <input
-          id="input-level-slider"
-          type="range"
-          aria-label="Input level"
-          min={hardware ? 0 : TRIM_MIN_DB}
-          max={hardware ? PERCENT : TRIM_MAX_DB}
-          step={hardware ? 1 : TRIM_STEP_DB}
-          value={value}
-          /* c8 ignore next 4 -- change dispatch, no jsdom in this harness */
-          onChange={(e) => {
-            const n = Number(e.target.value);
-            if (hardware) onVolume(n / PERCENT); else onTrim(n);
-          }}
-        />
-        {hardware
-          ? <span className="input-level-value" id="input-level-volume">{readout}</span>
-          : <>
-            <span className="input-level-value" id="input-level-trim-db">{readout}</span>
-            <span className="input-level-tag" id="input-level-trim-tag">Software trim</span>
-          </>}
-        <div className="input-level-meter" role="meter" aria-label="Input peak"
-          aria-valuemin={0} aria-valuemax={PERCENT} aria-valuenow={Math.round(meterPct)}>
-          <div className="input-level-meter-fill" style={{ width: `${meterPct}%` }} />
-        </div>
-        <span className="input-level-peak">{peakDb === null ? '' : `${peakDb.toFixed(1)} dBFS`}</span>
+      <span className="input-level-label" title={view.key}>Input level</span>
+      <input
+        id="input-level-slider"
+        type="range"
+        aria-label="Input level"
+        min={hardware ? 0 : TRIM_MIN_DB}
+        max={hardware ? PERCENT : TRIM_MAX_DB}
+        step={hardware ? 1 : TRIM_STEP_DB}
+        value={value}
+        /* c8 ignore next 4 -- change dispatch, no jsdom in this harness */
+        onChange={(e) => {
+          const n = Number(e.target.value);
+          if (hardware) onVolume(n / PERCENT); else onTrim(n);
+        }}
+      />
+      {hardware
+        ? <span className="input-level-value" id="input-level-volume">{readout}</span>
+        : <>
+          <span className="input-level-value" id="input-level-trim-db">{readout}</span>
+          <span className="input-level-tag" id="input-level-trim-tag">Software trim</span>
+          <span
+            className="input-level-info"
+            id="input-level-trim-note"
+            role="img"
+            tabIndex={0}
+            aria-label={TRIM_NOTE}
+            title={TRIM_NOTE}
+            dangerouslySetInnerHTML={{ __html: iconSvg('info', INFO_ICON_PX) }}
+          />
+        </>}
+      <div className="input-level-meter" role="meter" aria-label="Input peak"
+        aria-valuemin={0} aria-valuemax={PERCENT} aria-valuenow={Math.round(meterPct)}
+        title={peakDb === null ? undefined : `${peakDb.toFixed(1)} dBFS`}>
+        <div className="input-level-meter-fill" style={{ width: `${meterPct}%` }} />
       </div>
-      {!hardware && (
-        <p className="device-hint" id="input-level-trim-note">
-          This input has no level control Sound Buddy can set, so this slider is a software trim. It only changes the level Sound Buddy analyzes. It cannot prevent clipping that already happened upstream in the console, Dante, or the converter.
-        </p>
-      )}
-      {view.error && <p className="device-hint" id="input-level-error">{view.error}</p>}
+      {view.error && <span className="input-level-error" id="input-level-error">{view.error}</span>}
     </div>
   );
 }
