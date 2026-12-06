@@ -65,9 +65,8 @@ export function analyzeModeOf(listening: boolean): AnalyzeMode {
 
 // #1522: resolves a drag-and-drop FileList to a real disk path via the
 // injected webUtils.getPathForFile (Electron removed File.path in v32). Only
-// the first dropped file is analyzed — extension filtering is deliberately
-// skipped; the analyze-file IPC already returns an actionable error for an
-// unreadable file.
+// the first dropped file is analyzed; analysisStore.acceptFile checks its
+// type (#1897).
 export function droppedAudioPath(
   files: ArrayLike<File> | null | undefined,
   getPathForFile: (file: File) => string,

@@ -120,7 +120,7 @@ afterEach(() => {
   useAnalysisStore.setState({
     currentAnalysis: null, liveSource: null, historySummary: null,
     prevSummary: null, lastSavedSummaryFile: null,
-    selectedFilePath: null, status: 'idle',
+    selectedFilePath: null, status: 'idle', fileNotice: null,
   });
 });
 
@@ -327,6 +327,25 @@ describe('chooseAndAnalyzeFile', () => {
 
     expect(mock.api.analyzeFile).not.toHaveBeenCalled();
     expect(useAnalysisStore.getState().selectedFilePath).toBeNull();
+  });
+
+  it('refuses a picked file of an unsupported type with a notice, never starting analysis (#1897)', async () => {
+    mock.api.openFileDialog = vi.fn().mockResolvedValue('/tmp/notes.txt');
+    mock.api.analyzeFile = vi.fn();
+
+    await chooseAndAnalyzeFile();
+
+    expect(mock.api.analyzeFile).not.toHaveBeenCalled();
+    expect(useAnalysisStore.getState().selectedFilePath).toBeNull();
+    expect(useAnalysisStore.getState().fileNotice).not.toBeNull();
+  });
+
+  it('shows no notice when the dialog is dismissed (#1897)', async () => {
+    mock.api.openFileDialog = vi.fn().mockResolvedValue(null);
+
+    await chooseAndAnalyzeFile();
+
+    expect(useAnalysisStore.getState().fileNotice).toBeNull();
   });
 
   it('swallows a rejected dialog (user cancelled) without throwing', async () => {

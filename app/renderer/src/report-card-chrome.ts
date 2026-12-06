@@ -116,8 +116,7 @@ export function reportCardChromeView(
 export async function chooseAndAnalyzeFile(): Promise<void> {
   try {
     const fp = await getSoundBuddy().openFileDialog();
-    if (fp) {
-      useAnalysisStore.getState().selectFile(fp);
+    if (fp && useAnalysisStore.getState().acceptFile(fp)) {
       await useAnalysisStore.getState().startAnalysis(fp);
     }
   } catch { /* user cancelled */ }

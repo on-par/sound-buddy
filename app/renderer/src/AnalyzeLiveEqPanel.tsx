@@ -29,6 +29,7 @@ import { useElectron } from './useElectron';
 import { useStoreShallow } from './stores/useStoreShallow';
 import { useLiveCaptureStore } from './stores/liveCaptureStore';
 import { useAnalyzeEntryStore } from './stores/analyzeEntryStore';
+import { useAnalysisStore } from './stores/analysisStore';
 import { useSpectrumStore } from './stores/spectrumStore';
 import { roomPaneOverride, deviceInputCount } from './measurement-device-state';
 import { eqPaneRoomSectionHTML, eqPaneRoomSectionPatch, patchEqPaneSection } from './live-capture-panel';
@@ -38,6 +39,7 @@ import { analyzeModeOf, droppedAudioPath } from './analyze-entry';
 import { iconSvg } from './report-card';
 import AnalyzeResultsPanel from './AnalyzeResultsPanel';
 import AnalyzeRecordInputs from './AnalyzeRecordInputs';
+import FileNotice from './FileNotice';
 import { ACCEPTED_TYPES_SUMMARY } from '../../electron/audio-types';
 
 export default function AnalyzeLiveEqPanel(): JSX.Element | null {
@@ -207,7 +209,7 @@ export default function AnalyzeLiveEqPanel(): JSX.Element | null {
                 e.preventDefault();
                 setDragOver(false);
                 const fp = droppedAudioPath(e.dataTransfer?.files, sb.getPathForFile);
-                if (fp) void useAnalyzeEntryStore.getState().analyzeDroppedFile(fp);
+                if (useAnalysisStore.getState().acceptFile(fp)) void useAnalyzeEntryStore.getState().analyzeDroppedFile(fp);
               }}
               /* c8 ignore stop */
             >
@@ -218,6 +220,7 @@ export default function AnalyzeLiveEqPanel(): JSX.Element | null {
               </div>
             </div>
             <p className="dz-hint" style={{ textAlign: 'center' }}>Drop {ACCEPTED_TYPES_SUMMARY}.</p>
+            <FileNotice includeAnalysisError />
           </div>
           : <div className="eq-pane-section eq-pane-primary eq-pane-empty">
             <div className="eq-pane-header">Room</div>

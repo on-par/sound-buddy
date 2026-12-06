@@ -7,6 +7,7 @@ import { renderToString } from 'react-dom/server';
 import AnalyzeLiveEqPanel from './AnalyzeLiveEqPanel';
 import { useLiveCaptureStore } from './stores/liveCaptureStore';
 import { useAnalyzeEntryStore } from './stores/analyzeEntryStore';
+import { useAnalysisStore } from './stores/analysisStore';
 import { useSpectrumStore } from './stores/spectrumStore';
 import { useSettingsStore } from './stores/settingsStore';
 import { ALL_FEATURE_FLAGS_OFF, resolveFeatureFlags } from '../../electron/feature-flags';
@@ -48,6 +49,7 @@ beforeEach(() => {
 afterEach(() => {
   delete (globalThis as { window?: unknown }).window;
   useAnalyzeEntryStore.setState({ listening: false, analyzeStage: false, listenChannel: 0 });
+  useAnalysisStore.setState({ fileNotice: null, status: 'idle', analysisError: null });
   useLiveCaptureStore.setState({
     appMode: 'reportcard',
     secondaryMeasurement: { status: 'off', deviceName: '' },
@@ -295,6 +297,18 @@ describe('AnalyzeLiveEqPanel (#1469, lc-06)', () => {
       const html = renderMarkup();
 
       expect(html.replaceAll('<!-- -->', '')).toMatch(new RegExp(`<p class="dz-hint"[^>]*>[^<]*${ACCEPTED_TYPES_SUMMARY}`));
+    });
+
+    it('announces a failed analysis beside the file dropzone, since Analyze hides the spectrum panel (#1897)', () => {
+      useAnalyzeEntryStore.setState({ listening: false, analyzeStage: true });
+      useLiveCaptureStore.setState({
+        appMode: 'analyze',
+        secondaryMeasurement: { status: 'off', deviceName: '' },
+        lastMeasurementChannels: null,
+      });
+      useAnalysisStore.setState({ status: 'error', analysisError: 'failed' });
+
+      expect(renderMarkup()).toMatch(/role="alert"[^>]*>failed</);
     });
 
     it('drops the Stop listening control once listening has stopped, keeping Load file', () => {
