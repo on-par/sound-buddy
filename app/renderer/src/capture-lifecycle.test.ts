@@ -624,6 +624,20 @@ describe('createCaptureLifecycle — onCaptureStopped', () => {
     expect(useLiveCaptureStore.getState().sessionOffers.reportCard).toBe(true);
   });
 
+  it('clears a Report card ready offer kept from the record session when the resumed session has no signal', () => {
+    const { lifecycle } = makeLifecycle();
+    // #776: the auto-resume keeps the record session's offers on screen.
+    useLiveCaptureStore.getState().setSessionOffers({ reportCard: true });
+    const silent = [silentTick(1), silentTick(2), silentTick(3)];
+    useLiveCaptureStore.setState({ liveWindows: silent, measurementSource: 0, channelConfig: [{ kind: 'mono', a: 0, b: 1 }], isCapturing: false });
+    silent.forEach((t) => lifecycle.onWindowTick(t));
+
+    lifecycle.runtime.onCaptureStopped({ success: true, sessionDir: null });
+
+    expect(useAnalysisStore.getState().liveSource?.noSignal).toBe(true);
+    expect(useLiveCaptureStore.getState().sessionOffers.reportCard).toBe(false);
+  });
+
   it('still saves a session with any real signal window to History', () => {
     const { lifecycle, reportCardChrome } = makeLifecycle();
     const ticks = [silentTick(1), windowTick(2), silentTick(3)];
