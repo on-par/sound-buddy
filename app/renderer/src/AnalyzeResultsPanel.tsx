@@ -29,6 +29,8 @@ import {
   MAX_NOTE_LENGTH,
 } from './report-card';
 import { historySummaryCardBody } from './HistorySummaryCard';
+import LiveSetupGuide from './LiveSetupGuide';
+import { showsLiveSetupGuide, FIRST_LIVE_SETUP_STEP } from './live-setup-guide';
 import type { AnalysisSummary } from '../../electron/ipc/api';
 
 function getGrading(): AnalyzeResultsGradingApi {
@@ -59,6 +61,9 @@ export default function AnalyzeResultsPanel(): JSX.Element {
   const sb = useElectron();
 
   const [noteDraft, setNoteDraft] = useState('');
+  // #1898: owned here, not inside LiveSetupGuide, so the step survives the
+  // rail switching from its empty branch to its result branch.
+  const [setupStep, setSetupStep] = useState(FIRST_LIVE_SETUP_STEP);
   const prevNoteFileRef = useRef(lastSavedSummaryFile);
   // A new fresh-analysis save always starts the note field blank, mirroring
   // ReportCardIsland's own per-record reset (#267) — it's the same
@@ -74,7 +79,9 @@ export default function AnalyzeResultsPanel(): JSX.Element {
   }, [lastSavedSummaryFile]);
   /* c8 ignore stop */
 
-  const view = analyzeResultsView(currentAnalysis, liveSource, historySummary, analyzeModeOf(listening), getGrading());
+  const mode = analyzeModeOf(listening);
+  const view = analyzeResultsView(currentAnalysis, liveSource, historySummary, mode, getGrading());
+  const showLiveSetup = showsLiveSetupGuide(view, mode);
 
   if (view.kind === 'history') {
     return <HistoryCard summary={view.summary} />;
@@ -90,6 +97,8 @@ export default function AnalyzeResultsPanel(): JSX.Element {
               ? 'Listening — your grade, pills, and recommendations appear here once the room measurement settles.'
               : 'Load a file or start listening to see your grade, pills, and recommendations here.'}
           </div>
+          {/* #1898: the live empty state is the first-time moment. */}
+          {showLiveSetup && <LiveSetupGuide step={setupStep} onStepChange={setSetupStep} />}
         </div>
       </div>
     );
@@ -108,6 +117,9 @@ export default function AnalyzeResultsPanel(): JSX.Element {
         />
         <div className="rc-rectype pill" id="arc-grading-profile">{grade.gradingProfileLabel}</div>
       </div>
+      {/* #1898: a live grade from near silence is not a usable signal yet,
+          so the setup walkthrough stays until the mic hears the room. */}
+      {showLiveSetup && <LiveSetupGuide step={setupStep} onStepChange={setSetupStep} />}
       <div className="rc-note" id="arc-note">
         <label className="rc-note-label" htmlFor="arc-note-input">
           Handoff note <span className="rc-note-optional">(optional)</span>

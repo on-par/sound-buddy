@@ -15,7 +15,7 @@ import { ANALYZER_GRID_FREQS, type ChannelWindowData } from './live-capture-pane
 import type { IdealProfileLike } from './spectrum-display';
 import { ElectronContext } from './useElectron';
 import { createMockSoundBuddy } from './mock-sound-buddy';
-import { ACCEPTED_EXTENSIONS } from '../../electron/audio-types';
+import { ACCEPTED_TYPES_SUMMARY } from '../../electron/audio-types';
 
 const ROOM_CH: ChannelWindowData = {
   index: 0, name: 'Room', rms: -30, peak: -12, clipping: false, centroid: 1000, rolloff: 0,
@@ -286,7 +286,7 @@ describe('AnalyzeLiveEqPanel (#1469, lc-06)', () => {
       expect(html).toContain('analyze-results-rail');
     });
 
-    it('lists every accepted type at the file dropzone (#1896)', () => {
+    it('shows the accepted types summary at the file dropzone (#1896)', () => {
       useAnalyzeEntryStore.setState({ listening: false, analyzeStage: true });
       useLiveCaptureStore.setState({
         appMode: 'analyze',
@@ -296,9 +296,7 @@ describe('AnalyzeLiveEqPanel (#1469, lc-06)', () => {
 
       const html = renderMarkup();
 
-      for (const ext of ACCEPTED_EXTENSIONS) {
-        expect(html).toMatch(new RegExp(`class="dz-hint"[^>]*>[^<]*\\b${ext}\\b`));
-      }
+      expect(html.replaceAll('<!-- -->', '')).toMatch(new RegExp(`<p class="dz-hint"[^>]*>[^<]*${ACCEPTED_TYPES_SUMMARY}`));
     });
 
     it('announces a failed analysis beside the file dropzone, since Analyze hides the spectrum panel (#1897)', () => {

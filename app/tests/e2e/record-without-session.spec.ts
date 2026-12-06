@@ -203,7 +203,7 @@ test.describe('Record Main + Measurement without the Session tab (#1648)', () =>
     const pickers = window.locator('#settings-pane-audio select[id^="record-"]');
     await expect(pickers).toHaveCount(2);
     await expect(window.locator('#settings-pane-audio')).toContainText('Main input · Board USB');
-    await expect(window.locator('#settings-pane-audio')).toContainText('Measurement input · UMIK-1');
+    await expect(window.locator('#settings-pane-audio label', { has: window.locator('#record-measurement-channels') })).toContainText('UMIK-1');
     // Defaults follow the device: the 8-in board offers stereo, the 1-in mic is mono.
     await expect(window.locator('#record-main-channels')).toHaveValue('0-1');
     await expect(window.locator('#record-measurement-channels')).toHaveValue('0');

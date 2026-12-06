@@ -33,7 +33,7 @@ import ReportCard, { type GradeResult } from './ReportCard';
 import { historySummaryCardBody } from './HistorySummaryCard';
 import SceneChanges from './SceneChanges';
 import { topSceneChanges } from '../../electron/scene-diff-format';
-import { ACCEPTED_TYPES_HINT, fileNameOf } from '../../electron/audio-types';
+import { ACCEPTED_TYPES_SUMMARY, fileNameOf } from '../../electron/audio-types';
 import { droppedAudioPath } from './analyze-entry';
 import FileNotice from './FileNotice';
 import {
@@ -189,7 +189,7 @@ export function EmptyState({ visible, selectedFilePath, status }: EmptyStateProp
           )}
         </div>
         <p className="dz-hint" style={{ textAlign: 'center' }}>
-          {ACCEPTED_TYPES_HINT}
+          Drop {ACCEPTED_TYPES_SUMMARY}. Sound Buddy grades the audio in a video.
         </p>
         {visible && <FileNotice includeAnalysisError={false} />}
         <button
