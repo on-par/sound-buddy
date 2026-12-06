@@ -1,0 +1,167 @@
+// Copyright (c) 2026 Patrick Robinson (on-par). All rights reserved.
+// Licensed under the Sound Buddy Desktop Application License (app/LICENSE).
+
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+
+const handlers = new Map<string, (...args: unknown[]) => unknown>();
+vi.mock('electron', () => ({
+  ipcMain: { handle: (ch: string, fn: (...args: unknown[]) => unknown) => handlers.set(ch, fn) },
+}));
+const logWarn = vi.fn();
+vi.mock('../logger', () => ({ log: vi.fn(), logWarn: (...a: unknown[]) => logWarn(...a), logError: vi.fn() }));
+const isEntitledMock = vi.fn();
+vi.mock('../license', () => ({ isEntitled: (...a: unknown[]) => isEntitledMock(...a) }));
+vi.mock('./shared', () => ({
+  pythonBin: () => 'python3',
+  childEnv: () => ({ PATH: '/bin' }),
+  INPUT_VOLUME_SCRIPT: '/fake/input_volume.py',
+}));
+const execFileMock = vi.fn();
+vi.mock('child_process', () => ({ execFile: (...a: unknown[]) => execFileMock(...a) }));
+const liveTrimSet = vi.fn((db: number) => db);
+const measurementTrimSet = vi.fn((db: number) => db);
+vi.mock('./live-capture', () => ({ liveTrim: { set: (db: number) => liveTrimSet(db) } }));
+vi.mock('./measurement-source', () => ({ measurementTrim: { set: (db: number) => measurementTrimSet(db) } }));
+
+import {
+  parseInputVolumeOutput,
+  createInputLevelService,
+  runInputVolumeScript,
+  registerInputLevelHandlers,
+  type InputVolumeRun,
+} from './input-level';
+
+const USB = { name: 'USB Audio Device', id: 94, settable: true, volume: 0.8 };
+
+function runner(stdout: string, stderr = '', code: number | null = 0) {
+  return vi.fn<InputVolumeRun>(async () => ({ stdout, stderr, code }));
+}
+
+beforeEach(() => {
+  handlers.clear();
+  logWarn.mockReset();
+  isEntitledMock.mockReset();
+  isEntitledMock.mockReturnValue(true);
+  execFileMock.mockReset();
+  liveTrimSet.mockClear();
+  measurementTrimSet.mockClear();
+});
+
+describe('parseInputVolumeOutput', () => {
+  it('reads a device state line', () => {
+    expect(parseInputVolumeOutput(`${JSON.stringify(USB)}\n`)).toEqual({ success: true, state: USB });
+  });
+
+  it('keeps a device with no hardware volume as not settable', () => {
+    const out = parseInputVolumeOutput(JSON.stringify({ name: 'Mic', id: 3, settable: false, volume: null }));
+    expect(out).toEqual({ success: true, state: { name: 'Mic', id: 3, settable: false, volume: null } });
+  });
+
+  it('carries the script error with its device id and OSStatus', () => {
+    const out = parseInputVolumeOutput(JSON.stringify({ error: 'CoreAudio could not set', id: 94, status: -50 }));
+    expect(out).toEqual({ success: false, error: 'CoreAudio could not set', id: 94, status: -50 });
+  });
+
+  it('rejects output that is not a device state', () => {
+    for (const bad of ['', 'garbage', '[]', JSON.stringify({ name: 'x' })]) {
+      expect(parseInputVolumeOutput(bad).success).toBe(false);
+    }
+  });
+});
+
+describe('createInputLevelService', () => {
+  it('reads the volume for a named device through the script', async () => {
+    const run = runner(JSON.stringify(USB));
+    const svc = createInputLevelService({ run, logWarn });
+    expect(await svc.get('USB Audio Device')).toEqual({ success: true, state: USB });
+    expect(run).toHaveBeenCalledWith(['get', 'USB Audio Device']);
+  });
+
+  it('sets the volume, clamped to 0..1, and returns the read-back state', async () => {
+    const run = runner(JSON.stringify({ ...USB, volume: 1 }));
+    const svc = createInputLevelService({ run, logWarn });
+    const out = await svc.set('', 3);
+    expect(out).toEqual({ success: true, state: { ...USB, volume: 1 } });
+    expect(run).toHaveBeenCalledWith(['set', '1', '']);
+  });
+
+  it('refuses a non-numeric volume without running the script', async () => {
+    const run = runner('');
+    const svc = createInputLevelService({ run, logWarn });
+    expect((await svc.set('USB Audio Device', Number.NaN)).success).toBe(false);
+    expect(run).not.toHaveBeenCalled();
+    expect(logWarn).toHaveBeenCalledTimes(1);
+  });
+
+  it('logs one warn line with the device id and OSStatus when a set fails', async () => {
+    const run = runner(JSON.stringify({ error: 'CoreAudio could not set the input level (OSStatus -50).', id: 94, status: -50 }));
+    const svc = createInputLevelService({ run, logWarn });
+    const out = await svc.set('USB Audio Device', 0.5);
+    expect(out.success).toBe(false);
+    expect(logWarn).toHaveBeenCalledTimes(1);
+    expect(logWarn.mock.calls[0][0]).toContain('id=94');
+    expect(logWarn.mock.calls[0][0]).toContain('status=-50');
+  });
+
+  it('logs the exit code when the script dies without output', async () => {
+    const run = runner('', 'Traceback', 1);
+    const svc = createInputLevelService({ run, logWarn });
+    const out = await svc.get('USB Audio Device');
+    expect(out.success).toBe(false);
+    expect(logWarn.mock.calls[0][0]).toContain('code=1');
+  });
+});
+
+describe('runInputVolumeScript', () => {
+  it('runs the bundled script with the app python and a timeout', async () => {
+    execFileMock.mockImplementation((_cmd, _args, _opts, cb) => cb(null, '{"ok":1}', ''));
+    const out = await runInputVolumeScript(['get', 'Mic']);
+    expect(out).toEqual({ stdout: '{"ok":1}', stderr: '', code: 0 });
+    const [cmd, args, opts] = execFileMock.mock.calls[0];
+    expect(cmd).toBe('python3');
+    expect(args).toEqual(['/fake/input_volume.py', 'get', 'Mic']);
+    expect(opts.timeout).toBeGreaterThan(0);
+  });
+
+  it('reports a failed run with its exit code instead of throwing', async () => {
+    execFileMock.mockImplementation((_cmd, _args, _opts, cb) =>
+      cb(Object.assign(new Error('boom'), { code: 2 }), '', 'bad'));
+    expect(await runInputVolumeScript(['get'])).toEqual({ stdout: '', stderr: 'bad', code: 2 });
+  });
+
+  it('reports a spawn failure (no numeric code) as a null exit code', async () => {
+    execFileMock.mockImplementation((_cmd, _args, _opts, cb) =>
+      cb(Object.assign(new Error('nope'), { code: 'ENOENT' }), '', ''));
+    expect((await runInputVolumeScript(['get'])).code).toBeNull();
+  });
+});
+
+describe('registerInputLevelHandlers', () => {
+  it('get-input-level and set-input-level delegate to the service', async () => {
+    const run = runner(JSON.stringify(USB));
+    registerInputLevelHandlers({ run, logWarn });
+    expect(await handlers.get('get-input-level')!({}, 'USB Audio Device')).toEqual({ success: true, state: USB });
+    await handlers.get('set-input-level')!({}, 'USB Audio Device', 0.5);
+    expect(run).toHaveBeenLastCalledWith(['set', '0.5', 'USB Audio Device']);
+  });
+
+  it('set-input-trim routes the trim to the board or the measurement stream', async () => {
+    registerInputLevelHandlers({ run: runner(''), logWarn });
+    expect(await handlers.get('set-input-trim')!({}, 'board', -6)).toEqual({ success: true, db: -6 });
+    expect(liveTrimSet).toHaveBeenCalledWith(-6);
+    await handlers.get('set-input-trim')!({}, 'measurement', 3);
+    expect(measurementTrimSet).toHaveBeenCalledWith(3);
+  });
+
+  it('is a Pro feature: every channel refuses without the live entitlement', async () => {
+    isEntitledMock.mockReturnValue(false);
+    const run = runner(JSON.stringify(USB));
+    registerInputLevelHandlers({ run, logWarn });
+    for (const [ch, args] of [['get-input-level', ['']], ['set-input-level', ['', 0.5]], ['set-input-trim', ['board', -6]]] as const) {
+      const out = (await handlers.get(ch)!({}, ...args)) as { success: boolean };
+      expect(out.success).toBe(false);
+    }
+    expect(run).not.toHaveBeenCalled();
+    expect(liveTrimSet).not.toHaveBeenCalled();
+  });
+});

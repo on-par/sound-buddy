@@ -20,6 +20,7 @@ import type {
   PreflightBaseline,
   CustomIdealProfile,
   PersistedChannelGroup,
+  InputLevelSetting,
   SoundcheckBus,
   GradingRubricOverrides,
 } from './ipc/api';
@@ -110,6 +111,34 @@ export function sanitizeChannelLabels(value: unknown): Record<string, Record<str
       labels[token] = trimmed;
     }
     if (Object.keys(labels).length > 0) clean[deviceName] = labels;
+  }
+  return clean;
+}
+
+// Software input trim range (Live tab Input level) — mirrors stream.py's
+// TRIM_MIN_DB/TRIM_MAX_DB and electron/ipc/input-trim.ts.
+const MIN_INPUT_TRIM_DB = -24;
+const MAX_INPUT_TRIM_DB = 12;
+
+function finiteIn(v: unknown, min: number, max: number): number | undefined {
+  return typeof v === 'number' && Number.isFinite(v) ? Math.min(max, Math.max(min, v)) : undefined;
+}
+
+// Sanitizes the per-device Input level map (Live tab): `null` when `value`
+// isn't a plain object. Each device keeps a hardware `volume` (0..1) and/or a
+// software `trimDb` (clamped to the trim range); an entry with neither, or
+// with an empty device name, is dropped. Callers send the FULL next map.
+export function sanitizeInputLevels(value: unknown): Record<string, InputLevelSetting> | null {
+  if (!isPlainObject(value)) return null;
+  const clean: Record<string, InputLevelSetting> = {};
+  for (const [deviceName, entry] of Object.entries(value)) {
+    if (deviceName === '' || !isPlainObject(entry)) continue;
+    const setting: InputLevelSetting = {};
+    const volume = finiteIn(entry.volume, 0, 1);
+    const trimDb = finiteIn(entry.trimDb, MIN_INPUT_TRIM_DB, MAX_INPUT_TRIM_DB);
+    if (volume !== undefined) setting.volume = volume;
+    if (trimDb !== undefined) setting.trimDb = trimDb;
+    if (Object.keys(setting).length > 0) clean[deviceName] = setting;
   }
   return clean;
 }
@@ -270,10 +299,11 @@ export interface SettingSpec<T> {
 }
 
 // Every key of AppSettings gets exactly one entry — enforced at compile time
-// by the mapped type and at runtime by settings.test.ts's spec-coverage test.
+// by the mapped type (`-?` so a type-optional field still needs its entry)
+// and at runtime by settings.test.ts's spec-coverage test.
 // Each entry lifts the field's semantics verbatim from the pre-#747 code so
 // behavior is byte-identical.
-export const SETTING_SPECS: { [K in keyof AppSettings]: SettingSpec<AppSettings[K]> } = {
+export const SETTING_SPECS: { [K in keyof AppSettings]-?: SettingSpec<AppSettings[K]> } = {
   idealProfile: {
     default: '',
     sanitizeFile: (v) => ((v ?? SETTING_SPECS.idealProfile.default) as string),
@@ -331,6 +361,11 @@ export const SETTING_SPECS: { [K in keyof AppSettings]: SettingSpec<AppSettings[
     default: {},
     sanitizeFile: (v) => (isPlainObject(v) ? (v as Record<string, Record<string, string>>) : {}),
     sanitizePatch: (v) => sanitizeInputInstrumentProfiles(v) ?? undefined,
+  },
+  inputLevels: {
+    default: {},
+    sanitizeFile: (v) => sanitizeInputLevels(v) ?? {},
+    sanitizePatch: (v) => sanitizeInputLevels(v) ?? undefined,
   },
   crashReportingEnabled: {
     default: false,
@@ -523,7 +558,9 @@ function fileLayerValue<K extends keyof AppSettings>(file: Partial<AppSettings>,
   if (key === 'advancedFeaturesEnabled' && !hasOwn(file, key)) {
     return deriveAdvancedFeaturesDefault(file) as AppSettings[K];
   }
-  return SETTING_SPECS[key].sanitizeFile(file[key]);
+  // The cast only narrows away the `undefined` a type-optional field
+  // (inputLevels) adds to AppSettings[K]; sanitizeFile always returns a value.
+  return SETTING_SPECS[key].sanitizeFile(file[key]) as AppSettings[K];
 }
 
 /**

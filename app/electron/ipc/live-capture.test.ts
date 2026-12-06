@@ -411,6 +411,20 @@ describe('start-live handler', () => {
     expect(argv[argv.indexOf('--arm') + 1]).toBe('0,2-3');
   });
 
+  it('Input level trim: pushes a trim to the running child and seeds the next spawn with --trim-db', async () => {
+    const proc = fakeProc();
+    spawnMock.mockReturnValueOnce(proc).mockReturnValueOnce(fakeProc());
+    await startLive({ windowSecs: 5 }, fakeSender());
+    expect(spawnMock.mock.calls[0][1]).not.toContain('--trim-db');
+
+    mod.liveTrim.set(-9);
+    expect(JSON.parse(proc.stdin.write.mock.calls[0][0] as string)).toEqual({ cmd: 'trim', db: -9 });
+
+    await startLive({ windowSecs: 5 }, fakeSender());
+    const argv = spawnMock.mock.calls[1][1] as string[];
+    expect(argv[argv.indexOf('--trim-db') + 1]).toBe('-9');
+  });
+
   it('record mode: omits --arm when arm is not given', async () => {
     spawnMock.mockReturnValueOnce(fakeProc());
     const sender = fakeSender();
