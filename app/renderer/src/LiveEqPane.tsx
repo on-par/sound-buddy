@@ -162,7 +162,8 @@ export default function LiveEqPane(): JSX.Element {
   // byte-identical.
   const secondaryActive = s.secondaryMeasurement.status === 'active' && s.secondaryWindows.length > 0;
   const roomOverride = roomPaneOverride(
-    secondaryActive, s.secondaryWindows, s.lastMeasurementChannels, s.secondaryMeasurement.deviceName);
+    secondaryActive, s.secondaryWindows, s.lastMeasurementChannels, s.secondaryMeasurement.deviceName,
+    s.secondaryMeasurement.openedDeviceName);
   const selectedStrip = s.selectedChannel != null && s.selectedChannel >= 0
     ? s.channelConfig[s.selectedChannel] ?? null
     : null;

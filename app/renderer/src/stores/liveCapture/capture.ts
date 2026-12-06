@@ -287,8 +287,10 @@ export function createCaptureSlice(
         // module's own onLiveEvent listener (TD-001 slice 6j, #713). Letting
         // one become lastTick blanks the live meter/EQ panel to "Waiting for
         // live audio…" every time one arrives, flickering the board at the
-        // tick rate (#720).
-        if ((evt as { type?: string }).type === 'peaks') return;
+        // tick rate (#720). The once-per-start 'device' line carries no
+        // channels either, so it must not become lastTick for the same reason.
+        const evtType = (evt as { type?: string }).type;
+        if (evtType === 'peaks' || evtType === 'device') return;
         const tick = evt as LiveEvent;
         const channels = tick.channels;
         set((state) => {
