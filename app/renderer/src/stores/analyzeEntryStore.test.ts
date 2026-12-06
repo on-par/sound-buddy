@@ -1,10 +1,18 @@
 // Copyright (c) 2026 Patrick Robinson (on-par). All rights reserved.
 // Licensed under the Sound Buddy Desktop Application License (app/LICENSE).
 
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, vi, afterEach } from 'vitest';
 import { readFileSync } from 'fs';
 import { fileURLToPath } from 'url';
-import { createAnalyzeEntryStore, type AnalyzeEntryDeps } from './analyzeEntryStore';
+import { createAnalyzeEntryStore, useAnalyzeEntryStore, type AnalyzeEntryDeps } from './analyzeEntryStore';
+import { useLiveCaptureStore } from './liveCaptureStore';
+import { runtime, startLiveCapture, stopCaptureIfRunning } from '../LiveControls';
+
+vi.mock('../LiveControls', () => ({
+  runtime: vi.fn(() => undefined),
+  startLiveCapture: vi.fn(async () => {}),
+  stopCaptureIfRunning: vi.fn(async () => {}),
+}));
 
 function createFakeDeps(overrides: Partial<AnalyzeEntryDeps> = {}) {
   const chooseAndAnalyzeFile = vi.fn(async () => {});
@@ -17,6 +25,11 @@ function createFakeDeps(overrides: Partial<AnalyzeEntryDeps> = {}) {
   const getPersistedSecondaryDeviceName = vi.fn(() => '');
   const adoptSecondaryDeviceName = vi.fn();
   const stopRecording = vi.fn(async () => {});
+  const getBoardDevice = vi.fn(() => '');
+  const getBoardMeasurementChannel = vi.fn((): number | null => null);
+  const isBoardCapturing = vi.fn(() => false);
+  const startBoardCapture = vi.fn(async () => {});
+  const stopBoardCapture = vi.fn(async () => {});
   const deps: AnalyzeEntryDeps = {
     chooseAndAnalyzeFile,
     getSecondaryDeviceName,
@@ -28,12 +41,18 @@ function createFakeDeps(overrides: Partial<AnalyzeEntryDeps> = {}) {
     getPersistedSecondaryDeviceName,
     adoptSecondaryDeviceName,
     stopRecording,
+    getBoardDevice,
+    getBoardMeasurementChannel,
+    isBoardCapturing,
+    startBoardCapture,
+    stopBoardCapture,
     ...overrides,
   };
   return {
     deps, chooseAndAnalyzeFile, getSecondaryDeviceName, getCadence,
     startSecondaryMeasurement, stopSecondaryMeasurement, analyzeFilePath,
     getSecondaryInputCount, getPersistedSecondaryDeviceName, adoptSecondaryDeviceName, stopRecording,
+    startBoardCapture, stopBoardCapture,
   };
 }
 
@@ -735,5 +754,227 @@ describe('createAnalyzeEntryStore (#1468)', () => {
       expect(store.getState().analyzeStage).toBe(true);
     });
 
+  });
+});
+
+// Measurement Input "None (use board channel)" means the board channel in
+// Analyze too. Patrick's rig: Input Device = Dante Virtual Soundcard (the
+// board capture's selectedDevice), Board measurement channel = Crowd Mic.
+describe('Analyze Live on the board measurement channel', () => {
+  const DANTE = '3'; // selectedDevice value for "Dante Virtual Soundcard"
+  const CROWD_MIC = 1; // board strip index of "Crowd Mic"
+  function boardRig(overrides: Partial<AnalyzeEntryDeps> = {}) {
+    return createFakeDeps({
+      getSecondaryDeviceName: () => '',
+      getPersistedSecondaryDeviceName: () => '',
+      getBoardDevice: () => DANTE,
+      getBoardMeasurementChannel: () => CROWD_MIC,
+      ...overrides,
+    });
+  }
+
+  it('None + a board device + a Board measurement channel starts the board capture, never the default input', async () => {
+    const debug = vi.spyOn(console, 'debug').mockImplementation(() => {});
+    const { deps, startBoardCapture, startSecondaryMeasurement } = boardRig();
+    const store = createAnalyzeEntryStore(deps);
+
+    await store.getState().enterAnalyze();
+
+    expect(store.getState().listening).toBe(true);
+    expect(store.getState().listenSource).toBe('board');
+    expect(startBoardCapture).toHaveBeenCalledTimes(1);
+    expect(startSecondaryMeasurement).not.toHaveBeenCalled();
+    expect(debug).not.toHaveBeenCalled();
+    debug.mockRestore();
+  });
+
+  it('does not double-start a board capture that is already running', async () => {
+    const { deps, startBoardCapture, startSecondaryMeasurement } = boardRig({ isBoardCapturing: () => true });
+    const store = createAnalyzeEntryStore(deps);
+
+    await store.getState().enterAnalyze();
+
+    expect(store.getState().listenSource).toBe('board');
+    expect(startBoardCapture).not.toHaveBeenCalled();
+    expect(startSecondaryMeasurement).not.toHaveBeenCalled();
+  });
+
+  it('None with no board source falls back to the default input and logs one debug line', async () => {
+    const debug = vi.spyOn(console, 'debug').mockImplementation(() => {});
+    const { deps, startBoardCapture, startSecondaryMeasurement } = boardRig({ getBoardDevice: () => '' });
+    const store = createAnalyzeEntryStore(deps);
+
+    await store.getState().enterAnalyze();
+
+    expect(store.getState().listenSource).toBe('room');
+    expect(startBoardCapture).not.toHaveBeenCalled();
+    expect(startSecondaryMeasurement).toHaveBeenCalledTimes(1);
+    expect(debug).toHaveBeenCalledTimes(1);
+    expect(debug).toHaveBeenCalledWith('analyze-listen-source', { source: 'default-input', reason: 'no-board-device' });
+    debug.mockRestore();
+  });
+
+  it('an explicit Measurement Input still listens on that device, even with a board channel set', async () => {
+    const { deps, startBoardCapture, startSecondaryMeasurement } = boardRig({ getSecondaryDeviceName: () => 'MOTU M2' });
+    const store = createAnalyzeEntryStore(deps);
+
+    await store.getState().enterAnalyze();
+
+    expect(store.getState().listenSource).toBe('room');
+    expect(startBoardCapture).not.toHaveBeenCalled();
+    expect(startSecondaryMeasurement).toHaveBeenCalledTimes(1);
+  });
+
+  it('leaving Analyze for Session hands the board capture over: no stop, and re-entering does not start a second one', async () => {
+    let capturing = false;
+    const startBoardCapture = vi.fn(async () => { capturing = true; });
+    const { deps, stopBoardCapture, stopSecondaryMeasurement, stopRecording } = boardRig({
+      isBoardCapturing: () => capturing,
+      startBoardCapture,
+    });
+    const store = createAnalyzeEntryStore(deps);
+    await store.getState().enterAnalyze();
+
+    store.getState().exitAnalyze('live');
+
+    expect(store.getState().analyzeStage).toBe(false);
+    expect(store.getState().listening).toBe(false);
+    expect(stopBoardCapture).not.toHaveBeenCalled();
+    expect(stopSecondaryMeasurement).not.toHaveBeenCalled();
+    expect(stopRecording).toHaveBeenCalledTimes(1);
+
+    await store.getState().enterAnalyze();
+    expect(store.getState().listening).toBe(true);
+    expect(startBoardCapture).toHaveBeenCalledTimes(1);
+
+    // Session owns the handed-off capture now: a File switch must not stop it.
+    await store.getState().switchToFile();
+    expect(stopBoardCapture).not.toHaveBeenCalled();
+  });
+
+  it('leaving Analyze for any other tab stops a board capture Analyze started, so none is orphaned', async () => {
+    const { deps, stopBoardCapture, stopSecondaryMeasurement, stopRecording } = boardRig();
+    const store = createAnalyzeEntryStore(deps);
+    await store.getState().enterAnalyze();
+
+    store.getState().exitAnalyze('recent');
+    await vi.waitFor(() => expect(stopBoardCapture).toHaveBeenCalledTimes(1));
+
+    expect(store.getState().listening).toBe(false);
+    expect(stopSecondaryMeasurement).not.toHaveBeenCalled();
+    expect(stopRecording).toHaveBeenCalledTimes(1);
+  });
+
+  it('leaving Analyze for another tab never stops a board capture Session already had running', async () => {
+    const { deps, stopBoardCapture } = boardRig({ isBoardCapturing: () => true });
+    const store = createAnalyzeEntryStore(deps);
+    await store.getState().enterAnalyze();
+
+    store.getState().exitAnalyze('recent');
+    await Promise.resolve();
+
+    expect(store.getState().listening).toBe(false);
+    expect(stopBoardCapture).not.toHaveBeenCalled();
+  });
+
+  it('stopping the listen inside Analyze stops a board capture Analyze started, never the secondary stream', async () => {
+    const { deps, stopBoardCapture, stopSecondaryMeasurement } = boardRig();
+    const store = createAnalyzeEntryStore(deps);
+    await store.getState().enterAnalyze();
+
+    await store.getState().switchToFile();
+
+    expect(store.getState().listening).toBe(false);
+    expect(stopBoardCapture).toHaveBeenCalledTimes(1);
+    expect(stopSecondaryMeasurement).not.toHaveBeenCalled();
+  });
+
+  it('stopping the listen leaves a board capture that was already running (Session owns it)', async () => {
+    const { deps, stopBoardCapture, stopSecondaryMeasurement } = boardRig({ isBoardCapturing: () => true });
+    const store = createAnalyzeEntryStore(deps);
+    await store.getState().enterAnalyze();
+
+    await store.getState().stopListening();
+
+    expect(stopBoardCapture).not.toHaveBeenCalled();
+    expect(stopSecondaryMeasurement).not.toHaveBeenCalled();
+  });
+
+  it('a listen channel change while on the board only records the channel, never restarts a stream', async () => {
+    const { deps, startSecondaryMeasurement, stopSecondaryMeasurement, startBoardCapture } = boardRig();
+    const store = createAnalyzeEntryStore(deps);
+    await store.getState().enterAnalyze();
+
+    await store.getState().selectListenChannel(1);
+
+    expect(store.getState().listenChannel).toBe(1);
+    expect(stopSecondaryMeasurement).not.toHaveBeenCalled();
+    expect(startSecondaryMeasurement).not.toHaveBeenCalled();
+    expect(startBoardCapture).toHaveBeenCalledTimes(1);
+  });
+});
+
+// The production wiring of the board deps on the singleton store.
+describe('useAnalyzeEntryStore board wiring', () => {
+  const CONFIG = [
+    { kind: 'mono' as const, a: 1, b: 0, label: 'Pastor' },
+    { kind: 'mono' as const, a: 2, b: 0, label: 'Crowd Mic' },
+  ];
+
+  function rigOnBoard(overrides: Partial<ReturnType<typeof useLiveCaptureStore.getState>> = {}) {
+    useLiveCaptureStore.setState({
+      selectedDevice: '3',
+      channelConfig: CONFIG,
+      measurementSource: 1,
+      isCapturing: false,
+      liveMode: 'record',
+      windowSecs: 3,
+      meterIntervalMs: 100,
+      secondaryMeasurement: { status: 'off', deviceName: '' },
+      ...overrides,
+    });
+  }
+
+  afterEach(() => {
+    useAnalyzeEntryStore.setState({ listening: false, analyzeStage: false, listenSource: 'room' });
+    useLiveCaptureStore.setState({ selectedDevice: '', channelConfig: [], measurementSource: null, isCapturing: false, liveMode: 'monitor' });
+    vi.mocked(startLiveCapture).mockClear();
+    vi.mocked(stopCaptureIfRunning).mockClear();
+  });
+
+  it('starts the board capture in monitor mode at the live cadence, then stops it on File', async () => {
+    rigOnBoard();
+
+    await useAnalyzeEntryStore.getState().listenLive();
+
+    expect(useAnalyzeEntryStore.getState().listenSource).toBe('board');
+    expect(useLiveCaptureStore.getState().liveMode).toBe('monitor');
+    expect(startLiveCapture).toHaveBeenCalledWith(runtime(), 3, 0.1);
+
+    await useAnalyzeEntryStore.getState().switchToFile();
+    expect(stopCaptureIfRunning).toHaveBeenCalledTimes(1);
+  });
+
+  it('reuses a board capture that is already running', async () => {
+    rigOnBoard({ isCapturing: true, liveMode: 'monitor' });
+
+    await useAnalyzeEntryStore.getState().listenLive();
+
+    expect(useAnalyzeEntryStore.getState().listenSource).toBe('board');
+    expect(startLiveCapture).not.toHaveBeenCalled();
+  });
+
+  it('treats a Board measurement channel past the last strip as not set', async () => {
+    const debug = vi.spyOn(console, 'debug').mockImplementation(() => {});
+    rigOnBoard({ measurementSource: 5 });
+    const startSecondary = vi.spyOn(useLiveCaptureStore.getState(), 'startSecondaryMeasurement').mockResolvedValue(undefined);
+
+    await useAnalyzeEntryStore.getState().listenLive();
+
+    expect(useAnalyzeEntryStore.getState().listenSource).toBe('room');
+    expect(debug).toHaveBeenCalledWith('analyze-listen-source', { source: 'default-input', reason: 'no-board-channel' });
+    expect(startLiveCapture).not.toHaveBeenCalled();
+    startSecondary.mockRestore();
+    debug.mockRestore();
   });
 });

@@ -508,6 +508,17 @@ describe('switchMode', () => {
     expect(useAnalyzeEntryStore.getState().analyzeStage).toBe(false);
   });
 
+  // A board channel listen is handed to Session only when Session is where
+  // the user is going, so exitAnalyze needs the destination.
+  it('tells exitAnalyze which workspace it is leaving for', () => {
+    const exitSpy = vi.spyOn(useAnalyzeEntryStore.getState(), 'exitAnalyze');
+
+    switchMode('recent');
+
+    expect(exitSpy).toHaveBeenCalledWith('recent');
+    exitSpy.mockRestore();
+  });
+
   it('clears the Analyze stage flag even on a boot switch', () => {
     useAnalyzeEntryStore.setState({ analyzeStage: true });
 
