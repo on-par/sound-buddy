@@ -149,6 +149,81 @@ class AnalyzeGroups(unittest.TestCase):
         self.assertEqual(len(out), 1)
 
 
+class AnalyzeGroupsClipRuns(unittest.TestCase):
+    """Live clip runs are counted like file analysis (levels.py), so grading can
+    tell a single over from sustained clipping."""
+
+    def setUp(self):
+        self.sr = 48000
+        self.n = int(0.2 * self.sr)
+        self.quiet = np.full(self.n, 0.1, dtype=np.float32)
+
+    def clip_of(self, frames, channels="0"):
+        groups = stream.parse_channel_groups(channels, frames.shape[1])
+        return stream.analyze_groups(frames, self.sr, groups, clip_runs=True)[0]["clip"]
+
+    def test_clean_window_has_no_events(self):
+        clip = self.clip_of(np.stack([self.quiet, self.quiet], axis=1))
+        self.assertEqual(clip["events"], 0)
+        self.assertEqual(clip["longestRunSamples"], 0)
+        self.assertEqual(clip["totalClippedSamples"], 0)
+        self.assertEqual(clip["worst"], [])
+
+    def test_single_sample_over_is_one_short_event(self):
+        sig = self.quiet.copy()
+        sig[1200] = 1.0
+        ch = stream.analyze_groups(sig[:, None], self.sr, stream.parse_channel_groups("0", 1), clip_runs=True)[0]
+        self.assertTrue(ch["clipping"])
+        clip = ch["clip"]
+        self.assertEqual(clip["events"], 1)
+        self.assertEqual(clip["longestRunSamples"], 1)
+        self.assertAlmostEqual(clip["longestRunMs"], 1000.0 / self.sr, places=9)
+        self.assertEqual(clip["totalClippedSamples"], 1)
+        self.assertAlmostEqual(clip["totalClippedMs"], 1000.0 / self.sr, places=9)
+        self.assertEqual(clip["threshold"], 0.999)
+        self.assertEqual(clip["sampleRate"], self.sr)
+        self.assertEqual(clip["frames"], self.n)
+        self.assertAlmostEqual(clip["durationSeconds"], 0.2, places=9)
+        self.assertEqual(clip["worst"], [{"t": 1200 / self.sr, "samples": 1}])
+
+    def test_runs_are_counted_separately_and_longest_is_kept(self):
+        sig = self.quiet.copy()
+        sig[100] = -1.0
+        sig[2000:2048] = 1.0
+        clip = self.clip_of(sig[:, None])
+        self.assertEqual(clip["events"], 2)
+        self.assertEqual(clip["longestRunSamples"], 48)
+        self.assertAlmostEqual(clip["longestRunMs"], 1.0, places=9)
+        self.assertEqual(clip["totalClippedSamples"], 49)
+
+    def test_stereo_counts_a_sample_clipped_on_either_leg(self):
+        left, right = self.quiet.copy(), self.quiet.copy()
+        left[10:13] = 1.0
+        right[12:15] = 1.0
+        clip = self.clip_of(np.stack([left, right], axis=1), "0-1")
+        self.assertEqual(clip["events"], 1)
+        self.assertEqual(clip["longestRunSamples"], 5)
+
+    def test_clip_offset_puts_run_times_on_the_capture_clock(self):
+        sig = self.quiet.copy()
+        sig[1200] = 1.0
+        groups = stream.parse_channel_groups("0", 1)
+        offset = 60 * self.sr
+        clip = stream.analyze_groups(sig[:, None], self.sr, groups, clip_runs=True, clip_offset=offset)[0]["clip"]
+        self.assertEqual(clip["worst"], [{"t": (offset + 1200) / self.sr, "samples": 1}])
+        self.assertEqual(clip["frames"], self.n)
+        self.assertAlmostEqual(clip["durationSeconds"], 0.2, places=9)
+
+    def test_meter_ticks_leave_clip_runs_out(self):
+        ch = stream.analyze_groups(self.quiet[:, None], self.sr, stream.parse_channel_groups("0", 1))[0]
+        self.assertNotIn("clip", ch)
+
+    def test_clip_payload_is_json_serializable(self):
+        sig = self.quiet.copy()
+        sig[5] = 1.0
+        json.dumps(self.clip_of(sig[:, None]))
+
+
 class NoScipyGuard(unittest.TestCase):
     """#665: the scipy.signal.stft → numpy port must leave no scipy behind, so
     the packaged runtime can drop scipy entirely. Mirrors NoLibrosaGuard in

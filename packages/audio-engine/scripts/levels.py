@@ -73,6 +73,10 @@ def clip_summary(path, block_frames):
             counter.feed(np.any(np.abs(block) >= CLIP_THRESHOLD, axis=1), frames)
             frames += block.shape[0]
     counter.close()
+    return summarize_clips(counter, rate, frames)
+
+
+def summarize_clips(counter, rate, frames):
     ms = lambda n: n * MS_PER_SECOND / rate
     order = np.argsort(counter.worst_starts, kind="stable")
     return {
