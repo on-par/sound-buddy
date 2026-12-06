@@ -166,7 +166,7 @@ class TrimState:
     read by the meter loop. A single float attribute swap is atomic in CPython."""
 
     def __init__(self, db: float):
-        self.gain = trim_gain(clamp_trim_db(db))
+        self.set_db(db)
 
     def set_db(self, db: float) -> None:
         self.gain = trim_gain(clamp_trim_db(db))
@@ -484,7 +484,7 @@ def analyze_signal(sig: np.ndarray, sample_rate: int, cols: np.ndarray | None = 
     if gain != 1.0:
         sig = sig * gain
     rms = float(np.sqrt(np.mean(sig ** 2))) if sig.size else 0.0
-    peak = raw_peak * abs(gain)
+    peak = raw_peak * gain
 
     rms_db = float(20.0 * np.log10(rms + 1e-12))
     peak_db = float(20.0 * np.log10(peak + 1e-12))

@@ -14,7 +14,7 @@
 
 import type { ChannelWindowData } from './live-capture-panel';
 import { SYSTEM_DEFAULT_INPUT_LABEL } from './measurement-device-state';
-import { TRIM_MIN_DB, TRIM_MAX_DB } from '../../electron/ipc/input-trim';
+import { clampTrimDb } from '../../electron/ipc/input-trim';
 import type {
   LiveApi,
   InputLevelSetting,
@@ -38,12 +38,6 @@ export function roomPeakDb(lastMeasurementChannels: ChannelWindowData[] | null):
   const peak = lastMeasurementChannels?.[0]?.peak;
   if (typeof peak !== 'number' || !Number.isFinite(peak)) return null;
   return Math.round(peak / PEAK_STEP_DB) * PEAK_STEP_DB;
-}
-
-/** Clamped to the trim range; NaN (not a number) is null so callers can log it. */
-function clampTrimDb(db: number): number | null {
-  if (!Number.isFinite(db)) return null;
-  return Math.min(TRIM_MAX_DB, Math.max(TRIM_MIN_DB, db));
 }
 
 export interface InputLevelView {
@@ -203,11 +197,10 @@ export function createInputLevelController(deps: InputLevelControllerDeps) {
     },
 
     async setTrim(view: InputLevelView, db: number): Promise<InputLevelView> {
-      let trimDb = clampTrimDb(db);
-      if (trimDb === null) {
+      if (!Number.isFinite(db)) {
         deps.logWarn(`input-level: trim is not a number device="${view.key}" code=nan; using 0 dB`);
-        trimDb = 0;
       }
+      const trimDb = clampTrimDb(db);
       await pushTrim(view.key, trimDb);
       await rememberFor(view.key, { trimDb });
       return { ...view, trimDb };

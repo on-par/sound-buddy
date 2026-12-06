@@ -31,8 +31,8 @@ import {
 
 const USB = { name: 'USB Audio Device', id: 94, settable: true, volume: 0.8 };
 
-function runner(stdout: string, stderr = '', code: number | string | null = 0) {
-  return vi.fn<InputVolumeRun>(async () => ({ stdout, stderr, code }));
+function runner(stdout: string, code: number | string | null = 0) {
+  return vi.fn<InputVolumeRun>(async () => ({ stdout, code }));
 }
 
 beforeEach(() => {
@@ -102,7 +102,7 @@ describe('createInputLevelService', () => {
   });
 
   it('logs the exit code when the script dies without output', async () => {
-    const run = runner('', 'Traceback', 1);
+    const run = runner('', 1);
     const svc = createInputLevelService({ run, logWarn });
     const out = await svc.get('USB Audio Device');
     expect(out.success).toBe(false);
@@ -110,7 +110,7 @@ describe('createInputLevelService', () => {
   });
 
   it('logs the spawn error code when the helper cannot start', async () => {
-    const run = runner('', '', 'ENOENT');
+    const run = runner('', 'ENOENT');
     const svc = createInputLevelService({ run, logWarn });
     await svc.set('USB Audio Device', 0.5);
     expect(logWarn).toHaveBeenCalledTimes(1);
@@ -122,7 +122,7 @@ describe('runInputVolumeScript', () => {
   it('runs the bundled script with the app python and a timeout', async () => {
     execFileMock.mockImplementation((_cmd, _args, _opts, cb) => cb(null, '{"ok":1}', ''));
     const out = await runInputVolumeScript(['get', 'Mic']);
-    expect(out).toEqual({ stdout: '{"ok":1}', stderr: '', code: 0 });
+    expect(out).toEqual({ stdout: '{"ok":1}', code: 0 });
     const [cmd, args, opts] = execFileMock.mock.calls[0];
     expect(cmd).toBe('python3');
     expect(args).toEqual(['/fake/input_volume.py', 'get', 'Mic']);
@@ -132,7 +132,7 @@ describe('runInputVolumeScript', () => {
   it('reports a failed run with its exit code instead of throwing', async () => {
     execFileMock.mockImplementation((_cmd, _args, _opts, cb) =>
       cb(Object.assign(new Error('boom'), { code: 2 }), '', 'bad'));
-    expect(await runInputVolumeScript(['get'])).toEqual({ stdout: '', stderr: 'bad', code: 2 });
+    expect(await runInputVolumeScript(['get'])).toEqual({ stdout: '', code: 2 });
   });
 
   it('keeps a spawn failure error code so the warn line names it', async () => {

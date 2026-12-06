@@ -23,7 +23,6 @@ const PRO_REQUIRED = 'Live monitoring requires a Pro license.';
 
 export interface InputVolumeRunOutput {
   stdout: string;
-  stderr: string;
   /** Exit status, or the spawn error code (ENOENT) or kill signal (SIGTERM on
    *  timeout) when the helper never exited normally; null when none is known. */
   code: number | string | null;
@@ -108,8 +107,8 @@ export function runInputVolumeScript(args: string[]): Promise<InputVolumeRunOutp
       pythonBin(),
       [INPUT_VOLUME_SCRIPT, ...args],
       { env: childEnv(), timeout: INPUT_VOLUME_TIMEOUT_MS },
-      (err, stdout, stderr) => {
-        resolve({ stdout: String(stdout ?? ''), stderr: String(stderr ?? ''), code: runErrorCode(err) });
+      (err, stdout) => {
+        resolve({ stdout: String(stdout ?? ''), code: runErrorCode(err) });
       },
     );
   });
