@@ -1,0 +1,164 @@
+// Copyright (c) 2026 Patrick Robinson (on-par). All rights reserved.
+// Licensed under the Sound Buddy Desktop Application License (app/LICENSE).
+
+// Live tab Input level control: a slider for the input device feeding the
+// Room grade plus a live peak meter to set it by eye. Portaled by App.tsx
+// onto #input-level-island inside #tab-live, so the existing Pro gate
+// (`body.not-pro #tab-live > :not(.pro-gate)`) hides it without a license.
+// All decisions live in input-level.ts; this file is the view plus the
+// effect wiring (read on open, poll for System Settings changes).
+
+import { useEffect, useRef, useState, type JSX } from 'react';
+import { useStoreShallow } from './stores/useStoreShallow';
+import { useLiveCaptureStore } from './stores/liveCaptureStore';
+import { useSettingsStore } from './stores/settingsStore';
+import { getSoundBuddy } from './useElectron';
+import { levelPercent } from './live-capture-panel';
+import {
+  createInputLevelController,
+  inputLevelTarget,
+  roomPeakDb,
+  latestOnly,
+  INPUT_LEVEL_POLL_MS,
+  TRIM_MIN_DB,
+  TRIM_MAX_DB,
+  TRIM_STEP_DB,
+  type InputLevelController,
+  type InputLevelView,
+} from './input-level';
+
+const PERCENT = 100;
+
+let sharedController: InputLevelController | null = null;
+/* c8 ignore start -- binds the controller to the real IPC bridge and settings
+   store; the controller's behavior is tested in input-level.test.ts with
+   stubbed deps. */
+function controller(): InputLevelController {
+  sharedController ??= createInputLevelController({
+    api: {
+      getInputLevel: (name) => getSoundBuddy().getInputLevel(name),
+      setInputLevel: (name, volume) => getSoundBuddy().setInputLevel(name, volume),
+      setInputTrim: (stream, db) => getSoundBuddy().setInputTrim(stream, db),
+    },
+    getRemembered: () => useSettingsStore.getState().settings?.inputLevels ?? {},
+    remember: (next) => useSettingsStore.getState().updateSettings({ inputLevels: next }),
+    logWarn: (msg) => console.warn(msg),
+  });
+  return sharedController;
+}
+/* c8 ignore stop */
+
+export function formatTrimDb(db: number): string {
+  return `${db > 0 ? '+' : ''}${db.toFixed(1)} dB`;
+}
+
+export interface InputLevelPanelProps {
+  view: InputLevelView;
+  peakDb: number | null;
+  onVolume(volume: number): void;
+  onTrim(db: number): void;
+}
+
+export function InputLevelPanel({ view, peakDb, onVolume, onTrim }: InputLevelPanelProps): JSX.Element {
+  const hardware = view.mode === 'hardware';
+  const value = hardware ? Math.round((view.volume ?? 0) * PERCENT) : view.trimDb;
+  const readout = hardware ? `${value}%` : formatTrimDb(view.trimDb);
+  const meterPct = levelPercent(peakDb ?? Number.NEGATIVE_INFINITY, peakDb === null);
+  return (
+    <div id="input-level" className="input-level" data-mode={view.mode}>
+      <div className="input-level-row">
+        <span className="input-level-label">Input level</span>
+        <span className="input-level-device">{view.key}</span>
+        <input
+          id="input-level-slider"
+          type="range"
+          aria-label="Input level"
+          min={hardware ? 0 : TRIM_MIN_DB}
+          max={hardware ? PERCENT : TRIM_MAX_DB}
+          step={hardware ? 1 : TRIM_STEP_DB}
+          value={value}
+          /* c8 ignore next 4 -- change dispatch, no jsdom in this harness */
+          onChange={(e) => {
+            const n = Number(e.target.value);
+            if (hardware) onVolume(n / PERCENT); else onTrim(n);
+          }}
+        />
+        <span className="input-level-value">{readout}</span>
+        <div className="input-level-meter" role="meter" aria-label="Input peak"
+          aria-valuemin={0} aria-valuemax={PERCENT} aria-valuenow={Math.round(meterPct)}>
+          <div className="input-level-meter-fill" style={{ width: `${meterPct}%` }} />
+        </div>
+        <span className="input-level-peak">{peakDb === null ? '' : `${peakDb.toFixed(1)} dBFS`}</span>
+      </div>
+      {!hardware && (
+        <p className="device-hint" id="input-level-trim-note">
+          This input has no hardware level control, so Sound Buddy applies a software trim to the level it analyzes. Clipping is still checked on the raw input.
+        </p>
+      )}
+      {view.error && <p className="device-hint" id="input-level-error">{view.error}</p>}
+    </div>
+  );
+}
+
+export default function InputLevelControl(): JSX.Element | null {
+  const s = useStoreShallow(useLiveCaptureStore, (st) => ({
+    appMode: st.appMode,
+    secondaryStatus: st.secondaryMeasurement.status,
+    secondaryDeviceName: st.secondaryMeasurement.deviceName,
+    selectedDevice: st.selectedDevice,
+    devices: st.devices,
+    lastLiveChannels: st.lastLiveChannels,
+    lastMeasurementChannels: st.lastMeasurementChannels,
+  }));
+  const target = inputLevelTarget(s);
+  const [view, setView] = useState<InputLevelView | null>(null);
+  const viewRef = useRef(view);
+  viewRef.current = view;
+  const active = s.appMode === 'live';
+
+  /* c8 ignore start -- effect scheduling and slider commits, no jsdom in this
+     harness; read/poll/set/trim decisions are tested in input-level.test.ts. */
+  useEffect(() => {
+    if (!active) return;
+    let cancelled = false;
+    const t = { stream: target.stream, deviceName: target.deviceName };
+    const read = async (first: boolean) => {
+      const next = await controller().read(t);
+      if (cancelled) return;
+      setView((prev) => (prev && prev.key === next.key && prev.mode === 'trim' ? { ...next, trimDb: prev.trimDb } : next));
+      if (first) await controller().applyTrim(t, next);
+    };
+    void read(true);
+    const id = setInterval(() => {
+      if (viewRef.current?.mode === 'hardware') void read(false);
+    }, INPUT_LEVEL_POLL_MS);
+    return () => { cancelled = true; clearInterval(id); };
+  }, [active, target.stream, target.deviceName]);
+
+  const commitVolume = useRef(latestOnly(async (volume: number) => {
+    const current = viewRef.current;
+    if (current) setView(await controller().setVolume(current, volume));
+  })).current;
+  const commitTrim = useRef(latestOnly(async (args: { stream: typeof target.stream; deviceName: string; db: number }) => {
+    const current = viewRef.current;
+    if (current) setView(await controller().setTrim({ stream: args.stream, deviceName: args.deviceName }, current, args.db));
+  })).current;
+  /* c8 ignore stop */
+
+  if (!view) return null;
+  return (
+    <InputLevelPanel
+      view={view}
+      peakDb={roomPeakDb(target.stream, s.lastLiveChannels, s.lastMeasurementChannels)}
+      /* c8 ignore next 8 -- slider handlers, no jsdom in this harness */
+      onVolume={(volume) => {
+        setView({ ...view, volume });
+        void commitVolume(volume);
+      }}
+      onTrim={(db) => {
+        setView({ ...view, trimDb: db });
+        void commitTrim({ stream: target.stream, deviceName: target.deviceName, db });
+      }}
+    />
+  );
+}

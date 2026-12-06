@@ -107,6 +107,7 @@ import { sessionTimeSelection } from './time-selection';
 import { sessionLoopRegion } from './loopBrace.render';
 import { installSimpleModeBodyClassSync } from './simple-mode-body';
 import LiveStatusLine from './LiveStatusLine';
+import InputLevelControl from './InputLevelControl';
 import LiveSessionOffers from './LiveSessionOffers';
 import WindowBadge from './WindowBadge';
 import LiveMixAlert from './LiveMixAlert';
@@ -418,6 +419,7 @@ export default function App() {
           the static #live-indicator pill derives from liveWindows. RigDialog
           replaces inline-app.js's rigDialog() modal with the same promise API. */}
       {booted && createPortal(<LiveStatusLine />, document.getElementById('live-status-island')!)}
+      {booted && createPortal(<InputLevelControl />, document.getElementById('input-level-island')!)}
       {booted && createPortal(<LiveSessionOffers />, document.getElementById('live-session-offers-island')!)}
       {/* #989: the Console panel moved to its own workspace, away from Live. */}
       {booted && createPortal(<ConsolePanel />, document.getElementById('tab-console')!)}
