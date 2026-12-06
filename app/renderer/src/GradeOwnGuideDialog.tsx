@@ -14,7 +14,7 @@ import { iconSvg } from './report-card';
 import { escapeHtml } from './spectrum-display';
 import { useStoreShallow } from './stores/useStoreShallow';
 import { useGradeOwnGuideStore } from './stores/gradeOwnGuideStore';
-import { ACCEPTED_TYPES_HINT } from '../../electron/audio-types';
+import { ACCEPTED_TYPES_SUMMARY } from '../../electron/audio-types';
 
 interface GradeOwnStateApi {
   pathsHtml(escape: typeof escapeHtml): string;
@@ -77,7 +77,7 @@ export default function GradeOwnGuideDialog(): JSX.Element {
             /* c8 ignore next -- click dispatch, no jsdom */
             onClick={() => { void useGradeOwnGuideStore.getState().chooseFile(); }}
           />
-          <div className="guide-have-file-hint">{ACCEPTED_TYPES_HINT}. You can also drop a file on the Report Card anytime.</div>
+          <div className="guide-have-file-hint">Works with {ACCEPTED_TYPES_SUMMARY}. You can also drop a file on the Report Card anytime.</div>
         </div>
         <div className="guide-need-capture-heading">Need to capture one first? Pick what fits your setup:</div>
         <div

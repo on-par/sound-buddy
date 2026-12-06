@@ -8,7 +8,7 @@ import { createRequire } from 'node:module';
 import ReportCardIsland, { EmptyState } from './ReportCardIsland';
 import { TROUBLESHOOTING_EMPTY_MESSAGE } from './report-card-troubleshooting';
 import { ElectronContext } from './useElectron';
-import { ACCEPTED_EXTENSIONS } from '../../electron/audio-types';
+import { ACCEPTED_TYPES_SUMMARY } from '../../electron/audio-types';
 import { useAnalysisStore } from './stores/analysisStore';
 import { useSpectrumStore } from './stores/spectrumStore';
 import { useSettingsStore } from './stores/settingsStore';
@@ -192,11 +192,9 @@ describe('ReportCardIsland', () => {
     expect(html).not.toContain('id="rc-content"><div class="rc-header"');
   });
 
-  it('lists every accepted type at the dropzone (#1896)', () => {
+  it('shows the accepted types summary under the dropzone (#1896)', () => {
     const html = renderMarkup();
-    for (const ext of ACCEPTED_EXTENSIONS) {
-      expect(html).toMatch(new RegExp(`class="dz-hint"[^>]*>[^<]*\\b${ext}\\b`));
-    }
+    expect(html.replaceAll('<!-- -->', '')).toMatch(new RegExp(`<p class="dz-hint"[^>]*>[^<]*${ACCEPTED_TYPES_SUMMARY}`));
   });
 
   // No jsdom here, so render EmptyState inside a probe (hooks need a render)
