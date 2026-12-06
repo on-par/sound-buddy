@@ -2,8 +2,8 @@
 // Licensed under the Sound Buddy Desktop Application License (app/LICENSE).
 
 // The one list of file types Sound Buddy accepts for analysis (#1896). The
-// folder scan, both file pickers, and the dropzone hints all read it, so what
-// the hint promises is what the app takes. Every input is decoded by content
+// folder scan and both file pickers read it. The hints show a short summary
+// instead of the full list; every type it names is in the list. Every input is decoded by content
 // through ffmpeg (#1866), whose bundled build keeps every demuxer and decoder,
 // so any of these reaches analysis. Renderer-safe: no node imports.
 
@@ -18,7 +18,7 @@ export const OPEN_FILE_FILTERS = [
   { name: 'All Files', extensions: ['*'] },
 ];
 
-export const ACCEPTED_TYPES_HINT = `Supports ${ACCEPTED_EXTENSIONS.join(' · ')} (video: audio track is extracted)`;
+export const ACCEPTED_TYPES_SUMMARY = 'most audio and video files, such as mp3, m4a, wav, and ogg';
 
 export function fileNameOf(filePath: string): string {
   return filePath.slice(filePath.lastIndexOf('/') + 1);

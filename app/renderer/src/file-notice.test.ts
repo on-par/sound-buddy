@@ -3,26 +3,22 @@
 
 import { describe, it, expect } from 'vitest';
 import { rejectedFileNotice, analysisFailureNotice } from './file-notice';
-import { ACCEPTED_EXTENSIONS } from '../../electron/audio-types';
-
-function namesEveryAcceptedType(text: string): boolean {
-  return ACCEPTED_EXTENSIONS.every((ext) => new RegExp(`\\b${ext}\\b`).test(text));
-}
+import { ACCEPTED_TYPES_SUMMARY } from '../../electron/audio-types';
 
 describe('rejectedFileNotice (#1897)', () => {
   it('has no notice for an accepted file', () => {
     expect(rejectedFileNotice('/Users/pat/Music/service.m4a')).toBeNull();
   });
 
-  it('names the rejected file, never its folder, and lists the accepted types', () => {
+  it('names the rejected file, never its folder, and says what it can analyze', () => {
     const notice = rejectedFileNotice('/Users/pat/Desktop/notes.txt');
     expect(notice).toContain('notes.txt');
     expect(notice).not.toContain('/Users/pat');
-    expect(namesEveryAcceptedType(notice ?? '')).toBe(true);
+    expect(notice).toContain(ACCEPTED_TYPES_SUMMARY);
   });
 
-  it('lists the accepted types when a drop carried no file', () => {
-    expect(namesEveryAcceptedType(rejectedFileNotice(null) ?? '')).toBe(true);
+  it('says what it can analyze when a drop carried no file', () => {
+    expect(rejectedFileNotice(null)).toContain(ACCEPTED_TYPES_SUMMARY);
   });
 });
 

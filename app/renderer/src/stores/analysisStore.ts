@@ -97,7 +97,8 @@ export function createAnalysisStore(getApi: () => AnalysisApi) {
         } else {
           set(failed(analysisFailureNotice(filePath, result)));
         }
-      } catch {
+      } catch (err) {
+        console.error('analyze-file IPC call failed', err);
         if (run !== get().analysisRun) return;
         set(failed(analysisFailureNotice(filePath, {})));
       }
