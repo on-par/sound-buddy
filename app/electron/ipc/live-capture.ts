@@ -15,7 +15,6 @@ import { isEntitled } from '../license';
 import { pythonBin, childEnv, STREAM_SCRIPT, defaultRecordDir } from './shared';
 import { loadEngineParsers, loadEngineUtils, type LiveOptions } from './engine-loader';
 import { createPythonStreamSlot } from './python-stream';
-import { createStreamTrim } from './input-trim';
 import { stopPlayback } from './playback';
 import type { StartLiveOpts } from './api';
 
@@ -25,8 +24,6 @@ const liveSlot = createPythonStreamSlot({
   logError,
   readNdjsonLines: (source, onLine) => loadEngineUtils().readNdjsonLines(source, onLine),
 });
-// Input level control's software trim for the board stream (input-level.ts).
-export const liveTrim = createStreamTrim(liveSlot);
 // Directory of the current/last multitrack session (Record mode) — per-strip
 // stems + session.json — so stop-live can hand it back to the renderer. null in
 // Monitor mode.
@@ -219,7 +216,7 @@ export function registerLiveCaptureHandlers(): void {
     if (opts.mode === 'record') await stopPlayback();
     liveSlot.start({
       command: pythonBin(),
-      args: [STREAM_SCRIPT, ...args, ...liveTrim.args()],
+      args: [STREAM_SCRIPT, ...args],
       env: childEnv(),
       label: 'start-live',
       onLine: (data) => {

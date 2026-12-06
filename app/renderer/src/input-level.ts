@@ -14,15 +14,12 @@
 
 import type { ChannelWindowData } from './live-capture-panel';
 import { SYSTEM_DEFAULT_INPUT_LABEL } from './measurement-device-state';
+import { TRIM_MIN_DB, TRIM_MAX_DB } from '../../electron/ipc/input-trim';
 import type {
   LiveApi,
   InputLevelSetting,
-  InputTrimStream,
 } from '../../electron/ipc/api';
 
-// Mirrors stream.py's TRIM_MIN_DB / TRIM_MAX_DB.
-export const TRIM_MIN_DB = -24;
-export const TRIM_MAX_DB = 12;
 export const TRIM_STEP_DB = 0.5;
 // How often the open panel re-reads the hardware volume, so a change made in
 // System Settings shows up here.
@@ -31,21 +28,9 @@ export const INPUT_LEVEL_POLL_MS = 2000;
 // scalar to the device's own step size, so an exact compare would flap).
 const VOLUME_EPSILON = 0.005;
 
-export interface InputLevelTarget {
-  stream: InputTrimStream;
-  /** '' = the system default input. */
-  deviceName: string;
-}
-
 // Peak readings are rounded to this step before they reach React, so the
 // meter re-renders only when the reading visibly moves.
 const PEAK_STEP_DB = 0.5;
-
-/** Analyze's live listening runs on the measurement stream (start-measurement),
- *  so that is where the trim goes, for the room device it listens to. */
-export function analyzeInputLevelTarget(roomDeviceName: string): InputLevelTarget {
-  return { stream: 'measurement', deviceName: roomDeviceName };
-}
 
 /** The latest room-stream meter peak (dBFS), rounded to PEAK_STEP_DB. Null
  *  before any tick. */
@@ -56,7 +41,7 @@ export function roomPeakDb(lastMeasurementChannels: ChannelWindowData[] | null):
 }
 
 /** Clamped to the trim range; NaN (not a number) is null so callers can log it. */
-export function clampTrimDb(db: number): number | null {
+function clampTrimDb(db: number): number | null {
   if (!Number.isFinite(db)) return null;
   return Math.min(TRIM_MAX_DB, Math.max(TRIM_MIN_DB, db));
 }
@@ -90,7 +75,7 @@ export function mergeReadView(prev: InputLevelView | null, next: InputLevelView)
     : next;
 }
 
-/** Whether a read needs the stream trims pushed again: on the first read, or
+/** Whether a read needs the stream trim pushed again: on the first read, or
  *  when the device or the path changed since the last push. */
 export function needsTrimApply(applied: InputLevelView | null, next: InputLevelView): boolean {
   return !applied || applied.key !== next.key || applied.mode !== next.mode;
@@ -110,8 +95,6 @@ export interface InputLevelControllerDeps {
   remember(next: Record<string, InputLevelSetting>): Promise<void>;
   logWarn(msg: string): void;
 }
-
-const OTHER_STREAM: Record<InputTrimStream, InputTrimStream> = { board: 'measurement', measurement: 'board' };
 
 export function createInputLevelController(deps: InputLevelControllerDeps) {
   // The hardware volume last seen (or set) per device this launch. A device
@@ -143,40 +126,40 @@ export function createInputLevelController(deps: InputLevelControllerDeps) {
     return saving;
   }
 
-  async function pushTrim(stream: InputTrimStream, deviceName: string, db: number): Promise<void> {
-    const res = await deps.api.setInputTrim(stream, db);
+  async function pushTrim(deviceName: string, db: number): Promise<void> {
+    const res = await deps.api.setInputTrim(db);
     if (!res.success) {
-      deps.logWarn(`input-level: trim ${db} dB failed device="${deviceName}" stream=${stream}: ${res.error}`);
+      deps.logWarn(`input-level: trim ${db} dB failed device="${deviceName}": ${res.error}`);
     }
   }
 
   return {
     /** The device's current state, or null when settings have not loaded yet
      *  or a volume set overlapped this read (its level is stale; the next poll
-     *  reads again). */
-    async read(target: InputLevelTarget): Promise<InputLevelView | null> {
+     *  reads again). deviceName '' = the system default input. */
+    async read(deviceName: string): Promise<InputLevelView | null> {
       if (deps.getRemembered() === null) {
         // Settings not loaded yet: reading now would skip the restore and push
         // a 0 dB trim over the remembered one. The next poll tries again.
-        deps.logWarn(`input-level: read deferred device="${target.deviceName}" code=settings-not-loaded`);
+        deps.logWarn(`input-level: read deferred device="${deviceName}" code=settings-not-loaded`);
         return null;
       }
       const seq = setSeq;
       const busy = setsInFlight > 0;
-      const res = await deps.api.getInputLevel(target.deviceName);
+      const res = await deps.api.getInputLevel(deviceName);
       if (busy || seq !== setSeq) return null;
       const remembered = deps.getRemembered() ?? {};
       if (!res.success) {
         deps.logWarn(
-          `input-level: read failed device="${target.deviceName}" id=${res.id ?? 'unknown'} `
+          `input-level: read failed device="${deviceName}" id=${res.id ?? 'unknown'} `
           + `status=${res.status ?? 'none'}: ${res.error}; using the software trim`,
         );
-        const key = target.deviceName || SYSTEM_DEFAULT_INPUT_LABEL;
+        const key = deviceName || SYSTEM_DEFAULT_INPUT_LABEL;
         return { key, mode: 'trim', volume: null, trimDb: remembered[key]?.trimDb ?? 0, readFailed: true };
       }
       const { state } = res;
       // CoreAudio can report an empty name; key by what was asked for then.
-      const key = state.name || target.deviceName || SYSTEM_DEFAULT_INPUT_LABEL;
+      const key = state.name || deviceName || SYSTEM_DEFAULT_INPUT_LABEL;
       if (!state.settable) {
         return { key, mode: 'trim', volume: state.volume, trimDb: remembered[key]?.trimDb ?? 0 };
       }
@@ -219,22 +202,21 @@ export function createInputLevelController(deps: InputLevelControllerDeps) {
       return { ...view, volume: applied, error: undefined };
     },
 
-    async setTrim(target: InputLevelTarget, view: InputLevelView, db: number): Promise<InputLevelView> {
+    async setTrim(view: InputLevelView, db: number): Promise<InputLevelView> {
       let trimDb = clampTrimDb(db);
       if (trimDb === null) {
         deps.logWarn(`input-level: trim is not a number device="${view.key}" code=nan; using 0 dB`);
         trimDb = 0;
       }
-      await pushTrim(target.stream, view.key, trimDb);
+      await pushTrim(view.key, trimDb);
       await rememberFor(view.key, { trimDb });
       return { ...view, trimDb };
     },
 
-    /** Point both streams at the right trim: the view's trim on the targeted
-     *  stream when on the trim path (else none), and none on the other one. */
-    async applyTrim(target: InputLevelTarget, view: InputLevelView): Promise<void> {
-      await pushTrim(target.stream, view.key, view.mode === 'trim' ? view.trimDb : 0);
-      await pushTrim(OTHER_STREAM[target.stream], view.key, 0);
+    /** Point the room stream at the right trim: the view's trim on the trim
+     *  path, else none. */
+    async applyTrim(view: InputLevelView): Promise<void> {
+      await pushTrim(view.key, view.mode === 'trim' ? view.trimDb : 0);
     },
   };
 }

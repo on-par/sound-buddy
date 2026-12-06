@@ -25,7 +25,7 @@ export function trimCommand(db: number): string {
   return `${JSON.stringify({ cmd: 'trim', db })}\n`;
 }
 
-export interface StreamTrim {
+interface StreamTrim {
   /** Clamp, remember, and push the trim to the running child. Returns the applied dB. */
   set(db: number): number;
   /** Extra stream.py argv for the next spawn of this slot. */

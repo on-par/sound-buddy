@@ -1313,10 +1313,10 @@ export interface LiveApi {
   onTakePlaybackEvent(cb: (data: TakePlaybackEvent) => void): void;
   // Analyze Live Input level control: the device's CoreAudio input volume
   // (deviceName '' = the system default input), and the software trim for a
-  // device without a settable volume, applied by the named stream.py child.
+  // device without a settable volume, applied by the measurement stream.py child.
   getInputLevel(deviceName: string): Promise<InputLevelResult>;
   setInputLevel(deviceName: string, volume: number): Promise<InputLevelResult>;
-  setInputTrim(stream: InputTrimStream, db: number): Promise<SetInputTrimResult>;
+  setInputTrim(db: number): Promise<SetInputTrimResult>;
 }
 
 /** One device's remembered Input level (see AppSettings.inputLevels). */
@@ -1339,8 +1339,6 @@ export interface InputLevelState {
 export type InputLevelResult =
   | { success: true; state: InputLevelState }
   | { success: false; error: string; id?: number; status?: number };
-
-export type InputTrimStream = 'board' | 'measurement';
 
 export type SetInputTrimResult = { success: true; db: number } | { success: false; error: string };
 

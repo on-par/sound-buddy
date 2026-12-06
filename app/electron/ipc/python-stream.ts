@@ -31,7 +31,8 @@ export interface PythonStreamChild {
   stderr: { on(event: 'data', listener: (chunk: Buffer) => void): unknown };
   // stdin is piped for every child (#759) so the slot can push commands: the
   // live-route channel to a running playback.py, and the Input level software
-  // trim to live-capture and measurement-source stream.py children.
+  // trim to measurement-source stream.py children; live-capture children
+  // never read it.
   stdin: {
     write(data: string): unknown;
     on(event: 'error', listener: (err: Error) => void): unknown;

@@ -158,7 +158,7 @@ const INVOKE_TABLE: Array<{ method: BridgeKey; channel: string; args: unknown[] 
   { method: 'stopTakePlayback', channel: 'stop-take-playback', args: [] },
   { method: 'getInputLevel', channel: 'get-input-level', args: ['USB Audio Device'] },
   { method: 'setInputLevel', channel: 'set-input-level', args: ['USB Audio Device', 0.5] },
-  { method: 'setInputTrim', channel: 'set-input-trim', args: ['board', -6] },
+  { method: 'setInputTrim', channel: 'set-input-trim', args: [-6] },
   { method: 'revealPath', channel: 'reveal-path', args: ['/tmp/session'] },
   {
     method: 'startPlayback',

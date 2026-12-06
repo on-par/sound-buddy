@@ -18,9 +18,7 @@ vi.mock('./shared', () => ({
 }));
 const execFileMock = vi.fn();
 vi.mock('child_process', () => ({ execFile: (...a: unknown[]) => execFileMock(...a) }));
-const liveTrimSet = vi.fn((db: number) => db);
 const measurementTrimSet = vi.fn((db: number) => db);
-vi.mock('./live-capture', () => ({ liveTrim: { set: (db: number) => liveTrimSet(db) } }));
 vi.mock('./measurement-source', () => ({ measurementTrim: { set: (db: number) => measurementTrimSet(db) } }));
 
 import {
@@ -43,7 +41,6 @@ beforeEach(() => {
   isEntitledMock.mockReset();
   isEntitledMock.mockReturnValue(true);
   execFileMock.mockReset();
-  liveTrimSet.mockClear();
   measurementTrimSet.mockClear();
 });
 
@@ -165,30 +162,28 @@ describe('registerInputLevelHandlers', () => {
     expect(run).toHaveBeenLastCalledWith(['set', '0.5', 'USB Audio Device']);
   });
 
-  it('set-input-trim routes the trim to the board or the measurement stream', async () => {
+  it('set-input-trim routes the trim to the measurement stream', async () => {
     registerInputLevelHandlers({ run: runner(''), logWarn });
-    expect(await handlers.get('set-input-trim')!({}, 'board', -6)).toEqual({ success: true, db: -6 });
-    expect(liveTrimSet).toHaveBeenCalledWith(-6);
-    await handlers.get('set-input-trim')!({}, 'measurement', 3);
-    expect(measurementTrimSet).toHaveBeenCalledWith(3);
+    expect(await handlers.get('set-input-trim')!({}, -6)).toEqual({ success: true, db: -6 });
+    expect(measurementTrimSet).toHaveBeenCalledWith(-6);
   });
 
   it('set-input-trim logs a trim that is not a number (the stream trim clamps it to 0 dB)', async () => {
     registerInputLevelHandlers({ run: runner(''), logWarn });
-    await handlers.get('set-input-trim')!({}, 'measurement', Number.NaN);
+    await handlers.get('set-input-trim')!({}, Number.NaN);
     expect(measurementTrimSet).toHaveBeenCalledTimes(1);
-    expect(logWarn).toHaveBeenCalledWith('input-level: trim refused stream=measurement code=nan; using 0 dB');
+    expect(logWarn).toHaveBeenCalledWith('input-level: trim refused code=nan; using 0 dB');
   });
 
   it('is a Pro feature: every channel refuses without the live entitlement', async () => {
     isEntitledMock.mockReturnValue(false);
     const run = runner(JSON.stringify(USB));
     registerInputLevelHandlers({ run, logWarn });
-    for (const [ch, args] of [['get-input-level', ['']], ['set-input-level', ['', 0.5]], ['set-input-trim', ['board', -6]]] as const) {
+    for (const [ch, args] of [['get-input-level', ['']], ['set-input-level', ['', 0.5]], ['set-input-trim', [-6]]] as const) {
       const out = (await handlers.get(ch)!({}, ...args)) as { success: boolean };
       expect(out.success).toBe(false);
     }
     expect(run).not.toHaveBeenCalled();
-    expect(liveTrimSet).not.toHaveBeenCalled();
+    expect(measurementTrimSet).not.toHaveBeenCalled();
   });
 });

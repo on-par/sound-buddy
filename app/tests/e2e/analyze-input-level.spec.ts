@@ -12,7 +12,7 @@ import { launchApp } from './e2e-helpers';
 type InputLevelCall =
   | { kind: 'get'; deviceName: string }
   | { kind: 'set'; deviceName: string; volume: number }
-  | { kind: 'trim'; stream: string; db: number };
+  | { kind: 'trim'; db: number };
 
 async function inputLevelCalls(app: ElectronApplication): Promise<InputLevelCall[]> {
   return app.evaluate(() => (globalThis as unknown as { __sbInputLevelCalls?: InputLevelCall[] }).__sbInputLevelCalls ?? []);
@@ -53,11 +53,11 @@ test.describe('Input level control in Analyze Live (shipped build, no feature fl
     await expect(window.locator('#input-level-trim-note')).toBeVisible();
     await expect(window.locator('#input-level-volume')).toHaveCount(0);
     await expect.poll(async () => (await inputLevelCalls(electronApp))
-      .some((c) => c.kind === 'trim' && c.stream === 'measurement')).toBe(true);
+      .some((c) => c.kind === 'trim')).toBe(true);
 
     await window.locator('#input-level-slider').fill('-6');
     await expect.poll(async () => (await inputLevelCalls(electronApp))
-      .some((c) => c.kind === 'trim' && c.stream === 'measurement' && c.db === -6)).toBe(true);
+      .some((c) => c.kind === 'trim' && c.db === -6)).toBe(true);
     expect((await inputLevelCalls(electronApp)).some((c) => c.kind === 'set')).toBe(false);
   });
 

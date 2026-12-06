@@ -12,7 +12,6 @@ import type {
   StartRecordMonitorOpts,
   RecordMonitorEvent,
   TakePlaybackEvent,
-  InputTrimStream,
   StartPlaybackOpts,
   SetPlaybackRoutesOpts,
   UpdateSettingsPatch,
@@ -243,7 +242,7 @@ export function createBridge(ipc: IpcRendererLike, fileUtils: FilePathResolver) 
 
     setInputLevel: (deviceName: string, volume: number) => ipc.invoke('set-input-level', deviceName, volume),
 
-    setInputTrim: (stream: InputTrimStream, db: number) => ipc.invoke('set-input-trim', stream, db),
+    setInputTrim: (db: number) => ipc.invoke('set-input-trim', db),
 
     // Reveal a captured session folder in the OS file manager (#43). Paves the way
     // for "Open in Virtual Soundcheck" (epic #35); for now it opens the folder.

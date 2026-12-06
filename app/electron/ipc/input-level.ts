@@ -5,7 +5,7 @@
 // input volume (CoreAudio kAudioDevicePropertyVolumeScalar, input scope)
 // through scripts/input_volume.py, a standard-library ctypes helper, and
 // routes the software trim used for devices without a settable volume to the
-// board or measurement stream.py child. Handlers stay thin: the service below
+// measurement stream.py child. Handlers stay thin: the service below
 // takes its script runner and logger as injected deps.
 
 import { ipcMain } from 'electron';
@@ -13,9 +13,8 @@ import { execFile } from 'child_process';
 import { logWarn } from '../logger';
 import { isEntitled } from '../license';
 import { pythonBin, childEnv, INPUT_VOLUME_SCRIPT } from './shared';
-import { liveTrim } from './live-capture';
 import { measurementTrim } from './measurement-source';
-import type { InputLevelResult, InputLevelState, InputTrimStream, SetInputTrimResult } from './api';
+import type { InputLevelResult, InputLevelState, SetInputTrimResult } from './api';
 
 // input_volume.py imports only ctypes (about 50 ms to run); this bounds a
 // wedged CoreAudio call. The renderer skips a poll while one is in flight.
@@ -31,7 +30,7 @@ export interface InputVolumeRunOutput {
 }
 export type InputVolumeRun = (args: string[]) => Promise<InputVolumeRunOutput>;
 
-export interface InputLevelDeps {
+interface InputLevelDeps {
   run: InputVolumeRun;
   logWarn: (msg: string) => void;
 }
@@ -131,12 +130,11 @@ export function registerInputLevelHandlers(
     return svc.set(String(deviceName ?? ''), volume);
   });
 
-  ipcMain.handle('set-input-trim', async (_event, stream: InputTrimStream, db: number): Promise<SetInputTrimResult> => {
+  ipcMain.handle('set-input-trim', async (_event, db: number): Promise<SetInputTrimResult> => {
     if (!isEntitled('live-monitoring')) return { success: false, error: PRO_REQUIRED };
-    const target = stream === 'measurement' ? measurementTrim : liveTrim;
     if (typeof db !== 'number' || !Number.isFinite(db)) {
-      deps.logWarn(`input-level: trim refused stream=${stream} code=nan; using 0 dB`);
+      deps.logWarn('input-level: trim refused code=nan; using 0 dB');
     }
-    return { success: true, db: target.set(db) };
+    return { success: true, db: measurementTrim.set(db) };
   });
 }

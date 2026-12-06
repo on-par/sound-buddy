@@ -3,7 +3,6 @@
 
 import { describe, it, expect, vi } from 'vitest';
 import {
-  analyzeInputLevelTarget,
   roomPeakDb,
   createInputLevelController,
   latestOnly,
@@ -16,16 +15,6 @@ import {
 } from './input-level';
 import { SYSTEM_DEFAULT_INPUT_LABEL } from './measurement-device-state';
 import type { InputLevelResult, InputLevelSetting } from '../../electron/ipc/api';
-
-describe('analyzeInputLevelTarget', () => {
-  it('targets the Analyze live room stream (the measurement stream) for the room device', () => {
-    expect(analyzeInputLevelTarget('USB Audio Device')).toEqual({ stream: 'measurement', deviceName: 'USB Audio Device' });
-  });
-
-  it('targets the system default input when no room mic is configured', () => {
-    expect(analyzeInputLevelTarget('')).toEqual({ stream: 'measurement', deviceName: '' });
-  });
-});
 
 describe('roomPeakDb', () => {
   it('reads the room stream peak from its single channel', () => {
@@ -61,7 +50,7 @@ function harness(initial: Record<string, InputLevelSetting> = {}, device: InputL
       hardware = { success: true, state: { ...hardware.state, volume } };
       return hardware;
     }),
-    setInputTrim: vi.fn(async (_stream: string, db: number) => ({ success: true as const, db })),
+    setInputTrim: vi.fn(async (db: number) => ({ success: true as const, db })),
   };
   const deps: InputLevelControllerDeps = {
     api,
@@ -77,19 +66,19 @@ function harness(initial: Record<string, InputLevelSetting> = {}, device: InputL
   };
 }
 
-const BOARD = { stream: 'board' as const, deviceName: 'USB Audio Device' };
+const USB = 'USB Audio Device';
 
 describe('createInputLevelController: hardware volume (stubbed CoreAudio)', () => {
   it('reads the device volume when the panel opens', async () => {
     const h = harness();
-    const view = await h.controller.read(BOARD);
+    const view = await h.controller.read(USB);
     expect(view).toMatchObject({ key: 'USB Audio Device', mode: 'hardware', volume: 0.8 });
     expect(h.api.getInputLevel).toHaveBeenCalledWith('USB Audio Device');
   });
 
   it('sets the device volume and remembers it for that device', async () => {
     const h = harness();
-    const view = await h.controller.read(BOARD);
+    const view = await h.controller.read(USB);
     const next = await h.controller.setVolume(view!, 0.4);
     expect(h.api.setInputLevel).toHaveBeenCalledWith('USB Audio Device', 0.4);
     expect(next.volume).toBe(0.4);
@@ -98,14 +87,14 @@ describe('createInputLevelController: hardware volume (stubbed CoreAudio)', () =
 
   it('re-applies the remembered volume once per launch, then follows outside changes', async () => {
     const h = harness({ 'USB Audio Device': { volume: 0.3 } });
-    const first = await h.controller.read(BOARD);
+    const first = await h.controller.read(USB);
     expect(h.api.setInputLevel).toHaveBeenCalledWith('USB Audio Device', 0.3);
     expect(first?.volume).toBe(0.3);
 
     // The user moves the slider in System Settings: the next poll follows it
     // and remembers it, rather than fighting it.
     h.setHardware(usb(0.65));
-    const polled = await h.controller.read(BOARD);
+    const polled = await h.controller.read(USB);
     expect(polled?.volume).toBe(0.65);
     expect(h.api.setInputLevel).toHaveBeenCalledTimes(1);
     expect(h.stored()).toEqual({ 'USB Audio Device': { volume: 0.65 } });
@@ -113,23 +102,23 @@ describe('createInputLevelController: hardware volume (stubbed CoreAudio)', () =
 
   it('a second controller (a new launch) restores what the first one remembered', async () => {
     const h = harness();
-    await h.controller.setVolume((await h.controller.read(BOARD))!, 0.2);
+    await h.controller.setVolume((await h.controller.read(USB))!, 0.2);
     h.setHardware(usb(0.9)); // changed while the app was closed
     const relaunched = createInputLevelController(h.deps);
-    expect((await relaunched.read(BOARD))?.volume).toBe(0.2);
+    expect((await relaunched.read(USB))?.volume).toBe(0.2);
   });
 
   it('logs a failed restore with the device id and keeps the current volume', async () => {
     const h = harness({ 'USB Audio Device': { volume: 0.3 } });
     h.api.setInputLevel.mockResolvedValueOnce({ success: false, error: 'busy', status: -66 });
-    const view = await h.controller.read(BOARD);
+    const view = await h.controller.read(USB);
     expect(view?.volume).toBe(0.8);
     expect(h.deps.logWarn).toHaveBeenCalledWith(expect.stringMatching(/id=94 status=-66/));
   });
 
   it('logs and keeps the old view when a volume set fails', async () => {
     const h = harness();
-    const view = await h.controller.read(BOARD);
+    const view = await h.controller.read(USB);
     h.api.setInputLevel.mockResolvedValueOnce({ success: false, error: 'CoreAudio said no', id: 94, status: -50 });
     const after = await h.controller.setVolume(view!, 0.1);
     expect(after.volume).toBe(0.8);
@@ -140,12 +129,12 @@ describe('createInputLevelController: hardware volume (stubbed CoreAudio)', () =
 
   it('drops a poll that overlapped a slider set instead of remembering the stale level', async () => {
     const h = harness();
-    const view = await h.controller.read(BOARD);
+    const view = await h.controller.read(USB);
     // The poll reads 0.8 from CoreAudio, then the user's set to 0.3 lands
     // before the poll result is handled.
     let releaseGet: (r: InputLevelResult) => void = () => {};
     h.api.getInputLevel.mockImplementationOnce(() => new Promise((r) => { releaseGet = r; }));
-    const poll = h.controller.read(BOARD);
+    const poll = h.controller.read(USB);
     await h.controller.setVolume(view!, 0.3);
     releaseGet(usb(0.8));
     expect(await poll).toBeNull();
@@ -154,11 +143,11 @@ describe('createInputLevelController: hardware volume (stubbed CoreAudio)', () =
 
   it('drops a poll that started while a slider set was still in flight', async () => {
     const h = harness();
-    const view = await h.controller.read(BOARD);
+    const view = await h.controller.read(USB);
     let releaseSet: (r: InputLevelResult) => void = () => {};
     h.api.setInputLevel.mockImplementationOnce(() => new Promise((r) => { releaseSet = r; }));
     const set = h.controller.setVolume(view!, 0.3);
-    expect(await h.controller.read(BOARD)).toBeNull();
+    expect(await h.controller.read(USB)).toBeNull();
     releaseSet(usb(0.3));
     expect((await set).volume).toBe(0.3);
     expect(h.stored()).toEqual({ 'USB Audio Device': { volume: 0.3 } });
@@ -166,26 +155,26 @@ describe('createInputLevelController: hardware volume (stubbed CoreAudio)', () =
 
   it('keys a device CoreAudio reports with no name by the requested name', async () => {
     const h = harness({}, { success: true, state: { name: '', id: 94, settable: true, volume: 0.5 } });
-    const view = await h.controller.read(BOARD);
+    const view = await h.controller.read(USB);
     expect(view?.key).toBe('USB Audio Device');
-    const def = await h.controller.read({ stream: 'board', deviceName: '' });
+    const def = await h.controller.read('');
     expect(def?.key).toBe(SYSTEM_DEFAULT_INPUT_LABEL);
   });
 
   it('a failed restore does not overwrite the remembered level on the next poll', async () => {
     const h = harness({ 'USB Audio Device': { volume: 0.3 } });
     h.api.setInputLevel.mockResolvedValueOnce({ success: false, error: 'busy', id: 94, status: -66 });
-    await h.controller.read(BOARD);
-    await h.controller.read(BOARD); // hardware still at 0.8, unchanged since the failed restore
+    await h.controller.read(USB);
+    await h.controller.read(USB); // hardware still at 0.8, unchanged since the failed restore
     expect(h.stored()).toEqual({ 'USB Audio Device': { volume: 0.3 } });
     h.setHardware(usb(0.5)); // now it really moved outside the app
-    await h.controller.read(BOARD);
+    await h.controller.read(USB);
     expect(h.stored()).toEqual({ 'USB Audio Device': { volume: 0.5 } });
   });
 
   it('never saves while settings are not loaded, so it cannot erase other devices', async () => {
     const h = harness();
-    const view = await h.controller.read(BOARD);
+    const view = await h.controller.read(USB);
     const deps = { ...h.deps, getRemembered: () => null };
     const c = createInputLevelController(deps);
     await c.setVolume(view!, 0.4);
@@ -197,11 +186,11 @@ describe('createInputLevelController: hardware volume (stubbed CoreAudio)', () =
     const h = harness({ 'USB Audio Device': { volume: 0.3 } });
     let loaded = false;
     const c = createInputLevelController({ ...h.deps, getRemembered: () => (loaded ? h.stored() : null) });
-    expect(await c.read(BOARD)).toBeNull();
+    expect(await c.read(USB)).toBeNull();
     expect(h.api.setInputLevel).not.toHaveBeenCalled();
     expect(h.deps.logWarn).toHaveBeenCalledWith('input-level: read deferred device="USB Audio Device" code=settings-not-loaded');
     loaded = true;
-    expect((await c.read(BOARD))?.volume).toBe(0.3);
+    expect((await c.read(USB))?.volume).toBe(0.3);
     expect(h.api.setInputLevel).toHaveBeenCalledWith('USB Audio Device', 0.3);
   });
 
@@ -209,7 +198,7 @@ describe('createInputLevelController: hardware volume (stubbed CoreAudio)', () =
     const h = harness({ 'Fixed Gain Mic': { trimDb: -9 } }, fixedMic);
     let loaded = false;
     const c = createInputLevelController({ ...h.deps, getRemembered: () => (loaded ? h.stored() : null) });
-    const mic = { stream: 'measurement' as const, deviceName: 'Fixed Gain Mic' };
+    const mic = 'Fixed Gain Mic';
     expect(await c.read(mic)).toBeNull();
     loaded = true;
     expect(await c.read(mic)).toMatchObject({ mode: 'trim', trimDb: -9 });
@@ -219,7 +208,7 @@ describe('createInputLevelController: hardware volume (stubbed CoreAudio)', () =
     const h = harness({ 'USB Audio Device': { volume: 0.3 } });
     let releaseRestore: (r: InputLevelResult) => void = () => {};
     h.api.setInputLevel.mockImplementationOnce(() => new Promise((r) => { releaseRestore = r; }));
-    const first = h.controller.read(BOARD);
+    const first = h.controller.read(USB);
     await new Promise((r) => setTimeout(r, 0));
     const view = { key: 'USB Audio Device', mode: 'hardware' as const, volume: 0.8, trimDb: 0 };
     await h.controller.setVolume(view, 0.6);
@@ -239,8 +228,8 @@ describe('createInputLevelController: hardware volume (stubbed CoreAudio)', () =
       remember: vi.fn((next) => new Promise<void>((r) => { releases.push(() => { stored = next; r(); }); })),
     };
     const c = createInputLevelController(deps);
-    const view = await c.read(BOARD);
-    const a = c.setTrim(BOARD, view!, -3);
+    const view = await c.read(USB);
+    const a = c.setTrim(view!, -3);
     const b = c.setVolume(view!, 0.4);
     await new Promise((r) => setTimeout(r, 0));
     releases.shift()!();
@@ -252,7 +241,7 @@ describe('createInputLevelController: hardware volume (stubbed CoreAudio)', () =
 
   it('a failed save is logged and does not block later saves', async () => {
     const h = harness();
-    const view = await h.controller.read(BOARD);
+    const view = await h.controller.read(USB);
     vi.mocked(h.deps.remember).mockRejectedValueOnce(Object.assign(new Error('disk full'), { code: 'ENOSPC' }));
     await expect(h.controller.setVolume(view!, 0.5)).resolves.toMatchObject({ volume: 0.5 });
     expect(h.deps.logWarn).toHaveBeenCalledWith(expect.stringMatching(/save failed device="USB Audio Device" code=ENOSPC$/));
@@ -262,39 +251,39 @@ describe('createInputLevelController: hardware volume (stubbed CoreAudio)', () =
 
   it('pushes a zero trim to the stream on the hardware path', async () => {
     const h = harness({ 'USB Audio Device': { volume: 0.8, trimDb: -6 } });
-    const view = await h.controller.read(BOARD);
-    await h.controller.applyTrim(BOARD, view!);
-    expect(h.api.setInputTrim).toHaveBeenCalledWith('board', 0);
-    expect(h.api.setInputTrim).toHaveBeenCalledWith('measurement', 0);
+    const view = await h.controller.read(USB);
+    await h.controller.applyTrim(view!);
+    expect(h.api.setInputTrim).toHaveBeenCalledTimes(1);
+    expect(h.api.setInputTrim).toHaveBeenCalledWith(0);
   });
 });
 
 describe('createInputLevelController: software trim fallback', () => {
-  const MIC = { stream: 'measurement' as const, deviceName: 'Fixed Gain Mic' };
+  const MIC = 'Fixed Gain Mic';
 
   it('a device with no settable volume uses the trim path with its remembered trim', async () => {
     const h = harness({ 'Fixed Gain Mic': { trimDb: -9 } }, fixedMic);
     const view = await h.controller.read(MIC);
     expect(view).toMatchObject({ key: 'Fixed Gain Mic', mode: 'trim', trimDb: -9 });
-    await h.controller.applyTrim(MIC, view!);
-    expect(h.api.setInputTrim).toHaveBeenCalledWith('measurement', -9);
-    expect(h.api.setInputTrim).toHaveBeenCalledWith('board', 0);
+    await h.controller.applyTrim(view!);
+    expect(h.api.setInputTrim).toHaveBeenCalledTimes(1);
+    expect(h.api.setInputTrim).toHaveBeenCalledWith(-9);
     expect(h.api.setInputLevel).not.toHaveBeenCalled();
   });
 
   it('sets, clamps, and remembers the trim for that device', async () => {
     const h = harness({}, fixedMic);
     const view = await h.controller.read(MIC);
-    const next = await h.controller.setTrim(MIC, view!, -40);
+    const next = await h.controller.setTrim(view!, -40);
     expect(next.trimDb).toBe(-24);
-    expect(h.api.setInputTrim).toHaveBeenCalledWith('measurement', -24);
+    expect(h.api.setInputTrim).toHaveBeenCalledWith(-24);
     expect(h.stored()).toEqual({ 'Fixed Gain Mic': { trimDb: -24 } });
   });
 
   it('treats a trim that is not a number as 0 dB, logged', async () => {
     const h = harness({}, fixedMic);
     const view = await h.controller.read(MIC);
-    const next = await h.controller.setTrim(MIC, view!, Number.NaN);
+    const next = await h.controller.setTrim(view!, Number.NaN);
     expect(next.trimDb).toBe(0);
     expect(h.stored()).toEqual({ 'Fixed Gain Mic': { trimDb: 0 } });
     expect(h.deps.logWarn).toHaveBeenCalledWith(expect.stringContaining('device="Fixed Gain Mic"'));
@@ -304,14 +293,14 @@ describe('createInputLevelController: software trim fallback', () => {
     const h = harness({}, fixedMic);
     const view = await h.controller.read(MIC);
     h.api.setInputTrim.mockResolvedValueOnce({ success: false, error: 'Pro only' } as never);
-    await h.controller.setTrim(MIC, view!, -3);
+    await h.controller.setTrim(view!, -3);
     expect(h.deps.logWarn).toHaveBeenCalledWith(expect.stringContaining('Pro only'));
     expect(h.deps.logWarn).toHaveBeenCalledWith(expect.stringContaining('device="Fixed Gain Mic"'));
   });
 
   it('falls back to the trim path, logged, when the device volume cannot be read', async () => {
     const h = harness({ [SYSTEM_DEFAULT_INPUT_LABEL]: { trimDb: 3 } }, { success: false, error: 'not found' });
-    const view = await h.controller.read({ stream: 'board', deviceName: '' });
+    const view = await h.controller.read('');
     expect(view).toMatchObject({ key: SYSTEM_DEFAULT_INPUT_LABEL, mode: 'trim', trimDb: 3, readFailed: true });
     expect(h.deps.logWarn).toHaveBeenCalledWith(expect.stringContaining('not found'));
   });

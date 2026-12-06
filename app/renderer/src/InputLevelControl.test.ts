@@ -5,7 +5,8 @@ import { describe, it, expect, afterEach } from 'vitest';
 import { createElement } from 'react';
 import { renderToString } from 'react-dom/server';
 import InputLevelControl, { InputLevelPanel, formatTrimDb } from './InputLevelControl';
-import { TRIM_MIN_DB, TRIM_MAX_DB, type InputLevelView } from './input-level';
+import type { InputLevelView } from './input-level';
+import { TRIM_MIN_DB, TRIM_MAX_DB } from '../../electron/ipc/input-trim';
 import { useLiveCaptureStore } from './stores/liveCaptureStore';
 
 const noop = () => {};

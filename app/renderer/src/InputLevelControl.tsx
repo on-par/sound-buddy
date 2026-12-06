@@ -17,7 +17,6 @@ import { getSoundBuddy } from './useElectron';
 import { levelPercent } from './live-capture-panel';
 import {
   createInputLevelController,
-  analyzeInputLevelTarget,
   roomPeakDb,
   latestOnly,
   errorCode,
@@ -25,12 +24,11 @@ import {
   mergeReadView,
   needsTrimApply,
   INPUT_LEVEL_POLL_MS,
-  TRIM_MIN_DB,
-  TRIM_MAX_DB,
   TRIM_STEP_DB,
   type InputLevelController,
   type InputLevelView,
 } from './input-level';
+import { TRIM_MIN_DB, TRIM_MAX_DB } from '../../electron/ipc/input-trim';
 
 const PERCENT = 100;
 
@@ -43,7 +41,7 @@ function controller(): InputLevelController {
     api: {
       getInputLevel: (name) => getSoundBuddy().getInputLevel(name),
       setInputLevel: (name, volume) => getSoundBuddy().setInputLevel(name, volume),
-      setInputTrim: (stream, db) => getSoundBuddy().setInputTrim(stream, db),
+      setInputTrim: (db) => getSoundBuddy().setInputTrim(db),
     },
     getRemembered: () => {
       const settings = useSettingsStore.getState().settings;
@@ -60,7 +58,7 @@ export function formatTrimDb(db: number): string {
   return `${db > 0 ? '+' : ''}${db.toFixed(1)} dB`;
 }
 
-export interface InputLevelPanelProps {
+interface InputLevelPanelProps {
   view: InputLevelView;
   peakDb: number | null;
   onVolume(volume: number): void;
@@ -117,7 +115,6 @@ export default function InputLevelControl({ deviceName }: { deviceName: string }
   // Rounded peak only (see roomPeakDb), so this small leaf re-renders when the
   // meter visibly moves and the parent panel never re-renders at meter rate.
   const peakDb = useStoreShallow(useLiveCaptureStore, (st) => roomPeakDb(st.lastMeasurementChannels));
-  const target = analyzeInputLevelTarget(deviceName);
   const [view, setView] = useState<InputLevelView | null>(null);
   const viewRef = useRef(view);
   viewRef.current = view;
@@ -126,24 +123,23 @@ export default function InputLevelControl({ deviceName }: { deviceName: string }
      harness; read/poll/set/trim decisions are tested in input-level.test.ts. */
   useEffect(() => {
     let cancelled = false;
-    const t = { stream: target.stream, deviceName: target.deviceName };
     // One read at a time: a slow helper run must not stack polls behind it.
     let reading = false;
-    // The view the stream trims were last pushed for (null: not yet).
+    // The view the stream trim was last pushed for (null: not yet).
     let applied: InputLevelView | null = null;
     const read = async () => {
       reading = true;
       try {
-        const next = await controller().read(t);
+        const next = await controller().read(deviceName);
         if (cancelled || !next) return;
         const shown = mergeReadView(applied && viewRef.current, next);
         setView(shown);
         if (needsTrimApply(applied, shown)) {
           applied = shown;
-          await controller().applyTrim(t, shown);
+          await controller().applyTrim(shown);
         }
       } catch (err) {
-        console.warn(`input-level: read failed device="${t.deviceName}" code=${errorCode(err)}`);
+        console.warn(`input-level: read failed device="${deviceName}" code=${errorCode(err)}`);
       } finally {
         reading = false;
       }
@@ -154,7 +150,7 @@ export default function InputLevelControl({ deviceName }: { deviceName: string }
       if (shouldPoll(applied && viewRef.current)) void read();
     }, INPUT_LEVEL_POLL_MS);
     return () => { cancelled = true; clearInterval(id); };
-  }, [target.stream, target.deviceName]);
+  }, [deviceName]);
 
   const commitVolume = useRef(latestOnly(async (volume: number) => {
     const current = viewRef.current;
@@ -165,11 +161,11 @@ export default function InputLevelControl({ deviceName }: { deviceName: string }
       console.warn(`input-level: set failed device="${current.key}" code=${errorCode(err)}`);
     }
   })).current;
-  const commitTrim = useRef(latestOnly(async (args: { stream: typeof target.stream; deviceName: string; db: number }) => {
+  const commitTrim = useRef(latestOnly(async (db: number) => {
     const current = viewRef.current;
     if (!current) return;
     try {
-      setView(await controller().setTrim({ stream: args.stream, deviceName: args.deviceName }, current, args.db));
+      setView(await controller().setTrim(current, db));
     } catch (err) {
       console.warn(`input-level: trim failed device="${current.key}" code=${errorCode(err)}`);
     }
@@ -188,7 +184,7 @@ export default function InputLevelControl({ deviceName }: { deviceName: string }
       }}
       onTrim={(db) => {
         setView({ ...view, trimDb: db });
-        void commitTrim({ stream: target.stream, deviceName: target.deviceName, db });
+        void commitTrim(db);
       }}
     />
   );

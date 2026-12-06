@@ -418,8 +418,8 @@ export async function launchApp(
       return { success: false, error: 'This input has no hardware level control.', id: 7 };
     });
     ipcMain.removeHandler('set-input-trim');
-    ipcMain.handle('set-input-trim', (_event, stream: string, db: number) => {
-      inputLevelCalls().push({ kind: 'trim', stream, db });
+    ipcMain.handle('set-input-trim', (_event, db: number) => {
+      inputLevelCalls().push({ kind: 'trim', db });
       return { success: true, db };
     });
 

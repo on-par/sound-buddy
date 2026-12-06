@@ -26,6 +26,7 @@ import type {
 } from './ipc/api';
 import { GRADING_RUBRIC_KEYS, GRADING_RUBRIC_BOUNDS, MIXER_ATTENTION_CAPS, DEFAULT_MIXER_ATTENTION_CAP, type MixerAttentionCap } from './ipc/api';
 import { MIXER_ASSIST_BINARY_PATH_MAX_LEN, MIXER_ASSIST_ENDPOINT_MAX_LEN, MIXER_ASSIST_MODEL_MAX_LEN } from './ipc/api';
+import { TRIM_MIN_DB, TRIM_MAX_DB } from './ipc/input-trim';
 
 // These DTOs are homed in ipc/api.ts (TD-011, #405) — the renderer-safe
 // boundary type both tsc programs share — and re-exported here so existing
@@ -115,11 +116,6 @@ export function sanitizeChannelLabels(value: unknown): Record<string, Record<str
   return clean;
 }
 
-// Software input trim range (Analyze Live Input level) — mirrors stream.py's
-// TRIM_MIN_DB/TRIM_MAX_DB and electron/ipc/input-trim.ts.
-const MIN_INPUT_TRIM_DB = -24;
-const MAX_INPUT_TRIM_DB = 12;
-
 function finiteIn(v: unknown, min: number, max: number): number | undefined {
   return typeof v === 'number' && Number.isFinite(v) ? Math.min(max, Math.max(min, v)) : undefined;
 }
@@ -128,14 +124,14 @@ function finiteIn(v: unknown, min: number, max: number): number | undefined {
 // isn't a plain object. Each device keeps a hardware `volume` (0..1) and/or a
 // software `trimDb` (clamped to the trim range); an entry with neither, or
 // with an empty device name, is dropped. Callers send the FULL next map.
-export function sanitizeInputLevels(value: unknown): Record<string, InputLevelSetting> | null {
+function sanitizeInputLevels(value: unknown): Record<string, InputLevelSetting> | null {
   if (!isPlainObject(value)) return null;
   const clean: Record<string, InputLevelSetting> = {};
   for (const [deviceName, entry] of Object.entries(value)) {
     if (deviceName === '' || !isPlainObject(entry)) continue;
     const setting: InputLevelSetting = {};
     const volume = finiteIn(entry.volume, 0, 1);
-    const trimDb = finiteIn(entry.trimDb, MIN_INPUT_TRIM_DB, MAX_INPUT_TRIM_DB);
+    const trimDb = finiteIn(entry.trimDb, TRIM_MIN_DB, TRIM_MAX_DB);
     if (volume !== undefined) setting.volume = volume;
     if (trimDb !== undefined) setting.trimDb = trimDb;
     if (Object.keys(setting).length > 0) clean[deviceName] = setting;
