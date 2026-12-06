@@ -17,6 +17,7 @@ import {
   sliderPercent,
   sliderKeyValue,
   sliderResetValue,
+  stopEscapeAtPopover,
   nextPopoverOpen,
   popoverDelayMs,
   peakSettleMs,
@@ -344,6 +345,48 @@ describe('createInputLevelController: software trim fallback', () => {
     expect(h.deps.logWarn).toHaveBeenCalledWith(expect.stringContaining('not found'));
   });
 
+  it('logs a repeated failed read once per device and error code, not on every poll', async () => {
+    const h = harness({}, { success: false, error: 'timed out', status: 2 });
+    await h.controller.read('');
+    await h.controller.read('');
+    await h.controller.read('');
+    expect(h.deps.logWarn).toHaveBeenCalledTimes(1);
+    // A different error code logs once.
+    h.setHardware({ success: false, error: 'not found', status: 3 });
+    await h.controller.read('');
+    await h.controller.read('');
+    expect(h.deps.logWarn).toHaveBeenCalledTimes(2);
+    expect(h.deps.logWarn).toHaveBeenLastCalledWith(expect.stringMatching(/device="" .*status=3/));
+    // A different device logs once.
+    await h.controller.read(MIC);
+    await h.controller.read(MIC);
+    expect(h.deps.logWarn).toHaveBeenCalledTimes(3);
+    expect(h.deps.logWarn).toHaveBeenLastCalledWith(expect.stringContaining(`device="${MIC}"`));
+  });
+
+  it('logs the same failure again after a read succeeds in between', async () => {
+    const h = harness({}, { success: false, error: 'timed out', status: 2 });
+    await h.controller.read('');
+    h.setHardware(usb(0.8));
+    await h.controller.read('');
+    h.setHardware({ success: false, error: 'timed out', status: 2 });
+    await h.controller.read('');
+    expect(h.deps.logWarn).toHaveBeenCalledTimes(2);
+  });
+
+  it('logs a thrown read error once per device and error code, with the code and no message', () => {
+    const h = harness();
+    const err = Object.assign(new Error('secret body'), { code: 'ETIMEDOUT' });
+    h.controller.readError(USB, err);
+    h.controller.readError(USB, err);
+    expect(h.deps.logWarn).toHaveBeenCalledTimes(1);
+    expect(h.deps.logWarn).toHaveBeenCalledWith(`input-level: read failed device="${USB}" code=ETIMEDOUT`);
+    h.controller.readError(USB, new TypeError('x'));
+    h.controller.readError(MIC, new TypeError('x'));
+    expect(h.deps.logWarn).toHaveBeenCalledTimes(3);
+    expect(h.deps.logWarn).not.toHaveBeenCalledWith(expect.stringContaining('secret body'));
+  });
+
   it('marks only a failed read, not a device with no settable volume', async () => {
     const h = harness({}, fixedMic);
     expect((await h.controller.read(MIC))?.readFailed).toBeUndefined();
@@ -536,9 +579,34 @@ describe('sliderKeyValue', () => {
 });
 
 describe('sliderResetValue', () => {
-  it('resets hardware to full volume and the trim to 0 dB', () => {
-    expect(sliderResetValue('hardware')).toBe(100);
+  it('resets the trim to 0 dB', () => {
     expect(sliderResetValue('trim')).toBe(0);
+  });
+
+  it('leaves the hardware volume alone (no reset value)', () => {
+    expect(sliderResetValue('hardware')).toBeNull();
+  });
+});
+
+describe('stopEscapeAtPopover', () => {
+  const key = (k: string) => ({ key: k, stopPropagation: vi.fn() });
+
+  it('an open popover takes Escape and stops it from reaching other layers', () => {
+    const e = key('Escape');
+    expect(stopEscapeAtPopover(true, e)).toBe(true);
+    expect(e.stopPropagation).toHaveBeenCalledTimes(1);
+  });
+
+  it('a closed popover lets Escape pass through', () => {
+    const e = key('Escape');
+    expect(stopEscapeAtPopover(false, e)).toBe(false);
+    expect(e.stopPropagation).not.toHaveBeenCalled();
+  });
+
+  it('an open popover lets other keys pass through', () => {
+    const e = key('Enter');
+    expect(stopEscapeAtPopover(true, e)).toBe(false);
+    expect(e.stopPropagation).not.toHaveBeenCalled();
   });
 });
 

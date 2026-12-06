@@ -31,6 +31,7 @@ import {
   sliderPercent,
   sliderKeyValue,
   sliderResetValue,
+  stopEscapeAtPopover,
   nextPopoverOpen,
   popoverDelayMs,
   peakSettleMs,
@@ -130,14 +131,16 @@ export function InputLevelPanel({ view, peakDb, holdDb, announce, onVolume, onTr
   };
   useEffect(() => {
     if (!open) return;
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') popover('escape'); };
+    // Capture phase, so stopping Escape here keeps it from the other Analyze
+    // layers' document keydown listeners.
+    const onKey = (e: KeyboardEvent) => { if (stopEscapeAtPopover(open, e)) popover('escape'); };
     const onDown = (e: PointerEvent) => {
       if (!controlRef.current?.contains(e.target as Node)) popover('outside');
     };
-    document.addEventListener('keydown', onKey);
+    document.addEventListener('keydown', onKey, true);
     document.addEventListener('pointerdown', onDown);
     return () => {
-      document.removeEventListener('keydown', onKey);
+      document.removeEventListener('keydown', onKey, true);
       document.removeEventListener('pointerdown', onDown);
     };
   }, [open]);
@@ -178,7 +181,10 @@ export function InputLevelPanel({ view, peakDb, holdDb, announce, onVolume, onTr
               e.preventDefault();
               commit(next);
             }}
-            onDoubleClick={() => commit(sliderResetValue(mode))}
+            onDoubleClick={() => {
+              const reset = sliderResetValue(mode);
+              if (reset !== null) commit(reset);
+            }}
             /* c8 ignore stop */
           />
           <div className={`il-meter${clip ? ' is-clip' : ''}`} role="meter" aria-label="Input peak"
@@ -250,7 +256,7 @@ export default function InputLevelControl({ deviceName }: { deviceName: string }
           await controller().applyTrim(shown);
         }
       } catch (err) {
-        console.warn(`input-level: read failed device="${deviceName}" code=${errorCode(err)}`);
+        controller().readError(deviceName, err);
       } finally {
         reading = false;
       }

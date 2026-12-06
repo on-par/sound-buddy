@@ -116,9 +116,19 @@ export function sliderKeyValue(mode: SliderMode, value: number, key: string, shi
   return hardware ? Math.round(next) : Math.round(next / TRIM_FINE_STEP_DB) / (1 / TRIM_FINE_STEP_DB);
 }
 
-/** Double-click reset: hardware to full volume (100%), the trim to 0 dB. */
-export function sliderResetValue(mode: SliderMode): number {
-  return mode === 'hardware' ? PERCENT : 0;
+/** Double-click reset: the trim to 0 dB. Null on the hardware path, where a
+ *  double-click leaves the device volume alone. */
+export function sliderResetValue(mode: SliderMode): number | null {
+  return mode === 'hardware' ? null : 0;
+}
+
+/** Whether a key press closes the open trim note popover. It takes Escape
+ *  (stopped here, so the same press does not also close another Analyze
+ *  layer); a closed popover, or any other key, passes through. */
+export function stopEscapeAtPopover(open: boolean, e: { key: string; stopPropagation(): void }): boolean {
+  if (!open || e.key !== 'Escape') return false;
+  e.stopPropagation();
+  return true;
 }
 
 export type InfoPopoverEvent = 'click' | 'hover' | 'leave' | 'escape' | 'outside';
@@ -220,6 +230,17 @@ export function createInputLevelController(deps: InputLevelControllerDeps) {
   // Saves run one at a time: each builds the full map from the store, which
   // only updates once the previous save has round tripped.
   let saving: Promise<void> = Promise.resolve();
+  // The device and error code of the last failed read: the open control polls
+  // every INPUT_LEVEL_POLL_MS, so a repeat of the same failure is not logged
+  // again. Cleared by a read that succeeds.
+  let lastReadFailure: string | null = null;
+
+  function warnReadFailure(deviceName: string, code: string, msg: string): void {
+    const failure = `${deviceName}\n${code}`;
+    if (failure === lastReadFailure) return;
+    lastReadFailure = failure;
+    deps.logWarn(msg);
+  }
 
   function rememberFor(key: string, patch: InputLevelSetting): Promise<void> {
     saving = saving.then(async () => {
@@ -262,13 +283,16 @@ export function createInputLevelController(deps: InputLevelControllerDeps) {
       if (busy || seq !== setSeq) return null;
       const remembered = deps.getRemembered() ?? {};
       if (!res.success) {
-        deps.logWarn(
+        warnReadFailure(
+          deviceName,
+          `status=${res.status ?? 'none'}`,
           `input-level: read failed device="${deviceName}" id=${res.id ?? 'unknown'} `
           + `status=${res.status ?? 'none'}: ${res.error}; using the software trim`,
         );
         const key = deviceName || SYSTEM_DEFAULT_INPUT_LABEL;
         return { key, mode: 'trim', volume: null, trimDb: remembered[key]?.trimDb ?? 0, readFailed: true };
       }
+      lastReadFailure = null;
       const { state } = res;
       // CoreAudio can report an empty name; key by what was asked for then.
       const key = state.name || deviceName || SYSTEM_DEFAULT_INPUT_LABEL;
@@ -296,6 +320,13 @@ export function createInputLevelController(deps: InputLevelControllerDeps) {
       }
       lastSeen.set(key, volume);
       return { key, mode: 'hardware', volume, trimDb: 0 };
+    },
+
+    /** Logs a read that threw (an IPC failure), once per device and error
+     *  code, like a failed read result. */
+    readError(deviceName: string, err: unknown): void {
+      const code = errorCode(err);
+      warnReadFailure(deviceName, `code=${code}`, `input-level: read failed device="${deviceName}" code=${code}`);
     },
 
     async setVolume(view: InputLevelView, volume: number): Promise<InputLevelView> {
