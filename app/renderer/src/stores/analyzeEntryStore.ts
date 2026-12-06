@@ -160,6 +160,9 @@ export function createAnalyzeEntryStore(
   // The board start while its start-live IPC is in flight. A stop waits for
   // it, so a stop sent before stream.py spawns can never orphan the capture.
   let boardStart: Promise<void> | null = null;
+  // The board stop while stopListening() runs. A new listen waits for it, so
+  // it never adopts a capture that is about to stop and then sticks.
+  let boardStop: Promise<void> | null = null;
 
   const startBoard = async (endListen: () => void): Promise<void> => {
     try {
@@ -174,6 +177,16 @@ export function createAnalyzeEntryStore(
     startedBoardCapture = false;
     endListen();
     console.warn('analyze-board-capture', { action: 'start', code: 'not-capturing' });
+  };
+
+  // #1636: an active recording stops first. Then only a board capture this
+  // store started is stopped; Session's is left running.
+  const stopBoard = async (): Promise<void> => {
+    await deps.stopRecording();
+    if (boardStart) await boardStart;
+    if (!startedBoardCapture) return;
+    startedBoardCapture = false;
+    await deps.stopBoardCapture();
   };
 
   return create<AnalyzeEntryState>()((set, get) => ({
@@ -259,6 +272,9 @@ export function createAnalyzeEntryStore(
       });
       if (decision.source === 'board') {
         set({ listening: true, listenSource: 'board' });
+        if (boardStop) await boardStop;
+        // A stop or exit while it waited ended this listen.
+        if (!get().listening) return;
         if (deps.isBoardCapturing()) return;
         startedBoardCapture = true;
         boardStart = startBoard(() => set({ listening: false }));
@@ -283,23 +299,29 @@ export function createAnalyzeEntryStore(
     },
 
     async activateLive() {
-      if (get().listening) return;
+      // A board listen whose capture stopped outside Analyze (the stream
+      // ended, or the top-bar Stop) is restarted rather than left stuck; one
+      // still starting is not gone.
+      const boardGone = get().listenSource === 'board' && !boardStart && !deps.isBoardCapturing();
+      if (get().listening && !boardGone) return;
       await get().listenLive();
     },
 
     async stopListening() {
       set({ listening: false });
+      if (get().listenSource === 'board') {
+        const stop = stopBoard();
+        boardStop = stop;
+        try {
+          await stop;
+        } finally {
+          if (boardStop === stop) boardStop = null;
+        }
+        return;
+      }
       // #1636: stop an active recording before tearing down the secondary
       // measurement, so a recording never outlives the Analyze listen.
       await deps.stopRecording();
-      if (get().listenSource === 'board') {
-        // Only a board capture this store started; Session's is left running.
-        if (boardStart) await boardStart;
-        if (!startedBoardCapture) return;
-        startedBoardCapture = false;
-        await deps.stopBoardCapture();
-        return;
-      }
       await deps.stopSecondaryMeasurement();
     },
 

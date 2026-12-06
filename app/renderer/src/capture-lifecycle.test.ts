@@ -129,6 +129,7 @@ afterEach(() => {
   useSpectrumStore.setState({ panelState: 'empty', panelText: '' });
   useRigStore.setState({ rigs: [], activeRigId: null, locked: false });
   useSettingsStore.setState({ settings: null, settingsError: null });
+  useAnalyzeEntryStore.setState({ listening: false, analyzeStage: false, listenSource: 'room' });
 });
 
 describe('liveIndicatorView (TD-001 slice 6i, #712)', () => {
@@ -689,7 +690,6 @@ describe('createCaptureLifecycle — onCaptureStopped', () => {
     expect(useAnalysisStore.getState().liveSource?.noSignal).toBe(true);
     expect(reportCardChrome.persistSummary).not.toHaveBeenCalled();
     expect(useLiveCaptureStore.getState().sessionOffers.reportCard).toBe(false);
-    useAnalyzeEntryStore.setState({ listening: false, analyzeStage: false, listenSource: 'room' });
   });
 
   it('degrades to the not-enough-data offer when the session is too short to grade', () => {

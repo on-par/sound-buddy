@@ -991,6 +991,91 @@ describe('Analyze Live on the board measurement channel', () => {
     await vi.waitFor(() => expect(order).toEqual(['started', 'stopped']));
   });
 
+  it('pressing Live while a Stop listening is still stopping the board capture starts a fresh one, never sticks', async () => {
+    let finishRecordingStop = (): void => {};
+    const stopRecording = vi.fn()
+      .mockImplementationOnce(() => new Promise<void>((resolve) => { finishRecordingStop = resolve; }))
+      .mockResolvedValue(undefined);
+    const { deps, startBoardCapture, stopBoardCapture } = boardRig({ stopRecording });
+    const store = createAnalyzeEntryStore(deps);
+    await store.getState().enterAnalyze();
+
+    const stopping = store.getState().stopListening();
+    const relisten = store.getState().activateLive();
+    finishRecordingStop();
+    await Promise.all([stopping, relisten]);
+
+    expect(stopBoardCapture).toHaveBeenCalledTimes(1);
+    expect(startBoardCapture).toHaveBeenCalledTimes(2);
+    expect(deps.isBoardCapturing()).toBe(true);
+    expect(store.getState().listening).toBe(true);
+    // The fresh capture is Analyze's, so the next stop ends it.
+    await store.getState().stopListening();
+    expect(deps.isBoardCapturing()).toBe(false);
+  });
+
+  it('a listen that was stopped while it waited for a Stop listening to finish starts nothing', async () => {
+    let finishRecordingStop = (): void => {};
+    const stopRecording = vi.fn()
+      .mockImplementationOnce(() => new Promise<void>((resolve) => { finishRecordingStop = resolve; }))
+      .mockResolvedValue(undefined);
+    const { deps, startBoardCapture } = boardRig({ stopRecording });
+    const store = createAnalyzeEntryStore(deps);
+    await store.getState().enterAnalyze();
+
+    const stopping = store.getState().stopListening();
+    const relisten = store.getState().activateLive();
+    store.setState({ listening: false });
+    finishRecordingStop();
+    await Promise.all([stopping, relisten]);
+
+    expect(startBoardCapture).toHaveBeenCalledTimes(1);
+    expect(deps.isBoardCapturing()).toBe(false);
+  });
+
+  it('Live restarts a board listen whose capture was stopped outside Analyze', async () => {
+    let capturing = false;
+    const startBoardCapture = vi.fn(async () => { capturing = true; });
+    const { deps } = boardRig({ isBoardCapturing: () => capturing, startBoardCapture });
+    const store = createAnalyzeEntryStore(deps);
+    await store.getState().enterAnalyze();
+
+    capturing = false; // e.g. the stream ended or the top-bar Stop
+    await store.getState().activateLive();
+
+    expect(startBoardCapture).toHaveBeenCalledTimes(2);
+    expect(capturing).toBe(true);
+    expect(store.getState().listening).toBe(true);
+  });
+
+  it('pressing Live again while the board start is in flight starts nothing more', async () => {
+    let capturing = false;
+    let finishStart = (): void => {};
+    const startBoardCapture = vi.fn(() => new Promise<void>((resolve) => {
+      finishStart = () => { capturing = true; resolve(); };
+    }));
+    const { deps } = boardRig({ isBoardCapturing: () => capturing, startBoardCapture });
+    const store = createAnalyzeEntryStore(deps);
+
+    const entering = store.getState().enterAnalyze();
+    await store.getState().activateLive();
+    finishStart();
+    await entering;
+
+    expect(startBoardCapture).toHaveBeenCalledTimes(1);
+    expect(store.getState().listening).toBe(true);
+  });
+
+  it('Live stays a no-op while a board listen is capturing', async () => {
+    const { deps, startBoardCapture } = boardRig();
+    const store = createAnalyzeEntryStore(deps);
+    await store.getState().enterAnalyze();
+
+    await store.getState().activateLive();
+
+    expect(startBoardCapture).toHaveBeenCalledTimes(1);
+  });
+
   it('a listen channel change while on the board only records the channel, never restarts a stream', async () => {
     const { deps, startSecondaryMeasurement, stopSecondaryMeasurement, startBoardCapture } = boardRig();
     const store = createAnalyzeEntryStore(deps);
