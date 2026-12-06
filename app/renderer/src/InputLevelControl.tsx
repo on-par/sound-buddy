@@ -40,13 +40,23 @@ function controller(): InputLevelController {
       setInputLevel: (name, volume) => getSoundBuddy().setInputLevel(name, volume),
       setInputTrim: (stream, db) => getSoundBuddy().setInputTrim(stream, db),
     },
-    getRemembered: () => useSettingsStore.getState().settings?.inputLevels ?? {},
+    getRemembered: () => {
+      const settings = useSettingsStore.getState().settings;
+      return settings ? settings.inputLevels ?? {} : null;
+    },
     remember: (next) => useSettingsStore.getState().updateSettings({ inputLevels: next }),
     logWarn: (msg) => console.warn(msg),
   });
   return sharedController;
 }
 /* c8 ignore stop */
+
+/** A short code for a thrown IPC error (its `code`, else its name), never its message. */
+export function errorCode(err: unknown): string {
+  const code = (err as { code?: unknown } | null)?.code;
+  if (typeof code === 'string' || typeof code === 'number') return String(code);
+  return err instanceof Error ? err.name : 'unknown';
+}
 
 export function formatTrimDb(db: number): string {
   return `${db > 0 ? '+' : ''}${db.toFixed(1)} dB`;
@@ -122,26 +132,51 @@ export default function InputLevelControl(): JSX.Element | null {
     if (!active) return;
     let cancelled = false;
     const t = { stream: target.stream, deviceName: target.deviceName };
-    const read = async (first: boolean) => {
-      const next = await controller().read(t);
-      if (cancelled) return;
-      setView((prev) => (prev && prev.key === next.key && prev.mode === 'trim' ? { ...next, trimDb: prev.trimDb } : next));
-      if (first) await controller().applyTrim(t, next);
+    // One read at a time: a slow helper run must not stack polls behind it.
+    let reading = false;
+    let applied = false;
+    const read = async () => {
+      reading = true;
+      try {
+        const next = await controller().read(t);
+        if (cancelled || !next) return;
+        setView((prev) => (prev && prev.key === next.key && prev.mode === 'trim' ? { ...next, trimDb: prev.trimDb } : next));
+        if (!applied) {
+          applied = true;
+          await controller().applyTrim(t, next);
+        }
+      } catch (err) {
+        console.warn(`input-level: read failed device="${t.deviceName}" code=${errorCode(err)}`);
+      } finally {
+        reading = false;
+      }
     };
-    void read(true);
+    void read();
     const id = setInterval(() => {
-      if (viewRef.current?.mode === 'hardware') void read(false);
+      if (reading) return;
+      // Retry until the first read lands, then poll only the hardware path.
+      if (!applied || viewRef.current?.mode === 'hardware') void read();
     }, INPUT_LEVEL_POLL_MS);
     return () => { cancelled = true; clearInterval(id); };
   }, [active, target.stream, target.deviceName]);
 
   const commitVolume = useRef(latestOnly(async (volume: number) => {
     const current = viewRef.current;
-    if (current) setView(await controller().setVolume(current, volume));
+    if (!current) return;
+    try {
+      setView(await controller().setVolume(current, volume));
+    } catch (err) {
+      console.warn(`input-level: set failed device="${current.key}" code=${errorCode(err)}`);
+    }
   })).current;
   const commitTrim = useRef(latestOnly(async (args: { stream: typeof target.stream; deviceName: string; db: number }) => {
     const current = viewRef.current;
-    if (current) setView(await controller().setTrim({ stream: args.stream, deviceName: args.deviceName }, current, args.db));
+    if (!current) return;
+    try {
+      setView(await controller().setTrim({ stream: args.stream, deviceName: args.deviceName }, current, args.db));
+    } catch (err) {
+      console.warn(`input-level: trim failed device="${current.key}" code=${errorCode(err)}`);
+    }
   })).current;
   /* c8 ignore stop */
 

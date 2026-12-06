@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import sys
 import json
+import math
 import ctypes
 
 
@@ -224,14 +225,19 @@ def _warn(message: str) -> None:
 
 def run(argv: list[str], ca) -> dict:
     if not argv or argv[0] not in ("get", "set"):
+        _warn("refused: device=none status=usage")
         return {"error": USAGE}
     command = argv[0]
     if command == "set":
         if len(argv) < 2:
+            _warn("set refused: device=none status=usage")
             return {"error": USAGE}
         try:
             value = float(argv[1])
         except ValueError:
+            value = math.nan
+        if not math.isfinite(value):
+            _warn(f"set refused: device=none status=bad-volume ({len(argv[1])} chars)")
             return {"error": USAGE}
         name = argv[2] if len(argv) > 2 else ""
     else:
@@ -241,8 +247,11 @@ def run(argv: list[str], ca) -> dict:
     dev = None
     try:
         dev = resolve_device(ca, name)
+        if dev is None and not name:
+            _warn(f"{command} failed: device=none status=no-default-input")
+            return {"error": "No default input device was found. Connect an input or choose one in System Settings."}
         if dev is None:
-            _warn(f"{command} failed: no input device named {name!r}")
+            _warn(f"{command} failed: device=none status=not-found name={name!r}")
             return {"error": f"No input device named {name!r} was found. Reconnect it or pick another input."}
         if command == "get":
             return read_state(ca, dev)
@@ -258,7 +267,16 @@ def run(argv: list[str], ca) -> dict:
 
 def main(argv: list[str] | None = None, ca=None) -> None:
     args = sys.argv[1:] if argv is None else argv
-    backend = ca if ca is not None else CTypesCoreAudio()
+    if ca is not None:
+        backend = ca
+    else:
+        try:
+            backend = CTypesCoreAudio()
+        except OSError as e:
+            _warn(f"load failed: device=none errno={e.errno}")
+            print(json.dumps({"error": "Sound Buddy could not load CoreAudio. Restart Sound Buddy and try again."}),
+                  flush=True)
+            return
     print(json.dumps(run(args, backend)), flush=True)
 
 

@@ -200,6 +200,40 @@ class Cli(unittest.TestCase):
             result, _ = run_cli(argv, usb_rig())
             self.assertIn("error", result, argv)
 
+    def test_bad_arguments_are_logged(self):
+        _, err = run_cli(["set", "loud"], usb_rig())
+        self.assertIn("input_volume:", err)
+
+    def test_non_finite_volume_is_refused_and_never_set(self):
+        for value in ("nan", "inf", "-inf"):
+            ca = usb_rig()
+            result, err = run_cli(["set", value, "USB Audio Device"], ca)
+            self.assertIn("error", result, value)
+            self.assertEqual(ca.set_calls, [], value)
+            self.assertIn("input_volume:", err)
+
+    def test_no_default_input_reports_it_plainly(self):
+        ca = usb_rig()
+        ca.default_input = None
+        result, err = run_cli(["get"], ca)
+        self.assertIn("default input", result["error"])
+        self.assertNotIn("''", result["error"])
+        self.assertIn("device=none", err)
+
+    def test_coreaudio_that_will_not_load_reports_json(self):
+        def broken():
+            raise OSError(2, "no such framework")
+        original = input_volume.CTypesCoreAudio
+        input_volume.CTypesCoreAudio = broken
+        try:
+            out, err = io.StringIO(), io.StringIO()
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                input_volume.main(["get"])
+        finally:
+            input_volume.CTypesCoreAudio = original
+        self.assertIn("error", json.loads(out.getvalue()))
+        self.assertIn("errno=2", err.getvalue())
+
     def test_main_prints_one_json_line(self):
         out = io.StringIO()
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):

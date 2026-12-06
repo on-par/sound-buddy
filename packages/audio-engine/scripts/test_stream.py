@@ -202,6 +202,24 @@ class SoftwareTrim(unittest.TestCase):
         self.assertAlmostEqual(trim.gain, stream.trim_gain(-12.0))
         self.assertIn("ignored stdin command", err.getvalue())
 
+    def test_trim_listener_logs_the_device_on_a_bad_line(self):
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            stream.listen_for_trim(io.StringIO("bogus\n"), stream.TrimState(0.0), device=3)
+        self.assertIn("device=3", err.getvalue())
+
+    def test_trim_listener_logs_and_stops_when_stdin_breaks(self):
+        class Broken:
+            def __iter__(self):
+                raise UnicodeDecodeError("utf-8", b"\xff", 0, 1, "invalid start byte")
+        trim = stream.TrimState(-6.0)
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            stream.listen_for_trim(Broken(), trim, device=3)
+        self.assertIn("device=3", err.getvalue())
+        self.assertIn("UnicodeDecodeError", err.getvalue())
+        self.assertAlmostEqual(trim.gain, stream.trim_gain(-6.0))
+
     def test_trim_db_flag_is_parsed(self):
         self.assertEqual(stream.parse_trim_flag("-9"), -9.0)
         self.assertEqual(stream.parse_trim_flag("30"), stream.TRIM_MAX_DB)

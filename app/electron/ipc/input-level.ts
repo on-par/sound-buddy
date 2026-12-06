@@ -18,14 +18,16 @@ import { measurementTrim } from './measurement-source';
 import type { InputLevelResult, InputLevelState, InputTrimStream, SetInputTrimResult } from './api';
 
 // input_volume.py imports only ctypes (about 50 ms to run); this bounds a
-// wedged CoreAudio call so a poll can never pile up behind it.
+// wedged CoreAudio call. The renderer skips a poll while one is in flight.
 const INPUT_VOLUME_TIMEOUT_MS = 5000;
 const PRO_REQUIRED = 'Live monitoring requires a Pro license.';
 
 export interface InputVolumeRunOutput {
   stdout: string;
   stderr: string;
-  code: number | null;
+  /** Exit status, or the spawn error code (ENOENT) or kill signal (SIGTERM on
+   *  timeout) when the helper never exited normally; null when none is known. */
+  code: number | string | null;
 }
 export type InputVolumeRun = (args: string[]) => Promise<InputVolumeRunOutput>;
 
@@ -94,6 +96,13 @@ export function createInputLevelService(deps: InputLevelDeps) {
   };
 }
 
+function runErrorCode(err: unknown): number | string | null {
+  if (!err) return 0;
+  const { code, signal } = err as { code?: unknown; signal?: unknown };
+  if (typeof code === 'number' || typeof code === 'string') return code;
+  return typeof signal === 'string' ? signal : null;
+}
+
 export function runInputVolumeScript(args: string[]): Promise<InputVolumeRunOutput> {
   return new Promise((resolve) => {
     execFile(
@@ -101,8 +110,7 @@ export function runInputVolumeScript(args: string[]): Promise<InputVolumeRunOutp
       [INPUT_VOLUME_SCRIPT, ...args],
       { env: childEnv(), timeout: INPUT_VOLUME_TIMEOUT_MS },
       (err, stdout, stderr) => {
-        const code = err ? (typeof (err as { code?: unknown }).code === 'number' ? (err as { code: number }).code : null) : 0;
-        resolve({ stdout: String(stdout ?? ''), stderr: String(stderr ?? ''), code });
+        resolve({ stdout: String(stdout ?? ''), stderr: String(stderr ?? ''), code: runErrorCode(err) });
       },
     );
   });

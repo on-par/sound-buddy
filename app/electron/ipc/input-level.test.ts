@@ -33,7 +33,7 @@ import {
 
 const USB = { name: 'USB Audio Device', id: 94, settable: true, volume: 0.8 };
 
-function runner(stdout: string, stderr = '', code: number | null = 0) {
+function runner(stdout: string, stderr = '', code: number | string | null = 0) {
   return vi.fn<InputVolumeRun>(async () => ({ stdout, stderr, code }));
 }
 
@@ -110,6 +110,14 @@ describe('createInputLevelService', () => {
     expect(out.success).toBe(false);
     expect(logWarn.mock.calls[0][0]).toContain('code=1');
   });
+
+  it('logs the spawn error code when the helper cannot start', async () => {
+    const run = runner('', '', 'ENOENT');
+    const svc = createInputLevelService({ run, logWarn });
+    await svc.set('USB Audio Device', 0.5);
+    expect(logWarn).toHaveBeenCalledTimes(1);
+    expect(logWarn.mock.calls[0][0]).toContain('code=ENOENT');
+  });
 });
 
 describe('runInputVolumeScript', () => {
@@ -129,9 +137,20 @@ describe('runInputVolumeScript', () => {
     expect(await runInputVolumeScript(['get'])).toEqual({ stdout: '', stderr: 'bad', code: 2 });
   });
 
-  it('reports a spawn failure (no numeric code) as a null exit code', async () => {
+  it('keeps a spawn failure error code so the warn line names it', async () => {
     execFileMock.mockImplementation((_cmd, _args, _opts, cb) =>
       cb(Object.assign(new Error('nope'), { code: 'ENOENT' }), '', ''));
+    expect((await runInputVolumeScript(['get'])).code).toBe('ENOENT');
+  });
+
+  it('reports a timed out run by the signal that killed it', async () => {
+    execFileMock.mockImplementation((_cmd, _args, _opts, cb) =>
+      cb(Object.assign(new Error('killed'), { killed: true, signal: 'SIGTERM', code: null }), '', ''));
+    expect((await runInputVolumeScript(['get'])).code).toBe('SIGTERM');
+  });
+
+  it('reports an error with neither code nor signal as a null code', async () => {
+    execFileMock.mockImplementation((_cmd, _args, _opts, cb) => cb(new Error('odd'), '', ''));
     expect((await runInputVolumeScript(['get'])).code).toBeNull();
   });
 });

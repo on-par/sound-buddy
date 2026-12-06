@@ -171,19 +171,24 @@ class TrimState:
         self.gain = trim_gain(clamp_trim_db(db))
 
 
-def listen_for_trim(source, trim: TrimState) -> None:
+def listen_for_trim(source, trim: TrimState, device=None) -> None:
     """Apply each stdin trim command until EOF. A line that is not a trim
-    command is logged once to stderr and ignored."""
-    for line in source:
-        line = line.strip()
-        if not line:
-            continue
-        db = parse_trim_command(line)
-        if db is None:
-            print(f"stream.py: ignored stdin command ({len(line)} bytes, not a trim command)",
-                  file=sys.stderr, flush=True)
-            continue
-        trim.set_db(db)
+    command is logged once to stderr and ignored. If stdin itself breaks, that
+    is logged and the current trim is kept."""
+    try:
+        for line in source:
+            line = line.strip()
+            if not line:
+                continue
+            db = parse_trim_command(line)
+            if db is None:
+                print(f"stream.py: ignored stdin command device={device} "
+                      f"({len(line)} bytes, not a trim command)", file=sys.stderr, flush=True)
+                continue
+            trim.set_db(db)
+    except (OSError, ValueError) as e:
+        print(f"stream.py: trim listener stopped device={device} error={type(e).__name__}",
+              file=sys.stderr, flush=True)
 
 
 def _enumerate_devices(channel_key: str) -> list[dict]:
@@ -754,7 +759,7 @@ def stream_live(device_index, window_secs: float, groups: list[dict],
 
     # Software input trim: --trim-db seeds it, stdin trim commands change it.
     trim = TrimState(trim_db)
-    threading.Thread(target=listen_for_trim, args=(sys.stdin, trim), daemon=True).start()
+    threading.Thread(target=listen_for_trim, args=(sys.stdin, trim, device_index), daemon=True).start()
 
     def finalize():
         stop.set()
