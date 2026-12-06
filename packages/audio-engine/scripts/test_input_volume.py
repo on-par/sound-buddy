@@ -34,10 +34,11 @@ class FakeDevice:
 class FakeCoreAudio:
     """The CoreAudio surface input_volume.py needs, backed by plain dicts."""
 
-    def __init__(self, devices, default_input=None, fail_set_status=None):
+    def __init__(self, devices, default_input=None, fail_set_status=None, fail_get_status=None):
         self.devices = devices  # id -> FakeDevice
         self.default_input = default_input
         self.fail_set_status = fail_set_status
+        self.fail_get_status = fail_get_status
         self.set_calls = []
 
     def default_input_device(self):
@@ -59,6 +60,8 @@ class FakeCoreAudio:
         return self.devices[dev].settable
 
     def get_volume(self, dev, element):
+        if self.fail_get_status is not None:
+            raise input_volume.CoreAudioError("AudioObjectGetPropertyData", self.fail_get_status)
         return self.devices[dev].volumes[element]
 
     def set_volume(self, dev, element, value):
@@ -180,9 +183,11 @@ class Cli(unittest.TestCase):
         self.assertIn("error", result)
         self.assertIn("Nope", err)
 
-    def test_set_on_unsettable_device_reports_error_with_device_id(self):
+    def test_set_on_unsettable_device_reports_its_state_not_an_error(self):
+        # The app moves such a device to the software trim; no error line.
         result, err = run_cli(["set", "0.5", "Fixed Gain Mic"], usb_rig())
-        self.assertIn("error", result)
+        self.assertNotIn("error", result)
+        self.assertFalse(result["settable"])
         self.assertEqual(result["id"], 96)
         self.assertIn("device=96", err)
         self.assertIn("status=not-settable", err)
@@ -195,6 +200,22 @@ class Cli(unittest.TestCase):
         self.assertEqual(result["id"], 94)
         self.assertIn("device=94", err)
         self.assertIn("status=-50", err)
+        # The OSStatus goes to the log and the status field, never the message.
+        self.assertNotIn("-50", result["error"])
+        self.assertNotIn("OSStatus", result["error"])
+
+    def test_coreaudio_read_failure_uses_the_read_message_not_the_change_one(self):
+        ca = usb_rig()
+        ca.fail_get_status = -66
+        read, err = run_cli(["get", "USB Audio Device"], ca)
+        self.assertEqual(read["status"], -66)
+        self.assertIn("status=-66", err)
+        self.assertNotIn("-66", read["error"])
+        self.assertNotIn("OSStatus", read["error"])
+        ca = usb_rig()
+        ca.fail_set_status = -50
+        change, _ = run_cli(["set", "0.5", "USB Audio Device"], ca)
+        self.assertNotEqual(read["error"], change["error"])
 
     def test_bad_arguments_report_usage(self):
         for argv in ([], ["set"], ["set", "loud"], ["frobnicate"]):

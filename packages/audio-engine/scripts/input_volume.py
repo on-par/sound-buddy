@@ -13,7 +13,10 @@ which are the same names sounddevice/PortAudio report to stream.py.
 Output: one JSON line on stdout.
   {"name": str, "id": int, "settable": bool, "volume": float | null}
   {"error": str, "id"?: int, "status"?: int}      on failure
-Failures also print one warn line to stderr with the device id and OSStatus.
+Failures also print one warn line to stderr with the device id and OSStatus;
+the OSStatus stays out of the error message, which is shown in the app. A set
+on a device with no settable volume reports its state (settable false), not
+an error: the app moves that device to its software trim.
 
 Uses only the standard library: ctypes calls CoreAudio.framework's
 AudioObject{Has,IsSettable,Get,Set}Property* with kAudioDevicePropertyVolumeScalar
@@ -216,6 +219,9 @@ def set_volume(ca, dev: int, value: float) -> dict:
     return read_state(ca, dev)
 
 
+# Shown in the app, so no OSStatus (that is in "status" and the warn line).
+READ_FAILED = "Couldn't read the input level. Restart Sound Buddy and try again."
+CHANGE_FAILED = "Couldn't change the input level. Try again, or set it in System Settings > Sound."
 USAGE = "usage: input_volume.py get [device_name] | set <volume 0..1> [device_name]"
 
 
@@ -255,13 +261,14 @@ def run(argv: list[str], ca) -> dict:
             return {"error": f"No input device named {name!r} was found. Reconnect it or pick another input."}
         if command == "get":
             return read_state(ca, dev)
-        return set_volume(ca, dev, value)
-    except NotSettable:
-        _warn(f"set failed: device={dev} status=not-settable")
-        return {"error": "This input has no hardware level control.", "id": dev}
+        try:
+            return set_volume(ca, dev, value)
+        except NotSettable:
+            _warn(f"set refused: device={dev} status=not-settable")
+            return read_state(ca, dev)
     except CoreAudioError as e:
         _warn(f"{command} failed: device={dev} call={e.call} status={e.status}")
-        return {"error": f"CoreAudio could not {command} the input level (OSStatus {e.status}).",
+        return {"error": READ_FAILED if command == "get" else CHANGE_FAILED,
                 "id": dev, "status": e.status}
 
 

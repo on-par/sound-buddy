@@ -202,7 +202,7 @@ export function InputLevelPanel({ view, peakDb, holdDb, announce, onVolume, onTr
             {...hover}
           >i</button>
           <div className="il-popover" id="input-level-trim-note" role="tooltip" hidden={!open} {...hover}>
-            This input has no level control Sound Buddy can set, so this slider is a software trim. It only changes the level Sound Buddy analyzes. It cannot prevent clipping that already happened upstream in the console, Dante, or the converter.
+            This slider adjusts only the level Sound Buddy analyzes. If you see clipping, turn the level down at the console, the Dante output, or the converter.
           </div>
         </>}
       </div>

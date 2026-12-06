@@ -308,6 +308,13 @@ export function createInputLevelController(deps: InputLevelControllerDeps) {
         deps.logWarn(`input-level: set failed device="${view.key}" id=${res.id ?? 'unknown'} status=${res.status ?? 'none'}: ${res.error}`);
         return { ...view, error: res.error };
       }
+      if (!res.state.settable) {
+        // No hardware level control after all: the software trim covers it.
+        deps.logWarn(`input-level: set refused device="${view.key}" id=${res.state.id} status=not-settable; using the software trim`);
+        const trimDb = deps.getRemembered()?.[view.key]?.trimDb ?? 0;
+        await pushTrim(view.key, trimDb);
+        return { key: view.key, mode: 'trim', volume: res.state.volume, trimDb };
+      }
       const applied = res.state.volume ?? volume;
       lastSeen.set(view.key, applied);
       await rememberFor(view.key, { volume: applied });

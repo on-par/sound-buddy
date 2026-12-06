@@ -20,6 +20,11 @@ import type { InputLevelResult, InputLevelState, SetInputTrimResult } from './ap
 // wedged CoreAudio call. The renderer skips a poll while one is in flight.
 const INPUT_VOLUME_TIMEOUT_MS = 5000;
 const PRO_REQUIRED = 'Live monitoring requires a Pro license.';
+// Shown in the Input level control; the cause (exit code, OSStatus, a bad
+// value's type) goes to the warn line only. input_volume.py uses the same two
+// lines for a CoreAudio failure.
+export const INPUT_LEVEL_READ_FAILED = "Couldn't read the input level. Restart Sound Buddy and try again.";
+export const INPUT_LEVEL_CHANGE_FAILED = "Couldn't change the input level. Try again, or set it in System Settings > Sound.";
 
 export interface InputVolumeRunOutput {
   stdout: string;
@@ -46,10 +51,10 @@ export function parseInputVolumeOutput(stdout: string): InputLevelResult {
   try {
     parsed = JSON.parse(stdout.trim());
   } catch {
-    return { success: false, error: 'The input level helper returned no readable result.' };
+    return { success: false, error: INPUT_LEVEL_READ_FAILED };
   }
   if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
-    return { success: false, error: 'The input level helper returned no readable result.' };
+    return { success: false, error: INPUT_LEVEL_READ_FAILED };
   }
   const v = parsed as Record<string, unknown>;
   if (typeof v.error === 'string') {
@@ -58,7 +63,7 @@ export function parseInputVolumeOutput(stdout: string): InputLevelResult {
     if (typeof v.status === 'number') out.status = v.status;
     return out;
   }
-  if (!isState(v)) return { success: false, error: 'The input level helper returned no readable result.' };
+  if (!isState(v)) return { success: false, error: INPUT_LEVEL_READ_FAILED };
   const state: InputLevelState = {
     name: v.name as string,
     id: v.id as number,
@@ -85,8 +90,8 @@ export function createInputLevelService(deps: InputLevelDeps) {
     get: (deviceName: string) => call('get', deviceName, ['get', deviceName]),
     async set(deviceName: string, volume: number): Promise<InputLevelResult> {
       if (typeof volume !== 'number' || !Number.isFinite(volume)) {
-        deps.logWarn(`input-level: set refused device="${deviceName}" code=nan`);
-        return { success: false, error: 'The input level must be a number between 0 and 1.' };
+        deps.logWarn(`input-level: set refused device="${deviceName}" id=unknown type=${typeof volume}`);
+        return { success: false, error: INPUT_LEVEL_CHANGE_FAILED };
       }
       const clamped = Math.min(1, Math.max(0, volume));
       return call('set', deviceName, ['set', String(clamped), deviceName]);

@@ -67,7 +67,10 @@ function harness(initial: Record<string, InputLevelSetting> = {}, device: InputL
   const api = {
     getInputLevel: vi.fn(async () => hardware),
     setInputLevel: vi.fn(async (_name: string, volume: number): Promise<InputLevelResult> => {
-      if (!hardware.success || !hardware.state.settable) return { success: false, error: 'no control', id: 96 };
+      if (!hardware.success) return hardware;
+      // A device with no settable volume reports its state (settable false),
+      // as input_volume.py does, rather than an error.
+      if (!hardware.state.settable) return hardware;
       hardware = { success: true, state: { ...hardware.state, volume } };
       return hardware;
     }),
@@ -146,6 +149,19 @@ describe('createInputLevelController: hardware volume (stubbed CoreAudio)', () =
     expect(after.error).toBe('CoreAudio said no');
     expect(h.deps.logWarn).toHaveBeenCalledWith(expect.stringContaining('id=94'));
     expect(h.stored()).toEqual({});
+  });
+
+  it('a set that finds no hardware level control moves to the software trim, with a warn and no error', async () => {
+    const h = harness({ 'USB Audio Device': { trimDb: -4 } });
+    const view = await h.controller.read(USB);
+    h.setHardware({ success: true, state: { name: 'USB Audio Device', id: 94, settable: false, volume: null } });
+    h.api.setInputTrim.mockClear();
+    const after = await h.controller.setVolume(view!, 0.1);
+    expect(after).toMatchObject({ key: 'USB Audio Device', mode: 'trim', trimDb: -4 });
+    expect(after.error).toBeUndefined();
+    expect(h.api.setInputTrim).toHaveBeenCalledWith(-4);
+    expect(h.deps.logWarn).toHaveBeenCalledWith(expect.stringMatching(/device="USB Audio Device" id=94 .*not-settable/));
+    expect(h.stored()).toEqual({ 'USB Audio Device': { trimDb: -4 } });
   });
 
   it('drops a poll that overlapped a slider set instead of remembering the stale level', async () => {

@@ -415,7 +415,8 @@ export async function launchApp(
     ipcMain.removeHandler('set-input-level');
     ipcMain.handle('set-input-level', (_event, deviceName: string, volume: number) => {
       inputLevelCalls().push({ kind: 'set', deviceName, volume });
-      return { success: false, error: 'This input has no hardware level control.', id: 7 };
+      // As input_volume.py does for a device with no settable volume.
+      return { success: true, state: { name: 'E2E Room Input', id: 7, settable: false, volume: null } };
     });
     ipcMain.removeHandler('set-input-trim');
     ipcMain.handle('set-input-trim', (_event, db: number) => {

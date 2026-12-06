@@ -2,6 +2,8 @@
 // Licensed under the Sound Buddy Desktop Application License (app/LICENSE).
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { readFileSync } from 'fs';
+import path from 'path';
 
 const handlers = new Map<string, (...args: unknown[]) => unknown>();
 vi.mock('electron', () => ({
@@ -26,6 +28,8 @@ import {
   createInputLevelService,
   runInputVolumeScript,
   registerInputLevelHandlers,
+  INPUT_LEVEL_CHANGE_FAILED,
+  INPUT_LEVEL_READ_FAILED,
   type InputVolumeRun,
 } from './input-level';
 
@@ -66,6 +70,14 @@ describe('parseInputVolumeOutput', () => {
   });
 });
 
+describe('input level failure messages', () => {
+  it('input_volume.py shows the same read and change lines for a CoreAudio failure', () => {
+    const py = readFileSync(path.join(__dirname, '../../../packages/audio-engine/scripts/input_volume.py'), 'utf8');
+    expect(py).toContain(`READ_FAILED = "${INPUT_LEVEL_READ_FAILED}"`);
+    expect(py).toContain(`CHANGE_FAILED = "${INPUT_LEVEL_CHANGE_FAILED}"`);
+  });
+});
+
 describe('createInputLevelService', () => {
   it('reads the volume for a named device through the script', async () => {
     const run = runner(JSON.stringify(USB));
@@ -88,7 +100,16 @@ describe('createInputLevelService', () => {
     expect((await svc.set('USB Audio Device', Number.NaN)).success).toBe(false);
     expect(run).not.toHaveBeenCalled();
     expect(logWarn).toHaveBeenCalledTimes(1);
-    expect(logWarn).toHaveBeenCalledWith('input-level: set refused device="USB Audio Device" code=nan');
+    expect(logWarn).toHaveBeenCalledWith('input-level: set refused device="USB Audio Device" id=unknown type=number');
+  });
+
+  it('never shows the range refusal: the UI gets the change failed message', async () => {
+    const svc = createInputLevelService({ run: runner(''), logWarn });
+    const out = await svc.set('USB Audio Device', 'loud' as unknown as number);
+    expect(out).toEqual({ success: false, error: INPUT_LEVEL_CHANGE_FAILED });
+    // The type, never the value.
+    expect(logWarn.mock.calls[0][0]).toContain('type=string');
+    expect(logWarn.mock.calls[0][0]).not.toContain('loud');
   });
 
   it('logs one warn line with the device id and OSStatus when a set fails', async () => {
@@ -105,7 +126,7 @@ describe('createInputLevelService', () => {
     const run = runner('', 1);
     const svc = createInputLevelService({ run, logWarn });
     const out = await svc.get('USB Audio Device');
-    expect(out.success).toBe(false);
+    expect(out).toEqual({ success: false, error: INPUT_LEVEL_READ_FAILED });
     expect(logWarn.mock.calls[0][0]).toContain('code=1');
   });
 
