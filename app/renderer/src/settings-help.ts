@@ -94,7 +94,7 @@ export const SETTINGS_HELP_ENTRIES: readonly SettingsHelpEntry[] = [
   {
     control: 'secondaryMeasurementDevice',
     noteId: 'secondary-measurement-note',
-    text: 'The room mic Sound Buddy measures the house with, and the source Analyze listens to when you choose Listen live. Listen live is offered whenever Advanced features is on; that is the only setting it needs, and no Labs experiment is involved. While this is None (use board channel), Analyze listens to your Board measurement channel on your Input Device. If no Input Device or Board measurement channel is set, Analyze listens to your Mac’s default input instead.',
+    text: 'The room mic Sound Buddy measures the house with. While this is None (use board channel), Analyze listens to your Board measurement channel on your Input Device. If either one is not set, Analyze listens to your Mac\'s default input.',
   },
   {
     control: 'splCalibration',
