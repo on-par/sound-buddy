@@ -356,6 +356,57 @@ describe('ReportCardIsland', () => {
     expect(html).not.toContain('rc-troubleshooting-section');
   });
 
+  it('shows the No signal state instead of a grade for a live source with no signal', () => {
+    const calls: string[] = [];
+    (globalThis as unknown as { window: { grading: unknown } }).window.grading = {
+      ...gradingMock,
+      computeGrade: () => { calls.push('grade'); return 'A'; },
+      computeScore: () => { calls.push('score'); return 99; },
+    };
+    useAnalysisStore.setState({
+      liveSource: {
+        filename: 'Live capture — Room (window #1)', rms: -240, peak: -240, dynamicRange: null, clipping: false, centroid: 1000,
+        bands: { subBass: -120, bass: -120, lowMid: -120, mid: -120, highMid: -120, presence: -120, brilliance: -120 },
+        noSignal: true,
+      },
+    });
+
+    const html = renderMarkup();
+
+    expect(html).toMatch(/id="rc-no-signal"[^>]*role="status"/);
+    expect(html).not.toContain('id="rc-ring"');
+    expect(html).not.toContain('id="rc-content"');
+    expect(html).toMatch(/id="rc-empty"[^>]*style="display:none"/);
+    expect(calls).toEqual([]);
+  });
+
+  it('still grades a silent file analysis as before (the gate is live only)', () => {
+    const silentBands = { subBass: -120, bass: -120, lowMid: -120, mid: -120, highMid: -120, presence: -120, brilliance: -120 };
+    useAnalysisStore.setState({
+      currentAnalysis: {
+        ...ANALYSIS,
+        sox: { ...ANALYSIS.sox, rmsDbfs: -240, peakDbfs: -240, maximumAmplitude: 0, minimumAmplitude: 0, rmsAmplitude: 0 },
+        spectrum: { ...ANALYSIS.spectrum, bands: silentBands },
+      },
+    });
+
+    const html = renderMarkup();
+
+    expect(html).toContain('id="rc-ring"');
+    expect(html).not.toContain('id="rc-no-signal"');
+  });
+
+  it('does not show the No signal state for a graded live source', () => {
+    useAnalysisStore.setState({
+      liveSource: { filename: 'Live capture — Main (window #1)', rms: -45, peak: -30, dynamicRange: null, clipping: false, centroid: 1, bands: {} },
+    });
+
+    const html = renderMarkup();
+
+    expect(html).not.toContain('id="rc-no-signal"');
+    expect(html).toContain('id="rc-ring"');
+  });
+
   it('currentAnalysis wins over liveSource when both are present', () => {
     useAnalysisStore.setState({
       currentAnalysis: ANALYSIS,

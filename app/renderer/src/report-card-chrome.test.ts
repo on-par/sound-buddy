@@ -188,6 +188,16 @@ describe('reportCardChromeView', () => {
     expect(view).toMatchObject({ isLiveCard: true, hasCard: true, lastReportGrade: 'A', loadVisible: true, clearDisabled: true });
   });
 
+  it('live card with no signal: no grade computed, share and print disabled, Load still visible', () => {
+    const liveSource: ReportCardSource = { ...makeLiveSource('Live capture'), rms: -240, peak: -240, noSignal: true };
+    const view = reportCardChromeView({ currentAnalysis: null, liveSource, historySummary: null, status: 'idle' });
+    expect(computeGrade).not.toHaveBeenCalled();
+    expect(view).toMatchObject({
+      isLiveCard: true, hasCard: false, lastReportGrade: null,
+      printDisabled: true, shareDisabled: true, gradeOwnDisabled: true, loadVisible: true,
+    });
+  });
+
   it('file card: Load hidden, Clear enabled once idle', () => {
     const view = reportCardChromeView({ currentAnalysis: ANALYSIS, liveSource: null, historySummary: null, status: 'done' });
     expect(view).toMatchObject({ hasCard: true, lastReportGrade: 'A', loadVisible: false, clearDisabled: false });

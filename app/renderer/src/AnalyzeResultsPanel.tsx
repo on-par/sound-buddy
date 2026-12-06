@@ -27,6 +27,8 @@ import {
   recListHTML,
   commitReportCardNote,
   MAX_NOTE_LENGTH,
+  NO_SIGNAL_TITLE,
+  NO_SIGNAL_NOTE,
 } from './report-card';
 import { historySummaryCardBody } from './HistorySummaryCard';
 import LiveSetupGuide from './LiveSetupGuide';
@@ -98,6 +100,18 @@ export default function AnalyzeResultsPanel(): JSX.Element {
               : 'Load a file or start listening to see your grade, pills, and recommendations here.'}
           </div>
           {/* #1898: the live empty state is the first-time moment. */}
+          {showLiveSetup && <LiveSetupGuide step={setupStep} onStepChange={setSetupStep} />}
+        </div>
+      </div>
+    );
+  }
+
+  if (view.kind === 'noSignal') {
+    return (
+      <div className="analyze-results-rail" id="arc-no-signal" role="status">
+        <div className="eq-pane-section eq-pane-empty">
+          <div className="eq-pane-header">{NO_SIGNAL_TITLE}</div>
+          <div className="eq-pane-empty-hint">{NO_SIGNAL_NOTE}</div>
           {showLiveSetup && <LiveSetupGuide step={setupStep} onStepChange={setSetupStep} />}
         </div>
       </div>
