@@ -2,7 +2,7 @@
 // Licensed under the Sound Buddy Desktop Application License (app/LICENSE).
 
 import { describe, it, expect } from 'vitest';
-import { analyzeLiveEqView } from './analyze-live-eq';
+import { analyzeLiveEqView, analyzeInputLevelVisible } from './analyze-live-eq';
 import type { SecondaryMeasurementState } from './measurement-device-state';
 import type { EqPaneRoomOverride, LiveMeterChannel } from './live-capture-panel';
 
@@ -113,5 +113,20 @@ describe('analyzeLiveEqView (#1469, lc-06)', () => {
       expect(analyzeLiveEqView({ listening: false, analyzeStage: false, appMode: 'analyze', secondary: secondary('off'), override: null }))
         .toEqual({ kind: 'hidden' });
     });
+  });
+});
+
+describe('analyzeInputLevelVisible', () => {
+  it('shows the Input level control as soon as the room stream is active, before the first reading', () => {
+    expect(analyzeInputLevelVisible({ kind: 'notice', text: '' }, 'active')).toBe(true);
+    expect(analyzeInputLevelVisible({ kind: 'room', override: {} as EqPaneRoomOverride }, 'active')).toBe(true);
+  });
+
+  it('hides it while the room stream is not running, in File mode, and off the Analyze stage', () => {
+    for (const status of ['off', 'starting', 'blocked', 'disconnected'] as const) {
+      expect(analyzeInputLevelVisible({ kind: 'notice', text: '' }, status)).toBe(false);
+    }
+    expect(analyzeInputLevelVisible({ kind: 'file' }, 'active')).toBe(false);
+    expect(analyzeInputLevelVisible({ kind: 'hidden' }, 'active')).toBe(false);
   });
 });

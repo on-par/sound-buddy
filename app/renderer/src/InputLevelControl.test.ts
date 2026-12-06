@@ -26,8 +26,23 @@ describe('InputLevelPanel', () => {
   it('drives the hardware volume as a 0 to 100 percent slider', () => {
     const html = render(hardware);
     expect(sliderAttrs(html)).toMatchObject({ min: '0', max: '100', value: '42' });
+    expect(html).toContain('id="input-level-volume"');
     expect(html).toContain('>42%<');
     expect(html).not.toContain('id="input-level-trim-note"');
+    expect(html).not.toContain('id="input-level-trim-tag"');
+    expect(html).not.toContain('id="input-level-trim-db"');
+  });
+
+  it('a device with no settable volume shows the trim state: tag and note, no hardware readout', () => {
+    const html = render(trim);
+    expect(html).toContain('id="input-level-trim-tag"');
+    expect(html).toContain('id="input-level-trim-note"');
+    expect(html).toContain('id="input-level-trim-db"');
+    expect(html).not.toContain('id="input-level-volume"');
+    // The tag sits in the slider row, beside the dB readout, not in the note.
+    const row = html.split('id="input-level-trim-note"')[0];
+    expect(row).toContain('id="input-level-trim-tag"');
+    expect(row.indexOf('id="input-level-trim-db"')).toBeLessThan(row.indexOf('id="input-level-trim-tag"'));
   });
 
   it('drives the software trim in dB over the trim range and flags it as a trim', () => {
@@ -64,11 +79,11 @@ describe('formatTrimDb', () => {
 });
 
 describe('InputLevelControl', () => {
-  afterEach(() => useLiveCaptureStore.setState({ appMode: 'analyze' }));
+  afterEach(() => useLiveCaptureStore.setState({ lastMeasurementChannels: null }));
 
   it('renders nothing until the first device read lands', () => {
-    useLiveCaptureStore.setState({ appMode: 'live' });
-    expect(renderToString(createElement(InputLevelControl))).toBe('');
+    useLiveCaptureStore.setState({ lastMeasurementChannels: [{ peak: -3 } as never] });
+    expect(renderToString(createElement(InputLevelControl, { deviceName: '' }))).toBe('');
   });
 });
 

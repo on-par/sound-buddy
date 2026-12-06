@@ -3,7 +3,7 @@
 
 import { describe, it, expect, vi } from 'vitest';
 import {
-  inputLevelTarget,
+  analyzeInputLevelTarget,
   roomPeakDb,
   createInputLevelController,
   latestOnly,
@@ -12,44 +12,29 @@ import {
 import { SYSTEM_DEFAULT_INPUT_LABEL } from './measurement-device-state';
 import type { InputLevelResult, InputLevelSetting } from '../../electron/ipc/api';
 
-const DEVICES = [
-  { index: 3, name: 'Scarlett 18i20', channels: 18, default_sr: 48000 },
-  { index: 5, name: 'USB Audio Device', channels: 1, default_sr: 48000 },
-];
-
-describe('inputLevelTarget', () => {
-  it('targets the measurement stream device while the room mic is active', () => {
-    expect(inputLevelTarget({
-      secondaryStatus: 'active', secondaryDeviceName: 'USB Audio Device', selectedDevice: '3', devices: DEVICES,
-    })).toEqual({ stream: 'measurement', deviceName: 'USB Audio Device' });
+describe('analyzeInputLevelTarget', () => {
+  it('targets the Analyze live room stream (the measurement stream) for the room device', () => {
+    expect(analyzeInputLevelTarget('USB Audio Device')).toEqual({ stream: 'measurement', deviceName: 'USB Audio Device' });
   });
 
-  it('targets the board device otherwise, by name', () => {
-    expect(inputLevelTarget({
-      secondaryStatus: 'off', secondaryDeviceName: 'USB Audio Device', selectedDevice: '3', devices: DEVICES,
-    })).toEqual({ stream: 'board', deviceName: 'Scarlett 18i20' });
-  });
-
-  it('targets the system default input when no board device is picked', () => {
-    expect(inputLevelTarget({
-      secondaryStatus: 'disconnected', secondaryDeviceName: '', selectedDevice: '', devices: DEVICES,
-    })).toEqual({ stream: 'board', deviceName: '' });
+  it('targets the system default input when no room mic is configured', () => {
+    expect(analyzeInputLevelTarget('')).toEqual({ stream: 'measurement', deviceName: '' });
   });
 });
 
 describe('roomPeakDb', () => {
-  it('reads the measurement stream peak from its single channel', () => {
-    expect(roomPeakDb('measurement', null, [{ peak: -4 } as never])).toBe(-4);
+  it('reads the room stream peak from its single channel', () => {
+    expect(roomPeakDb([{ peak: -4 } as never])).toBe(-4);
   });
 
-  it('reads the hottest board channel peak', () => {
-    expect(roomPeakDb('board', [{ peak: -20 }, { peak: -3 }, { peak: -9 }] as never, null)).toBe(-3);
+  it('rounds to the meter step so the meter does not re-render on every tiny change', () => {
+    expect(roomPeakDb([{ peak: -4.07 } as never])).toBe(-4);
+    expect(roomPeakDb([{ peak: -4.3 } as never])).toBe(-4.5);
   });
 
   it('is null before any meter tick arrives', () => {
-    expect(roomPeakDb('board', null, null)).toBeNull();
-    expect(roomPeakDb('board', [], null)).toBeNull();
-    expect(roomPeakDb('measurement', null, [])).toBeNull();
+    expect(roomPeakDb(null)).toBeNull();
+    expect(roomPeakDb([])).toBeNull();
   });
 });
 

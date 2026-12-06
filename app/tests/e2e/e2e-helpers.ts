@@ -402,6 +402,27 @@ export async function launchApp(
       return { success: true };
     });
 
+    // Input level control: never reach CoreAudio from e2e. The stub room
+    // input has no settable volume (the software trim path, as on Dante
+    // Virtual Soundcard); every call is logged to globalThis.__sbInputLevelCalls.
+    (globalThis as unknown as { __sbInputLevelCalls: unknown[] }).__sbInputLevelCalls = [];
+    const inputLevelCalls = () => (globalThis as unknown as { __sbInputLevelCalls: unknown[] }).__sbInputLevelCalls;
+    ipcMain.removeHandler('get-input-level');
+    ipcMain.handle('get-input-level', (_event, deviceName: string) => {
+      inputLevelCalls().push({ kind: 'get', deviceName });
+      return { success: true, state: { name: 'E2E Room Input', id: 7, settable: false, volume: null } };
+    });
+    ipcMain.removeHandler('set-input-level');
+    ipcMain.handle('set-input-level', (_event, deviceName: string, volume: number) => {
+      inputLevelCalls().push({ kind: 'set', deviceName, volume });
+      return { success: false, error: 'This input has no hardware level control.', id: 7 };
+    });
+    ipcMain.removeHandler('set-input-trim');
+    ipcMain.handle('set-input-trim', (_event, stream: string, db: number) => {
+      inputLevelCalls().push({ kind: 'trim', stream, db });
+      return { success: true, db };
+    });
+
     // save-analysis-summary (#146) writes under the platform Music folder,
     // which --user-data-dir does NOT isolate — stub it so e2e runs (which fire
     // this on every loadAndAnalyze) never touch the developer's real disk.

@@ -1,19 +1,19 @@
 // Copyright (c) 2026 Patrick Robinson (on-par). All rights reserved.
 // Licensed under the Sound Buddy Desktop Application License (app/LICENSE).
 
-// Live tab Input level control: pure helpers plus a controller with injected
-// deps (the IPC api, the remembered per-device settings, a logger), so the
-// React island (InputLevelControl.tsx) stays a thin view.
+// Input level control (Analyze, Live mode): pure helpers plus a controller
+// with injected deps (the IPC api, the remembered per-device settings, a
+// logger), so the React leaf (InputLevelControl.tsx) stays a thin view.
 //
-// The control targets the device that feeds the Room grade: the measurement
-// mic while it is active, else the board device. Where that device exposes a
+// The control targets the device Analyze listens to: the room mic of the
+// measurement stream ('' = the system default input). Where that device exposes a
 // settable CoreAudio input volume, the control drives it directly (the level
 // drops before the converter). Otherwise it falls back to a software trim
 // that stream.py applies to the analyzed level only; clip detection stays on
 // the raw samples there.
 
-import { deviceNameFor, type LiveDevice, type LiveMeterChannel, type ChannelWindowData } from './live-capture-panel';
-import { SYSTEM_DEFAULT_INPUT_LABEL, type SecondaryMeasurementStatus } from './measurement-device-state';
+import type { ChannelWindowData } from './live-capture-panel';
+import { SYSTEM_DEFAULT_INPUT_LABEL } from './measurement-device-state';
 import type {
   LiveApi,
   InputLevelSetting,
@@ -37,28 +37,22 @@ export interface InputLevelTarget {
   deviceName: string;
 }
 
-export function inputLevelTarget(input: {
-  secondaryStatus: SecondaryMeasurementStatus;
-  secondaryDeviceName: string;
-  selectedDevice: string;
-  devices: LiveDevice[];
-}): InputLevelTarget {
-  if (input.secondaryStatus === 'active') {
-    return { stream: 'measurement', deviceName: input.secondaryDeviceName };
-  }
-  return { stream: 'board', deviceName: deviceNameFor(input.selectedDevice, input.devices) };
+// Peak readings are rounded to this step before they reach React, so the
+// meter re-renders only when the reading visibly moves.
+const PEAK_STEP_DB = 0.5;
+
+/** Analyze's live listening runs on the measurement stream (start-measurement),
+ *  so that is where the trim goes, for the room device it listens to. */
+export function analyzeInputLevelTarget(roomDeviceName: string): InputLevelTarget {
+  return { stream: 'measurement', deviceName: roomDeviceName };
 }
 
-/** The latest meter peak (dBFS) of the targeted stream: the measurement mic's
- *  single channel, or the hottest board channel. Null before any tick. */
-export function roomPeakDb(
-  stream: InputTrimStream,
-  lastLiveChannels: LiveMeterChannel[] | null,
-  lastMeasurementChannels: ChannelWindowData[] | null,
-): number | null {
-  if (stream === 'measurement') return lastMeasurementChannels?.[0]?.peak ?? null;
-  if (!lastLiveChannels || lastLiveChannels.length === 0) return null;
-  return Math.max(...lastLiveChannels.map((c) => c.peak));
+/** The latest room-stream meter peak (dBFS), rounded to PEAK_STEP_DB. Null
+ *  before any tick. */
+export function roomPeakDb(lastMeasurementChannels: ChannelWindowData[] | null): number | null {
+  const peak = lastMeasurementChannels?.[0]?.peak;
+  if (typeof peak !== 'number' || !Number.isFinite(peak)) return null;
+  return Math.round(peak / PEAK_STEP_DB) * PEAK_STEP_DB;
 }
 
 /** Clamped to the trim range; NaN (not a number) is null so callers can log it. */

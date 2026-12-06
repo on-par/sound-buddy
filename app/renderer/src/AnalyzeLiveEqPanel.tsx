@@ -34,13 +34,14 @@ import { useSpectrumStore } from './stores/spectrumStore';
 import { roomPaneOverride, deviceInputCount } from './measurement-device-state';
 import { eqPaneRoomSectionHTML, eqPaneRoomSectionPatch, patchEqPaneSection } from './live-capture-panel';
 import { spectrumLegendHTML } from './spectrum-display';
-import { analyzeLiveEqView } from './analyze-live-eq';
+import { analyzeLiveEqView, analyzeInputLevelVisible } from './analyze-live-eq';
 import { analyzeModeOf, droppedAudioPath } from './analyze-entry';
 import { iconSvg } from './report-card';
 import AnalyzeResultsPanel from './AnalyzeResultsPanel';
 import AnalyzeRecordInputs from './AnalyzeRecordInputs';
 import FileNotice from './FileNotice';
 import AnalysisWorking from './AnalysisWorking';
+import InputLevelControl from './InputLevelControl';
 import { ACCEPTED_TYPES_SUMMARY } from '../../electron/audio-types';
 
 export default function AnalyzeLiveEqPanel(): JSX.Element | null {
@@ -181,6 +182,13 @@ export default function AnalyzeLiveEqPanel(): JSX.Element | null {
               ))}
             </select>
           </label>
+        )}
+        {/* Input level for the room input this stream listens to, beside
+            the Room source header below. Mounted as soon as the room stream
+            is active (before its first reading), so a remembered trim
+            reaches that stream when Live listening starts. */}
+        {analyzeInputLevelVisible(view, s.secondaryMeasurement.status) && (
+          <InputLevelControl deviceName={s.secondaryMeasurement.deviceName} />
         )}
         {view.kind === 'room'
           ? <>

@@ -25,7 +25,7 @@
 // island is visible only on the Analyze stage; Session ('live') and every
 // other workspace hide it, even while `listening` survives a tab switch.
 
-import { secondaryStatusHTML, type SecondaryMeasurementState } from './measurement-device-state';
+import { secondaryStatusHTML, type SecondaryMeasurementState, type SecondaryMeasurementStatus } from './measurement-device-state';
 import type { EqPaneRoomOverride } from './live-capture-panel';
 
 export interface AnalyzeLiveEqInput {
@@ -59,4 +59,11 @@ export function analyzeLiveEqView(input: AnalyzeLiveEqInput): AnalyzeLiveEqView 
     return { kind: 'room', override: input.override };
   }
   return { kind: 'notice', text: secondaryStatusHTML(input.secondary) };
+}
+
+// The Input level control (InputLevelControl.tsx) shows while Analyze listens
+// live and the room stream is running, including before its first reading, so
+// a remembered trim reaches the stream as soon as listening starts.
+export function analyzeInputLevelVisible(view: AnalyzeLiveEqView, secondaryStatus: SecondaryMeasurementStatus): boolean {
+  return (view.kind === 'room' || view.kind === 'notice') && secondaryStatus === 'active';
 }

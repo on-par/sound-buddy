@@ -1,12 +1,13 @@
 // Copyright (c) 2026 Patrick Robinson (on-par). All rights reserved.
 // Licensed under the Sound Buddy Desktop Application License (app/LICENSE).
 
-// Live tab Input level control: a slider for the input device feeding the
-// Room grade plus a live peak meter to set it by eye. Portaled by App.tsx
-// onto #input-level-island inside #tab-live, so the existing Pro gate
-// (`body.not-pro #tab-live > :not(.pro-gate)`) hides it without a license.
-// All decisions live in input-level.ts; this file is the view plus the
-// effect wiring (read on open, poll for System Settings changes).
+// Input level control: a slider for the room input Analyze listens to in Live
+// mode, plus a live peak meter to set it by eye. Rendered by
+// AnalyzeLiveEqPanel beside the Room source header, only while the room
+// stream is active (start-measurement is Pro gated in main, so this is Pro
+// only with no feature flag). All decisions live in input-level.ts; this file
+// is the view plus the effect wiring (read on open, push the trim to the
+// stream, poll for System Settings changes).
 
 import { useEffect, useRef, useState, type JSX } from 'react';
 import { useStoreShallow } from './stores/useStoreShallow';
@@ -16,7 +17,7 @@ import { getSoundBuddy } from './useElectron';
 import { levelPercent } from './live-capture-panel';
 import {
   createInputLevelController,
-  inputLevelTarget,
+  analyzeInputLevelTarget,
   roomPeakDb,
   latestOnly,
   INPUT_LEVEL_POLL_MS,
@@ -93,7 +94,12 @@ export function InputLevelPanel({ view, peakDb, onVolume, onTrim }: InputLevelPa
             if (hardware) onVolume(n / PERCENT); else onTrim(n);
           }}
         />
-        <span className="input-level-value">{readout}</span>
+        {hardware
+          ? <span className="input-level-value" id="input-level-volume">{readout}</span>
+          : <>
+            <span className="input-level-value" id="input-level-trim-db">{readout}</span>
+            <span className="input-level-tag" id="input-level-trim-tag">Software trim</span>
+          </>}
         <div className="input-level-meter" role="meter" aria-label="Input peak"
           aria-valuemin={0} aria-valuemax={PERCENT} aria-valuenow={Math.round(meterPct)}>
           <div className="input-level-meter-fill" style={{ width: `${meterPct}%` }} />
@@ -102,7 +108,7 @@ export function InputLevelPanel({ view, peakDb, onVolume, onTrim }: InputLevelPa
       </div>
       {!hardware && (
         <p className="device-hint" id="input-level-trim-note">
-          This input has no hardware level control, so Sound Buddy applies a software trim to the level it analyzes. Clipping is still checked on the raw input.
+          This input has no level control Sound Buddy can set, so this slider is a software trim. It only changes the level Sound Buddy analyzes. It cannot prevent clipping that already happened upstream in the console, Dante, or the converter.
         </p>
       )}
       {view.error && <p className="device-hint" id="input-level-error">{view.error}</p>}
@@ -110,26 +116,18 @@ export function InputLevelPanel({ view, peakDb, onVolume, onTrim }: InputLevelPa
   );
 }
 
-export default function InputLevelControl(): JSX.Element | null {
-  const s = useStoreShallow(useLiveCaptureStore, (st) => ({
-    appMode: st.appMode,
-    secondaryStatus: st.secondaryMeasurement.status,
-    secondaryDeviceName: st.secondaryMeasurement.deviceName,
-    selectedDevice: st.selectedDevice,
-    devices: st.devices,
-    lastLiveChannels: st.lastLiveChannels,
-    lastMeasurementChannels: st.lastMeasurementChannels,
-  }));
-  const target = inputLevelTarget(s);
+export default function InputLevelControl({ deviceName }: { deviceName: string }): JSX.Element | null {
+  // Rounded peak only (see roomPeakDb), so this small leaf re-renders when the
+  // meter visibly moves and the parent panel never re-renders at meter rate.
+  const peakDb = useStoreShallow(useLiveCaptureStore, (st) => roomPeakDb(st.lastMeasurementChannels));
+  const target = analyzeInputLevelTarget(deviceName);
   const [view, setView] = useState<InputLevelView | null>(null);
   const viewRef = useRef(view);
   viewRef.current = view;
-  const active = s.appMode === 'live';
 
   /* c8 ignore start -- effect scheduling and slider commits, no jsdom in this
      harness; read/poll/set/trim decisions are tested in input-level.test.ts. */
   useEffect(() => {
-    if (!active) return;
     let cancelled = false;
     const t = { stream: target.stream, deviceName: target.deviceName };
     // One read at a time: a slow helper run must not stack polls behind it.
@@ -158,7 +156,7 @@ export default function InputLevelControl(): JSX.Element | null {
       if (!applied || viewRef.current?.mode === 'hardware') void read();
     }, INPUT_LEVEL_POLL_MS);
     return () => { cancelled = true; clearInterval(id); };
-  }, [active, target.stream, target.deviceName]);
+  }, [target.stream, target.deviceName]);
 
   const commitVolume = useRef(latestOnly(async (volume: number) => {
     const current = viewRef.current;
@@ -184,7 +182,7 @@ export default function InputLevelControl(): JSX.Element | null {
   return (
     <InputLevelPanel
       view={view}
-      peakDb={roomPeakDb(target.stream, s.lastLiveChannels, s.lastMeasurementChannels)}
+      peakDb={peakDb}
       /* c8 ignore next 8 -- slider handlers, no jsdom in this harness */
       onVolume={(volume) => {
         setView({ ...view, volume });
