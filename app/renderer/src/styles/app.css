@@ -301,7 +301,8 @@
       position:relative; display:flex; flex-direction:column; gap:4px; min-width:0; }
     .il-control[aria-disabled="true"] { opacity:.45; }
     .il-control[aria-disabled="true"] #input-level-slider { pointer-events:none; }
-    .il-main { display:flex; align-items:center; gap:10px; min-width:0; }
+    /* Positioned so the trim note anchors to this line, not below an error line. */
+    .il-main { position:relative; display:flex; align-items:center; gap:10px; min-width:0; }
     .il-ident { flex:0 1 auto; min-width:0; display:flex; flex-direction:column; gap:3px; }
     .il-label { font:var(--fw-medium) var(--fs-micro)/1.2 var(--font-sans); letter-spacing:var(--tracking-label); color:var(--text-tertiary); white-space:nowrap; }
     .il-device { position:relative; font:var(--fw-medium) var(--fs-label)/1.2 var(--font-sans); color:var(--text-secondary); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; outline:none; }

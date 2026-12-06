@@ -170,9 +170,11 @@ export default function AnalyzeLiveEqPanel(): JSX.Element | null {
           {/* Input level for the room input this stream listens to, inline
               to the right of the toggle. Mounted as soon as the room stream
               is active (before its first reading), so a remembered trim
-              reaches that stream when Live listening starts. */}
+              reaches that stream when Live listening starts. Keyed by the
+              device so a new input starts from a fresh, disabled read and the
+              slider never sets the previous device. */}
           {analyzeInputLevelVisible(view, s.secondaryMeasurement.status) && (
-            <InputLevelControl deviceName={s.secondaryMeasurement.deviceName} />
+            <InputLevelControl key={s.secondaryMeasurement.deviceName} deviceName={s.secondaryMeasurement.deviceName} />
           )}
         </div>
         {/* #1524: a Pro user with a multi-input room-mic device picks which

@@ -113,10 +113,11 @@ describe('createInputLevelService', () => {
   });
 
   it('logs one warn line with the device id and OSStatus when a set fails', async () => {
-    const run = runner(JSON.stringify({ error: 'CoreAudio could not set the input level (OSStatus -50).', id: 94, status: -50 }));
+    const run = runner(JSON.stringify({ error: INPUT_LEVEL_CHANGE_FAILED, id: 94, status: -50 }));
     const svc = createInputLevelService({ run, logWarn });
     const out = await svc.set('USB Audio Device', 0.5);
-    expect(out.success).toBe(false);
+    // The OSStatus reaches the status field and the log, never the message.
+    expect(out).toEqual({ success: false, error: INPUT_LEVEL_CHANGE_FAILED, id: 94, status: -50 });
     expect(logWarn).toHaveBeenCalledTimes(1);
     expect(logWarn.mock.calls[0][0]).toContain('id=94');
     expect(logWarn.mock.calls[0][0]).toContain('status=-50');
@@ -193,7 +194,7 @@ describe('registerInputLevelHandlers', () => {
     registerInputLevelHandlers({ run: runner(''), logWarn });
     await handlers.get('set-input-trim')!({}, Number.NaN);
     expect(measurementTrimSet).toHaveBeenCalledTimes(1);
-    expect(logWarn).toHaveBeenCalledWith('input-level: trim refused code=nan; using 0 dB');
+    expect(logWarn).toHaveBeenCalledWith('input-level: trim refused device=measurement-stream code=nan; using 0 dB');
   });
 
   it('is a Pro feature: every channel refuses without the live entitlement', async () => {

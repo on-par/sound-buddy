@@ -38,6 +38,7 @@ import {
   INPUT_LEVEL_POLL_MS,
   PEAK_HOLD_MS,
   TRIM_FINE_STEP_DB,
+  METER_FLOOR_DB,
   type InfoPopoverEvent,
   type InfoPopoverState,
   type PeakHold,
@@ -48,6 +49,8 @@ import {
 import { TRIM_MIN_DB, TRIM_MAX_DB } from '../../electron/ipc/input-trim';
 
 const PERCENT = 100;
+// The top of the peak meter's scale (digital full scale).
+const FULL_SCALE_DB = 0;
 
 let sharedController: InputLevelController | null = null;
 /* c8 ignore start -- binds the controller to the real IPC bridge and settings
@@ -106,6 +109,10 @@ export function InputLevelPanel({ view, peakDb, holdDb, announce, onVolume, onTr
   const meterPct = meterPercent(shownPeak);
   const clip = isClipPeak(shownPeak);
   const holdPct = disabled || holdDb === null ? null : meterPercent(holdDb);
+  const peakText = shownPeak === null ? '' : `${shownPeak.toFixed(1)} dBFS`;
+  // The meter's accessible value is the peak in dBFS (its visible readout),
+  // resting at the scale floor with no reading.
+  const meterDb = Math.min(FULL_SCALE_DB, Math.max(METER_FLOOR_DB, shownPeak ?? METER_FLOOR_DB));
 
   /* c8 ignore start -- slider input, popover timers and document listeners,
      no jsdom in this harness; the key, reset, and popover decisions are
@@ -175,7 +182,8 @@ export function InputLevelPanel({ view, peakDb, holdDb, announce, onVolume, onTr
             /* c8 ignore stop */
           />
           <div className={`il-meter${clip ? ' is-clip' : ''}`} role="meter" aria-label="Input peak"
-            aria-valuemin={0} aria-valuemax={PERCENT} aria-valuenow={Math.round(meterPct)}>
+            aria-valuemin={METER_FLOOR_DB} aria-valuemax={FULL_SCALE_DB} aria-valuenow={meterDb}
+            aria-valuetext={peakText || undefined}>
             <div className="il-meter-fill" style={{ width: `${meterPct}%` }} />
             {holdPct !== null && <div className="il-meter-hold" style={{ left: `${holdPct}%` }} />}
           </div>
@@ -183,7 +191,7 @@ export function InputLevelPanel({ view, peakDb, holdDb, announce, onVolume, onTr
         <div className="il-readout">
           <span className="il-value" id={trim ? 'input-level-trim-db' : 'input-level-volume'}>{readout}</span>
           <span className={`il-peak${clip ? ' is-clip' : ''}`}>
-            {disabled ? EMPTY : shownPeak === null ? '' : `${shownPeak.toFixed(1)} dBFS`}
+            {disabled ? EMPTY : peakText}
           </span>
           <span className="il-sr" aria-live="polite">{disabled ? '' : announce}</span>
         </div>

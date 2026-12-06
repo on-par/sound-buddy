@@ -302,6 +302,9 @@ describe('createInputLevelController: software trim fallback', () => {
     const h = harness({ 'Fixed Gain Mic': { trimDb: -9 } }, fixedMic);
     const view = await h.controller.read(MIC);
     expect(view).toMatchObject({ key: 'Fixed Gain Mic', mode: 'trim', trimDb: -9 });
+    // The fallback is logged once, with the device id and the reason code.
+    expect(h.deps.logWarn).toHaveBeenCalledTimes(1);
+    expect(h.deps.logWarn).toHaveBeenCalledWith(expect.stringMatching(/device="Fixed Gain Mic" id=96 status=not-settable/));
     await h.controller.applyTrim(view!);
     expect(h.api.setInputTrim).toHaveBeenCalledTimes(1);
     expect(h.api.setInputTrim).toHaveBeenCalledWith(-9);
@@ -331,8 +334,7 @@ describe('createInputLevelController: software trim fallback', () => {
     const view = await h.controller.read(MIC);
     h.api.setInputTrim.mockResolvedValueOnce({ success: false, error: 'Pro only' } as never);
     await h.controller.setTrim(view!, -3);
-    expect(h.deps.logWarn).toHaveBeenCalledWith(expect.stringContaining('Pro only'));
-    expect(h.deps.logWarn).toHaveBeenCalledWith(expect.stringContaining('device="Fixed Gain Mic"'));
+    expect(h.deps.logWarn).toHaveBeenCalledWith(expect.stringMatching(/device="Fixed Gain Mic" code=trim-refused: Pro only/));
   });
 
   it('falls back to the trim path, logged, when the device volume cannot be read', async () => {

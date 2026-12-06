@@ -241,7 +241,7 @@ export function createInputLevelController(deps: InputLevelControllerDeps) {
   async function pushTrim(deviceName: string, db: number): Promise<void> {
     const res = await deps.api.setInputTrim(db);
     if (!res.success) {
-      deps.logWarn(`input-level: trim ${db} dB failed device="${deviceName}": ${res.error}`);
+      deps.logWarn(`input-level: trim ${db} dB failed device="${deviceName}" code=trim-refused: ${res.error}`);
     }
   }
 
@@ -273,6 +273,9 @@ export function createInputLevelController(deps: InputLevelControllerDeps) {
       // CoreAudio can report an empty name; key by what was asked for then.
       const key = state.name || deviceName || SYSTEM_DEFAULT_INPUT_LABEL;
       if (!state.settable) {
+        // No hardware level control: the software trim covers this device.
+        // Logged once per device (the trim path does not poll).
+        deps.logWarn(`input-level: read device="${key}" id=${state.id} status=not-settable; using the software trim`);
         return { key, mode: 'trim', volume: state.volume, trimDb: remembered[key]?.trimDb ?? 0 };
       }
       let volume = state.volume ?? 0;

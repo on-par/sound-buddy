@@ -137,7 +137,8 @@ export function registerInputLevelHandlers(
   ipcMain.handle('set-input-trim', async (_event, db: number): Promise<SetInputTrimResult> => {
     if (!isEntitled('live-monitoring')) return { success: false, error: PRO_REQUIRED };
     if (typeof db !== 'number' || !Number.isFinite(db)) {
-      deps.logWarn('input-level: trim refused code=nan; using 0 dB');
+      // The trim belongs to the measurement stream, not a named device.
+      deps.logWarn('input-level: trim refused device=measurement-stream code=nan; using 0 dB');
     }
     return { success: true, db: measurementTrim.set(db) };
   });

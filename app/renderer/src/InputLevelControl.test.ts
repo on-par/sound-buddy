@@ -5,7 +5,7 @@ import { describe, it, expect, afterEach } from 'vitest';
 import { createElement } from 'react';
 import { renderToString } from 'react-dom/server';
 import InputLevelControl, { InputLevelPanel, formatTrimDb } from './InputLevelControl';
-import { TRIM_FINE_STEP_DB, type InputLevelView } from './input-level';
+import { TRIM_FINE_STEP_DB, METER_FLOOR_DB, type InputLevelView } from './input-level';
 import { TRIM_MIN_DB, TRIM_MAX_DB } from '../../electron/ipc/input-trim';
 import { useLiveCaptureStore } from './stores/liveCaptureStore';
 
@@ -95,8 +95,19 @@ describe('InputLevelPanel', () => {
     expect(meterFillWidth(render(hardware, { peakDb: -1 }))).toBeGreaterThan(meterFillWidth(render(hardware, { peakDb: -40 })));
     expect(meterFillWidth(render(hardware))).toBe(0);
     expect(render(hardware, { peakDb: -6.04 })).toContain('-6.0 dBFS');
-    const meter = tagAttrs(render(hardware, { peakDb: -40 }), /<div[^>]*role="meter"[^>]*>/);
-    expect(meter['aria-valuenow']).toBe('50');
+  });
+
+  it('exposes the meter in dBFS on its -80 to 0 scale, with the visible peak as its value text', () => {
+    const html = render(hardware, { peakDb: -40 });
+    const meter = tagAttrs(html, /<div[^>]*role="meter"[^>]*>/);
+    expect(meter).toMatchObject({ 'aria-valuemin': String(METER_FLOOR_DB), 'aria-valuemax': '0', 'aria-valuenow': '-40' });
+    expect(meter['aria-valuetext']).toBe(/class="il-peak[^"]*"[^>]*>([^<]*)</.exec(html)![1]);
+    // No reading (or a peak under the floor): the meter rests at its floor.
+    const quiet = tagAttrs(render(hardware, { peakDb: -95 }), /<div[^>]*role="meter"[^>]*>/);
+    expect(quiet['aria-valuenow']).toBe(String(METER_FLOOR_DB));
+    const none = tagAttrs(render(hardware), /<div[^>]*role="meter"[^>]*>/);
+    expect(none['aria-valuenow']).toBe(String(METER_FLOOR_DB));
+    expect(none).not.toHaveProperty('aria-valuetext');
   });
 
   it('marks the meter and the dBFS readout as clipping at or above the clip threshold only', () => {
