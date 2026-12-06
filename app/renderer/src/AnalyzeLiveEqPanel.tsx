@@ -40,6 +40,7 @@ import { iconSvg } from './report-card';
 import AnalyzeResultsPanel from './AnalyzeResultsPanel';
 import AnalyzeRecordInputs from './AnalyzeRecordInputs';
 import FileNotice from './FileNotice';
+import AnalysisWorking from './AnalysisWorking';
 import { ACCEPTED_TYPES_SUMMARY } from '../../electron/audio-types';
 
 export default function AnalyzeLiveEqPanel(): JSX.Element | null {
@@ -220,6 +221,7 @@ export default function AnalyzeLiveEqPanel(): JSX.Element | null {
               </div>
             </div>
             <p className="dz-hint" style={{ textAlign: 'center' }}>Drop {ACCEPTED_TYPES_SUMMARY}.</p>
+            <AnalysisWorking />
             <FileNotice includeAnalysisError />
           </div>
           : <div className="eq-pane-section eq-pane-primary eq-pane-empty">

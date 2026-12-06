@@ -194,6 +194,27 @@ export async function loadAndAnalyze(window: Page, fp: string) {
   }, fp);
 }
 
+// Drops real files through a dropzone's own onDrop handler. The File objects
+// come from a file input, so webUtils.getPathForFile resolves real paths.
+export async function dropFiles(page: Page, selector: string, files: string[]): Promise<void> {
+  await page.evaluate(() => {
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.multiple = true;
+    input.id = 'e2e-drop-source';
+    input.style.display = 'none';
+    document.getElementById('e2e-drop-source')?.remove();
+    document.body.appendChild(input);
+  });
+  if (files.length > 0) await page.setInputFiles('#e2e-drop-source', files);
+  await page.evaluate((sel) => {
+    const input = document.getElementById('e2e-drop-source') as HTMLInputElement;
+    const dt = new DataTransfer();
+    for (const f of Array.from(input.files ?? [])) dt.items.add(f);
+    document.querySelector(sel)!.dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true }));
+  }, selector);
+}
+
 // #1508: the canonical e2e path to the Report Card workspace. Goes through
 // the production mode-switch entry (window.modeSwitch.openReportCard, the
 // same resolve -> switch a tab click runs), never the peer

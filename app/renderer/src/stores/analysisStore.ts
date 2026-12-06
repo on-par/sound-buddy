@@ -18,6 +18,10 @@ export interface AnalysisState {
   status: AnalysisStatus;
   analysisProgress: AnalysisProgress | null;
   analysisError: string | null;
+  // #1895: counts startAnalysis calls. Main supersedes an in-flight run when a
+  // new one starts, so only the latest run may settle the status, and a new
+  // run is a fresh start even though the status stays 'analyzing'.
+  analysisRun: number;
   // #1897: why the last dropped or picked file was not used. Cleared by the
   // next accepted file or analysis start.
   fileNotice: string | null;
@@ -65,12 +69,13 @@ function failed(analysisError: string): Partial<AnalysisState> {
 }
 
 export function createAnalysisStore(getApi: () => AnalysisApi) {
-  return create<AnalysisState>()((set) => ({
+  return create<AnalysisState>()((set, get) => ({
     currentAnalysis: null,
     isAnalyzing: false,
     status: 'idle',
     analysisProgress: null,
     analysisError: null,
+    analysisRun: 0,
     fileNotice: null,
     selectedFilePath: null,
     historySummary: null,
@@ -78,9 +83,11 @@ export function createAnalysisStore(getApi: () => AnalysisApi) {
     prevSummary: null,
     lastSavedSummaryFile: null,
     async startAnalysis(filePath) {
-      set({ isAnalyzing: true, status: 'analyzing', analysisProgress: null, analysisError: null, fileNotice: null });
+      const run = get().analysisRun + 1;
+      set({ analysisRun: run, isAnalyzing: true, status: 'analyzing', analysisProgress: null, analysisError: null, fileNotice: null });
       try {
         const result = await getApi().analyzeFile({ filePath });
+        if (run !== get().analysisRun) return;
         if (result.success) {
           // A fresh analysis always wins over a loaded history entry (#147).
           set({ currentAnalysis: result.data, isAnalyzing: false, status: 'done', historySummary: null });
@@ -92,6 +99,7 @@ export function createAnalysisStore(getApi: () => AnalysisApi) {
         }
       } catch (err) {
         console.error('analyze-file IPC call failed', err);
+        if (run !== get().analysisRun) return;
         set(failed(analysisFailureNotice(filePath, {})));
       }
     },

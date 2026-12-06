@@ -36,6 +36,7 @@ import { topSceneChanges } from '../../electron/scene-diff-format';
 import { ACCEPTED_TYPES_SUMMARY, fileNameOf } from '../../electron/audio-types';
 import { droppedAudioPath } from './analyze-entry';
 import FileNotice from './FileNotice';
+import AnalysisWorking from './AnalysisWorking';
 import {
   iconSvg,
   buildMetricRows,
@@ -191,6 +192,7 @@ export function EmptyState({ visible, selectedFilePath, status }: EmptyStateProp
         <p className="dz-hint" style={{ textAlign: 'center' }}>
           Drop {ACCEPTED_TYPES_SUMMARY}. Sound Buddy grades the audio in a video.
         </p>
+        <AnalysisWorking />
         {visible && <FileNotice includeAnalysisError={false} />}
         <button
           className="btn btn-primary full"
