@@ -86,6 +86,10 @@ describe('secondaryDeviceLabel (#1646)', () => {
     expect(secondaryDeviceLabel('', undefined)).toBe('System default input');
   });
 
+  it('keeps the plain system default label when the reported name is empty', () => {
+    expect(secondaryDeviceLabel('', '')).toBe('System default input');
+  });
+
   it('keeps a configured device name as-is even when an opened name is reported', () => {
     expect(secondaryDeviceLabel('USB Mic', 'USB Mic (2)')).toBe('USB Mic');
   });

@@ -1262,6 +1262,16 @@ describe('createLiveCaptureStore', () => {
       expect(updateSettingsSpy).toHaveBeenCalledWith({ measurementDeviceName: 'USB Measurement Mic' });
     });
 
+    it('setSecondaryDeviceName drops the opened device name reported for the previous source', () => {
+      useSettingsStore.setState({ settings: {} as never, updateSettings: vi.fn().mockResolvedValue(undefined) });
+      const { store } = makeStore();
+      store.setState({ secondaryMeasurement: { status: 'active', deviceName: 'USB Mic', openedDeviceName: 'USB Mic' } });
+
+      store.getState().setSecondaryDeviceName('');
+
+      expect(store.getState().secondaryMeasurement).toEqual({ status: 'active', deviceName: '' });
+    });
+
     it('startSecondaryMeasurement resolves the name to an index and applies an active result', async () => {
       const startMeasurement = vi.fn().mockResolvedValue({ success: true });
       const { store } = makeStore({ startMeasurement });

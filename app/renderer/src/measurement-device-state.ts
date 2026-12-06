@@ -130,7 +130,8 @@ export function measurementDeviceArg(devices: LiveDevice[], name: string): strin
  */
 export function secondaryDeviceLabel(name: string, openedDeviceName?: string): string {
   if (name !== '') return name;
-  return openedDeviceName === undefined
+  // An empty reported name says nothing, so it reads as no report at all.
+  return openedDeviceName === undefined || openedDeviceName === ''
     ? SYSTEM_DEFAULT_INPUT_LABEL
     : `${SYSTEM_DEFAULT_INPUT_LABEL} (${openedDeviceName})`;
 }

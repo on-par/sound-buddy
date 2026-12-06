@@ -962,13 +962,13 @@ class MonitorOutIntegration(unittest.TestCase):
     """#1844: --monitor-out opens an output stream and feeds it the armed strips;
     without the flag no output stream is opened."""
 
-    def _run(self, extra_args):
+    def _run(self, extra_args, fake_sounddevice=None):
         work = tempfile.mkdtemp()
         fake_dir = os.path.join(work, "fake")
         os.makedirs(fake_dir)
         marker = os.path.join(work, "output-peak.txt")
         with open(os.path.join(fake_dir, "sounddevice.py"), "w") as f:
-            f.write(_FAKE_SOUNDDEVICE)
+            f.write(fake_sounddevice or _FAKE_SOUNDDEVICE)
         env = dict(os.environ)
         env["PYTHONPATH"] = fake_dir + os.pathsep + env.get("PYTHONPATH", "")
         env["FAKE_SD_OUTPUT_MARKER"] = marker
@@ -1021,9 +1021,25 @@ class DeviceEventIntegration(unittest.TestCase):
 
     _run = MonitorOutIntegration._run
 
+    # Two devices with the system default on the second, so the event must name
+    # the resolved default — not index 0 or the first device listed.
+    _TWO_DEVICES = """
+_DEVICES = [
+    {"name": "Fake Output Only", "max_input_channels": 0, "default_samplerate": 48000},
+    {"name": "Fake Default Mic", "max_input_channels": 4, "default_samplerate": 48000},
+]
+
+
+def query_devices(index=None):
+    return _DEVICES[index] if index is not None else _DEVICES
+
+
+default.device = [1, 0]
+"""
+
     def test_system_default_reports_the_opened_device_name(self):
-        lines, _peak = self._run([])
-        self.assertIn({"type": "device", "name": "Fake Multichannel"}, lines)
+        lines, _peak = self._run([], _FAKE_SOUNDDEVICE + self._TWO_DEVICES)
+        self.assertIn({"type": "device", "name": "Fake Default Mic"}, lines)
         # Announced once, before the first meter tick.
         device_at = [i for i, l in enumerate(lines) if l.get("type") == "device"]
         meter_at = [i for i, l in enumerate(lines) if l.get("type") == "meter"]
