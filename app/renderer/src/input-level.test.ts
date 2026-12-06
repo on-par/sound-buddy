@@ -387,6 +387,15 @@ describe('createInputLevelController: software trim fallback', () => {
     expect(h.deps.logWarn).not.toHaveBeenCalledWith(expect.stringContaining('secret body'));
   });
 
+  it('logs the same thrown read error again after a read succeeds in between', async () => {
+    const h = harness();
+    const err = Object.assign(new Error('x'), { code: 'ETIMEDOUT' });
+    h.controller.readError(USB, err);
+    expect((await h.controller.read(USB))?.mode).toBe('hardware');
+    h.controller.readError(USB, err);
+    expect(h.deps.logWarn).toHaveBeenCalledTimes(2);
+  });
+
   it('marks only a failed read, not a device with no settable volume', async () => {
     const h = harness({}, fixedMic);
     expect((await h.controller.read(MIC))?.readFailed).toBeUndefined();
