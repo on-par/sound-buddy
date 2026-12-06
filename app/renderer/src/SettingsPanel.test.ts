@@ -369,7 +369,9 @@ describe('Audio pane composition (#727)', () => {
 
   it('shows no "experimental" copy next to the secondary measurement device', () => {
     const html = renderMarkup(true);
-    expect(html).not.toContain('Secondary Measurement Device (experimental)');
+    const label = html.match(/id="secondary-measurement-block"><span>(.*?)<\/span>/)?.[1];
+    expect(label).toBeTruthy();
+    expect(label).not.toMatch(/experimental/i);
     expect(html).not.toContain('secondary-measurement-toggle');
   });
 
@@ -415,8 +417,8 @@ describe('Audio pane composition (#727)', () => {
     expect(note).not.toMatch(/rig[^.]*locked/i);
     expect(note).toMatch(/Rig and input device changes restart capture/i);
     expect(note).not.toMatch(/input device[^.]*locked/i);
-    expect(note).not.toMatch(/measurement source[^.]*locked/i);
-    expect(note).not.toMatch(/secondary measurement[^.]*locked/i);
+    expect(note).not.toMatch(/channel[^.]*locked/i);
+    expect(note).not.toMatch(/measurement[^.]*locked/i);
   });
 
   // #727 follow-up fix: without a gate reaching this pane, a free-tier user

@@ -215,7 +215,7 @@ export function secondaryStatusHTML(state: SecondaryMeasurementState): string {
     case 'active':
       return `Measuring room via ‘${name}’.`;
     case 'starting':
-      return 'Starting measurement source…';
+      return 'Starting Measurement Input…';
     default:
       return '';
   }
