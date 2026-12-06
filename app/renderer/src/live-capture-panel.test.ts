@@ -4,6 +4,7 @@
 import { describe, it, expect } from 'vitest';
 import * as fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { createRequire } from 'node:module';
 import { BAND_META, DB_MIN, DB_MAX, DIM_DB, toPct, type IdealProfileLike } from './spectrum-display';
 import {
   LIVE_BAND_KEYS,
@@ -68,6 +69,9 @@ import {
   type EqPaneInspectorView,
   type EqPaneLevelTilesView,
 } from './live-capture-panel';
+
+const require = createRequire(import.meta.url);
+const grading = require('../grading.js');
 
 const css = fs.readFileSync(fileURLToPath(new URL('./styles/app.css', import.meta.url)), 'utf8');
 const tokensCss = fs.readFileSync(fileURLToPath(new URL('./styles/tokens.css', import.meta.url)), 'utf8');
@@ -1831,5 +1835,130 @@ describe('liveReportCardSource / liveSessionReportCardSource — grading baselin
     const windows = [win(1), win(2), win(3)];
     expect(liveSessionReportCardSource(windows, null, [], baseline)?.baseline).toEqual(baseline);
     expect('baseline' in (liveSessionReportCardSource(windows) as object)).toBe(false);
+  });
+});
+
+describe('live clip severity (live false clip report, v0.9.19)', () => {
+  const RATE = 48000;
+  const WINDOW_SECONDS = 5;
+  const bands = { sub_bass: -40, bass: -24, low_mid: -22, mid: -20, high_mid: -24, presence: -28, brilliance: -36 };
+
+  // The `clip` run summary stream.py attaches to each window channel (levels.py's shape).
+  function windowClip(runs: Array<{ start: number; samples: number }>) {
+    const ms = (n: number) => (n * 1000) / RATE;
+    const lengths = runs.map((r) => r.samples);
+    const total = lengths.reduce((a, b) => a + b, 0);
+    const longest = lengths.length ? Math.max(...lengths) : 0;
+    return {
+      threshold: 0.999,
+      events: runs.length,
+      longestRunSamples: longest,
+      longestRunMs: ms(longest),
+      totalClippedSamples: total,
+      totalClippedMs: ms(total),
+      worst: runs.map((r) => ({ t: r.start / RATE, samples: r.samples })),
+      sampleRate: RATE,
+      frames: WINDOW_SECONDS * RATE,
+      durationSeconds: WINDOW_SECONDS,
+    };
+  }
+
+  function liveWindow(window: number, runs: Array<{ start: number; samples: number }>): LiveEvent {
+    return {
+      type: 'window', window, ts: window, masking: [],
+      channels: [{
+        index: 0, name: 'Room', rms: -18, peak: runs.length ? 0 : -6, clipping: runs.length > 0,
+        centroid: 1500, rolloff: 6000, bands, clip: windowClip(runs),
+      }],
+    };
+  }
+
+  const oneSampleOver = [{ start: 2 * RATE, samples: 1 }];
+  const oneMsRun = [{ start: 2 * RATE, samples: RATE / 1000 }];
+
+  it('passes the window clip summary through to the live card', () => {
+    const win = liveWindow(1, oneSampleOver);
+    const src = liveReportCardSource([win])!;
+    expect(src.clipping).toBe(true);
+    expect(src.clip).toEqual((win as WindowData).channels[0].clip);
+  });
+
+  it('grades one sample at full scale in a live window as brief, not F, with the brief overs recommendation', () => {
+    const src = liveReportCardSource([liveWindow(1, oneSampleOver)])!;
+    expect(grading.clipSeverity(src)).toBe('brief');
+    expect(grading.computeGrade(src)).not.toBe('F');
+    expect(grading.explainGrade(src).clipping).toBe(false);
+    const items = grading.computeRecommendationItems(src);
+    expect(items.some((i: { id: string }) => i.id === 'clipping')).toBe(false);
+    expect(items.find((i: { id: string }) => i.id === 'brief_overs')?.times).toEqual([2]);
+  });
+
+  it('grades a live run of 1 ms or more as sustained and F', () => {
+    const src = liveReportCardSource([liveWindow(1, oneMsRun)])!;
+    expect(grading.clipSeverity(src)).toBe('sustained');
+    expect(grading.computeGrade(src)).toBe('F');
+  });
+
+  it('sums clip runs across session windows: events and totals add, longest run is the max', () => {
+    const src = liveSessionReportCardSource([
+      liveWindow(1, [{ start: 10, samples: 2 }]),
+      liveWindow(2, []),
+      liveWindow(3, [{ start: 20, samples: 5 }, { start: 90, samples: 1 }]),
+    ])!;
+    expect(src.clip).toEqual({
+      threshold: 0.999,
+      events: 3,
+      longestRunSamples: 5,
+      longestRunMs: (5 * 1000) / RATE,
+      totalClippedSamples: 8,
+      totalClippedMs: (8 * 1000) / RATE,
+      worst: [{ t: 10 / RATE, samples: 2 }, { t: 20 / RATE, samples: 5 }, { t: 90 / RATE, samples: 1 }],
+      sampleRate: RATE,
+      frames: 3 * WINDOW_SECONDS * RATE,
+      durationSeconds: 3 * WINDOW_SECONDS,
+    });
+  });
+
+  it('keeps the first 20 session clip runs in worst, like levels.py', () => {
+    const tenRuns = Array.from({ length: 10 }, (_, i) => ({ start: i * 100, samples: 1 }));
+    const src = liveSessionReportCardSource([liveWindow(1, tenRuns), liveWindow(2, tenRuns), liveWindow(3, tenRuns)])!;
+    expect(src.clip!.events).toBe(30);
+    expect(src.clip!.worst).toHaveLength(20);
+  });
+
+  it('keeps the longest session clip runs in worst, in time order, like levels.py', () => {
+    const shortRuns = Array.from({ length: 20 }, (_, i) => ({ start: i * 100, samples: 1 }));
+    const src = liveSessionReportCardSource([
+      liveWindow(1, shortRuns),
+      liveWindow(2, []),
+      liveWindow(3, [{ start: 50, samples: 9 }]),
+    ])!;
+    const worst = src.clip!.worst;
+    expect(worst).toHaveLength(20);
+    expect(worst).toContainEqual({ t: 50 / RATE, samples: 9 });
+    expect(worst).not.toContainEqual({ t: 1900 / RATE, samples: 1 });
+    expect(worst.map((w) => w.t)).toEqual([...worst.map((w) => w.t)].sort((a, b) => a - b));
+  });
+
+  it('does not grade a session with one brief over as F', () => {
+    const src = liveSessionReportCardSource([liveWindow(1, []), liveWindow(2, oneSampleOver), liveWindow(3, [])])!;
+    expect(src.clipping).toBe(true);
+    expect(grading.clipSeverity(src)).toBe('brief');
+    expect(grading.computeGrade(src)).not.toBe('F');
+  });
+
+  it('grades a session with a 1 ms run in any window as F', () => {
+    const src = liveSessionReportCardSource([liveWindow(1, []), liveWindow(2, oneMsRun), liveWindow(3, [])])!;
+    expect(grading.computeGrade(src)).toBe('F');
+  });
+
+  it('leaves clip off a session whose windows came from an engine without run counts', () => {
+    const legacy = (window: number): LiveEvent => ({
+      type: 'window', window, ts: window, masking: [],
+      channels: [{ index: 0, name: 'Room', rms: -18, peak: 0, clipping: true, centroid: 1500, rolloff: 6000, bands }],
+    });
+    const src = liveSessionReportCardSource([legacy(1), legacy(2), legacy(3)])!;
+    expect('clip' in src).toBe(false);
+    expect(grading.computeGrade(src)).toBe('F');
   });
 });

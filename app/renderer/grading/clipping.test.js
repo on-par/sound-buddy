@@ -201,10 +201,18 @@ describe('sustained clipping still fails (#1868)', () => {
     expect(grading.computeRecommendationItems(src)[0].id).toBe('clipping');
   });
 
-  it('keeps a legacy or live source with the clipping flag and no summary at F', () => {
+  it('keeps a legacy source with the clipping flag and no summary at F', () => {
     const legacy = makeSrc({ clipping: true });
     expect(grading.computeGrade(legacy)).toBe('F');
     expect(grading.explainGrade(legacy).ruleIds).toEqual(['clipping_sustained']);
+  });
+
+  it('grades a live source by its clip summary instead of the flag', () => {
+    const liveWindow = (runSamples) => makeSrc({ peak: 0, clipping: true, clip: clipSummary(1, runSamples, { durationSeconds: 5, times: [2] }) });
+    expect(grading.clipSeverity(liveWindow(1))).toBe('brief');
+    expect(grading.computeGrade(liveWindow(1))).not.toBe('F');
+    expect(grading.clipSeverity(liveWindow(RATE / 1000))).toBe('sustained');
+    expect(grading.computeGrade(liveWindow(RATE / 1000))).toBe('F');
   });
 });
 
