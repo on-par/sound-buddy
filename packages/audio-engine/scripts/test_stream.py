@@ -204,6 +204,16 @@ class AnalyzeGroupsClipRuns(unittest.TestCase):
         self.assertEqual(clip["events"], 1)
         self.assertEqual(clip["longestRunSamples"], 5)
 
+    def test_clip_offset_puts_run_times_on_the_capture_clock(self):
+        sig = self.quiet.copy()
+        sig[1200] = 1.0
+        groups = stream.parse_channel_groups("0", 1)
+        offset = 60 * self.sr
+        clip = stream.analyze_groups(sig[:, None], self.sr, groups, clip_runs=True, clip_offset=offset)[0]["clip"]
+        self.assertEqual(clip["worst"], [{"t": (offset + 1200) / self.sr, "samples": 1}])
+        self.assertEqual(clip["frames"], self.n)
+        self.assertAlmostEqual(clip["durationSeconds"], 0.2, places=9)
+
     def test_meter_ticks_leave_clip_runs_out(self):
         ch = stream.analyze_groups(self.quiet[:, None], self.sr, stream.parse_channel_groups("0", 1))[0]
         self.assertNotIn("clip", ch)

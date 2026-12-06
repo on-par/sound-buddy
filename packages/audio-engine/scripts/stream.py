@@ -445,21 +445,24 @@ def analyze_signal(sig: np.ndarray, sample_rate: int, cols: np.ndarray | None = 
     }
 
 
-def clip_runs_summary(cols: np.ndarray, sample_rate: int) -> dict:
+def clip_runs_summary(cols: np.ndarray, sample_rate: int, offset: int = 0) -> dict:
     """Clip runs in one window, counted by levels.py exactly as file analysis
     counts them, so grading can tell a single over from sustained clipping. A
-    frame counts as clipped when any channel of the strip is at threshold."""
+    frame counts as clipped when any channel of the strip is at threshold.
+    `offset` is the window's first frame on the capture clock, so run times
+    read as time into the capture, not into the window."""
     counter = ClipCounter()
-    counter.feed(np.any(np.abs(cols) >= CLIP_THRESHOLD, axis=1), 0)
+    counter.feed(np.any(np.abs(cols) >= CLIP_THRESHOLD, axis=1), offset)
     counter.close()
     return summarize_clips(counter, sample_rate, int(cols.shape[0]))
 
 
 def analyze_groups(frames: np.ndarray, sample_rate: int, groups: list[dict],
-                   clip_runs: bool = False) -> list[dict]:
+                   clip_runs: bool = False, clip_offset: int = 0) -> list[dict]:
     """One channel entry per configured strip (mono channel or stereo pair).
     `clip_runs` adds a per-strip `clip` run summary; only grade windows ask for
-    it, which keeps the per-tick meter payload small."""
+    it, which keeps the per-tick meter payload small. `clip_offset` is the
+    window's first frame on the capture clock."""
     channels_out = []
     for g in groups:
         cols = frames[:, g["indices"]].astype(np.float64)
@@ -472,7 +475,7 @@ def analyze_groups(frames: np.ndarray, sample_rate: int, groups: list[dict],
             **metrics,
         }
         if clip_runs:
-            entry["clip"] = clip_runs_summary(cols, sample_rate)
+            entry["clip"] = clip_runs_summary(cols, sample_rate, clip_offset)
         channels_out.append(entry)
     return channels_out
 
@@ -820,6 +823,10 @@ def stream_live(device_index, window_secs: float, groups: list[dict],
             except Exception as e:
                 print(json.dumps({"type": "monitor", "active": False, "error": str(e)}), flush=True)
         window_counter = 0
+        # Capture-clock frame where the next grade window starts. Grade windows
+        # are back to back (one window_secs slice every window_secs), so their
+        # lengths add up to the capture clock.
+        clip_offset = 0
         ticks_per_window = max(1, round(window_secs / interval_secs))
         tick = 0
         next_tick = time.monotonic()
@@ -871,7 +878,9 @@ def stream_live(device_index, window_secs: float, groups: list[dict],
                 tick = 0
                 window_counter += 1
                 win_frames = trailing(window_samples)
-                win_channels = analyze_groups(win_frames, sample_rate, groups, clip_runs=True)
+                win_channels = analyze_groups(win_frames, sample_rate, groups,
+                                              clip_runs=True, clip_offset=clip_offset)
+                clip_offset += int(win_frames.shape[0])
                 print(json.dumps({
                     "type": "window",
                     "window": window_counter,
