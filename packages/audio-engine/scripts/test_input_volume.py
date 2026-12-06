@@ -185,6 +185,7 @@ class Cli(unittest.TestCase):
         self.assertIn("error", result)
         self.assertEqual(result["id"], 96)
         self.assertIn("device=96", err)
+        self.assertIn("status=not-settable", err)
 
     def test_coreaudio_failure_reports_status_and_device_id(self):
         ca = usb_rig()

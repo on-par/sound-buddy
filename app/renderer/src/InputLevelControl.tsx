@@ -20,6 +20,10 @@ import {
   analyzeInputLevelTarget,
   roomPeakDb,
   latestOnly,
+  errorCode,
+  shouldPoll,
+  mergeReadView,
+  needsTrimApply,
   INPUT_LEVEL_POLL_MS,
   TRIM_MIN_DB,
   TRIM_MAX_DB,
@@ -51,13 +55,6 @@ function controller(): InputLevelController {
   return sharedController;
 }
 /* c8 ignore stop */
-
-/** A short code for a thrown IPC error (its `code`, else its name), never its message. */
-export function errorCode(err: unknown): string {
-  const code = (err as { code?: unknown } | null)?.code;
-  if (typeof code === 'string' || typeof code === 'number') return String(code);
-  return err instanceof Error ? err.name : 'unknown';
-}
 
 export function formatTrimDb(db: number): string {
   return `${db > 0 ? '+' : ''}${db.toFixed(1)} dB`;
@@ -132,16 +129,18 @@ export default function InputLevelControl({ deviceName }: { deviceName: string }
     const t = { stream: target.stream, deviceName: target.deviceName };
     // One read at a time: a slow helper run must not stack polls behind it.
     let reading = false;
-    let applied = false;
+    // The view the stream trims were last pushed for (null: not yet).
+    let applied: InputLevelView | null = null;
     const read = async () => {
       reading = true;
       try {
         const next = await controller().read(t);
         if (cancelled || !next) return;
-        setView((prev) => (prev && prev.key === next.key && prev.mode === 'trim' ? { ...next, trimDb: prev.trimDb } : next));
-        if (!applied) {
-          applied = true;
-          await controller().applyTrim(t, next);
+        const shown = mergeReadView(applied && viewRef.current, next);
+        setView(shown);
+        if (needsTrimApply(applied, shown)) {
+          applied = shown;
+          await controller().applyTrim(t, shown);
         }
       } catch (err) {
         console.warn(`input-level: read failed device="${t.deviceName}" code=${errorCode(err)}`);
@@ -152,8 +151,7 @@ export default function InputLevelControl({ deviceName }: { deviceName: string }
     void read();
     const id = setInterval(() => {
       if (reading) return;
-      // Retry until the first read lands, then poll only the hardware path.
-      if (!applied || viewRef.current?.mode === 'hardware') void read();
+      if (shouldPoll(applied && viewRef.current)) void read();
     }, INPUT_LEVEL_POLL_MS);
     return () => { cancelled = true; clearInterval(id); };
   }, [target.stream, target.deviceName]);

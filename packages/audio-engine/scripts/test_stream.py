@@ -22,6 +22,7 @@ import contextlib
 import tempfile
 import subprocess
 import unittest
+from unittest import mock
 import importlib.util
 
 # Stub sounddevice before importing stream.py — the live-capture backend isn't
@@ -225,6 +226,17 @@ class SoftwareTrim(unittest.TestCase):
         self.assertEqual(stream.parse_trim_flag("30"), stream.TRIM_MAX_DB)
         with self.assertRaises(ValueError):
             stream.parse_trim_flag("loud")
+
+    def test_bad_trim_db_flag_is_logged_and_exits(self):
+        out, err = io.StringIO(), io.StringIO()
+        with mock.patch.object(sys, "argv", ["stream.py", "2", "5", "0", "--trim-db", "loud"]), \
+                contextlib.redirect_stdout(out), contextlib.redirect_stderr(err), \
+                self.assertRaises(SystemExit):
+            stream.main()
+        self.assertIn("error", json.loads(out.getvalue()))
+        self.assertIn("device=none", err.getvalue())
+        self.assertIn("status=bad-trim-db", err.getvalue())
+        self.assertNotIn("loud", err.getvalue())
 
     def test_clip_runs_stay_on_raw_samples_under_a_cut(self):
         full = np.ones(int(0.2 * self.sr), dtype=np.float32)

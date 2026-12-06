@@ -115,7 +115,7 @@ export function sanitizeChannelLabels(value: unknown): Record<string, Record<str
   return clean;
 }
 
-// Software input trim range (Live tab Input level) — mirrors stream.py's
+// Software input trim range (Analyze Live Input level) — mirrors stream.py's
 // TRIM_MIN_DB/TRIM_MAX_DB and electron/ipc/input-trim.ts.
 const MIN_INPUT_TRIM_DB = -24;
 const MAX_INPUT_TRIM_DB = 12;
@@ -124,7 +124,7 @@ function finiteIn(v: unknown, min: number, max: number): number | undefined {
   return typeof v === 'number' && Number.isFinite(v) ? Math.min(max, Math.max(min, v)) : undefined;
 }
 
-// Sanitizes the per-device Input level map (Live tab): `null` when `value`
+// Sanitizes the per-device Input level map (Analyze Live): `null` when `value`
 // isn't a plain object. Each device keeps a hardware `volume` (0..1) and/or a
 // software `trimDb` (clamped to the trim range); an entry with neither, or
 // with an empty device name, is dropped. Callers send the FULL next map.

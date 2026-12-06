@@ -1020,6 +1020,8 @@ def main():
             try:
                 trim_db = parse_trim_flag(args[i + 1])
             except ValueError as e:
+                print(f"stream.py: --trim-db refused device=none status=bad-trim-db "
+                      f"({len(args[i + 1])} chars)", file=sys.stderr, flush=True)
                 print(json.dumps({"error": str(e)}), flush=True)
                 sys.exit(1)
             i += 2

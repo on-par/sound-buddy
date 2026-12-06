@@ -257,7 +257,7 @@ def run(argv: list[str], ca) -> dict:
             return read_state(ca, dev)
         return set_volume(ca, dev, value)
     except NotSettable:
-        _warn(f"set failed: device={dev} has no settable input volume")
+        _warn(f"set failed: device={dev} status=not-settable")
         return {"error": "This input has no hardware level control.", "id": dev}
     except CoreAudioError as e:
         _warn(f"{command} failed: device={dev} call={e.call} status={e.status}")

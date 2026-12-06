@@ -462,7 +462,7 @@ export interface AppSettings {
    */
   inputInstrumentProfiles: Record<string, Record<string, string>>;
   /**
-   * Live tab Input level, remembered per input device: CoreAudio device name
+   * Analyze Live Input level, remembered per input device: CoreAudio device name
    * → the hardware input volume (0..1) when the device has a settable one,
    * or the software trim in dB when it does not. No env layer. Optional in
    * the type only (getSettings always fills it, default {}) so existing
@@ -1311,7 +1311,7 @@ export interface LiveApi {
   startTakePlayback(takeDir: string): Promise<OperationResult>;
   stopTakePlayback(): Promise<OperationResult>;
   onTakePlaybackEvent(cb: (data: TakePlaybackEvent) => void): void;
-  // Live tab Input level control: the device's CoreAudio input volume
+  // Analyze Live Input level control: the device's CoreAudio input volume
   // (deviceName '' = the system default input), and the software trim for a
   // device without a settable volume, applied by the named stream.py child.
   getInputLevel(deviceName: string): Promise<InputLevelResult>;

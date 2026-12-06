@@ -238,7 +238,7 @@ export function createBridge(ipc: IpcRendererLike, fileUtils: FilePathResolver) 
     onTakePlaybackEvent: (cb: (data: TakePlaybackEvent) => void) =>
       ipc.on('take-playback-event', (_event, d) => cb(d as TakePlaybackEvent)),
 
-    // Live tab Input level control: CoreAudio input volume + software trim.
+    // Analyze Live Input level control: CoreAudio input volume + software trim.
     getInputLevel: (deviceName: string) => ipc.invoke('get-input-level', deviceName),
 
     setInputLevel: (deviceName: string, volume: number) => ipc.invoke('set-input-level', deviceName, volume),

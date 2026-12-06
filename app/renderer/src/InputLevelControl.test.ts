@@ -4,7 +4,7 @@
 import { describe, it, expect, afterEach } from 'vitest';
 import { createElement } from 'react';
 import { renderToString } from 'react-dom/server';
-import InputLevelControl, { InputLevelPanel, formatTrimDb, errorCode } from './InputLevelControl';
+import InputLevelControl, { InputLevelPanel, formatTrimDb } from './InputLevelControl';
 import { TRIM_MIN_DB, TRIM_MAX_DB, type InputLevelView } from './input-level';
 import { useLiveCaptureStore } from './stores/liveCaptureStore';
 
@@ -84,15 +84,5 @@ describe('InputLevelControl', () => {
   it('renders nothing until the first device read lands', () => {
     useLiveCaptureStore.setState({ lastMeasurementChannels: [{ peak: -3 } as never] });
     expect(renderToString(createElement(InputLevelControl, { deviceName: '' }))).toBe('');
-  });
-});
-
-describe('errorCode', () => {
-  it('names a thrown IPC error by its code, else its name, never its message', () => {
-    expect(errorCode(Object.assign(new Error('secret body'), { code: 'EPIPE' }))).toBe('EPIPE');
-    expect(errorCode({ code: 13 })).toBe('13');
-    expect(errorCode(new TypeError('secret body'))).toBe('TypeError');
-    expect(errorCode('boom')).toBe('unknown');
-    expect(errorCode(null)).toBe('unknown');
   });
 });

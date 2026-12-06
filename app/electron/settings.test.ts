@@ -202,7 +202,7 @@ describe('inputInstrumentProfiles (#524 — persisted per-device instrument-prof
   });
 });
 
-describe('inputLevels (Live tab Input level, remembered per device)', () => {
+describe('inputLevels (Analyze Live Input level, remembered per device)', () => {
   it('defaults to no remembered levels', () => {
     expect(getSettings().inputLevels).toEqual({});
   });

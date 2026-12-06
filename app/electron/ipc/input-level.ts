@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Patrick Robinson (on-par). All rights reserved.
 // Licensed under the Sound Buddy Desktop Application License (app/LICENSE).
 
-// Live tab Input level control: reads and sets a Mac input device's hardware
+// Analyze Live Input level control: reads and sets a Mac input device's hardware
 // input volume (CoreAudio kAudioDevicePropertyVolumeScalar, input scope)
 // through scripts/input_volume.py, a standard-library ctypes helper, and
 // routes the software trim used for devices without a settable volume to the
@@ -87,7 +87,7 @@ export function createInputLevelService(deps: InputLevelDeps) {
     get: (deviceName: string) => call('get', deviceName, ['get', deviceName]),
     async set(deviceName: string, volume: number): Promise<InputLevelResult> {
       if (typeof volume !== 'number' || !Number.isFinite(volume)) {
-        deps.logWarn(`input-level: set refused device="${deviceName}": volume is not a number`);
+        deps.logWarn(`input-level: set refused device="${deviceName}" code=nan`);
         return { success: false, error: 'The input level must be a number between 0 and 1.' };
       }
       const clamped = Math.min(1, Math.max(0, volume));
@@ -134,6 +134,9 @@ export function registerInputLevelHandlers(
   ipcMain.handle('set-input-trim', async (_event, stream: InputTrimStream, db: number): Promise<SetInputTrimResult> => {
     if (!isEntitled('live-monitoring')) return { success: false, error: PRO_REQUIRED };
     const target = stream === 'measurement' ? measurementTrim : liveTrim;
+    if (typeof db !== 'number' || !Number.isFinite(db)) {
+      deps.logWarn(`input-level: trim refused stream=${stream} code=nan; using 0 dB`);
+    }
     return { success: true, db: target.set(db) };
   });
 }

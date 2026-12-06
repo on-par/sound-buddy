@@ -91,6 +91,7 @@ describe('createInputLevelService', () => {
     expect((await svc.set('USB Audio Device', Number.NaN)).success).toBe(false);
     expect(run).not.toHaveBeenCalled();
     expect(logWarn).toHaveBeenCalledTimes(1);
+    expect(logWarn).toHaveBeenCalledWith('input-level: set refused device="USB Audio Device" code=nan');
   });
 
   it('logs one warn line with the device id and OSStatus when a set fails', async () => {
@@ -170,6 +171,13 @@ describe('registerInputLevelHandlers', () => {
     expect(liveTrimSet).toHaveBeenCalledWith(-6);
     await handlers.get('set-input-trim')!({}, 'measurement', 3);
     expect(measurementTrimSet).toHaveBeenCalledWith(3);
+  });
+
+  it('set-input-trim logs a trim that is not a number (the stream trim clamps it to 0 dB)', async () => {
+    registerInputLevelHandlers({ run: runner(''), logWarn });
+    await handlers.get('set-input-trim')!({}, 'measurement', Number.NaN);
+    expect(measurementTrimSet).toHaveBeenCalledTimes(1);
+    expect(logWarn).toHaveBeenCalledWith('input-level: trim refused stream=measurement code=nan; using 0 dB');
   });
 
   it('is a Pro feature: every channel refuses without the live entitlement', async () => {

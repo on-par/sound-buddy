@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Patrick Robinson (on-par). All rights reserved.
 // Licensed under the Sound Buddy Desktop Application License (app/LICENSE).
 
-// Software input trim for a stream.py child (Live tab Input level control):
+// Software input trim for a stream.py child (Analyze Live Input level control):
 // used when the input device has no settable CoreAudio input volume. stream.py
 // applies it to the analyzed level only; clip detection stays on the raw
 // samples. A running child gets the trim as a stdin command, and each later

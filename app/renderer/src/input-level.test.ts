@@ -7,7 +7,12 @@ import {
   roomPeakDb,
   createInputLevelController,
   latestOnly,
+  errorCode,
+  shouldPoll,
+  mergeReadView,
+  needsTrimApply,
   type InputLevelControllerDeps,
+  type InputLevelView,
 } from './input-level';
 import { SYSTEM_DEFAULT_INPUT_LABEL } from './measurement-device-state';
 import type { InputLevelResult, InputLevelSetting } from '../../electron/ipc/api';
@@ -180,12 +185,47 @@ describe('createInputLevelController: hardware volume (stubbed CoreAudio)', () =
 
   it('never saves while settings are not loaded, so it cannot erase other devices', async () => {
     const h = harness();
+    const view = await h.controller.read(BOARD);
     const deps = { ...h.deps, getRemembered: () => null };
     const c = createInputLevelController(deps);
-    const view = await c.read(BOARD);
     await c.setVolume(view!, 0.4);
     expect(h.deps.remember).not.toHaveBeenCalled();
     expect(h.deps.logWarn).toHaveBeenCalledWith(expect.stringContaining('device="USB Audio Device"'));
+  });
+
+  it('defers the first read until settings load, so the remembered volume is restored, not lost', async () => {
+    const h = harness({ 'USB Audio Device': { volume: 0.3 } });
+    let loaded = false;
+    const c = createInputLevelController({ ...h.deps, getRemembered: () => (loaded ? h.stored() : null) });
+    expect(await c.read(BOARD)).toBeNull();
+    expect(h.api.setInputLevel).not.toHaveBeenCalled();
+    expect(h.deps.logWarn).toHaveBeenCalledWith('input-level: read deferred device="USB Audio Device" code=settings-not-loaded');
+    loaded = true;
+    expect((await c.read(BOARD))?.volume).toBe(0.3);
+    expect(h.api.setInputLevel).toHaveBeenCalledWith('USB Audio Device', 0.3);
+  });
+
+  it('defers a trim path read until settings load, so a 0 dB trim is never pushed over the remembered one', async () => {
+    const h = harness({ 'Fixed Gain Mic': { trimDb: -9 } }, fixedMic);
+    let loaded = false;
+    const c = createInputLevelController({ ...h.deps, getRemembered: () => (loaded ? h.stored() : null) });
+    const mic = { stream: 'measurement' as const, deviceName: 'Fixed Gain Mic' };
+    expect(await c.read(mic)).toBeNull();
+    loaded = true;
+    expect(await c.read(mic)).toMatchObject({ mode: 'trim', trimDb: -9 });
+  });
+
+  it('drops the first read when a slider set lands during its restore', async () => {
+    const h = harness({ 'USB Audio Device': { volume: 0.3 } });
+    let releaseRestore: (r: InputLevelResult) => void = () => {};
+    h.api.setInputLevel.mockImplementationOnce(() => new Promise((r) => { releaseRestore = r; }));
+    const first = h.controller.read(BOARD);
+    await new Promise((r) => setTimeout(r, 0));
+    const view = { key: 'USB Audio Device', mode: 'hardware' as const, volume: 0.8, trimDb: 0 };
+    await h.controller.setVolume(view, 0.6);
+    releaseRestore(usb(0.3));
+    expect(await first).toBeNull();
+    expect(h.stored()).toEqual({ 'USB Audio Device': { volume: 0.6 } });
   });
 
   it('serializes saves so two in flight do not drop each other', async () => {
@@ -208,6 +248,16 @@ describe('createInputLevelController: hardware volume (stubbed CoreAudio)', () =
     releases.shift()!();
     await Promise.all([a, b]);
     expect(stored).toEqual({ 'USB Audio Device': { trimDb: -3, volume: 0.4 } });
+  });
+
+  it('a failed save is logged and does not block later saves', async () => {
+    const h = harness();
+    const view = await h.controller.read(BOARD);
+    vi.mocked(h.deps.remember).mockRejectedValueOnce(Object.assign(new Error('disk full'), { code: 'ENOSPC' }));
+    await expect(h.controller.setVolume(view!, 0.5)).resolves.toMatchObject({ volume: 0.5 });
+    expect(h.deps.logWarn).toHaveBeenCalledWith(expect.stringMatching(/save failed device="USB Audio Device" code=ENOSPC$/));
+    await h.controller.setVolume(view!, 0.3);
+    expect(h.stored()).toEqual({ 'USB Audio Device': { volume: 0.3 } });
   });
 
   it('pushes a zero trim to the stream on the hardware path', async () => {
@@ -262,8 +312,72 @@ describe('createInputLevelController: software trim fallback', () => {
   it('falls back to the trim path, logged, when the device volume cannot be read', async () => {
     const h = harness({ [SYSTEM_DEFAULT_INPUT_LABEL]: { trimDb: 3 } }, { success: false, error: 'not found' });
     const view = await h.controller.read({ stream: 'board', deviceName: '' });
-    expect(view).toMatchObject({ key: SYSTEM_DEFAULT_INPUT_LABEL, mode: 'trim', trimDb: 3 });
+    expect(view).toMatchObject({ key: SYSTEM_DEFAULT_INPUT_LABEL, mode: 'trim', trimDb: 3, readFailed: true });
     expect(h.deps.logWarn).toHaveBeenCalledWith(expect.stringContaining('not found'));
+  });
+
+  it('marks only a failed read, not a device with no settable volume', async () => {
+    const h = harness({}, fixedMic);
+    expect((await h.controller.read(MIC))?.readFailed).toBeUndefined();
+  });
+});
+
+const hw: InputLevelView = { key: 'USB Audio Device', mode: 'hardware', volume: 0.8, trimDb: 0 };
+const trimView: InputLevelView = { key: 'Fixed Gain Mic', mode: 'trim', volume: null, trimDb: -6 };
+
+describe('shouldPoll', () => {
+  it('keeps reading until the first read lands', () => {
+    expect(shouldPoll(null)).toBe(true);
+  });
+
+  it('polls the hardware path to follow System Settings', () => {
+    expect(shouldPoll(hw)).toBe(true);
+  });
+
+  it('stops on a device with no settable volume', () => {
+    expect(shouldPoll(trimView)).toBe(false);
+  });
+
+  it('keeps reading after a failed read, so one helper hiccup does not leave a hardware input on the trim path', () => {
+    expect(shouldPoll({ ...trimView, readFailed: true })).toBe(true);
+  });
+});
+
+describe('mergeReadView', () => {
+  it('takes the fresh read on the hardware path', () => {
+    expect(mergeReadView({ ...hw, volume: 0.2 }, hw)).toBe(hw);
+  });
+
+  it('keeps the trim the user set on the same trim path device', () => {
+    expect(mergeReadView({ ...trimView, trimDb: -12 }, { ...trimView, trimDb: 0 })).toEqual({ ...trimView, trimDb: -12 });
+  });
+
+  it('takes the fresh read when the device or path changed', () => {
+    expect(mergeReadView(trimView, hw)).toBe(hw);
+    const other = { ...trimView, key: 'Other Mic', trimDb: 3 };
+    expect(mergeReadView(trimView, other)).toBe(other);
+  });
+
+  it('takes the first read', () => {
+    expect(mergeReadView(null, hw)).toBe(hw);
+  });
+});
+
+describe('needsTrimApply', () => {
+  it('applies on the first read', () => {
+    expect(needsTrimApply(null, hw)).toBe(true);
+  });
+
+  it('does not re-push on a poll of the same device and path', () => {
+    expect(needsTrimApply(hw, { ...hw, volume: 0.4 })).toBe(false);
+  });
+
+  it('re-applies when a read recovers from the trim fallback to the hardware path', () => {
+    expect(needsTrimApply({ ...trimView, key: 'USB Audio Device', readFailed: true }, hw)).toBe(true);
+  });
+
+  it('re-applies when the device changed', () => {
+    expect(needsTrimApply(trimView, { ...trimView, key: 'Other Mic' })).toBe(true);
   });
 });
 
@@ -283,5 +397,15 @@ describe('latestOnly', () => {
     release();
     await last;
     expect(fn).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('errorCode', () => {
+  it('names a thrown IPC error by its code, else its name, never its message', () => {
+    expect(errorCode(Object.assign(new Error('secret body'), { code: 'EPIPE' }))).toBe('EPIPE');
+    expect(errorCode({ code: 13 })).toBe('13');
+    expect(errorCode(new TypeError('secret body'))).toBe('TypeError');
+    expect(errorCode('boom')).toBe('unknown');
+    expect(errorCode(null)).toBe('unknown');
   });
 });

@@ -70,6 +70,37 @@ export interface InputLevelView {
   /** dB on the trim path; 0 on the hardware path. */
   trimDb: number;
   error?: string;
+  /** Set when the trim path is only a fallback for a failed read (the helper
+   *  timed out or the device was briefly missing), so polling keeps trying. */
+  readFailed?: true;
+}
+
+/** Whether the open control reads again on a poll tick: until the first read
+ *  lands, on the hardware path (to follow System Settings), and after a failed
+ *  read, so one helper hiccup does not leave a hardware input on the trim path. */
+export function shouldPoll(view: InputLevelView | null): boolean {
+  return view === null || view.mode === 'hardware' || view.readFailed === true;
+}
+
+/** The view to show after a read: a poll of the same trim path device keeps
+ *  the trim the user set; anything else takes the fresh read. */
+export function mergeReadView(prev: InputLevelView | null, next: InputLevelView): InputLevelView {
+  return prev && prev.key === next.key && prev.mode === 'trim' && next.mode === 'trim'
+    ? { ...next, trimDb: prev.trimDb }
+    : next;
+}
+
+/** Whether a read needs the stream trims pushed again: on the first read, or
+ *  when the device or the path changed since the last push. */
+export function needsTrimApply(applied: InputLevelView | null, next: InputLevelView): boolean {
+  return !applied || applied.key !== next.key || applied.mode !== next.mode;
+}
+
+/** A short code for a thrown IPC error (its `code`, else its name), never its message. */
+export function errorCode(err: unknown): string {
+  const code = (err as { code?: unknown } | null)?.code;
+  if (typeof code === 'string' || typeof code === 'number') return String(code);
+  return err instanceof Error ? err.name : 'unknown';
 }
 
 export interface InputLevelControllerDeps {
@@ -102,7 +133,12 @@ export function createInputLevelController(deps: InputLevelControllerDeps) {
         deps.logWarn(`input-level: save skipped device="${key}" code=settings-not-loaded`);
         return;
       }
-      await deps.remember({ ...all, [key]: { ...all[key], ...patch } });
+      try {
+        await deps.remember({ ...all, [key]: { ...all[key], ...patch } });
+      } catch (err) {
+        // A rejected save must not poison the chain: later saves still run.
+        deps.logWarn(`input-level: save failed device="${key}" code=${errorCode(err)}`);
+      }
     });
     return saving;
   }
@@ -115,9 +151,16 @@ export function createInputLevelController(deps: InputLevelControllerDeps) {
   }
 
   return {
-    /** The device's current state, or null when a volume set overlapped this
-     *  read (its level is stale; the next poll reads again). */
+    /** The device's current state, or null when settings have not loaded yet
+     *  or a volume set overlapped this read (its level is stale; the next poll
+     *  reads again). */
     async read(target: InputLevelTarget): Promise<InputLevelView | null> {
+      if (deps.getRemembered() === null) {
+        // Settings not loaded yet: reading now would skip the restore and push
+        // a 0 dB trim over the remembered one. The next poll tries again.
+        deps.logWarn(`input-level: read deferred device="${target.deviceName}" code=settings-not-loaded`);
+        return null;
+      }
       const seq = setSeq;
       const busy = setsInFlight > 0;
       const res = await deps.api.getInputLevel(target.deviceName);
@@ -129,7 +172,7 @@ export function createInputLevelController(deps: InputLevelControllerDeps) {
           + `status=${res.status ?? 'none'}: ${res.error}; using the software trim`,
         );
         const key = target.deviceName || SYSTEM_DEFAULT_INPUT_LABEL;
-        return { key, mode: 'trim', volume: null, trimDb: remembered[key]?.trimDb ?? 0 };
+        return { key, mode: 'trim', volume: null, trimDb: remembered[key]?.trimDb ?? 0, readFailed: true };
       }
       const { state } = res;
       // CoreAudio can report an empty name; key by what was asked for then.
@@ -146,6 +189,8 @@ export function createInputLevelController(deps: InputLevelControllerDeps) {
           const set = await deps.api.setInputLevel(key, want);
           if (set.success) volume = set.state.volume ?? want;
           else deps.logWarn(`input-level: restore failed device="${key}" id=${set.id ?? state.id} status=${set.status ?? 'none'}: ${set.error}`);
+          // A slider set landed during the restore: the user's level wins.
+          if (seq !== setSeq) return null;
         }
       } else if (Math.abs(seen - volume) > VOLUME_EPSILON) {
         // Changed outside the app (System Settings): follow it.
