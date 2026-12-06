@@ -149,6 +149,66 @@ class AnalyzeGroups(unittest.TestCase):
         self.assertEqual(len(out), 1)
 
 
+class SoftwareTrim(unittest.TestCase):
+    """The software input trim (devices with no hardware input volume) scales
+    the analyzed level, while clip detection stays on the raw samples."""
+
+    def setUp(self):
+        self.sr = 48000
+        t = np.arange(int(0.2 * self.sr)) / self.sr
+        self.tone = (0.5 * np.sin(2 * np.pi * 1000 * t)).astype(np.float32)
+        self.mono = stream.parse_channel_groups("0", 2)
+
+    def test_trim_scales_rms_peak_and_bands_by_its_db(self):
+        frames = np.stack([self.tone, np.zeros_like(self.tone)], axis=1)
+        raw = stream.analyze_groups(frames, self.sr, self.mono)[0]
+        cut = stream.analyze_groups(frames, self.sr, self.mono, gain=stream.trim_gain(-12.0))[0]
+        self.assertAlmostEqual(cut["rms"] - raw["rms"], -12.0, delta=0.01)
+        self.assertAlmostEqual(cut["peak"] - raw["peak"], -12.0, delta=0.01)
+        self.assertAlmostEqual(cut["bands"]["mid"] - raw["bands"]["mid"], -12.0, delta=0.01)
+
+    def test_clipping_stays_on_raw_samples_under_a_cut(self):
+        full = np.ones(int(0.2 * self.sr), dtype=np.float32)
+        frames = np.stack([full, full], axis=1)
+        out = stream.analyze_groups(frames, self.sr, self.mono, gain=stream.trim_gain(-24.0))[0]
+        self.assertTrue(out["clipping"])
+        self.assertAlmostEqual(out["peak"], -24.0, delta=0.01)
+
+    def test_boost_never_invents_clipping(self):
+        frames = np.stack([self.tone, self.tone], axis=1)
+        out = stream.analyze_groups(frames, self.sr, self.mono, gain=stream.trim_gain(12.0))[0]
+        self.assertFalse(out["clipping"])
+        self.assertGreater(out["peak"], 0.0)  # analyzed level is hotter than full scale
+
+    def test_trim_db_is_clamped_to_its_range(self):
+        self.assertEqual(stream.clamp_trim_db(-60.0), stream.TRIM_MIN_DB)
+        self.assertEqual(stream.clamp_trim_db(40.0), stream.TRIM_MAX_DB)
+        self.assertEqual(stream.clamp_trim_db(-3.5), -3.5)
+        self.assertAlmostEqual(stream.trim_gain(0.0), 1.0)
+        self.assertAlmostEqual(stream.trim_gain(-6.0206), 0.5, places=4)
+
+    def test_parse_trim_command(self):
+        self.assertEqual(stream.parse_trim_command('{"cmd":"trim","db":-6}'), -6.0)
+        self.assertEqual(stream.parse_trim_command('{"cmd":"trim","db":-99}'), stream.TRIM_MIN_DB)
+        for bad in ("", "not json", "[]", '{"cmd":"other","db":1}', '{"cmd":"trim"}',
+                    '{"cmd":"trim","db":"loud"}', '{"cmd":"trim","db":NaN}'):
+            self.assertIsNone(stream.parse_trim_command(bad), bad)
+
+    def test_trim_listener_applies_commands_and_logs_bad_lines(self):
+        trim = stream.TrimState(0.0)
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            stream.listen_for_trim(io.StringIO('{"cmd":"trim","db":-12}\nbogus\n'), trim)
+        self.assertAlmostEqual(trim.gain, stream.trim_gain(-12.0))
+        self.assertIn("ignored stdin command", err.getvalue())
+
+    def test_trim_db_flag_is_parsed(self):
+        self.assertEqual(stream.parse_trim_flag("-9"), -9.0)
+        self.assertEqual(stream.parse_trim_flag("30"), stream.TRIM_MAX_DB)
+        with self.assertRaises(ValueError):
+            stream.parse_trim_flag("loud")
+
+
 class NoScipyGuard(unittest.TestCase):
     """#665: the scipy.signal.stft → numpy port must leave no scipy behind, so
     the packaged runtime can drop scipy entirely. Mirrors NoLibrosaGuard in
@@ -1192,6 +1252,12 @@ class DeviceEnumeration(unittest.TestCase):
         payload = json.loads(buf.getvalue())
         self.assertEqual([d["name"] for d in payload["devices"]],
                          ["Built-in Output", "Scarlett 18i20"])
+
+
+# input_volume.py's cases (stubbed CoreAudio) ride along here so CI's existing
+# test_stream.py step runs them; test_input_volume.py also runs on its own.
+sys.path.insert(0, _HERE)
+from test_input_volume import FourCC, ResolveDevice, ReadState, SetVolume, Cli, CTypesBinding  # noqa: E402,F401
 
 
 if __name__ == "__main__":
