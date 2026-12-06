@@ -14,13 +14,30 @@
 
 import type { ChannelWindowData } from './live-capture-panel';
 import { SYSTEM_DEFAULT_INPUT_LABEL } from './measurement-device-state';
-import { clampTrimDb } from '../../electron/ipc/input-trim';
+import { clampTrimDb, TRIM_MIN_DB, TRIM_MAX_DB } from '../../electron/ipc/input-trim';
 import type {
   LiveApi,
   InputLevelSetting,
 } from '../../electron/ipc/api';
 
+// Slider keyboard steps (arrow, Shift+arrow, Page keys). The trim slider's
+// own step is the fine step, so every keyboard value is a slider value.
 export const TRIM_STEP_DB = 0.5;
+export const TRIM_FINE_STEP_DB = 0.1;
+export const TRIM_PAGE_STEP_DB = 3;
+const HARDWARE_STEP_PCT = 1;
+const HARDWARE_PAGE_STEP_PCT = 10;
+const PERCENT = 100;
+// The compact peak meter's scale: below the floor it is empty.
+export const METER_FLOOR_DB = -80;
+// A displayed peak at or above this reads as clipping on the meter.
+export const CLIP_DB = -0.3;
+// Tolerance for the clip compare (peaks are rounded floats).
+const CLIP_EPSILON_DB = 1e-6;
+// How long the meter's peak-hold tick stays at the highest recent peak.
+export const PEAK_HOLD_MS = 1500;
+// The dBFS live region announces at most this often.
+export const PEAK_ANNOUNCE_MS = 5000;
 // How often the open panel re-reads the hardware volume, so a change made in
 // System Settings shows up here.
 export const INPUT_LEVEL_POLL_MS = 2000;
@@ -38,6 +55,79 @@ export function roomPeakDb(lastMeasurementChannels: ChannelWindowData[] | null):
   const peak = lastMeasurementChannels?.[0]?.peak;
   if (typeof peak !== 'number' || !Number.isFinite(peak)) return null;
   return Math.round(peak / PEAK_STEP_DB) * PEAK_STEP_DB;
+}
+
+/** Meter fill (0..100) for a peak on the METER_FLOOR_DB..0 dBFS scale. */
+export function meterPercent(peakDb: number | null): number {
+  if (peakDb === null || peakDb <= METER_FLOOR_DB) return 0;
+  return Math.min(PERCENT, ((peakDb - METER_FLOOR_DB) / -METER_FLOOR_DB) * PERCENT);
+}
+
+/** Whether the displayed peak reads as clipping. */
+export function isClipPeak(peakDb: number | null): boolean {
+  return peakDb !== null && peakDb >= CLIP_DB - CLIP_EPSILON_DB;
+}
+
+export interface PeakHold { db: number; at: number }
+
+/** The meter's peak-hold: the highest peak for PEAK_HOLD_MS, then the
+ *  current one. Null with no reading. */
+export function nextPeakHold(prev: PeakHold | null, peakDb: number | null, now: number): PeakHold | null {
+  if (peakDb === null) return null;
+  if (prev && peakDb <= prev.db && now - prev.at < PEAK_HOLD_MS) return prev;
+  return { db: peakDb, at: now };
+}
+
+export interface Announcement { text: string; at: number }
+
+/** Throttles the dBFS live region: a changed text is announced at most once
+ *  per PEAK_ANNOUNCE_MS, so a screen reader does not read every meter tick. */
+export function nextAnnouncement(prev: Announcement | null, text: string, now: number): Announcement | null {
+  if (prev && (prev.text === text || now - prev.at < PEAK_ANNOUNCE_MS)) return prev;
+  return { text, at: now };
+}
+
+type SliderMode = InputLevelView['mode'];
+
+/** Thumb position (0..100) for a slider value: percent on the hardware path,
+ *  dB over the trim range on the trim path. */
+export function sliderPercent(mode: SliderMode, value: number): number {
+  if (mode === 'hardware') return value;
+  return ((value - TRIM_MIN_DB) / (TRIM_MAX_DB - TRIM_MIN_DB)) * PERCENT;
+}
+
+const KEY_DIRECTION: Record<string, number> = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1, PageUp: 1, PageDown: -1 };
+
+/** The slider value a key press moves to (clamped), or null for a key the
+ *  slider leaves to the browser. Hardware values are percent, trim values dB. */
+export function sliderKeyValue(mode: SliderMode, value: number, key: string, shift: boolean): number | null {
+  const hardware = mode === 'hardware';
+  const min = hardware ? 0 : TRIM_MIN_DB;
+  const max = hardware ? PERCENT : TRIM_MAX_DB;
+  if (key === 'Home') return min;
+  if (key === 'End') return max;
+  const direction = KEY_DIRECTION[key];
+  if (direction === undefined) return null;
+  const page = key.startsWith('Page');
+  const step = hardware
+    ? (page ? HARDWARE_PAGE_STEP_PCT : HARDWARE_STEP_PCT)
+    : (page ? TRIM_PAGE_STEP_DB : shift ? TRIM_FINE_STEP_DB : TRIM_STEP_DB);
+  const next = Math.min(max, Math.max(min, value + direction * step));
+  return hardware ? Math.round(next) : Math.round(next / TRIM_FINE_STEP_DB) / (1 / TRIM_FINE_STEP_DB);
+}
+
+/** Double-click reset: hardware to full volume (100%), the trim to 0 dB. */
+export function sliderResetValue(mode: SliderMode): number {
+  return mode === 'hardware' ? PERCENT : 0;
+}
+
+export type InfoPopoverEvent = 'click' | 'hover' | 'leave' | 'escape' | 'outside';
+
+/** The trim note popover's open state after an event: a click toggles, hover
+ *  opens, and leave, Escape, or a click outside close it. */
+export function nextPopoverOpen(open: boolean, event: InfoPopoverEvent): boolean {
+  if (event === 'click') return !open;
+  return event === 'hover';
 }
 
 export interface InputLevelView {

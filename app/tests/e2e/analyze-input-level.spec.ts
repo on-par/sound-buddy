@@ -3,7 +3,7 @@ import { launchApp } from './e2e-helpers';
 
 // Input level control in Analyze's Live view, in a shipped build
 // (SOUND_BUDDY_FEATURES unset, so the flagged Session tab is hidden). The
-// control sits beside the Room source header, drives the room stream's
+// control sits inline on the Live/File row, drives the room stream's
 // software trim for an input with no settable volume, and meters the room
 // stream's peak. launchApp() stubs get/set-input-level and set-input-trim
 // (logged to globalThis.__sbInputLevelCalls), so CoreAudio is never touched.
@@ -41,16 +41,22 @@ test.describe('Input level control in Analyze Live (shipped build, no feature fl
     await electronApp.close();
   });
 
-  test('the Session tab is hidden, and the control shows in Analyze Live beside the Room header', async () => {
+  test('the Session tab is hidden, and the control shows inline to the right of the Live/File toggle', async () => {
     await expect(window.locator('.mode-tab[data-mode="live"]')).toBeHidden();
-    const control = window.locator('#analyze-live-island #input-level');
-    await expect(control).toBeVisible();
+    const row = window.locator('#analyze-live-island .il-row');
+    await expect(row.locator('#input-level')).toBeVisible();
+    const toggle = (await row.locator('.analyze-mode-toggle').boundingBox())!;
+    const control = (await row.locator('#input-level').boundingBox())!;
+    expect(control.x).toBeGreaterThanOrEqual(toggle.x + toggle.width);
+    // On the toggle's line, not a row of its own.
+    expect(control.y).toBeGreaterThanOrEqual(toggle.y - 1);
+    expect(control.y + control.height).toBeLessThanOrEqual(toggle.y + toggle.height + 1);
     await expect(window.locator('#analyze-live-island .eq-pane-primary')).toBeVisible();
   });
 
   test('an input with no settable volume shows the trim state and pushes its trim to the room stream', async () => {
     await expect(window.locator('#input-level-trim-tag')).toBeVisible();
-    await expect(window.locator('#input-level-trim-note')).toBeVisible();
+    await expect(window.locator('#input-level-info')).toBeVisible();
     await expect(window.locator('#input-level-volume')).toHaveCount(0);
     await expect.poll(async () => (await inputLevelCalls(electronApp))
       .some((c) => c.kind === 'trim')).toBe(true);
@@ -61,11 +67,50 @@ test.describe('Input level control in Analyze Live (shipped build, no feature fl
     expect((await inputLevelCalls(electronApp)).some((c) => c.kind === 'set')).toBe(false);
   });
 
+  test('keyboard steps and a double click reset drive the trim', async () => {
+    const slider = window.locator('#input-level-slider');
+    await expect(slider).toHaveValue('-6');
+    await slider.focus();
+    await slider.press('ArrowUp');
+    await expect.poll(async () => (await inputLevelCalls(electronApp))
+      .some((c) => c.kind === 'trim' && c.db === -5.5)).toBe(true);
+    await slider.dblclick();
+    await expect(slider).toHaveValue('0');
+    await expect.poll(async () => (await inputLevelCalls(electronApp)).at(-1)).toEqual({ kind: 'trim', db: 0 });
+  });
+
+  test('the trim note is an info tooltip, not an inline paragraph: click opens, Escape and an outside click close', async () => {
+    const note = window.getByRole('tooltip');
+    await expect(note).toBeHidden();
+    await expect(window.locator('p#input-level-trim-note')).toHaveCount(0);
+    await window.locator('#input-level-info').click();
+    await expect(note).toBeVisible();
+    await expect(note).toHaveAttribute('id', 'input-level-trim-note');
+    await window.keyboard.press('Escape');
+    await expect(note).toBeHidden();
+    await window.locator('#input-level-info').click();
+    await expect(note).toBeVisible();
+    await window.locator('#analyze-live-island .eq-pane-primary').click({ position: { x: 5, y: 5 } });
+    await expect(note).toBeHidden();
+  });
+
   test('the peak meter follows the room stream', async () => {
     await electronApp.evaluate(({ BrowserWindow }, ch) => {
       BrowserWindow.getAllWindows()[0].webContents.send('measurement-event', { type: 'meter', ts: 0, channels: [ch] });
     }, ROOM_CH);
-    await expect(window.locator('#input-level .input-level-peak')).toContainText('-12.0 dBFS');
-    await expect(window.locator('#input-level [role="meter"]')).not.toHaveAttribute('aria-valuenow', '0');
+    await expect(window.locator('#input-level .il-peak')).toContainText('-12.0 dBFS');
+    await expect(window.getByRole('meter', { name: 'Input peak' })).not.toHaveAttribute('aria-valuenow', '0');
+  });
+
+  test('at a 900 px wide window the row does not overflow and the slider stays visible', async () => {
+    await electronApp.evaluate(({ BrowserWindow }) => { BrowserWindow.getAllWindows()[0].setContentSize(900, 900); });
+    await expect.poll(() => window.evaluate(() => window.innerWidth)).toBe(900);
+    await expect(window.locator('#input-level-slider')).toBeVisible();
+    await expect(window.locator('#input-level-trim-tag')).toBeVisible();
+    const overflow = await window.evaluate(() => {
+      const e = document.querySelector('#analyze-live-island .il-row')!;
+      return e.scrollWidth - e.clientWidth;
+    });
+    expect(overflow).toBeLessThanOrEqual(0);
   });
 });

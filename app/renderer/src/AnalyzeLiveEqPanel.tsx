@@ -143,27 +143,36 @@ export default function AnalyzeLiveEqPanel(): JSX.Element | null {
             configured (#1646). It never opens Settings. Live is the default
             mode; the File button never opens the native picker, it only
             switches mode, matching the dropzone/Load-file… buttons below. */}
-        <div className="analyze-mode-toggle" role="group" aria-label="Analyze mode">
-          <button
-            type="button"
-            id="analyze-mode-live"
-            className={`btn btn-secondary sm${mode === 'live' ? ' active' : ''}`}
-            aria-pressed={mode === 'live'}
-            /* c8 ignore next -- click dispatch, no jsdom */
-            onClick={() => { void useAnalyzeEntryStore.getState().activateLive(); }}
-          >
-            Live
-          </button>
-          <button
-            type="button"
-            id="analyze-mode-file"
-            className={`btn btn-secondary sm${mode === 'file' ? ' active' : ''}`}
-            aria-pressed={mode === 'file'}
-            /* c8 ignore next -- click dispatch, no jsdom */
-            onClick={() => { void useAnalyzeEntryStore.getState().switchToFile(); }}
-          >
-            File
-          </button>
+        <div className="il-row">
+          <div className="analyze-mode-toggle" role="group" aria-label="Analyze mode">
+            <button
+              type="button"
+              id="analyze-mode-live"
+              className={`btn btn-secondary sm${mode === 'live' ? ' active' : ''}`}
+              aria-pressed={mode === 'live'}
+              /* c8 ignore next -- click dispatch, no jsdom */
+              onClick={() => { void useAnalyzeEntryStore.getState().activateLive(); }}
+            >
+              Live
+            </button>
+            <button
+              type="button"
+              id="analyze-mode-file"
+              className={`btn btn-secondary sm${mode === 'file' ? ' active' : ''}`}
+              aria-pressed={mode === 'file'}
+              /* c8 ignore next -- click dispatch, no jsdom */
+              onClick={() => { void useAnalyzeEntryStore.getState().switchToFile(); }}
+            >
+              File
+            </button>
+          </div>
+          {/* Input level for the room input this stream listens to, inline
+              to the right of the toggle. Mounted as soon as the room stream
+              is active (before its first reading), so a remembered trim
+              reaches that stream when Live listening starts. */}
+          {analyzeInputLevelVisible(view, s.secondaryMeasurement.status) && (
+            <InputLevelControl deviceName={s.secondaryMeasurement.deviceName} />
+          )}
         </div>
         {/* #1524: a Pro user with a multi-input room-mic device picks which
             input Analyze listens to. Single-select only (no `multiple`) — see
@@ -182,13 +191,6 @@ export default function AnalyzeLiveEqPanel(): JSX.Element | null {
               ))}
             </select>
           </label>
-        )}
-        {/* Input level for the room input this stream listens to, beside
-            the Room source header below. Mounted as soon as the room stream
-            is active (before its first reading), so a remembered trim
-            reaches that stream when Live listening starts. */}
-        {analyzeInputLevelVisible(view, s.secondaryMeasurement.status) && (
-          <InputLevelControl deviceName={s.secondaryMeasurement.deviceName} />
         )}
         {view.kind === 'room'
           ? <>

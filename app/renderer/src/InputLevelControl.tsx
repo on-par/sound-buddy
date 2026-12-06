@@ -3,18 +3,19 @@
 
 // Input level control: a slider for the room input Analyze listens to in Live
 // mode, plus a live peak meter to set it by eye. Rendered by
-// AnalyzeLiveEqPanel beside the Room source header, only while the room
+// AnalyzeLiveEqPanel inline to the right of the Live/File toggle (a compact
+// cluster: ident, slider over a thin meter, readout, and in the trim state a
+// badge plus an info popover holding the trim note), only while the room
 // stream is active (start-measurement is Pro gated in main, so this is Pro
 // only with no feature flag). All decisions live in input-level.ts; this file
 // is the view plus the effect wiring (read on open, push the trim to the
 // stream, poll for System Settings changes).
 
-import { useEffect, useRef, useState, type JSX } from 'react';
+import { useEffect, useRef, useState, type CSSProperties, type JSX } from 'react';
 import { useStoreShallow } from './stores/useStoreShallow';
 import { useLiveCaptureStore } from './stores/liveCaptureStore';
 import { useSettingsStore } from './stores/settingsStore';
 import { getSoundBuddy } from './useElectron';
-import { levelPercent } from './live-capture-panel';
 import {
   createInputLevelController,
   roomPeakDb,
@@ -23,8 +24,19 @@ import {
   shouldPoll,
   mergeReadView,
   needsTrimApply,
+  meterPercent,
+  isClipPeak,
+  nextPeakHold,
+  nextAnnouncement,
+  sliderPercent,
+  sliderKeyValue,
+  sliderResetValue,
+  nextPopoverOpen,
   INPUT_LEVEL_POLL_MS,
-  TRIM_STEP_DB,
+  TRIM_FINE_STEP_DB,
+  type InfoPopoverEvent,
+  type PeakHold,
+  type Announcement,
   type InputLevelController,
   type InputLevelView,
 } from './input-level';
@@ -58,66 +70,150 @@ export function formatTrimDb(db: number): string {
   return `${db > 0 ? '+' : ''}${db.toFixed(1)} dB`;
 }
 
+// Shown for the device, value, and peak before a device read lands.
+const EMPTY = '\u2014';
+// The info popover opens on hover after this delay, and closes this long
+// after the pointer leaves the button and the popover (the grace lets the
+// pointer cross the gap between them).
+const POPOVER_HOVER_MS = 200;
+const POPOVER_LEAVE_GRACE_MS = 150;
+
 interface InputLevelPanelProps {
-  view: InputLevelView;
+  /** Null before the first device read lands: the control holds its place,
+   *  disabled. */
+  view: InputLevelView | null;
   peakDb: number | null;
+  /** The meter's peak-hold (dBFS), or null for no tick. */
+  holdDb: number | null;
+  /** The throttled dBFS text for the polite live region. */
+  announce: string;
   onVolume(volume: number): void;
   onTrim(db: number): void;
 }
 
-export function InputLevelPanel({ view, peakDb, onVolume, onTrim }: InputLevelPanelProps): JSX.Element {
-  const hardware = view.mode === 'hardware';
-  const value = hardware ? Math.round((view.volume ?? 0) * PERCENT) : view.trimDb;
-  const readout = hardware ? `${value}%` : formatTrimDb(view.trimDb);
-  const meterPct = levelPercent(peakDb ?? Number.NEGATIVE_INFINITY, peakDb === null);
+export function InputLevelPanel({ view, peakDb, holdDb, announce, onVolume, onTrim }: InputLevelPanelProps): JSX.Element {
+  const [open, setOpen] = useState(false);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const controlRef = useRef<HTMLDivElement>(null);
+  const disabled = view === null;
+  const mode = view?.mode ?? 'hardware';
+  const hardware = mode === 'hardware';
+  const trim = !disabled && !hardware;
+  const value = !view ? 0 : hardware ? Math.round((view.volume ?? 0) * PERCENT) : view.trimDb;
+  const readout = !view ? EMPTY : hardware ? `${value}%` : formatTrimDb(view.trimDb);
+  const shownPeak = disabled ? null : peakDb;
+  const meterPct = meterPercent(shownPeak);
+  const clip = isClipPeak(shownPeak);
+  const holdPct = disabled || holdDb === null ? null : meterPercent(holdDb);
+
+  /* c8 ignore start -- slider input, popover timers and document listeners,
+     no jsdom in this harness; the key, reset, and popover decisions are
+     tested in input-level.test.ts. */
+  const commit = (n: number) => { if (hardware) onVolume(n / PERCENT); else onTrim(n); };
+  const popover = (event: InfoPopoverEvent, delay = 0) => {
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = null;
+    const apply = () => setOpen((o) => nextPopoverOpen(o, event));
+    if (delay > 0) timer.current = setTimeout(apply, delay); else apply();
+  };
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') popover('escape'); };
+    const onDown = (e: PointerEvent) => {
+      if (!controlRef.current?.contains(e.target as Node)) popover('outside');
+    };
+    document.addEventListener('keydown', onKey);
+    document.addEventListener('pointerdown', onDown);
+    return () => {
+      document.removeEventListener('keydown', onKey);
+      document.removeEventListener('pointerdown', onDown);
+    };
+  }, [open]);
+  useEffect(() => () => { if (timer.current) clearTimeout(timer.current); }, []);
+  useEffect(() => { if (!trim) setOpen(false); }, [trim]);
+  const hover = {
+    onPointerEnter: () => popover('hover', open ? 0 : POPOVER_HOVER_MS),
+    onPointerLeave: () => popover('leave', POPOVER_LEAVE_GRACE_MS),
+  };
+  /* c8 ignore stop */
+
   return (
-    <div id="input-level" className="input-level" data-mode={view.mode}>
-      <div className="input-level-row">
-        <span className="input-level-label">Input level</span>
-        <span className="input-level-device">{view.key}</span>
-        <input
-          id="input-level-slider"
-          type="range"
-          aria-label="Input level"
-          min={hardware ? 0 : TRIM_MIN_DB}
-          max={hardware ? PERCENT : TRIM_MAX_DB}
-          step={hardware ? 1 : TRIM_STEP_DB}
-          value={value}
-          /* c8 ignore next 4 -- change dispatch, no jsdom in this harness */
-          onChange={(e) => {
-            const n = Number(e.target.value);
-            if (hardware) onVolume(n / PERCENT); else onTrim(n);
-          }}
-        />
-        {hardware
-          ? <span className="input-level-value" id="input-level-volume">{readout}</span>
-          : <>
-            <span className="input-level-value" id="input-level-trim-db">{readout}</span>
-            <span className="input-level-tag" id="input-level-trim-tag">Software trim</span>
-          </>}
-        <div className="input-level-meter" role="meter" aria-label="Input peak"
-          aria-valuemin={0} aria-valuemax={PERCENT} aria-valuenow={Math.round(meterPct)}>
-          <div className="input-level-meter-fill" style={{ width: `${meterPct}%` }} />
+    <div id="input-level" ref={controlRef} className="il-control" data-mode={mode}
+      role="group" aria-label="Input level" aria-disabled={disabled || undefined}>
+      <div className="il-main">
+        <div className="il-ident">
+          <span className="il-label">Input level</span>
+          <span className="il-device" tabIndex={0} title={view?.key}>{view?.key || EMPTY}</span>
         </div>
-        <span className="input-level-peak">{peakDb === null ? '' : `${peakDb.toFixed(1)} dBFS`}</span>
+        <div className="il-slider">
+          <input
+            id="input-level-slider"
+            type="range"
+            aria-label="Input level"
+            aria-valuetext={readout}
+            min={hardware ? 0 : TRIM_MIN_DB}
+            max={hardware ? PERCENT : TRIM_MAX_DB}
+            step={hardware ? 1 : TRIM_FINE_STEP_DB}
+            value={value}
+            disabled={disabled}
+            style={{ '--il-pos': `${sliderPercent(mode, value)}%` } as CSSProperties}
+            /* c8 ignore start -- input dispatch, no jsdom in this harness */
+            onChange={(e) => commit(Number(e.target.value))}
+            onKeyDown={(e) => {
+              const next = sliderKeyValue(mode, value, e.key, e.shiftKey);
+              if (next === null) return;
+              e.preventDefault();
+              commit(next);
+            }}
+            onDoubleClick={() => commit(sliderResetValue(mode))}
+            /* c8 ignore stop */
+          />
+          <div className={`il-meter${clip ? ' is-clip' : ''}`} role="meter" aria-label="Input peak"
+            aria-valuemin={0} aria-valuemax={PERCENT} aria-valuenow={Math.round(meterPct)}>
+            <div className="il-meter-fill" style={{ width: `${meterPct}%` }} />
+            {holdPct !== null && <div className="il-meter-hold" style={{ left: `${holdPct}%` }} />}
+          </div>
+        </div>
+        <div className="il-readout">
+          <span className="il-value" id={trim ? 'input-level-trim-db' : 'input-level-volume'}>{readout}</span>
+          <span className={`il-peak${clip ? ' is-clip' : ''}`}>
+            {disabled ? EMPTY : shownPeak === null ? '' : `${shownPeak.toFixed(1)} dBFS`}
+          </span>
+          <span className="il-sr" aria-live="polite">{announce}</span>
+        </div>
+        {trim && <>
+          <span className="il-badge" id="input-level-trim-tag">Software trim</span>
+          <button
+            type="button"
+            id="input-level-info"
+            className="il-info"
+            data-open={open || undefined}
+            aria-label="About software trim"
+            title="About software trim"
+            aria-describedby="input-level-trim-note"
+            /* c8 ignore next -- click dispatch, no jsdom in this harness */
+            onClick={() => popover('click')}
+            {...hover}
+          >i</button>
+          <div className="il-popover" id="input-level-trim-note" role="tooltip" hidden={!open} {...hover}>
+            This input has no level control Sound Buddy can set, so this slider is a software trim. It only changes the level Sound Buddy analyzes. It cannot prevent clipping that already happened upstream in the console, Dante, or the converter.
+          </div>
+        </>}
       </div>
-      {!hardware && (
-        <p className="device-hint" id="input-level-trim-note">
-          This input has no level control Sound Buddy can set, so this slider is a software trim. It only changes the level Sound Buddy analyzes. It cannot prevent clipping that already happened upstream in the console, Dante, or the converter.
-        </p>
-      )}
-      {view.error && <p className="device-hint" id="input-level-error">{view.error}</p>}
+      {view?.error && <p className="device-hint" id="input-level-error">{view.error}</p>}
     </div>
   );
 }
 
-export default function InputLevelControl({ deviceName }: { deviceName: string }): JSX.Element | null {
+export default function InputLevelControl({ deviceName }: { deviceName: string }): JSX.Element {
   // Rounded peak only (see roomPeakDb), so this small leaf re-renders when the
   // meter visibly moves and the parent panel never re-renders at meter rate.
   const peakDb = useStoreShallow(useLiveCaptureStore, (st) => roomPeakDb(st.lastMeasurementChannels));
   const [view, setView] = useState<InputLevelView | null>(null);
   const viewRef = useRef(view);
   viewRef.current = view;
+  const holdRef = useRef<PeakHold | null>(null);
+  const announceRef = useRef<Announcement | null>(null);
 
   /* c8 ignore start -- effect scheduling and slider commits, no jsdom in this
      harness; read/poll/set/trim decisions are tested in input-level.test.ts. */
@@ -172,20 +268,30 @@ export default function InputLevelControl({ deviceName }: { deviceName: string }
   })).current;
   /* c8 ignore stop */
 
-  if (!view) return null;
+  // Peak-hold and the throttled live-region text follow each rendered peak
+  // (this leaf re-renders only when the rounded peak moves).
+  const now = Date.now();
+  holdRef.current = nextPeakHold(holdRef.current, peakDb, now);
+  announceRef.current = peakDb === null
+    ? announceRef.current
+    : nextAnnouncement(announceRef.current, `${peakDb.toFixed(1)} dBFS`, now);
+
   return (
     <InputLevelPanel
       view={view}
       peakDb={peakDb}
-      /* c8 ignore next 8 -- slider handlers, no jsdom in this harness */
+      holdDb={holdRef.current?.db ?? null}
+      announce={announceRef.current?.text ?? ''}
+      /* c8 ignore start -- slider handlers, no jsdom in this harness */
       onVolume={(volume) => {
-        setView({ ...view, volume });
+        if (view) setView({ ...view, volume });
         void commitVolume(volume);
       }}
       onTrim={(db) => {
-        setView({ ...view, trimDb: db });
+        if (view) setView({ ...view, trimDb: db });
         void commitTrim(db);
       }}
+      /* c8 ignore stop */
     />
   );
 }

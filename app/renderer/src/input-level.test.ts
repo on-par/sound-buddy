@@ -10,10 +10,26 @@ import {
   shouldPoll,
   mergeReadView,
   needsTrimApply,
+  meterPercent,
+  isClipPeak,
+  nextPeakHold,
+  nextAnnouncement,
+  sliderPercent,
+  sliderKeyValue,
+  sliderResetValue,
+  nextPopoverOpen,
+  METER_FLOOR_DB,
+  CLIP_DB,
+  PEAK_HOLD_MS,
+  PEAK_ANNOUNCE_MS,
+  TRIM_STEP_DB,
+  TRIM_FINE_STEP_DB,
+  TRIM_PAGE_STEP_DB,
   type InputLevelControllerDeps,
   type InputLevelView,
 } from './input-level';
 import { SYSTEM_DEFAULT_INPUT_LABEL } from './measurement-device-state';
+import { TRIM_MIN_DB, TRIM_MAX_DB } from '../../electron/ipc/input-trim';
 import type { InputLevelResult, InputLevelSetting } from '../../electron/ipc/api';
 
 describe('roomPeakDb', () => {
@@ -396,5 +412,120 @@ describe('errorCode', () => {
     expect(errorCode(new TypeError('secret body'))).toBe('TypeError');
     expect(errorCode('boom')).toBe('unknown');
     expect(errorCode(null)).toBe('unknown');
+  });
+});
+
+describe('meterPercent', () => {
+  it('maps the peak onto a -80 to 0 dBFS scale', () => {
+    expect(meterPercent(-65)).toBeCloseTo(18.75, 6);
+    expect(meterPercent(0)).toBeCloseTo(100, 6);
+    expect(meterPercent(METER_FLOOR_DB / 2)).toBeCloseTo(50, 6);
+  });
+
+  it('a very quiet signal is a sliver, not empty', () => {
+    const sliver = meterPercent(-76.5);
+    expect(sliver).toBeGreaterThan(0);
+    expect(sliver).toBeLessThan(5);
+  });
+
+  it('is empty below the floor or with no reading, and never overfills', () => {
+    expect(meterPercent(METER_FLOOR_DB - 10)).toBe(0);
+    expect(meterPercent(null)).toBe(0);
+    expect(meterPercent(3)).toBe(100);
+  });
+});
+
+describe('isClipPeak', () => {
+  it('flags a displayed peak at or above the clip threshold', () => {
+    expect(isClipPeak(CLIP_DB)).toBe(true);
+    expect(isClipPeak(0)).toBe(true);
+    expect(isClipPeak(CLIP_DB - 0.2)).toBe(false);
+    expect(isClipPeak(null)).toBe(false);
+  });
+});
+
+describe('nextPeakHold', () => {
+  it('holds the highest peak for the hold time, then follows the signal down', () => {
+    const held = nextPeakHold(null, -10, 0);
+    expect(held).toEqual({ db: -10, at: 0 });
+    expect(nextPeakHold(held, -30, PEAK_HOLD_MS - 1)).toBe(held);
+    expect(nextPeakHold(held, -30, PEAK_HOLD_MS)).toEqual({ db: -30, at: PEAK_HOLD_MS });
+  });
+
+  it('a louder peak replaces the hold at once', () => {
+    expect(nextPeakHold({ db: -20, at: 0 }, -5, 10)).toEqual({ db: -5, at: 10 });
+  });
+
+  it('clears with no reading', () => {
+    expect(nextPeakHold({ db: -20, at: 0 }, null, 10)).toBeNull();
+  });
+});
+
+describe('nextAnnouncement', () => {
+  it('announces the first reading, then at most once per interval', () => {
+    const first = nextAnnouncement(null, 'a', 0);
+    expect(first).toEqual({ text: 'a', at: 0 });
+    expect(nextAnnouncement(first, 'b', PEAK_ANNOUNCE_MS - 1)).toBe(first);
+    expect(nextAnnouncement(first, 'b', PEAK_ANNOUNCE_MS)).toEqual({ text: 'b', at: PEAK_ANNOUNCE_MS });
+  });
+
+  it('keeps the previous announcement when the text is unchanged', () => {
+    const prev = { text: 'a', at: 0 };
+    expect(nextAnnouncement(prev, 'a', PEAK_ANNOUNCE_MS * 2)).toBe(prev);
+  });
+});
+
+describe('sliderPercent', () => {
+  it('positions the hardware value directly and the trim over its dB range', () => {
+    expect(sliderPercent('hardware', 78)).toBeCloseTo(78, 6);
+    expect(sliderPercent('trim', TRIM_MIN_DB)).toBeCloseTo(0, 6);
+    expect(sliderPercent('trim', TRIM_MAX_DB)).toBeCloseTo(100, 6);
+    expect(sliderPercent('trim', 0)).toBeCloseTo((0 - TRIM_MIN_DB) / (TRIM_MAX_DB - TRIM_MIN_DB) * 100, 6);
+  });
+});
+
+describe('sliderKeyValue', () => {
+  it('hardware: arrows step 1%, page keys 10%, Home/End to the ends', () => {
+    expect(sliderKeyValue('hardware', 50, 'ArrowRight', false)).toBe(51);
+    expect(sliderKeyValue('hardware', 50, 'ArrowDown', true)).toBe(49);
+    expect(sliderKeyValue('hardware', 50, 'PageUp', false)).toBe(60);
+    expect(sliderKeyValue('hardware', 5, 'PageDown', false)).toBe(0);
+    expect(sliderKeyValue('hardware', 50, 'Home', false)).toBe(0);
+    expect(sliderKeyValue('hardware', 50, 'End', false)).toBe(100);
+  });
+
+  it('trim: arrows step the trim step, shift the fine step, page keys the page step', () => {
+    expect(sliderKeyValue('trim', 0, 'ArrowUp', false)).toBeCloseTo(TRIM_STEP_DB, 6);
+    expect(sliderKeyValue('trim', 0, 'ArrowLeft', true)).toBeCloseTo(-TRIM_FINE_STEP_DB, 6);
+    expect(sliderKeyValue('trim', -12, 'PageUp', false)).toBeCloseTo(-12 + TRIM_PAGE_STEP_DB, 6);
+    expect(sliderKeyValue('trim', 0, 'Home', false)).toBe(TRIM_MIN_DB);
+    expect(sliderKeyValue('trim', 0, 'End', false)).toBe(TRIM_MAX_DB);
+  });
+
+  it('trim: clamps to the range and lands on the fine step without float drift', () => {
+    expect(sliderKeyValue('trim', TRIM_MAX_DB, 'PageUp', false)).toBe(TRIM_MAX_DB);
+    expect(sliderKeyValue('trim', 0.2, 'ArrowRight', true)).toBe(0.3);
+  });
+
+  it('leaves other keys to the browser', () => {
+    expect(sliderKeyValue('trim', 0, 'Tab', false)).toBeNull();
+  });
+});
+
+describe('sliderResetValue', () => {
+  it('resets hardware to full volume and the trim to 0 dB', () => {
+    expect(sliderResetValue('hardware')).toBe(100);
+    expect(sliderResetValue('trim')).toBe(0);
+  });
+});
+
+describe('nextPopoverOpen', () => {
+  it('a click toggles, hover opens, and leave, Escape, or an outside click close', () => {
+    expect(nextPopoverOpen(false, 'click')).toBe(true);
+    expect(nextPopoverOpen(true, 'click')).toBe(false);
+    expect(nextPopoverOpen(false, 'hover')).toBe(true);
+    expect(nextPopoverOpen(true, 'leave')).toBe(false);
+    expect(nextPopoverOpen(true, 'escape')).toBe(false);
+    expect(nextPopoverOpen(true, 'outside')).toBe(false);
   });
 });
