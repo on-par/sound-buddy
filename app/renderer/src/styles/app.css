@@ -594,7 +594,7 @@
     .settings-pane .select-row { min-width:0; }
     .settings-pane .record-row .ghost-btn { order:2; }
     .settings-pane .record-path { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-    .settings-pane .rig-actions { width:var(--settings-control-w); margin-left:auto; }
+    .settings-pane .rig-actions { width:var(--settings-control-w); margin-left:auto; flex-wrap:wrap; }
     .settings-pane .storage-path-row { min-width:0; margin-top:0; }
     .settings-pane .storage-path { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; word-break:normal; }
     /* Compact controls inside the dialog only (#1009): --control-h-sm, not
