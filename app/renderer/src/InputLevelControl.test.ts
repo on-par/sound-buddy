@@ -135,6 +135,12 @@ describe('InputLevelPanel', () => {
     expect(html).not.toContain('id="input-level-info"');
   });
 
+  it('before a device read lands the live region stays silent and the placeholder is no tab stop', () => {
+    const html = render(null, { peakDb: -3, announce: 'announced' });
+    expect(html).not.toContain('announced');
+    expect(tagAttrs(html, /<span[^>]*class="il-device"[^>]*>/)).not.toHaveProperty('tabindex');
+  });
+
   it('shows a failed set beside the control', () => {
     expect(render({ ...hardware, error: 'CoreAudio said no' })).toContain('id="input-level-error"');
     expect(render(hardware)).not.toContain('id="input-level-error"');

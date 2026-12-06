@@ -94,6 +94,23 @@ test.describe('Input level control in Analyze Live (shipped build, no feature fl
     await expect(note).toBeHidden();
   });
 
+  test('hovering opens the trim note, a click then pins it past pointer leave, and leaving closes a hover-opened note', async () => {
+    const note = window.getByRole('tooltip');
+    const info = window.locator('#input-level-info');
+    const away = window.locator('#analyze-live-island .eq-pane-primary');
+    await info.hover();
+    await expect(note).toBeVisible();
+    await away.hover({ position: { x: 5, y: 5 } });
+    await expect(note).toBeHidden();
+    await info.hover();
+    await expect(note).toBeVisible();
+    await info.click();
+    await away.hover({ position: { x: 5, y: 5 } });
+    await expect(note).toBeVisible();
+    await window.keyboard.press('Escape');
+    await expect(note).toBeHidden();
+  });
+
   test('the peak meter follows the room stream', async () => {
     await electronApp.evaluate(({ BrowserWindow }, ch) => {
       BrowserWindow.getAllWindows()[0].webContents.send('measurement-event', { type: 'meter', ts: 0, channels: [ch] });

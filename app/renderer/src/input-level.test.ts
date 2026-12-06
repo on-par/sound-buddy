@@ -18,6 +18,11 @@ import {
   sliderKeyValue,
   sliderResetValue,
   nextPopoverOpen,
+  popoverDelayMs,
+  peakSettleMs,
+  announceSettleMs,
+  POPOVER_HOVER_MS,
+  POPOVER_LEAVE_GRACE_MS,
   METER_FLOOR_DB,
   CLIP_DB,
   PEAK_HOLD_MS,
@@ -520,12 +525,69 @@ describe('sliderResetValue', () => {
 });
 
 describe('nextPopoverOpen', () => {
-  it('a click toggles, hover opens, and leave, Escape, or an outside click close', () => {
-    expect(nextPopoverOpen(false, 'click')).toBe(true);
-    expect(nextPopoverOpen(true, 'click')).toBe(false);
-    expect(nextPopoverOpen(false, 'hover')).toBe(true);
-    expect(nextPopoverOpen(true, 'leave')).toBe(false);
-    expect(nextPopoverOpen(true, 'escape')).toBe(false);
-    expect(nextPopoverOpen(true, 'outside')).toBe(false);
+  it('hover opens it, and leaving closes a hover-opened note', () => {
+    expect(nextPopoverOpen('closed', 'hover')).toBe('hover');
+    expect(nextPopoverOpen('hover', 'leave')).toBe('closed');
+    expect(nextPopoverOpen('closed', 'leave')).toBe('closed');
+  });
+
+  it('a click pins it open, even when hover already opened it, and a second click closes it', () => {
+    expect(nextPopoverOpen('closed', 'click')).toBe('pinned');
+    expect(nextPopoverOpen('hover', 'click')).toBe('pinned');
+    expect(nextPopoverOpen('pinned', 'click')).toBe('closed');
+  });
+
+  it('a pinned note survives hover and leave', () => {
+    expect(nextPopoverOpen('pinned', 'hover')).toBe('pinned');
+    expect(nextPopoverOpen('pinned', 'leave')).toBe('pinned');
+  });
+
+  it('Escape or an outside click closes it from any state', () => {
+    for (const state of ['closed', 'hover', 'pinned'] as const) {
+      expect(nextPopoverOpen(state, 'escape')).toBe('closed');
+      expect(nextPopoverOpen(state, 'outside')).toBe('closed');
+    }
+  });
+});
+
+describe('popoverDelayMs', () => {
+  it('waits before a hover opens a closed note, and gives a leave its grace', () => {
+    expect(popoverDelayMs('closed', 'hover')).toBe(POPOVER_HOVER_MS);
+    expect(popoverDelayMs('hover', 'leave')).toBe(POPOVER_LEAVE_GRACE_MS);
+  });
+
+  it('applies hover on an open note, clicks, Escape, and outside clicks at once', () => {
+    expect(popoverDelayMs('hover', 'hover')).toBe(0);
+    expect(popoverDelayMs('closed', 'click')).toBe(0);
+    expect(popoverDelayMs('hover', 'escape')).toBe(0);
+    expect(popoverDelayMs('pinned', 'outside')).toBe(0);
+  });
+});
+
+describe('peakSettleMs', () => {
+  it('is the time left until a hold above the current peak expires', () => {
+    expect(peakSettleMs({ db: -3, at: 0 }, -20, 400, PEAK_HOLD_MS)).toBe(PEAK_HOLD_MS - 400);
+  });
+
+  it('is null when nothing is waiting to settle', () => {
+    expect(peakSettleMs(null, -20, 0, PEAK_HOLD_MS)).toBeNull();
+    expect(peakSettleMs({ db: -20, at: 0 }, -20, 0, PEAK_HOLD_MS)).toBeNull();
+    expect(peakSettleMs({ db: -3, at: 0 }, null, 0, PEAK_HOLD_MS)).toBeNull();
+  });
+
+  it('never schedules in the past', () => {
+    expect(peakSettleMs({ db: -3, at: 0 }, -20, PEAK_HOLD_MS * 2, PEAK_HOLD_MS)).toBe(0);
+  });
+});
+
+describe('announceSettleMs', () => {
+  it('is the time left in the throttle window when a newer text is waiting', () => {
+    expect(announceSettleMs({ text: 'a', at: 0 }, 'b', 1000)).toBe(PEAK_ANNOUNCE_MS - 1000);
+  });
+
+  it('is null when the latest text is already announced or there is none', () => {
+    expect(announceSettleMs({ text: 'a', at: 0 }, 'a', 1000)).toBeNull();
+    expect(announceSettleMs(null, 'a', 0)).toBeNull();
+    expect(announceSettleMs({ text: 'a', at: 0 }, null, 0)).toBeNull();
   });
 });

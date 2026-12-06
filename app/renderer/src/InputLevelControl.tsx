@@ -32,9 +32,14 @@ import {
   sliderKeyValue,
   sliderResetValue,
   nextPopoverOpen,
+  popoverDelayMs,
+  peakSettleMs,
+  announceSettleMs,
   INPUT_LEVEL_POLL_MS,
+  PEAK_HOLD_MS,
   TRIM_FINE_STEP_DB,
   type InfoPopoverEvent,
+  type InfoPopoverState,
   type PeakHold,
   type Announcement,
   type InputLevelController,
@@ -72,11 +77,6 @@ export function formatTrimDb(db: number): string {
 
 // Shown for the device, value, and peak before a device read lands.
 const EMPTY = '\u2014';
-// The info popover opens on hover after this delay, and closes this long
-// after the pointer leaves the button and the popover (the grace lets the
-// pointer cross the gap between them).
-const POPOVER_HOVER_MS = 200;
-const POPOVER_LEAVE_GRACE_MS = 150;
 
 interface InputLevelPanelProps {
   /** Null before the first device read lands: the control holds its place,
@@ -92,7 +92,8 @@ interface InputLevelPanelProps {
 }
 
 export function InputLevelPanel({ view, peakDb, holdDb, announce, onVolume, onTrim }: InputLevelPanelProps): JSX.Element {
-  const [open, setOpen] = useState(false);
+  const [popoverState, setPopoverState] = useState<InfoPopoverState>('closed');
+  const open = popoverState !== 'closed';
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const controlRef = useRef<HTMLDivElement>(null);
   const disabled = view === null;
@@ -110,10 +111,14 @@ export function InputLevelPanel({ view, peakDb, holdDb, announce, onVolume, onTr
      no jsdom in this harness; the key, reset, and popover decisions are
      tested in input-level.test.ts. */
   const commit = (n: number) => { if (hardware) onVolume(n / PERCENT); else onTrim(n); };
-  const popover = (event: InfoPopoverEvent, delay = 0) => {
+  const clearTimer = () => {
     if (timer.current) clearTimeout(timer.current);
     timer.current = null;
-    const apply = () => setOpen((o) => nextPopoverOpen(o, event));
+  };
+  const popover = (event: InfoPopoverEvent) => {
+    clearTimer();
+    const apply = () => setPopoverState((st) => nextPopoverOpen(st, event));
+    const delay = popoverDelayMs(popoverState, event);
     if (delay > 0) timer.current = setTimeout(apply, delay); else apply();
   };
   useEffect(() => {
@@ -129,11 +134,12 @@ export function InputLevelPanel({ view, peakDb, holdDb, announce, onVolume, onTr
       document.removeEventListener('pointerdown', onDown);
     };
   }, [open]);
-  useEffect(() => () => { if (timer.current) clearTimeout(timer.current); }, []);
-  useEffect(() => { if (!trim) setOpen(false); }, [trim]);
+  useEffect(() => clearTimer, []);
+  // Leaving the trim state drops the note and any pending hover open.
+  useEffect(() => { if (!trim) { clearTimer(); setPopoverState('closed'); } }, [trim]);
   const hover = {
-    onPointerEnter: () => popover('hover', open ? 0 : POPOVER_HOVER_MS),
-    onPointerLeave: () => popover('leave', POPOVER_LEAVE_GRACE_MS),
+    onPointerEnter: () => popover('hover'),
+    onPointerLeave: () => popover('leave'),
   };
   /* c8 ignore stop */
 
@@ -143,7 +149,7 @@ export function InputLevelPanel({ view, peakDb, holdDb, announce, onVolume, onTr
       <div className="il-main">
         <div className="il-ident">
           <span className="il-label">Input level</span>
-          <span className="il-device" tabIndex={0} title={view?.key}>{view?.key || EMPTY}</span>
+          <span className="il-device" tabIndex={view ? 0 : undefined} title={view?.key}>{view?.key || EMPTY}</span>
         </div>
         <div className="il-slider">
           <input
@@ -179,7 +185,7 @@ export function InputLevelPanel({ view, peakDb, holdDb, announce, onVolume, onTr
           <span className={`il-peak${clip ? ' is-clip' : ''}`}>
             {disabled ? EMPTY : shownPeak === null ? '' : `${shownPeak.toFixed(1)} dBFS`}
           </span>
-          <span className="il-sr" aria-live="polite">{announce}</span>
+          <span className="il-sr" aria-live="polite">{disabled ? '' : announce}</span>
         </div>
         {trim && <>
           <span className="il-badge" id="input-level-trim-tag">Software trim</span>
@@ -214,6 +220,7 @@ export default function InputLevelControl({ deviceName }: { deviceName: string }
   viewRef.current = view;
   const holdRef = useRef<PeakHold | null>(null);
   const announceRef = useRef<Announcement | null>(null);
+  const [, settle] = useState(0);
 
   /* c8 ignore start -- effect scheduling and slider commits, no jsdom in this
      harness; read/poll/set/trim decisions are tested in input-level.test.ts. */
@@ -272,9 +279,24 @@ export default function InputLevelControl({ deviceName }: { deviceName: string }
   // (this leaf re-renders only when the rounded peak moves).
   const now = Date.now();
   holdRef.current = nextPeakHold(holdRef.current, peakDb, now);
-  announceRef.current = peakDb === null
+  const peakText = peakDb === null ? null : `${peakDb.toFixed(1)} dBFS`;
+  announceRef.current = peakText === null
     ? announceRef.current
-    : nextAnnouncement(announceRef.current, `${peakDb.toFixed(1)} dBFS`, now);
+    : nextAnnouncement(announceRef.current, peakText, now);
+  // This leaf only re-renders when the rounded peak moves, so a held tick or
+  // a throttled announcement would freeze on a steady signal: re-render once
+  // when the earlier of the two is due.
+  const settleIn = [peakSettleMs(holdRef.current, peakDb, now, PEAK_HOLD_MS), announceSettleMs(announceRef.current, peakText, now)]
+    .filter((ms): ms is number => ms !== null);
+  const settleMs = settleIn.length ? Math.min(...settleIn) : null;
+  /* c8 ignore start -- timer scheduling, no jsdom in this harness; the due
+     times are tested in input-level.test.ts (peakSettleMs, announceSettleMs). */
+  useEffect(() => {
+    if (settleMs === null) return;
+    const id = setTimeout(() => settle((n) => n + 1), settleMs);
+    return () => clearTimeout(id);
+  });
+  /* c8 ignore stop */
 
   return (
     <InputLevelPanel

@@ -122,12 +122,40 @@ export function sliderResetValue(mode: SliderMode): number {
 }
 
 export type InfoPopoverEvent = 'click' | 'hover' | 'leave' | 'escape' | 'outside';
+/** Closed, opened by hover (a leave closes it), or pinned open by a click. */
+export type InfoPopoverState = 'closed' | 'hover' | 'pinned';
 
-/** The trim note popover's open state after an event: a click toggles, hover
- *  opens, and leave, Escape, or a click outside close it. */
-export function nextPopoverOpen(open: boolean, event: InfoPopoverEvent): boolean {
-  if (event === 'click') return !open;
-  return event === 'hover';
+// The info popover opens on hover after this delay, and a hover-opened one
+// closes this long after the pointer leaves the button and the popover (the
+// grace lets the pointer cross the gap between them).
+export const POPOVER_HOVER_MS = 200;
+export const POPOVER_LEAVE_GRACE_MS = 150;
+
+/** The trim note popover's state after an event: hover opens it, a click pins
+ *  it (also when hover already opened it) and a second click closes it, a
+ *  leave closes only a hover-opened note, and Escape or a click outside close
+ *  it from any state. */
+export function nextPopoverOpen(state: InfoPopoverState, event: InfoPopoverEvent): InfoPopoverState {
+  switch (event) {
+    case 'click': return state === 'pinned' ? 'closed' : 'pinned';
+    case 'hover': return state === 'closed' ? 'hover' : state;
+    case 'leave': return state === 'hover' ? 'closed' : state;
+    default: return 'closed';
+  }
+}
+
+/** How long to wait before applying a popover event: the hover delay to open
+ *  a closed note, the grace for a leave, otherwise at once. */
+export function popoverDelayMs(state: InfoPopoverState, event: InfoPopoverEvent): number {
+  if (event === 'hover') return state === 'closed' ? POPOVER_HOVER_MS : 0;
+  return event === 'leave' ? POPOVER_LEAVE_GRACE_MS : 0;
+}
+
+/** Milliseconds until a peak-hold above the current peak expires (so the view
+ *  re-renders and the tick falls back), or null when nothing needs to settle. */
+export function peakSettleMs(hold: PeakHold | null, peakDb: number | null, now: number, holdMs: number): number | null {
+  if (!hold || peakDb === null || hold.db <= peakDb) return null;
+  return Math.max(0, hold.at + holdMs - now);
 }
 
 export interface InputLevelView {
@@ -328,4 +356,11 @@ export function latestOnly<T>(fn: (value: T) => Promise<unknown>): (value: T) =>
     if (!running) running = drain();
     return running;
   };
+}
+
+/** Milliseconds until the throttle lets a waiting (newer) dBFS text be
+ *  announced, or null when the latest text is already announced. */
+export function announceSettleMs(prev: Announcement | null, text: string | null, now: number): number | null {
+  if (!prev || text === null || prev.text === text) return null;
+  return Math.max(0, prev.at + PEAK_ANNOUNCE_MS - now);
 }
