@@ -413,7 +413,8 @@ export default function ReportCardIsland() {
   /* c8 ignore stop */
 
   const showEmpty = !isHistoryCard && !noSignal && !(source && grade);
-  const cardVisible = !showEmpty || isHistoryCard;
+  // The No signal state is not a report, so it never counts as report_viewed.
+  const cardVisible = isHistoryCard || !!(source && grade);
 
   // report_viewed telemetry (#474): fires once per false→true visibility
   // transition, not on every render the card stays visible. Main-process
