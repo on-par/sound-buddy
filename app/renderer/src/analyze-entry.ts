@@ -16,6 +16,31 @@ export function effectiveSecondaryDeviceName(liveName: string, persistedName: st
   return liveName !== '' ? liveName : (persistedName ?? '');
 }
 
+// Which audio Analyze Live grades. An explicit Measurement Input is the room
+// mic, exactly as before. With Measurement Input "None (use board channel)",
+// a configured board source (the Input Device, liveCaptureStore's
+// selectedDevice) plus a Board measurement channel (a strip index) is the
+// board channel. Only with no board source does it fall back to the system
+// default input (the room path with an empty device name, #1646).
+export interface AnalyzeListenSourceInput {
+  measurementDeviceName: string;
+  boardDevice: string;
+  boardChannel: number | null;
+}
+
+export type AnalyzeListenSource = 'room' | 'board';
+
+export type AnalyzeListenSourceDecision =
+  | { source: 'room'; reason: 'measurement-input' | 'no-board-device' | 'no-board-channel' }
+  | { source: 'board'; reason: 'board-channel' };
+
+export function decideAnalyzeListenSource(input: AnalyzeListenSourceInput): AnalyzeListenSourceDecision {
+  if (input.measurementDeviceName !== '') return { source: 'room', reason: 'measurement-input' };
+  if (input.boardDevice === '') return { source: 'room', reason: 'no-board-device' };
+  if (input.boardChannel === null) return { source: 'room', reason: 'no-board-channel' };
+  return { source: 'board', reason: 'board-channel' };
+}
+
 // #1577: the post-hydration boot auto-listen, run only on the unchanged
 // boot-painted Analyze home. #1646: no device factor any more — a cold boot
 // with no room mic configured listens on the system default input, exactly

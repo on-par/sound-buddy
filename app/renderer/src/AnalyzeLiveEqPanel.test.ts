@@ -11,7 +11,7 @@ import { useAnalysisStore } from './stores/analysisStore';
 import { useSpectrumStore } from './stores/spectrumStore';
 import { useSettingsStore } from './stores/settingsStore';
 import { ALL_FEATURE_FLAGS_OFF, resolveFeatureFlags } from '../../electron/feature-flags';
-import { ANALYZER_GRID_FREQS, type ChannelWindowData } from './live-capture-panel';
+import { ANALYZER_GRID_FREQS, measurementSourceOptionLabel, type ChannelWindowData, type StripConfig, type WindowData } from './live-capture-panel';
 import type { IdealProfileLike } from './spectrum-display';
 import { ElectronContext } from './useElectron';
 import { createMockSoundBuddy } from './mock-sound-buddy';
@@ -48,7 +48,7 @@ beforeEach(() => {
 
 afterEach(() => {
   delete (globalThis as { window?: unknown }).window;
-  useAnalyzeEntryStore.setState({ listening: false, analyzeStage: false, listenChannel: 0 });
+  useAnalyzeEntryStore.setState({ listening: false, analyzeStage: false, listenChannel: 0, listenSource: 'room' });
   useAnalysisStore.setState({ fileNotice: null, status: 'idle', analysisError: null });
   useLiveCaptureStore.setState({
     appMode: 'reportcard',
@@ -56,6 +56,10 @@ afterEach(() => {
     secondaryWindows: [],
     lastMeasurementChannels: null,
     devices: [],
+    liveWindows: [],
+    lastLiveChannels: null,
+    channelConfig: [],
+    measurementSource: null,
   });
   useSpectrumStore.setState({ idealProfile: null, isAutoProfile: false });
   useSettingsStore.setState({ featureFlags: ALL_FEATURE_FLAGS_OFF });
@@ -463,5 +467,42 @@ describe('AnalyzeLiveEqPanel (#1469, lc-06)', () => {
 
       expect(html).toMatch(/<option value="2"[^>]*selected[^>]*>Ch 3</);
     });
+  });
+});
+
+// Measurement Input "None (use board channel)": Analyze Live shows the Board
+// measurement channel strip with Session's board strip label.
+describe('AnalyzeLiveEqPanel on the board measurement channel', () => {
+  const CONFIG: StripConfig[] = [
+    { kind: 'mono', a: 1, b: 0, label: 'Pastor' },
+    { kind: 'mono', a: 2, b: 0, label: 'Crowd Mic' },
+  ];
+  const CROWD_MIC = 1;
+  const PASTOR: ChannelWindowData = { ...ROOM_CH, index: 0, name: 'Pastor' };
+  const CROWD: ChannelWindowData = { ...ROOM_CH, index: 1, name: 'Crowd Mic' };
+  const boardHeader = `Room — ${measurementSourceOptionLabel(CONFIG[CROWD_MIC], CROWD_MIC)}`;
+
+  beforeEach(() => {
+    useAnalyzeEntryStore.setState({ listening: true, analyzeStage: true, listenSource: 'board' });
+    useLiveCaptureStore.setState({ appMode: 'analyze', channelConfig: CONFIG, measurementSource: CROWD_MIC });
+  });
+
+  it('renders the Board measurement channel from the board meter ticks', () => {
+    useLiveCaptureStore.setState({ lastLiveChannels: [PASTOR, CROWD] });
+
+    expect(renderMarkup()).toContain(boardHeader);
+  });
+
+  it('falls back to the last board window before the first meter tick', () => {
+    useLiveCaptureStore.setState({ liveWindows: [{ window: 1, channels: [PASTOR, CROWD] }] as unknown as WindowData[] });
+
+    expect(renderMarkup()).toContain(boardHeader);
+  });
+
+  it('shows the empty Room notice until the board has a reading', () => {
+    const html = renderMarkup();
+
+    expect(html).toContain('eq-pane-empty');
+    expect(html).not.toContain(boardHeader);
   });
 });

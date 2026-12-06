@@ -34,7 +34,7 @@ import { useSpectrumStore } from './stores/spectrumStore';
 import { roomPaneOverride, deviceInputCount } from './measurement-device-state';
 import { eqPaneRoomSectionHTML, eqPaneRoomSectionPatch, patchEqPaneSection } from './live-capture-panel';
 import { spectrumLegendHTML } from './spectrum-display';
-import { analyzeLiveEqView } from './analyze-live-eq';
+import { analyzeBoardOverride, analyzeLiveEqView } from './analyze-live-eq';
 import { analyzeModeOf, droppedAudioPath } from './analyze-entry';
 import { iconSvg } from './report-card';
 import AnalyzeResultsPanel from './AnalyzeResultsPanel';
@@ -46,10 +46,11 @@ import { ACCEPTED_TYPES_SUMMARY } from '../../electron/audio-types';
 export default function AnalyzeLiveEqPanel(): JSX.Element | null {
   const sb = useElectron();
   const [dragOver, setDragOver] = useState(false);
-  const { listening, analyzeStage, listenChannel } = useStoreShallow(useAnalyzeEntryStore, (s) => ({
+  const { listening, analyzeStage, listenChannel, listenSource } = useStoreShallow(useAnalyzeEntryStore, (s) => ({
     listening: s.listening,
     analyzeStage: s.analyzeStage,
     listenChannel: s.listenChannel,
+    listenSource: s.listenSource,
   }));
   const s = useStoreShallow(useLiveCaptureStore, (st) => ({
     appMode: st.appMode,
@@ -62,6 +63,13 @@ export default function AnalyzeLiveEqPanel(): JSX.Element | null {
     // meter-rate array itself, so this leaf still never re-renders at meter
     // rate (ADR-0005/ADR-0135).
     hasRoomReading: st.lastMeasurementChannels !== null,
+    // The board channel source (Measurement Input "None (use board
+    // channel)"): the board's window buffer plus the same once-per-stream
+    // boolean for its meter ticks.
+    liveWindows: st.liveWindows,
+    channelConfig: st.channelConfig,
+    measurementSource: st.measurementSource,
+    hasBoardReading: st.lastLiveChannels !== null,
   }));
   // #1524: option count for the single-select channel picker below.
   const inputCount = deviceInputCount(s.devices, s.secondaryMeasurement.deviceName);
@@ -73,14 +81,20 @@ export default function AnalyzeLiveEqPanel(): JSX.Element | null {
     idealProfile: st.idealProfile,
     isAutoProfile: st.isAutoProfile,
   }));
-  const override = roomPaneOverride(
-    s.secondaryMeasurement.status === 'active',
-    s.secondaryWindows,
-    useLiveCaptureStore.getState().lastMeasurementChannels,
-    s.secondaryMeasurement.deviceName,
-    s.secondaryMeasurement.openedDeviceName,
-  );
-  const view = analyzeLiveEqView({ listening, analyzeStage, appMode: s.appMode, secondary: s.secondaryMeasurement, override });
+  const override = listenSource === 'board'
+    ? analyzeBoardOverride(
+      useLiveCaptureStore.getState().lastLiveChannels ?? s.liveWindows[s.liveWindows.length - 1]?.channels ?? null,
+      s.channelConfig,
+      s.measurementSource,
+    )
+    : roomPaneOverride(
+      s.secondaryMeasurement.status === 'active',
+      s.secondaryWindows,
+      useLiveCaptureStore.getState().lastMeasurementChannels,
+      s.secondaryMeasurement.deviceName,
+      s.secondaryMeasurement.openedDeviceName,
+    );
+  const view = analyzeLiveEqView({ listening, analyzeStage, appMode: s.appMode, source: listenSource, secondary: s.secondaryMeasurement, override });
 
   /* c8 ignore start -- document.body class toggle, no jsdom in this harness
      (renderToString doesn't run effects) — exercised by an e2e spec driving
@@ -104,13 +118,15 @@ export default function AnalyzeLiveEqPanel(): JSX.Element | null {
       const live = useLiveCaptureStore.getState();
       const entry = useAnalyzeEntryStore.getState();
       if (!entry.listening || live.appMode !== 'analyze') return;
-      if (live.secondaryMeasurement.status !== 'active') return;
-      const channels = live.lastMeasurementChannels;
+      const board = entry.listenSource === 'board';
+      if (!board && live.secondaryMeasurement.status !== 'active') return;
+      const channels = board ? live.lastLiveChannels : live.lastMeasurementChannels;
       if (!channels || channels.length === 0 || channels === seen) return;
       const section = document.getElementById('analyze-live-island')?.querySelector('.eq-pane-primary') ?? null;
       if (!section?.querySelector('.veq-chart')) return;
       seen = channels;
-      patchEqPaneSection(section, eqPaneRoomSectionPatch(channels[0]));
+      const ch = board ? analyzeBoardOverride(channels, live.channelConfig, live.measurementSource)?.ch : channels[0];
+      if (ch) patchEqPaneSection(section, eqPaneRoomSectionPatch(ch));
     };
     const arm = () => {
       if (scheduled) return;
