@@ -89,6 +89,8 @@ export interface SecondaryMeasurementState {
   micAccess?: string;
   /** Set when status === 'disconnected' via a start error. */
   error?: string;
+  /** The input stream.py reports it opened (its {"type":"device"} event); unset until it arrives. */
+  openedDeviceName?: string;
 }
 
 // The secondary stream reads the device's first input as one mono strip — a
@@ -122,9 +124,15 @@ export function measurementDeviceArg(devices: LiveDevice[], name: string): strin
   return name === '' ? '' : deviceIndexForName(devices, name);
 }
 
-/** Display name for the room source: the device name, or the system default input (#1646). */
-export function secondaryDeviceLabel(name: string): string {
-  return name === '' ? SYSTEM_DEFAULT_INPUT_LABEL : name;
+/**
+ * Display name for the room source: the device name, or the system default
+ * input (#1646) — followed by the device stream.py reports it opened, when known.
+ */
+export function secondaryDeviceLabel(name: string, openedDeviceName?: string): string {
+  if (name !== '') return name;
+  return openedDeviceName === undefined
+    ? SYSTEM_DEFAULT_INPUT_LABEL
+    : `${SYSTEM_DEFAULT_INPUT_LABEL} (${openedDeviceName})`;
 }
 
 /**
@@ -140,7 +148,10 @@ export function applyStartResult(
   result: { success: boolean; micAccess?: string; error?: string },
 ): SecondaryMeasurementState {
   if (result.success) {
-    return { status: 'active', deviceName: state.deviceName };
+    // The device event can land before the start result; keep it.
+    return state.openedDeviceName === undefined
+      ? { status: 'active', deviceName: state.deviceName }
+      : { status: 'active', deviceName: state.deviceName, openedDeviceName: state.openedDeviceName };
   }
   if (result.micAccess && result.micAccess !== 'granted') {
     return { status: 'blocked', deviceName: state.deviceName, micAccess: result.micAccess };
@@ -206,7 +217,7 @@ export function secondaryDeviceOptionsHTML(devices: LiveDevice[], preferredName:
  * active names the room device. Off/starting produce a neutral line.
  */
 export function secondaryStatusHTML(state: SecondaryMeasurementState): string {
-  const name = escapeHtml(secondaryDeviceLabel(state.deviceName));
+  const name = escapeHtml(secondaryDeviceLabel(state.deviceName, state.openedDeviceName));
   switch (state.status) {
     case 'blocked':
       return 'Microphone access is blocked. Enable it in System Settings ▸ Privacy &amp; Security ▸ Microphone, then choose the device again.';
@@ -290,12 +301,13 @@ export function roomPaneOverride(
   secondaryWindows: LiveEvent[],
   lastMeasurementChannels: ChannelWindowData[] | null,
   deviceName: string,
+  openedDeviceName?: string,
 ): EqPaneRoomOverride | null {
   if (!secondaryActive) return null;
   const lastWindow = secondaryWindows[secondaryWindows.length - 1];
   const ch = lastMeasurementChannels?.[0] ?? lastWindow?.channels?.[0] ?? null;
   if (!ch) return null;
-  return { ch, label: secondaryDeviceLabel(deviceName) };
+  return { ch, label: secondaryDeviceLabel(deviceName, openedDeviceName) };
 }
 
 // The live header's measurement-badge text (TD-001 slice 6h, #711): port of

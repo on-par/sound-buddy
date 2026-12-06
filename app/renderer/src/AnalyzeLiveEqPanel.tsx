@@ -78,6 +78,7 @@ export default function AnalyzeLiveEqPanel(): JSX.Element | null {
     s.secondaryWindows,
     useLiveCaptureStore.getState().lastMeasurementChannels,
     s.secondaryMeasurement.deviceName,
+    s.secondaryMeasurement.openedDeviceName,
   );
   const view = analyzeLiveEqView({ listening, analyzeStage, appMode: s.appMode, secondary: s.secondaryMeasurement, override });
 

@@ -77,6 +77,18 @@ describe('secondaryDeviceLabel (#1646)', () => {
     expect(secondaryDeviceLabel('')).toBe(SYSTEM_DEFAULT_INPUT_LABEL);
     expect(SYSTEM_DEFAULT_INPUT_LABEL).toBe('System default input');
   });
+
+  it('names the opened device after the system default input when stream.py reported it', () => {
+    expect(secondaryDeviceLabel('', 'MacBook Pro Microphone')).toBe('System default input (MacBook Pro Microphone)');
+  });
+
+  it('keeps the plain system default label when no opened device was reported', () => {
+    expect(secondaryDeviceLabel('', undefined)).toBe('System default input');
+  });
+
+  it('keeps a configured device name as-is even when an opened name is reported', () => {
+    expect(secondaryDeviceLabel('USB Mic', 'USB Mic (2)')).toBe('USB Mic');
+  });
 });
 
 describe('applyStartResult', () => {
@@ -85,6 +97,14 @@ describe('applyStartResult', () => {
       success: true,
     });
     expect(next).toEqual({ status: 'active', deviceName: 'USB Measurement Mic' });
+  });
+
+  it('keeps an opened device name that arrived before the start result', () => {
+    const next = applyStartResult(
+      state({ status: 'starting', deviceName: '', openedDeviceName: 'MacBook Pro Microphone' }),
+      { success: true },
+    );
+    expect(next).toEqual({ status: 'active', deviceName: '', openedDeviceName: 'MacBook Pro Microphone' });
   });
 
   it('moves to blocked with the micAccess when the grant is missing', () => {
@@ -213,6 +233,12 @@ describe('secondaryStatusHTML', () => {
     );
   });
 
+  it('active on the system default names the opened device, escaped', () => {
+    const html = secondaryStatusHTML(state({ status: 'active', deviceName: '', openedDeviceName: '<b>Mic</b>' }));
+    expect(html).toContain('Measuring room via ‘System default input (&lt;b&gt;Mic&lt;/b&gt;)’');
+    expect(html).not.toContain('<b>');
+  });
+
   it('escapes the device name in status text', () => {
     const html = secondaryStatusHTML(state({ status: 'active', deviceName: '<x>' }));
     expect(html).toContain('&lt;x&gt;');
@@ -327,6 +353,11 @@ describe('roomPaneOverride (#460 EQ-pane visual swap)', () => {
 
   it('labels the system default input when no device is configured (#1646)', () => {
     expect(roomPaneOverride(true, [windowTick], [ch(-20)], '')?.label).toBe('System default input');
+  });
+
+  it('names the opened device on the system default input label', () => {
+    expect(roomPaneOverride(true, [windowTick], [ch(-20)], '', 'MacBook Pro Microphone')?.label)
+      .toBe('System default input (MacBook Pro Microphone)');
   });
 
   it('returns null when active but no reading exists yet (defensive)', () => {

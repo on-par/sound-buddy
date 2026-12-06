@@ -142,6 +142,18 @@ export function createMeasurementInputSlice(
           set({ lastError: (evt as { error: string }).error });
           return;
         }
+        // stream.py names the input it opened once at start (the label shows it
+        // on the system default). A malformed one leaves the label as it was.
+        const device = evt as { type?: string; name?: unknown };
+        if (device.type === 'device') {
+          if (typeof device.name !== 'string') {
+            console.warn(`measurement-event: device event ignored (name is ${typeof device.name})`);
+            return;
+          }
+          const openedDeviceName = device.name;
+          set((state) => ({ secondaryMeasurement: { ...state.secondaryMeasurement, openedDeviceName } }));
+          return;
+        }
         const tick = evt as LiveEvent;
         if (tick.channels && tick.channels.length > 0) {
           set({ lastMeasurementChannels: tick.channels });

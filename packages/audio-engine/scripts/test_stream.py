@@ -1015,6 +1015,23 @@ class MonitorOutIntegration(unittest.TestCase):
 
 
 @unittest.skipUnless(HAVE_SOUNDFILE, "soundfile not installed")
+class DeviceEventIntegration(unittest.TestCase):
+    """stream.py reports the input device it opened, including when it resolved
+    the system default (an empty device arg), so the live label can name it."""
+
+    _run = MonitorOutIntegration._run
+
+    def test_system_default_reports_the_opened_device_name(self):
+        lines, _peak = self._run([])
+        self.assertIn({"type": "device", "name": "Fake Multichannel"}, lines)
+        # Announced once, before the first meter tick.
+        device_at = [i for i, l in enumerate(lines) if l.get("type") == "device"]
+        meter_at = [i for i, l in enumerate(lines) if l.get("type") == "meter"]
+        self.assertEqual(len(device_at), 1)
+        self.assertLess(device_at[0], meter_at[0])
+
+
+@unittest.skipUnless(HAVE_SOUNDFILE, "soundfile not installed")
 class SigtermFinalizesSession(unittest.TestCase):
     """End-to-end: a real stream.py subprocess (fed by a fake sounddevice) must
     finalize every stem header and session.json when killed with SIGTERM."""
