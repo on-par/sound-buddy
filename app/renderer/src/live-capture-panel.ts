@@ -34,6 +34,7 @@ import {
   type IdealProfileLike,
 } from './spectrum-display';
 import { fmt, type ReportCardSource, type GradeBaseline } from './report-card';
+import type { AnalysisPayloadClip } from '@sound-buddy/shared';
 import { soundcheckChannelOptions, type SessionManifestTrack } from './soundcheck-panel';
 import type {
   LiveEvent,
@@ -905,6 +906,7 @@ export function liveReportCardSource(
     peak: ch.peak,
     dynamicRange: null,
     clipping: ch.clipping,
+    ...(ch.clip ? { clip: ch.clip } : {}),
     centroid: ch.centroid,
     bands: liveBandsToCamel(ch.bands),
     channels: liveChannelContributors(win.channels, config),
@@ -944,6 +946,28 @@ function meanBands(campedBandsList: Record<string, number>[]): Record<string, nu
 
 interface UsableSessionWindow { idx: number; ch: ChannelWindowData; win: WindowData }
 
+// Session clip runs: events and totals add across windows, the longest run is
+// the max, so grading.js judges the whole capture by the same severity rule
+// as a file. Omitted unless every window carries run counts. `worst` keeps
+// the first SESSION_CLIP_WORST_LIMIT runs, the same cap levels.py uses.
+const SESSION_CLIP_WORST_LIMIT = 20;
+
+function sumSessionClips(clips: Array<AnalysisPayloadClip | undefined>): AnalysisPayloadClip | undefined {
+  if (!clips.every((c): c is AnalysisPayloadClip => !!c)) return undefined;
+  return clips.reduce((sum, c) => ({
+    threshold: sum.threshold,
+    events: sum.events + c.events,
+    longestRunSamples: Math.max(sum.longestRunSamples, c.longestRunSamples),
+    longestRunMs: Math.max(sum.longestRunMs, c.longestRunMs),
+    totalClippedSamples: sum.totalClippedSamples + c.totalClippedSamples,
+    totalClippedMs: sum.totalClippedMs + c.totalClippedMs,
+    worst: sum.worst.concat(c.worst).slice(0, SESSION_CLIP_WORST_LIMIT),
+    sampleRate: sum.sampleRate,
+    frames: sum.frames + c.frames,
+    durationSeconds: sum.durationSeconds + c.durationSeconds,
+  }));
+}
+
 export function liveSessionReportCardSource(
   liveWindows: LiveEvent[],
   measurementSource: number | null = null,
@@ -971,6 +995,7 @@ export function liveSessionReportCardSource(
     .filter((c): c is number => typeof c === 'number' && Number.isFinite(c));
   const centroid = centroids.length > 0 ? centroids.reduce((sum, c) => sum + c, 0) / centroids.length : undefined;
   const clipping = usable.some((u) => !!u.ch.clipping);
+  const clip = sumSessionClips(usable.map((u) => u.ch.clip));
   const bands = meanBands(usable.map((u) => liveBandsToCamel(u.ch.bands)));
 
   const last = usable[usable.length - 1];
@@ -982,6 +1007,7 @@ export function liveSessionReportCardSource(
     peak,
     dynamicRange: null,
     clipping,
+    ...(clip ? { clip } : {}),
     centroid,
     bands,
     channels: liveChannelContributors(last.win.channels, config),

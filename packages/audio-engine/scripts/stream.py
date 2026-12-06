@@ -76,6 +76,7 @@ from datetime import datetime, timezone
 try:
     import sounddevice as sd
     from spectrum import GRID_POINTS, _grid_freqs, _band_edges, curve_from_power
+    from levels import CLIP_THRESHOLD, ClipCounter, summarize_clips
 except ImportError as e:
     print(json.dumps({"error": f"missing dependency: {e}"}), flush=True)
     sys.exit(1)
@@ -402,7 +403,7 @@ def analyze_signal(sig: np.ndarray, sample_rate: int, cols: np.ndarray | None = 
     rms = float(np.sqrt(np.mean(sig ** 2))) if sig.size else 0.0
     peak_src = sig if cols is None else cols
     peak = float(np.max(np.abs(peak_src))) if peak_src.size else 0.0
-    clipping = bool(peak >= 0.999)
+    clipping = bool(peak >= CLIP_THRESHOLD)
 
     rms_db = float(20.0 * np.log10(rms + 1e-12))
     peak_db = float(20.0 * np.log10(peak + 1e-12))
@@ -444,19 +445,35 @@ def analyze_signal(sig: np.ndarray, sample_rate: int, cols: np.ndarray | None = 
     }
 
 
-def analyze_groups(frames: np.ndarray, sample_rate: int, groups: list[dict]) -> list[dict]:
-    """One channel entry per configured strip (mono channel or stereo pair)."""
+def clip_runs_summary(cols: np.ndarray, sample_rate: int) -> dict:
+    """Clip runs in one window, counted by levels.py exactly as file analysis
+    counts them, so grading can tell a single over from sustained clipping. A
+    frame counts as clipped when any channel of the strip is at threshold."""
+    counter = ClipCounter()
+    counter.feed(np.any(np.abs(cols) >= CLIP_THRESHOLD, axis=1), 0)
+    counter.close()
+    return summarize_clips(counter, sample_rate, int(cols.shape[0]))
+
+
+def analyze_groups(frames: np.ndarray, sample_rate: int, groups: list[dict],
+                   clip_runs: bool = False) -> list[dict]:
+    """One channel entry per configured strip (mono channel or stereo pair).
+    `clip_runs` adds a per-strip `clip` run summary; only grade windows ask for
+    it, which keeps the per-tick meter payload small."""
     channels_out = []
     for g in groups:
         cols = frames[:, g["indices"]].astype(np.float64)
         sig = cols[:, 0] if cols.shape[1] == 1 else cols.mean(axis=1)
         metrics = analyze_signal(sig, sample_rate, cols=cols)
-        channels_out.append({
+        entry = {
             "index": g["indices"][0],
             "name": g["name"],
             "kind": g["kind"],
             **metrics,
-        })
+        }
+        if clip_runs:
+            entry["clip"] = clip_runs_summary(cols, sample_rate)
+        channels_out.append(entry)
     return channels_out
 
 
@@ -854,7 +871,7 @@ def stream_live(device_index, window_secs: float, groups: list[dict],
                 tick = 0
                 window_counter += 1
                 win_frames = trailing(window_samples)
-                win_channels = analyze_groups(win_frames, sample_rate, groups)
+                win_channels = analyze_groups(win_frames, sample_rate, groups, clip_runs=True)
                 print(json.dumps({
                     "type": "window",
                     "window": window_counter,
