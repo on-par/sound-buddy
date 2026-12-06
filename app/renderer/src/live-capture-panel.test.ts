@@ -1926,6 +1926,20 @@ describe('live clip severity (live false clip report, v0.9.19)', () => {
     expect(src.clip!.worst).toHaveLength(20);
   });
 
+  it('keeps the longest session clip runs in worst, in time order, like levels.py', () => {
+    const shortRuns = Array.from({ length: 20 }, (_, i) => ({ start: i * 100, samples: 1 }));
+    const src = liveSessionReportCardSource([
+      liveWindow(1, shortRuns),
+      liveWindow(2, []),
+      liveWindow(3, [{ start: 50, samples: 9 }]),
+    ])!;
+    const worst = src.clip!.worst;
+    expect(worst).toHaveLength(20);
+    expect(worst).toContainEqual({ t: 50 / RATE, samples: 9 });
+    expect(worst).not.toContainEqual({ t: 1900 / RATE, samples: 1 });
+    expect(worst.map((w) => w.t)).toEqual([...worst.map((w) => w.t)].sort((a, b) => a - b));
+  });
+
   it('does not grade a session with one brief over as F', () => {
     const src = liveSessionReportCardSource([liveWindow(1, []), liveWindow(2, oneSampleOver), liveWindow(3, [])])!;
     expect(src.clipping).toBe(true);

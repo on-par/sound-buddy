@@ -949,23 +949,32 @@ interface UsableSessionWindow { idx: number; ch: ChannelWindowData; win: WindowD
 // Session clip runs: events and totals add across windows, the longest run is
 // the max, so grading.js judges the whole capture by the same severity rule
 // as a file. Omitted unless every window carries run counts. `worst` keeps
-// the first SESSION_CLIP_WORST_LIMIT runs, the same cap levels.py uses.
+// the SESSION_CLIP_WORST_LIMIT longest runs (earlier first on a tie) in time
+// order, the same selection and cap levels.py uses.
 const SESSION_CLIP_WORST_LIMIT = 20;
+
+function longestClipRuns(worst: AnalysisPayloadClip['worst']): AnalysisPayloadClip['worst'] {
+  return [...worst]
+    .sort((a, b) => b.samples - a.samples || a.t - b.t)
+    .slice(0, SESSION_CLIP_WORST_LIMIT)
+    .sort((a, b) => a.t - b.t);
+}
 
 function sumSessionClips(clips: Array<AnalysisPayloadClip | undefined>): AnalysisPayloadClip | undefined {
   if (!clips.every((c): c is AnalysisPayloadClip => !!c)) return undefined;
-  return clips.reduce((sum, c) => ({
-    threshold: sum.threshold,
-    events: sum.events + c.events,
-    longestRunSamples: Math.max(sum.longestRunSamples, c.longestRunSamples),
-    longestRunMs: Math.max(sum.longestRunMs, c.longestRunMs),
-    totalClippedSamples: sum.totalClippedSamples + c.totalClippedSamples,
-    totalClippedMs: sum.totalClippedMs + c.totalClippedMs,
-    worst: sum.worst.concat(c.worst).slice(0, SESSION_CLIP_WORST_LIMIT),
-    sampleRate: sum.sampleRate,
-    frames: sum.frames + c.frames,
-    durationSeconds: sum.durationSeconds + c.durationSeconds,
+  const sum = clips.reduce((acc, c) => ({
+    threshold: acc.threshold,
+    events: acc.events + c.events,
+    longestRunSamples: Math.max(acc.longestRunSamples, c.longestRunSamples),
+    longestRunMs: Math.max(acc.longestRunMs, c.longestRunMs),
+    totalClippedSamples: acc.totalClippedSamples + c.totalClippedSamples,
+    totalClippedMs: acc.totalClippedMs + c.totalClippedMs,
+    worst: acc.worst.concat(c.worst),
+    sampleRate: acc.sampleRate,
+    frames: acc.frames + c.frames,
+    durationSeconds: acc.durationSeconds + c.durationSeconds,
   }));
+  return { ...sum, worst: longestClipRuns(sum.worst) };
 }
 
 export function liveSessionReportCardSource(
