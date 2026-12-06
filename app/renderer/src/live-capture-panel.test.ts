@@ -57,6 +57,9 @@ import {
   MIN_SESSION_WINDOWS,
   hasEnoughSessionData,
   liveSessionReportCardSource,
+  NO_SIGNAL_PEAK_DBFS,
+  NO_SIGNAL_RMS_DBFS,
+  hasSignal,
   type LiveDevice,
   type ListDevicesResult,
   type StripConfig,
@@ -1960,5 +1963,115 @@ describe('live clip severity (live false clip report, v0.9.19)', () => {
     const src = liveSessionReportCardSource([legacy(1), legacy(2), legacy(3)])!;
     expect('clip' in src).toBe(false);
     expect(grading.computeGrade(src)).toBe('F');
+  });
+});
+
+describe('no-signal gate for live report cards', () => {
+  // Digital silence as stream.py emits it: rms near -240, bands near -120.
+  const SILENT_BANDS = { sub_bass: -120, bass: -120, low_mid: -120, mid: -120, high_mid: -120, presence: -120, brilliance: -120 };
+  const PROGRAM_BANDS = { sub_bass: -40, bass: -24, low_mid: -22, mid: -20, high_mid: -24, presence: -28, brilliance: -36 };
+  const JUST = 0.1;
+
+  function tick(window: number, level: { rms: number; peak: number }, bands: Record<string, number> = SILENT_BANDS): LiveEvent {
+    return {
+      type: 'window', window, ts: window, masking: [],
+      channels: [{ index: 0, name: 'Room', rms: level.rms, peak: level.peak, clipping: false, centroid: 1000, rolloff: 4000, bands }],
+    } as LiveEvent;
+  }
+  const SILENCE = { rms: -240, peak: -Infinity };
+  const HISS = { rms: -85, peak: -75 };
+  const QUIET_MIC = { rms: -45, peak: -30 };
+  const PROGRAM = { rms: -18, peak: -6 };
+
+  describe('hasSignal', () => {
+    it('is false for digital silence, including a -Infinity or NaN peak', () => {
+      expect(hasSignal(SILENCE)).toBe(false);
+      expect(hasSignal({ rms: -240, peak: -240 })).toBe(false);
+      expect(hasSignal({ rms: Number.NaN, peak: Number.NaN })).toBe(false);
+    });
+
+    it('is false for low hiss', () => {
+      expect(hasSignal(HISS)).toBe(false);
+    });
+
+    it('is true for a quiet real mic and for program material', () => {
+      expect(hasSignal(QUIET_MIC)).toBe(true);
+      expect(hasSignal(PROGRAM)).toBe(true);
+    });
+
+    it('treats a peak just above the peak threshold as signal and just below as none', () => {
+      expect(hasSignal({ rms: -240, peak: NO_SIGNAL_PEAK_DBFS + JUST })).toBe(true);
+      expect(hasSignal({ rms: -240, peak: NO_SIGNAL_PEAK_DBFS - JUST })).toBe(false);
+    });
+
+    it('treats an rms just above the rms threshold as signal and just below as none', () => {
+      expect(hasSignal({ rms: NO_SIGNAL_RMS_DBFS + JUST, peak: -240 })).toBe(true);
+      expect(hasSignal({ rms: NO_SIGNAL_RMS_DBFS - JUST, peak: -240 })).toBe(false);
+    });
+  });
+
+  describe('rolling card (liveReportCardSource)', () => {
+    it('marks digital silence as noSignal', () => {
+      expect(liveReportCardSource([tick(1, SILENCE)])?.noSignal).toBe(true);
+    });
+
+    it('marks hiss as noSignal', () => {
+      expect(liveReportCardSource([tick(1, HISS)])?.noSignal).toBe(true);
+    });
+
+    it('marks each side of both thresholds correctly', () => {
+      expect(liveReportCardSource([tick(1, { rms: -240, peak: NO_SIGNAL_PEAK_DBFS + JUST })])?.noSignal).toBeUndefined();
+      expect(liveReportCardSource([tick(1, { rms: -240, peak: NO_SIGNAL_PEAK_DBFS - JUST })])?.noSignal).toBe(true);
+      expect(liveReportCardSource([tick(1, { rms: NO_SIGNAL_RMS_DBFS + JUST, peak: -240 })])?.noSignal).toBeUndefined();
+      expect(liveReportCardSource([tick(1, { rms: NO_SIGNAL_RMS_DBFS - JUST, peak: -240 })])?.noSignal).toBe(true);
+    });
+
+    it('leaves a quiet real mic ungated, still graded with the low gain pill', () => {
+      const src = liveReportCardSource([tick(1, QUIET_MIC, PROGRAM_BANDS)])!;
+      expect(src).not.toHaveProperty('noSignal');
+      expect(grading.analyzeRecordingType(src).type).toBe('low_gain');
+      expect(grading.computeGrade(src)).toMatch(/^[A-F]/);
+    });
+
+    // The byte-identical toEqual shapes in the liveReportCardSource and
+    // liveSessionReportCardSource blocks above guard the rest of the shape.
+    it('leaves program material ungated, with no marker on the source', () => {
+      const src = liveReportCardSource([tick(1, PROGRAM, PROGRAM_BANDS)])!;
+      expect(src).not.toHaveProperty('noSignal');
+      expect(grading.analyzeRecordingType(src).type).not.toBe('low_gain');
+    });
+  });
+
+  describe('session card (liveSessionReportCardSource)', () => {
+    it('marks an all silent session as noSignal', () => {
+      const src = liveSessionReportCardSource([tick(1, SILENCE), tick(2, SILENCE), tick(3, SILENCE)]);
+      expect(src?.noSignal).toBe(true);
+    });
+
+    it('marks an all hiss session as noSignal', () => {
+      const src = liveSessionReportCardSource([tick(1, HISS), tick(2, HISS), tick(3, HISS)]);
+      expect(src?.noSignal).toBe(true);
+    });
+
+    it('grades a session with any real signal window, judging the session as a whole', () => {
+      const src = liveSessionReportCardSource([tick(1, SILENCE), tick(2, PROGRAM, PROGRAM_BANDS), tick(3, SILENCE)]);
+      expect(src).not.toBeNull();
+      expect(src).not.toHaveProperty('noSignal');
+    });
+
+    it('counts one window just above the rms threshold as signal even when the session mean rms is below it', () => {
+      const edge = { rms: NO_SIGNAL_RMS_DBFS + JUST, peak: NO_SIGNAL_PEAK_DBFS - JUST };
+      const src = liveSessionReportCardSource([tick(1, HISS), tick(2, edge), tick(3, HISS)])!;
+      expect(src.rms).toBeLessThan(NO_SIGNAL_RMS_DBFS);
+      expect(src).not.toHaveProperty('noSignal');
+      const below = { rms: NO_SIGNAL_RMS_DBFS - JUST, peak: NO_SIGNAL_PEAK_DBFS - JUST };
+      expect(liveSessionReportCardSource([tick(1, HISS), tick(2, below), tick(3, HISS)])?.noSignal).toBe(true);
+    });
+
+    it('leaves a quiet real mic session ungated with the low gain pill', () => {
+      const src = liveSessionReportCardSource([tick(1, QUIET_MIC, PROGRAM_BANDS), tick(2, QUIET_MIC, PROGRAM_BANDS), tick(3, QUIET_MIC, PROGRAM_BANDS)])!;
+      expect(src).not.toHaveProperty('noSignal');
+      expect(grading.analyzeRecordingType(src).type).toBe('low_gain');
+    });
   });
 });

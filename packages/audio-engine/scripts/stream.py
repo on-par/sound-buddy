@@ -50,6 +50,7 @@ where each track carries { id, label, kind, sourceChannels, file, frames }. `fil
 is relative to the session dir so the folder stays movable.
 
 Output: JSON lines on stdout.
+  {"type":"device", "name":…}                                           — once, when the input opens
   {"type":"meter",  "ts":…, "channels":[…]}                            — every --interval
   {"type":"peaks",  "ts":…, "lanes":[{"id":"mix","data":"…"},{"id":"strip0","data":"…"},…]}
                                                                         — every --interval
@@ -897,6 +898,9 @@ def stream_live(device_index, window_secs: float, groups: list[dict],
             dtype="float32",
             callback=audio_callback,
         ))
+        # Name the input actually opened — including a resolved system default —
+        # so the live label can say which device is being measured.
+        print(json.dumps({"type": "device", "name": dev_info["name"]}), flush=True)
         if monitor_fifo is not None:
             # A monitor output that will not open must not cost the meters or
             # the recording: report it and keep going without it.

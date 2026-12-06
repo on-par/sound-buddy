@@ -883,6 +883,20 @@ export function liveChannelContributors(
   }));
 }
 
+/* ── No-signal gate for live report cards ──
+ * A silent or near silent live input would otherwise grade A with a Low
+ * Recording Gain pill. Signal means the peak OR the rms clears its floor
+ * (strictly above). The live source builders below mark a source with no
+ * signal as `noSignal: true`; the card, chrome, Analyze rail and session stop
+ * show "No signal" for it instead of grading, scoring or saving it.
+ * File analysis never sets the marker. */
+export const NO_SIGNAL_PEAK_DBFS = -60;
+export const NO_SIGNAL_RMS_DBFS = -65;
+
+export function hasSignal(level: { rms: number; peak: number }): boolean {
+  return level.peak > NO_SIGNAL_PEAK_DBFS || level.rms > NO_SIGNAL_RMS_DBFS;
+}
+
 // `baseline` is the resolved ideal-curve baseline for live capture (the Ideal
 // selector's pick, or the live default when on Auto), attached so the live
 // card's band rules grade against it — see report-card.ts's GradeBaseline.
@@ -911,6 +925,7 @@ export function liveReportCardSource(
     bands: liveBandsToCamel(ch.bands),
     channels: liveChannelContributors(win.channels, config),
     ...(baseline ? { baseline } : {}),
+    ...(hasSignal(ch) ? {} : { noSignal: true as const }),
   };
 }
 
@@ -1021,5 +1036,7 @@ export function liveSessionReportCardSource(
     bands,
     channels: liveChannelContributors(last.win.channels, config),
     ...(baseline ? { baseline } : {}),
+    // The session as a whole: any window with signal grades as before.
+    ...(usable.some((u) => hasSignal(u.ch)) ? {} : { noSignal: true as const }),
   };
 }

@@ -58,9 +58,14 @@ export function createMeasurementInputSlice(
     // Set (or clear with '') the preferred device and persist it by NAME so it
     // survives restart and disconnect/reconnect cycles — mirrors setStripLabel's
     // write path (#482). The running stream, if any, is left untouched here;
-    // callers drive start/stop separately.
+    // callers drive start/stop separately. The opened name belonged to the old
+    // source, so it is dropped until the next stream reports its own.
     setSecondaryDeviceName(name) {
-      set((state) => ({ secondaryMeasurement: { ...state.secondaryMeasurement, deviceName: name } }));
+      set((state) => {
+        const next = { ...state.secondaryMeasurement, deviceName: name };
+        delete next.openedDeviceName;
+        return { secondaryMeasurement: next };
+      });
       void useSettingsStore.getState().updateSettings({ measurementDeviceName: name });
     },
 
@@ -140,6 +145,18 @@ export function createMeasurementInputSlice(
         }
         if ((evt as { error?: string }).error) {
           set({ lastError: (evt as { error: string }).error });
+          return;
+        }
+        // stream.py names the input it opened once at start (the label shows it
+        // on the system default). A malformed one leaves the label as it was.
+        const device = evt as { type?: string; name?: unknown };
+        if (device.type === 'device') {
+          if (typeof device.name !== 'string') {
+            console.warn(`measurement-event: device event ignored (name is ${typeof device.name})`);
+            return;
+          }
+          const openedDeviceName = device.name;
+          set((state) => ({ secondaryMeasurement: { ...state.secondaryMeasurement, openedDeviceName } }));
           return;
         }
         const tick = evt as LiveEvent;

@@ -134,6 +134,27 @@ describe('AnalyzeResultsPanel (#1487)', () => {
     expect(html).toContain('id="arc-live-setup"');
   });
 
+  it('shows the No signal state with the setup walkthrough, and no grade ring, for a live source with no signal', () => {
+    useAnalyzeEntryStore.setState({ listening: true });
+    useAnalysisStore.setState({ liveSource: { ...makeLiveSource('live.wav'), rms: -240, peak: -240, noSignal: true } });
+
+    const html = renderMarkup();
+
+    expect(html).toMatch(/id="arc-no-signal"[^>]*role="status"/);
+    expect(html).toContain('id="arc-live-setup"');
+    expect(html).not.toContain('id="arc-ring"');
+  });
+
+  it('shows the No signal state without the setup walkthrough outside live mode', () => {
+    useAnalysisStore.setState({ liveSource: { ...makeLiveSource('live.wav'), rms: -240, peak: -240, noSignal: true } });
+
+    const html = renderMarkup();
+
+    expect(html).toContain('id="arc-no-signal"');
+    expect(html).not.toContain('id="arc-live-setup"');
+    expect(html).not.toContain('id="arc-ring"');
+  });
+
   it('does not show the live setup walkthrough over a quiet File result', () => {
     useAnalysisStore.setState({ liveSource: { ...makeLiveSource('live.wav'), rms: USABLE_SIGNAL_FLOOR_DBFS - 20 } });
 

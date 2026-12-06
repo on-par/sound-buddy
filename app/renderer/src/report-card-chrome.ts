@@ -61,9 +61,10 @@ export function resolveReportCardChromeSource(
   state: ChromeSourceState
 ): { isHistoryCard: boolean; chromeSource: ReportCardSource | null } {
   const isHistoryCard = !!state.historySummary && !state.currentAnalysis && !state.liveSource;
+  // A live source with no signal is not a card to grade, share or print.
   const chromeSource = state.currentAnalysis
     ? reportCardSourceFromAnalysis(state.currentAnalysis, gradeContext.forSpectrum(extractSpectrum(state.currentAnalysis)))
-    : (state.liveSource || null);
+    : (state.liveSource && !state.liveSource.noSignal ? state.liveSource : null);
   return { isHistoryCard, chromeSource };
 }
 

@@ -1135,13 +1135,13 @@ class MonitorOutIntegration(unittest.TestCase):
     """#1844: --monitor-out opens an output stream and feeds it the armed strips;
     without the flag no output stream is opened."""
 
-    def _run(self, extra_args):
+    def _run(self, extra_args, fake_sounddevice=None):
         work = tempfile.mkdtemp()
         fake_dir = os.path.join(work, "fake")
         os.makedirs(fake_dir)
         marker = os.path.join(work, "output-peak.txt")
         with open(os.path.join(fake_dir, "sounddevice.py"), "w") as f:
-            f.write(_FAKE_SOUNDDEVICE)
+            f.write(fake_sounddevice or _FAKE_SOUNDDEVICE)
         env = dict(os.environ)
         env["PYTHONPATH"] = fake_dir + os.pathsep + env.get("PYTHONPATH", "")
         env["FAKE_SD_OUTPUT_MARKER"] = marker
@@ -1185,6 +1185,39 @@ class MonitorOutIntegration(unittest.TestCase):
         lines, peak = self._run([])
         self.assertFalse(any(l.get("type") == "monitor" for l in lines))
         self.assertIsNone(peak)
+
+
+@unittest.skipUnless(HAVE_SOUNDFILE, "soundfile not installed")
+class DeviceEventIntegration(unittest.TestCase):
+    """stream.py reports the input device it opened, including when it resolved
+    the system default (an empty device arg), so the live label can name it."""
+
+    _run = MonitorOutIntegration._run
+
+    # Two devices with the system default on the second, so the event must name
+    # the resolved default — not index 0 or the first device listed.
+    _TWO_DEVICES = """
+_DEVICES = [
+    {"name": "Fake Output Only", "max_input_channels": 0, "default_samplerate": 48000},
+    {"name": "Fake Default Mic", "max_input_channels": 4, "default_samplerate": 48000},
+]
+
+
+def query_devices(index=None):
+    return _DEVICES[index] if index is not None else _DEVICES
+
+
+default.device = [1, 0]
+"""
+
+    def test_system_default_reports_the_opened_device_name(self):
+        lines, _peak = self._run([], _FAKE_SOUNDDEVICE + self._TWO_DEVICES)
+        self.assertIn({"type": "device", "name": "Fake Default Mic"}, lines)
+        # Announced once, before the first meter tick.
+        device_at = [i for i, l in enumerate(lines) if l.get("type") == "device"]
+        meter_at = [i for i, l in enumerate(lines) if l.get("type") == "meter"]
+        self.assertEqual(len(device_at), 1)
+        self.assertLess(device_at[0], meter_at[0])
 
 
 @unittest.skipUnless(HAVE_SOUNDFILE, "soundfile not installed")

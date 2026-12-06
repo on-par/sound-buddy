@@ -333,6 +333,55 @@ test.describe('Settings dialog (#204)', () => {
     await window.locator('#settings-dialog-done').click();
   });
 
+  // A church Mac on v0.9.19 showed Settings > Audio > Rig's four buttons
+  // (Save, Save As…, Rename, Delete) running past the pane's right edge at a
+  // narrow window, so Delete was cut off by the pane's overflow-x:hidden.
+  // Measure at the window's minimum width (main.ts minWidth): every button
+  // must sit fully inside both its .rig-actions row and the scrolling pane.
+  test('the rig action buttons stay inside the Audio pane at a narrow window', async () => {
+    const NARROW_WINDOW_W = 900;
+    const NARROW_WINDOW_H = 700;
+    // The window is shared across this describe block: restore its size so
+    // later tests do not inherit the narrow layout.
+    const originalSize = (await electronApp.evaluate(
+      ({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getSize(),
+    )) as [number, number];
+
+    try {
+      await electronApp.evaluate(({ BrowserWindow }, [w, h]) => {
+        BrowserWindow.getAllWindows()[0].setSize(w, h);
+      }, [NARROW_WINDOW_W, NARROW_WINDOW_H] as [number, number]);
+      await window.waitForFunction((w) => window.innerWidth <= w, NARROW_WINDOW_W);
+
+      await window.locator('#settings-btn').click();
+      await window.locator('#settings-tab-btn-audio').click();
+      const pane = window.locator('#settings-pane-audio');
+      await expect(pane).toBeVisible();
+      const row = pane.locator('.rig-actions');
+      await row.scrollIntoViewIfNeeded();
+
+      const paneBox = (await pane.boundingBox())!;
+      const rowBox = (await row.boundingBox())!;
+      const buttons = row.locator('.ghost-btn');
+      await expect(buttons).toHaveCount(4);
+      for (const id of ['#rig-save-btn', '#rig-saveas-btn', '#rig-rename-btn', '#rig-delete-btn']) {
+        const box = (await row.locator(id).boundingBox())!;
+        expect(box.width, `${id} has width`).toBeGreaterThan(0);
+        expect(box.x, `${id} left edge inside the row`).toBeGreaterThanOrEqual(rowBox.x - BOX_EPSILON_PX);
+        expect(box.x + box.width, `${id} right edge inside the row`)
+          .toBeLessThanOrEqual(rowBox.x + rowBox.width + BOX_EPSILON_PX);
+        expect(box.x + box.width, `${id} right edge inside the pane`)
+          .toBeLessThanOrEqual(paneBox.x + paneBox.width + BOX_EPSILON_PX);
+      }
+      await window.locator('#settings-dialog-done').click();
+    } finally {
+      await electronApp.evaluate(({ BrowserWindow }, [w, h]) => {
+        BrowserWindow.getAllWindows()[0].setSize(w, h);
+      }, originalSize);
+      await window.waitForFunction((w) => window.innerWidth >= w, originalSize[0]);
+    }
+  });
+
   test('the strip falls back to the section description once hover leaves the row', async () => {
     await window.locator('#settings-btn').click();
     await window.locator('#grading-profile-field').hover();
