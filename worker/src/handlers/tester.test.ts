@@ -9,7 +9,7 @@ import {
   type TesterDeps,
 } from "./tester";
 import worker, { type Env } from "../index";
-import { importVerifyKey, verifyLicenseKey, verifySignedPayload } from "../license-sign";
+import { importVerifyKey, sha256Hex, verifyLicenseKey, verifySignedPayload } from "../license-sign";
 
 // --- helpers -----------------------------------------------------------------
 
@@ -395,7 +395,7 @@ describe("POST /api/tester/revoke", () => {
 // --- grants ------------------------------------------------------------------
 
 describe("GET /api/tester/grants", () => {
-  it("lists hashed grants (optionally by email) with no key or plaintext email", async () => {
+  it("lists hashed grants, optionally filtered by emailHash, with no key or plaintext email", async () => {
     const t = await setup();
     for (const email of ["a@example.test", "b@example.test"]) {
       await handleTesterIssue(post("/api/tester/issue", issueBody({ email }), t.keys.token), t.env, ctx, t.deps);
@@ -408,13 +408,65 @@ describe("GET /api/tester/grants", () => {
     expect(allBody.grants).toHaveLength(2);
     expect(JSON.stringify(allBody)).not.toMatch(/SB1\.|@example\.test/);
 
-    const one = await handleTesterGrants(
-      get(`/api/tester/grants?email=${encodeURIComponent(" A@example.test")}`, t.keys.token),
+    const hashA = await sha256Hex("a@example.test");
+    const url = `/api/tester/grants?emailHash=${hashA}`;
+    expect(url).not.toContain("@");
+    const one = await handleTesterGrants(get(url, t.keys.token), t.env, ctx, t.deps);
+    expect(one.status).toBe(200);
+    const oneBody = (await one.json()) as { grants: { emailHash: string }[] };
+    expect(oneBody.grants.map((g) => g.emailHash)).toEqual([hashA]);
+  });
+
+  it("an emailHash with no grants returns an empty list, not an error", async () => {
+    const t = await setup();
+    const res = await handleTesterGrants(
+      get(`/api/tester/grants?emailHash=${"0".repeat(64)}`, t.keys.token),
       t.env,
       ctx,
       t.deps,
     );
-    expect(((await one.json()) as { grants: unknown[] }).grants).toHaveLength(1);
+    expect(res.status).toBe(200);
+    expect(((await res.json()) as { grants: unknown[] }).grants).toEqual([]);
+  });
+
+  it("refuses the removed ?email= filter with 400 and never echoes or logs the address", async () => {
+    const t = await setup();
+    const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const res = await handleTesterGrants(
+        get(`/api/tester/grants?email=${encodeURIComponent("a@example.test")}`, t.keys.token),
+        t.env,
+        ctx,
+        t.deps,
+      );
+      expect(res.status).toBe(400);
+      const text = await res.text();
+      expect(JSON.parse(text)).toEqual({ error: "unknown_field", field: "email" });
+      expect(text).not.toContain("example.test");
+      const logged = JSON.stringify([...errSpy.mock.calls, ...logSpy.mock.calls, ...warnSpy.mock.calls]);
+      expect(logged).not.toContain("example.test");
+      expect(t.kv.list).not.toHaveBeenCalled();
+    } finally {
+      errSpy.mockRestore();
+      logSpy.mockRestore();
+      warnSpy.mockRestore();
+    }
+  });
+
+  it("refuses a malformed emailHash with 400 before touching KV", async () => {
+    const t = await setup();
+    const res = await handleTesterGrants(get("/api/tester/grants?emailHash=nothex", t.keys.token), t.env, ctx, t.deps);
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ error: "invalid_field", field: "emailHash" });
+    expect(t.kv.list).not.toHaveBeenCalled();
+  });
+
+  it("authorizes before validating the query", async () => {
+    const t = await setup();
+    const res = await handleTesterGrants(get("/api/tester/grants?email=x", "wrong"), t.env, ctx, t.deps);
+    expect(res.status).toBe(401);
   });
 
   it("500 server_error when KV fails", async () => {
@@ -557,6 +609,117 @@ describe("scenario: tester grants end to end via worker.fetch (in-memory KV, thr
     } finally {
       fetchSpy.mockRestore();
       vi.unstubAllGlobals();
+      vi.useRealTimers();
+      expect(Date.now).toBe(realNow);
+    }
+  });
+});
+
+// --- slice 2: refresh + revocation end to end through worker.fetch ------------
+
+describe("scenario: tester refresh and revocation via worker.fetch (in-memory KV, throwaway keypair and token)", () => {
+  it("issue → refresh 200, revoke → 403, replace → old 403 / new 200, expiresAt → expired with no mint, grants by emailHash", async () => {
+    const realNow = Date.now;
+    const t = await setup();
+    let clock = T0.getTime();
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const at = (ms: number) => {
+      clock = ms;
+      vi.setSystemTime(ms);
+    };
+    at(clock);
+    const fetchSpy = vi.spyOn(globalThis, "fetch");
+    const log: string[] = [];
+    const iso = () => new Date(clock).toISOString();
+    const call = (req: Request) => worker.fetch(req, t.env, ctx);
+    type Json = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any -- test-only JSON probe
+    const issue = async (b: Record<string, unknown>) => {
+      const res = await call(post("/api/tester/issue", issueBody(b), t.keys.token));
+      return { status: res.status, body: (await res.json()) as Json };
+    };
+    const refresh = async (key: string) => {
+      const res = await call(post("/api/license/refresh", { key }));
+      return { status: res.status, body: (await res.json()) as Json };
+    };
+    const show = (r: { status: number; body: Json }) => `${r.status} ${JSON.stringify(r.body)}`;
+
+    try {
+      // Issue and refresh while entitled.
+      const first = await issue({});
+      expect(first.status).toBe(201);
+      const r1 = await refresh(first.body.key);
+      expect(r1).toEqual({ status: 200, body: { status: "tester" } });
+      log.push(`${iso()} issue                 -> ${first.status} ${first.body.path} jti=${first.body.jti.slice(0, 8)}`);
+      log.push(`${iso()} refresh(key1)         -> ${show(r1)}`);
+
+      // Revoke, then refresh the same key.
+      const revoke = await call(
+        post("/api/tester/revoke", { jti: first.body.jti, issuer: "patrick", reason: "test revoke" }, t.keys.token),
+      );
+      expect(revoke.status).toBe(200);
+      const r2 = await refresh(first.body.key);
+      expect(r2).toEqual({ status: 403, body: { error: "revoked" } });
+      log.push(`${iso()} revoke(key1)          -> ${revoke.status}`);
+      log.push(`${iso()} refresh(key1)         -> ${show(r2)}`);
+
+      // Reissue (typed confirmation), then Replace: the old jti dies, the new one lives.
+      const second = await issue({ confirm: "tester@example.test", reason: "second chance" });
+      expect(second.body.path).toBe("reissued");
+      const replaced = await issue({ replace: true, reason: "lost key" });
+      expect(replaced.body.path).toBe("replaced");
+      const rOld = await refresh(second.body.key);
+      const rNew = await refresh(replaced.body.key);
+      expect(rOld).toEqual({ status: 403, body: { error: "revoked" } });
+      expect(rNew).toEqual({ status: 200, body: { status: "tester" } });
+      log.push(`${iso()} reissue               -> ${second.status} ${second.body.path} jti=${second.body.jti.slice(0, 8)}`);
+      log.push(`${iso()} replace               -> ${replaced.status} ${replaced.body.path} jti=${replaced.body.jti.slice(0, 8)} prevJti=${replaced.body.grant.prevJti.slice(0, 8)}`);
+      log.push(`${iso()} refresh(old, replaced) -> ${show(rOld)}`);
+      log.push(`${iso()} refresh(new)          -> ${show(rNew)}`);
+
+      // Day-30 hard stop on the replacement: entitled 1 ms before, expired at, never minted.
+      const expiresMs = Date.parse(replaced.body.expiresAt);
+      at(expiresMs - 1);
+      const rBefore = await refresh(replaced.body.key);
+      expect(rBefore).toEqual({ status: 200, body: { status: "tester" } });
+      log.push(`${iso()} refresh(new) at -1ms  -> ${show(rBefore)}`);
+      at(expiresMs);
+      const rowsBefore = JSON.stringify([...t.store.entries()]);
+      const rAt = await refresh(replaced.body.key);
+      expect(rAt).toEqual({ status: 403, body: { error: "expired" } });
+      expect(rAt.body).not.toHaveProperty("key");
+      expect(JSON.stringify([...t.store.entries()])).toBe(rowsBefore);
+      log.push(`${iso()} refresh(new) at expiry -> ${show(rAt)} (no key in body, KV unchanged)`);
+
+      // Grants by email hash; the plaintext email never goes in a URL.
+      const hash = await sha256Hex("tester@example.test");
+      const grantsUrl = `/api/tester/grants?emailHash=${hash}`;
+      expect(grantsUrl).not.toContain("@");
+      const grantsRes = await call(get(grantsUrl, t.keys.token));
+      const grants = (await grantsRes.json()) as { grants: { jti: string; status: string }[] };
+      expect(grantsRes.status).toBe(200);
+      const byJti = Object.fromEntries(grants.grants.map((g) => [g.jti, g.status]));
+      expect(byJti).toEqual({
+        [first.body.jti]: "revoked",
+        [second.body.jti]: "revoked",
+        [replaced.body.jti]: "expired",
+      });
+      const legacy = await call(get(`/api/tester/grants?email=${encodeURIComponent("tester@example.test")}`, t.keys.token));
+      expect(legacy.status).toBe(400);
+      log.push(`${iso()} GET grants?emailHash=${hash.slice(0, 8)}… -> ${grantsRes.status} statuses=${grants.grants.map((g) => g.status).join(",")}`);
+      log.push(`${iso()} GET grants?email=…    -> ${legacy.status} ${JSON.stringify(await legacy.json())}`);
+
+      // Isolation: no Stripe (no outbound fetch at all), no sess:/sub:, hashes only.
+      expect(fetchSpy).not.toHaveBeenCalled();
+      const names = [...t.store.keys()];
+      expect(names.every((k) => k.startsWith("tester:"))).toBe(true);
+      const dump = JSON.stringify([...t.store.entries()]);
+      expect(dump).not.toContain("SB1.");
+      expect(dump.toLowerCase()).not.toContain("@example.test");
+      log.push(`fetch (Stripe) calls=${fetchSpy.mock.calls.length}; KV rows=${names.length}, all under tester:; sess:/sub: rows=0; "SB1." in KV=no; plaintext email in KV=no`);
+
+      if (process.env.TESTER_SCENARIO_LOG) console.log(["", ...log].join("\n"));
+    } finally {
+      fetchSpy.mockRestore();
       vi.useRealTimers();
       expect(Date.now).toBe(realNow);
     }

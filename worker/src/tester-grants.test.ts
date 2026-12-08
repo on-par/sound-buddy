@@ -9,6 +9,8 @@ import {
   toCentralIso,
   validateIssueRequest,
   validateRevokeRequest,
+  validateGrantsQuery,
+  testerKeyStatus,
   TESTER_POLICY,
   MAX_GRANTS_RETURNED,
   type GrantRecord,
@@ -524,11 +526,11 @@ describe("listGrants", () => {
     expect(JSON.stringify(out)).not.toContain("SB1.");
   });
 
-  it("filters to one email (normalized) when asked", async () => {
+  it("filters to one email by its hash when asked", async () => {
     const t = await setup();
     issued(await issueKey(req({ email: "a@example.test" }), t.deps()));
     const b = issued(await issueKey(req({ email: "b@example.test" }), t.deps()));
-    const out = await listGrants({ email: " B@Example.test" }, { kv: t.kv, now: T0 });
+    const out = await listGrants({ emailHash: await sha256Hex("b@example.test") }, { kv: t.kv, now: T0 });
     expect(out.grants.map((g) => g.jti)).toEqual([b.grant.jti]);
     expect(out.outstanding).toBe(2); // the cap count is global, not per email
   });
@@ -664,5 +666,90 @@ describe("duplicate active grants for one email (review #2: race orphans)", () =
     issued(await issueKey(req(), t.deps()));
     const out = await listGrants({}, { kv: t.kv, now: new Date(Date.parse(first.grant.expiresAt)) });
     expect(out.duplicateActiveEmailHashes).toEqual([]);
+  });
+});
+
+// --- refresh-time status of a presented tester key (slice 2) ------------------
+
+describe("testerKeyStatus", () => {
+  const EXPIRES = "2026-12-20T00:00:00.000Z";
+
+  it("is active before expiresAt and reads only tester:revoked:<jti>", async () => {
+    const t = await setup();
+    const status = await testerKeyStatus({ jti: "j1", expiresAt: EXPIRES }, { kv: t.kv, now: T0 });
+    expect(status).toBe("active");
+    expect(t.spies.get.mock.calls.map(([k]) => k)).toEqual([revokedKey("j1")]);
+    expect(t.spies.put).not.toHaveBeenCalled();
+    expect(t.spies.list).not.toHaveBeenCalled();
+  });
+
+  it("hard stop: active at expiresAt minus 1 ms, expired at expiresAt", async () => {
+    const t = await setup();
+    const ms = Date.parse(EXPIRES);
+    const claims = { jti: "j1", expiresAt: EXPIRES };
+    expect(await testerKeyStatus(claims, { kv: t.kv, now: new Date(ms - 1) })).toBe("active");
+    expect(await testerKeyStatus(claims, { kv: t.kv, now: new Date(ms) })).toBe("expired");
+  });
+
+  it("is revoked once tester:revoked:<jti> exists, even past expiry", async () => {
+    const t = await setup();
+    t.store.set(revokedKey("j1"), { value: "{}" });
+    const later = new Date(Date.parse(EXPIRES) + DAY_MS);
+    expect(await testerKeyStatus({ jti: "j1", expiresAt: EXPIRES }, { kv: t.kv, now: T0 })).toBe("revoked");
+    expect(await testerKeyStatus({ jti: "j1", expiresAt: EXPIRES }, { kv: t.kv, now: later })).toBe("revoked");
+  });
+
+  it.each([
+    ["no jti", { expiresAt: EXPIRES }],
+    ["empty jti", { jti: " ", expiresAt: EXPIRES }],
+    ["oversized jti", { jti: "x".repeat(101), expiresAt: EXPIRES }],
+    ["non-string jti", { jti: 7, expiresAt: EXPIRES }],
+    ["no expiresAt", { jti: "j1" }],
+    ["unparseable expiresAt", { jti: "j1", expiresAt: "soon" }],
+  ])("is invalid with %s, before any KV read", async (_label, claims) => {
+    const t = await setup();
+    expect(await testerKeyStatus(claims as Record<string, unknown>, { kv: t.kv, now: T0 })).toBe("invalid");
+    expect(t.spies.get).not.toHaveBeenCalled();
+  });
+});
+
+describe("validateGrantsQuery — no plaintext email in the URL", () => {
+  const HASH = "a".repeat(64);
+  const q = (s: string) => validateGrantsQuery(new URLSearchParams(s));
+
+  it("accepts no filter", () => {
+    expect(q("")).toEqual({ ok: true, value: {} });
+  });
+
+  it("accepts a 64-hex emailHash and lowercases it", () => {
+    expect(q(`emailHash=${HASH}`)).toEqual({ ok: true, value: { emailHash: HASH } });
+    expect(q(`emailHash=${"A".repeat(64)}`)).toEqual({ ok: true, value: { emailHash: HASH } });
+  });
+
+  it("refuses the removed ?email= filter by name", () => {
+    expect(q("email=a%40example.test")).toEqual({ ok: false, error: "unknown_field", field: "email" });
+  });
+
+  it("refuses any other parameter", () => {
+    expect(q(`emailHash=${HASH}&x=1`)).toEqual({ ok: false, error: "unknown_field", field: "x" });
+  });
+
+  it.each(["", "abc", "g".repeat(64), "a".repeat(63), "a".repeat(65), "a@example.test"])(
+    "refuses a malformed emailHash %j",
+    (value) => {
+      expect(q(`emailHash=${encodeURIComponent(value)}`)).toEqual({
+        ok: false,
+        error: "invalid_field",
+        field: "emailHash",
+      });
+    },
+  );
+
+  it("refuses a repeated emailHash", () => {
+    expect(q(`emailHash=${HASH}&emailHash=${HASH}`)).toEqual({
+      ok: false,
+      error: "invalid_field",
+      field: "emailHash",
+    });
   });
 });
