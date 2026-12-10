@@ -22,6 +22,7 @@ import contextlib
 import tempfile
 import subprocess
 import unittest
+from unittest import mock
 import importlib.util
 
 # Stub sounddevice before importing stream.py — the live-capture backend isn't
@@ -147,6 +148,103 @@ class AnalyzeGroups(unittest.TestCase):
         frames = np.zeros((16, 2), dtype=np.float32)
         out = stream.analyze_groups(frames, self.sr, stream.parse_channel_groups("0", 2))
         self.assertEqual(len(out), 1)
+
+
+class SoftwareTrim(unittest.TestCase):
+    """The software input trim (devices with no hardware input volume) scales
+    the analyzed level, while clip detection stays on the raw samples."""
+
+    def setUp(self):
+        self.sr = 48000
+        t = np.arange(int(0.2 * self.sr)) / self.sr
+        self.tone = (0.5 * np.sin(2 * np.pi * 1000 * t)).astype(np.float32)
+        self.mono = stream.parse_channel_groups("0", 2)
+
+    def test_trim_scales_rms_peak_and_bands_by_its_db(self):
+        frames = np.stack([self.tone, np.zeros_like(self.tone)], axis=1)
+        raw = stream.analyze_groups(frames, self.sr, self.mono)[0]
+        cut = stream.analyze_groups(frames, self.sr, self.mono, gain=stream.trim_gain(-12.0))[0]
+        self.assertAlmostEqual(cut["rms"] - raw["rms"], -12.0, delta=0.01)
+        self.assertAlmostEqual(cut["peak"] - raw["peak"], -12.0, delta=0.01)
+        self.assertAlmostEqual(cut["bands"]["mid"] - raw["bands"]["mid"], -12.0, delta=0.01)
+
+    def test_clipping_stays_on_raw_samples_under_a_cut(self):
+        full = np.ones(int(0.2 * self.sr), dtype=np.float32)
+        frames = np.stack([full, full], axis=1)
+        out = stream.analyze_groups(frames, self.sr, self.mono, gain=stream.trim_gain(-24.0))[0]
+        self.assertTrue(out["clipping"])
+        self.assertAlmostEqual(out["peak"], -24.0, delta=0.01)
+
+    def test_boost_never_invents_clipping(self):
+        frames = np.stack([self.tone, self.tone], axis=1)
+        out = stream.analyze_groups(frames, self.sr, self.mono, gain=stream.trim_gain(12.0))[0]
+        self.assertFalse(out["clipping"])
+        self.assertGreater(out["peak"], 0.0)  # analyzed level is hotter than full scale
+
+    def test_trim_db_is_clamped_to_its_range(self):
+        self.assertEqual(stream.clamp_trim_db(-60.0), stream.TRIM_MIN_DB)
+        self.assertEqual(stream.clamp_trim_db(40.0), stream.TRIM_MAX_DB)
+        self.assertEqual(stream.clamp_trim_db(-3.5), -3.5)
+        self.assertAlmostEqual(stream.trim_gain(0.0), 1.0)
+        self.assertAlmostEqual(stream.trim_gain(-6.0206), 0.5, places=4)
+
+    def test_parse_trim_command(self):
+        self.assertEqual(stream.parse_trim_command('{"cmd":"trim","db":-6}'), -6.0)
+        self.assertEqual(stream.parse_trim_command('{"cmd":"trim","db":-99}'), stream.TRIM_MIN_DB)
+        for bad in ("", "not json", "[]", '{"cmd":"other","db":1}', '{"cmd":"trim"}',
+                    '{"cmd":"trim","db":"loud"}', '{"cmd":"trim","db":NaN}'):
+            self.assertIsNone(stream.parse_trim_command(bad), bad)
+
+    def test_trim_listener_applies_commands_and_logs_bad_lines(self):
+        trim = stream.TrimState(0.0)
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            stream.listen_for_trim(io.StringIO('{"cmd":"trim","db":-12}\nbogus\n'), trim)
+        self.assertAlmostEqual(trim.gain, stream.trim_gain(-12.0))
+        self.assertIn("ignored stdin command", err.getvalue())
+
+    def test_trim_listener_logs_the_device_on_a_bad_line(self):
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            stream.listen_for_trim(io.StringIO("bogus\n"), stream.TrimState(0.0), device=3)
+        self.assertIn("device=3", err.getvalue())
+
+    def test_trim_listener_logs_and_stops_when_stdin_breaks(self):
+        class Broken:
+            def __iter__(self):
+                raise UnicodeDecodeError("utf-8", b"\xff", 0, 1, "invalid start byte")
+        trim = stream.TrimState(-6.0)
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            stream.listen_for_trim(Broken(), trim, device=3)
+        self.assertIn("device=3", err.getvalue())
+        self.assertIn("UnicodeDecodeError", err.getvalue())
+        self.assertAlmostEqual(trim.gain, stream.trim_gain(-6.0))
+
+    def test_trim_db_flag_is_parsed(self):
+        self.assertEqual(stream.parse_trim_flag("-9"), -9.0)
+        self.assertEqual(stream.parse_trim_flag("30"), stream.TRIM_MAX_DB)
+        with self.assertRaises(ValueError):
+            stream.parse_trim_flag("loud")
+
+    def test_bad_trim_db_flag_is_logged_and_exits(self):
+        out, err = io.StringIO(), io.StringIO()
+        with mock.patch.object(sys, "argv", ["stream.py", "2", "5", "0", "--trim-db", "loud"]), \
+                contextlib.redirect_stdout(out), contextlib.redirect_stderr(err), \
+                self.assertRaises(SystemExit):
+            stream.main()
+        self.assertIn("error", json.loads(out.getvalue()))
+        self.assertIn("device=none", err.getvalue())
+        self.assertIn("status=bad-trim-db", err.getvalue())
+        self.assertNotIn("loud", err.getvalue())
+
+    def test_clip_runs_stay_on_raw_samples_under_a_cut(self):
+        full = np.ones(int(0.2 * self.sr), dtype=np.float32)
+        frames = np.stack([full, full], axis=1)
+        out = stream.analyze_groups(frames, self.sr, self.mono, clip_runs=True,
+                                    gain=stream.trim_gain(-24.0))[0]
+        raw = stream.analyze_groups(frames, self.sr, self.mono, clip_runs=True)[0]
+        self.assertEqual(out["clip"], raw["clip"])
 
 
 class AnalyzeGroupsClipRuns(unittest.TestCase):
@@ -1300,6 +1398,12 @@ class DeviceEnumeration(unittest.TestCase):
         payload = json.loads(buf.getvalue())
         self.assertEqual([d["name"] for d in payload["devices"]],
                          ["Built-in Output", "Scarlett 18i20"])
+
+
+# input_volume.py's cases (stubbed CoreAudio) ride along here so CI's existing
+# test_stream.py step runs them; test_input_volume.py also runs on its own.
+sys.path.insert(0, _HERE)
+from test_input_volume import FourCC, ResolveDevice, ReadState, SetVolume, Cli, CTypesBinding  # noqa: E402,F401
 
 
 if __name__ == "__main__":

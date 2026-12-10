@@ -34,13 +34,14 @@ import { useSpectrumStore } from './stores/spectrumStore';
 import { roomPaneOverride, deviceInputCount } from './measurement-device-state';
 import { eqPaneRoomSectionHTML, eqPaneRoomSectionPatch, patchEqPaneSection } from './live-capture-panel';
 import { spectrumLegendHTML } from './spectrum-display';
-import { analyzeBoardOverride, analyzeLiveEqView } from './analyze-live-eq';
+import { analyzeBoardOverride, analyzeLiveEqView, analyzeInputLevelVisible } from './analyze-live-eq';
 import { analyzeModeOf, droppedAudioPath } from './analyze-entry';
 import { iconSvg } from './report-card';
 import AnalyzeResultsPanel from './AnalyzeResultsPanel';
 import AnalyzeRecordInputs from './AnalyzeRecordInputs';
 import FileNotice from './FileNotice';
 import AnalysisWorking from './AnalysisWorking';
+import InputLevelControl from './InputLevelControl';
 import { ACCEPTED_TYPES_SUMMARY } from '../../electron/audio-types';
 
 export default function AnalyzeLiveEqPanel(): JSX.Element | null {
@@ -159,27 +160,38 @@ export default function AnalyzeLiveEqPanel(): JSX.Element | null {
             configured (#1646). It never opens Settings. Live is the default
             mode; the File button never opens the native picker, it only
             switches mode, matching the dropzone/Load-file… buttons below. */}
-        <div className="analyze-mode-toggle" role="group" aria-label="Analyze mode">
-          <button
-            type="button"
-            id="analyze-mode-live"
-            className={`btn btn-secondary sm${mode === 'live' ? ' active' : ''}`}
-            aria-pressed={mode === 'live'}
-            /* c8 ignore next -- click dispatch, no jsdom */
-            onClick={() => { void useAnalyzeEntryStore.getState().activateLive(); }}
-          >
-            Live
-          </button>
-          <button
-            type="button"
-            id="analyze-mode-file"
-            className={`btn btn-secondary sm${mode === 'file' ? ' active' : ''}`}
-            aria-pressed={mode === 'file'}
-            /* c8 ignore next -- click dispatch, no jsdom */
-            onClick={() => { void useAnalyzeEntryStore.getState().switchToFile(); }}
-          >
-            File
-          </button>
+        <div className="il-row">
+          <div className="analyze-mode-toggle" role="group" aria-label="Analyze mode">
+            <button
+              type="button"
+              id="analyze-mode-live"
+              className={`btn btn-secondary sm${mode === 'live' ? ' active' : ''}`}
+              aria-pressed={mode === 'live'}
+              /* c8 ignore next -- click dispatch, no jsdom */
+              onClick={() => { void useAnalyzeEntryStore.getState().activateLive(); }}
+            >
+              Live
+            </button>
+            <button
+              type="button"
+              id="analyze-mode-file"
+              className={`btn btn-secondary sm${mode === 'file' ? ' active' : ''}`}
+              aria-pressed={mode === 'file'}
+              /* c8 ignore next -- click dispatch, no jsdom */
+              onClick={() => { void useAnalyzeEntryStore.getState().switchToFile(); }}
+            >
+              File
+            </button>
+          </div>
+          {/* Input level for the room input this stream listens to, inline
+              to the right of the toggle. Mounted as soon as the room stream
+              is active (before its first reading), so a remembered trim
+              reaches that stream when Live listening starts. Keyed by the
+              device so a new input starts from a fresh, disabled read and the
+              slider never sets the previous device. */}
+          {analyzeInputLevelVisible(view, s.secondaryMeasurement.status, listenSource) && (
+            <InputLevelControl key={s.secondaryMeasurement.deviceName} deviceName={s.secondaryMeasurement.deviceName} />
+          )}
         </div>
         {/* #1524: a Pro user with a multi-input room-mic device picks which
             input Analyze listens to. Single-select only (no `multiple`) — see

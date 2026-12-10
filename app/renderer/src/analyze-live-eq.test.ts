@@ -2,7 +2,7 @@
 // Licensed under the Sound Buddy Desktop Application License (app/LICENSE).
 
 import { describe, it, expect } from 'vitest';
-import { analyzeBoardOverride, analyzeLiveEqView } from './analyze-live-eq';
+import { analyzeBoardOverride, analyzeLiveEqView, analyzeInputLevelVisible } from './analyze-live-eq';
 import { roomFeed, type SecondaryMeasurementState } from './measurement-device-state';
 import { eqPaneView, liveReportCardSource, type EqPaneRoomOverride, type LiveEvent, type LiveMeterChannel, type StripConfig } from './live-capture-panel';
 
@@ -113,6 +113,35 @@ describe('analyzeLiveEqView (#1469, lc-06)', () => {
       expect(analyzeLiveEqView({ listening: false, analyzeStage: false, appMode: 'analyze', secondary: secondary('off'), override: null }))
         .toEqual({ kind: 'hidden' });
     });
+  });
+});
+
+describe('analyzeInputLevelVisible', () => {
+  it('shows the Input level control as soon as the room stream is active, before the first reading', () => {
+    expect(analyzeInputLevelVisible({ kind: 'notice', text: '' }, 'active')).toBe(true);
+    expect(analyzeInputLevelVisible({ kind: 'room', override: {} as EqPaneRoomOverride }, 'active')).toBe(true);
+  });
+
+  it('hides it while the room stream is not running, in File mode, and off the Analyze stage', () => {
+    for (const status of ['off', 'starting', 'blocked', 'disconnected'] as const) {
+      expect(analyzeInputLevelVisible({ kind: 'notice', text: '' }, status)).toBe(false);
+    }
+    expect(analyzeInputLevelVisible({ kind: 'file' }, 'active')).toBe(false);
+    expect(analyzeInputLevelVisible({ kind: 'hidden' }, 'active')).toBe(false);
+  });
+
+  it('shows it for an explicit room listen', () => {
+    expect(analyzeInputLevelVisible({ kind: 'notice', text: '' }, 'active', 'room')).toBe(true);
+  });
+
+  // #1915: on the board channel the grade comes from a console strip, not the
+  // room input, so there is no input on this Mac feeding the grade to trim —
+  // even if a room stream happens to be active.
+  it('hides it while Analyze grades the board measurement channel', () => {
+    const override = {} as EqPaneRoomOverride;
+    expect(analyzeInputLevelVisible({ kind: 'room', override }, 'active', 'board')).toBe(false);
+    expect(analyzeInputLevelVisible({ kind: 'notice', text: '' }, 'active', 'board')).toBe(false);
+    expect(analyzeInputLevelVisible({ kind: 'room', override }, 'off', 'board')).toBe(false);
   });
 });
 

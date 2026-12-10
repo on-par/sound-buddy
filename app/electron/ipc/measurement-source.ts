@@ -20,6 +20,7 @@ import { pythonBin, childEnv, STREAM_SCRIPT } from './shared';
 import { ensureMicrophoneAccess } from './live-capture';
 import { loadEngineParsers, loadEngineUtils } from './engine-loader';
 import { createPythonStreamSlot } from './python-stream';
+import { createStreamTrim } from './input-trim';
 import type { StartMeasurementOpts } from './api';
 
 const measurementSlot = createPythonStreamSlot({
@@ -28,6 +29,8 @@ const measurementSlot = createPythonStreamSlot({
   logError,
   readNdjsonLines: (source, onLine) => loadEngineUtils().readNdjsonLines(source, onLine),
 });
+// Input level control's software trim for the measurement stream (input-level.ts).
+export const measurementTrim = createStreamTrim(measurementSlot);
 
 // The measurement source captures the selected input as one mono strip
 // (#1524) — it's a metering source only (a single room mic), never a
@@ -90,7 +93,7 @@ export function registerMeasurementSourceHandlers(): void {
     const wc = event.sender;
     measurementSlot.start({
       command: pythonBin(),
-      args: [STREAM_SCRIPT, ...args],
+      args: [STREAM_SCRIPT, ...args, ...measurementTrim.args()],
       env: childEnv(),
       label: 'start-measurement',
       onLine: (data) => {

@@ -685,6 +685,7 @@ describe('update-settings whitelist exactness (#747)', () => {
       channelLabels: {},
       channelGroups: {},
       inputInstrumentProfiles: {},
+      inputLevels: {},
       crashReportingEnabled: true,
       liveAdjustmentsEnabled: true,
       advancedFeaturesEnabled: false,

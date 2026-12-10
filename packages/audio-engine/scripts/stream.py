@@ -33,6 +33,11 @@ Options:
                 {"type":"monitor","active":true} once the output opens, or
                 {"type":"monitor","active":false,"error":…} if it cannot (the
                 meters and any recording keep running either way).
+  --trim-db DB  software input trim in dB (clamped to TRIM_MIN_DB..TRIM_MAX_DB)
+                applied to the analyzed level only, for inputs with no hardware
+                input volume. Clip detection, recording, and the monitor feed
+                stay on the raw samples. While running, a stdin line
+                {"cmd":"trim","db":DB} changes it.
 
 Channel configuration grammar (comma-separated groups):
   N        a mono strip on device channel N
@@ -62,6 +67,7 @@ from __future__ import annotations
 
 import os
 import re
+import math
 import sys
 import json
 import time
@@ -118,6 +124,73 @@ QUANT_LEVELS = 256
 # the input when the two devices' clocks drift.
 MONITOR_MAX_LATENCY_SECS = 0.25
 MONITOR_CHANNELS = 2
+
+# Software input trim range in dB, for inputs without a hardware input volume.
+TRIM_MIN_DB = -24.0
+TRIM_MAX_DB = 12.0
+
+
+def clamp_trim_db(db: float) -> float:
+    return max(TRIM_MIN_DB, min(TRIM_MAX_DB, float(db)))
+
+
+def trim_gain(db: float) -> float:
+    """Linear amplitude gain for a trim in dB."""
+    return float(10.0 ** (db / 20.0))
+
+
+def parse_trim_flag(value: str) -> float:
+    """--trim-db's value, clamped. Raises ValueError when it isn't a finite number."""
+    db = float(value)
+    if not math.isfinite(db):
+        raise ValueError(f"--trim-db must be a number of dB, got {value!r}")
+    return clamp_trim_db(db)
+
+
+def parse_trim_command(line: str) -> float | None:
+    """The clamped dB of a stdin {"cmd":"trim","db":N} line, or None when the
+    line is not a valid trim command."""
+    try:
+        msg = json.loads(line)
+    except ValueError:
+        return None
+    if not isinstance(msg, dict) or msg.get("cmd") != "trim":
+        return None
+    db = msg.get("db")
+    if isinstance(db, bool) or not isinstance(db, (int, float)) or not math.isfinite(db):
+        return None
+    return clamp_trim_db(db)
+
+
+class TrimState:
+    """The current software trim gain, written by the stdin listener thread and
+    read by the meter loop. A single float attribute swap is atomic in CPython."""
+
+    def __init__(self, db: float):
+        self.set_db(db)
+
+    def set_db(self, db: float) -> None:
+        self.gain = trim_gain(clamp_trim_db(db))
+
+
+def listen_for_trim(source, trim: TrimState, device=None) -> None:
+    """Apply each stdin trim command until EOF. A line that is not a trim
+    command is logged once to stderr and ignored. If stdin itself breaks, that
+    is logged and the current trim is kept."""
+    try:
+        for line in source:
+            line = line.strip()
+            if not line:
+                continue
+            db = parse_trim_command(line)
+            if db is None:
+                print(f"stream.py: ignored stdin command device={device} "
+                      f"({len(line)} bytes, not a trim command)", file=sys.stderr, flush=True)
+                continue
+            trim.set_db(db)
+    except (OSError, ValueError) as e:
+        print(f"stream.py: trim listener stopped device={device} error={type(e).__name__}",
+              file=sys.stderr, flush=True)
 
 
 def _enumerate_devices(channel_key: str) -> list[dict]:
@@ -392,7 +465,8 @@ def _windowed_stft(sig: np.ndarray, sample_rate: int, nperseg: int, hop: int) ->
     return freqs, Zxx.T
 
 
-def analyze_signal(sig: np.ndarray, sample_rate: int, cols: np.ndarray | None = None) -> dict:
+def analyze_signal(sig: np.ndarray, sample_rate: int, cols: np.ndarray | None = None,
+                   gain: float = 1.0) -> dict:
     """
     Per-strip acoustic metrics for one collapsed signal.
 
@@ -400,11 +474,18 @@ def analyze_signal(sig: np.ndarray, sample_rate: int, cols: np.ndarray | None = 
     the raw per-channel matrix for the strip; peak and clipping are taken from the
     hottest individual channel so a single clipping leg of a stereo pair is still
     flagged (averaging would mask it). Defaults to `sig` for a mono strip.
+
+    `gain` is the software input trim: it scales the analyzed level and spectrum,
+    but clipping is judged on the raw samples (a trim cannot undo converter
+    clipping, and a boost must not invent it).
     """
-    rms = float(np.sqrt(np.mean(sig ** 2))) if sig.size else 0.0
     peak_src = sig if cols is None else cols
-    peak = float(np.max(np.abs(peak_src))) if peak_src.size else 0.0
-    clipping = bool(peak >= CLIP_THRESHOLD)
+    raw_peak = float(np.max(np.abs(peak_src))) if peak_src.size else 0.0
+    clipping = bool(raw_peak >= CLIP_THRESHOLD)
+    if gain != 1.0:
+        sig = sig * gain
+    rms = float(np.sqrt(np.mean(sig ** 2))) if sig.size else 0.0
+    peak = raw_peak * gain
 
     rms_db = float(20.0 * np.log10(rms + 1e-12))
     peak_db = float(20.0 * np.log10(peak + 1e-12))
@@ -459,16 +540,18 @@ def clip_runs_summary(cols: np.ndarray, sample_rate: int, offset: int = 0) -> di
 
 
 def analyze_groups(frames: np.ndarray, sample_rate: int, groups: list[dict],
-                   clip_runs: bool = False, clip_offset: int = 0) -> list[dict]:
+                   clip_runs: bool = False, clip_offset: int = 0,
+                   gain: float = 1.0) -> list[dict]:
     """One channel entry per configured strip (mono channel or stereo pair).
     `clip_runs` adds a per-strip `clip` run summary; only grade windows ask for
     it, which keeps the per-tick meter payload small. `clip_offset` is the
-    window's first frame on the capture clock."""
+    window's first frame on the capture clock. `gain` is the software input
+    trim (see analyze_signal); clip runs are always counted on the raw samples."""
     channels_out = []
     for g in groups:
         cols = frames[:, g["indices"]].astype(np.float64)
         sig = cols[:, 0] if cols.shape[1] == 1 else cols.mean(axis=1)
-        metrics = analyze_signal(sig, sample_rate, cols=cols)
+        metrics = analyze_signal(sig, sample_rate, cols=cols, gain=gain)
         entry = {
             "index": g["indices"][0],
             "name": g["name"],
@@ -652,7 +735,8 @@ def stream_live(device_index, window_secs: float, groups: list[dict],
                 interval_secs: float, record_path,
                 session_dir: str | None = None,
                 armed_groups: list[dict] | None = None,
-                monitor_out: bool = False):
+                monitor_out: bool = False,
+                trim_db: float = 0.0):
     dev_info = sd.query_devices(device_index)
     sample_rate = int(dev_info["default_samplerate"])
     n_device_channels = dev_info["max_input_channels"]
@@ -693,6 +777,10 @@ def stream_live(device_index, window_secs: float, groups: list[dict],
     monitor_fifo = MonitorFifo(int(MONITOR_MAX_LATENCY_SECS * sample_rate)) if monitor_out else None
 
     stop = threading.Event()
+
+    # Software input trim: --trim-db seeds it, stdin trim commands change it.
+    trim = TrimState(trim_db)
+    threading.Thread(target=listen_for_trim, args=(sys.stdin, trim, device_index), daemon=True).start()
 
     def finalize():
         stop.set()
@@ -851,7 +939,7 @@ def stream_live(device_index, window_secs: float, groups: list[dict],
                 continue
 
             # Lightweight meter tick — the real-time view.
-            channels_out = analyze_groups(frames, sample_rate, groups)
+            channels_out = analyze_groups(frames, sample_rate, groups, gain=trim.gain)
             apply_clip_hold(channels_out, time.monotonic())
             print(json.dumps({
                 "type": "meter",
@@ -883,7 +971,8 @@ def stream_live(device_index, window_secs: float, groups: list[dict],
                 window_counter += 1
                 win_frames = trailing(window_samples)
                 win_channels = analyze_groups(win_frames, sample_rate, groups,
-                                              clip_runs=True, clip_offset=clip_offset)
+                                              clip_runs=True, clip_offset=clip_offset,
+                                              gain=trim.gain)
                 clip_offset += int(win_frames.shape[0])
                 print(json.dumps({
                     "type": "window",
@@ -914,6 +1003,7 @@ def main():
     arm_arg = None
     labels_json = None
     monitor_out = False
+    trim_db = 0.0
     positional: list[str] = []
     i = 0
     while i < len(args):
@@ -930,6 +1020,15 @@ def main():
             labels_json = args[i + 1]; i += 2
         elif a == "--monitor-out":
             monitor_out = True; i += 1
+        elif a == "--trim-db" and i + 1 < len(args):
+            try:
+                trim_db = parse_trim_flag(args[i + 1])
+            except ValueError as e:
+                print(f"stream.py: --trim-db refused device=none status=bad-trim-db "
+                      f"({len(args[i + 1])} chars)", file=sys.stderr, flush=True)
+                print(json.dumps({"error": str(e)}), flush=True)
+                sys.exit(1)
+            i += 2
         else:
             positional.append(a); i += 1
 
@@ -979,7 +1078,7 @@ def main():
 
     try:
         stream_live(device_index, window_secs, groups, interval_secs, record_path,
-                    session_dir, armed_groups, monitor_out)
+                    session_dir, armed_groups, monitor_out, trim_db)
     except KeyboardInterrupt:
         sys.exit(0)
 
