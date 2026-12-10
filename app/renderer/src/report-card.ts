@@ -99,7 +99,6 @@ export interface GradeBaseline {
   isAuto?: boolean;
   /** Relative target level per legacy 7-band key (dB), from bandTargetsFromProfile. */
   bandTargets: Record<string, number>;
-  freqs?: number[];
   dbOffsets?: number[];
 }
 
@@ -145,7 +144,6 @@ export function gradeBaselineFor(ctx: GradeContext | null | undefined): GradeBas
     profileId: profile.id,
     isAuto: !!ctx?.isAutoProfile,
     bandTargets: bandTargetsFromProfile(curve),
-    freqs: curve.freqs,
     dbOffsets: curve.dbOffsets,
   };
 }

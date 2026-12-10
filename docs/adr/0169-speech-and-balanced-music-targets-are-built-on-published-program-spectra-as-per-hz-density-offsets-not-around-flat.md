@@ -118,7 +118,7 @@ The addendum to #1869 says taste differences must not cost letters. That is held
 1.5 dB per octave around any built in target, or a +4 dB bump in the mids, grades A with no cut advice.
 
 A missing band is now reported as advice. The grading baseline on the source (`gradeBaselineFor` in
-`app/renderer/src/report-card.ts`) also carries the profile's `freqs` and `dbOffsets`. `computeRecommendationItems` in
+`app/renderer/src/report-card.ts`) also carries the profile's `dbOffsets`. `computeRecommendationItems` in
 `app/renderer/grading.js` adds a `band_deficit` item when:
 
 1. The level matched deviation of `src.curve` from the baseline shape is taken on the grid points from 100 Hz to 8 kHz.
@@ -135,7 +135,8 @@ tonal symptom, so it can never push a symptom's fix off the 5 item list. When th
 `lacks_air` already fires, only `lacks_air` is shown. A tilt within 1.5 dB per octave of the target gets no
 `band_deficit` item. A darker mix, about -2 dB per octave, does get advice to add highs around 8 kHz. It is advice only.
 `computeGrade`, `explainGrade` and `computeScore` never read it. `bodyDeficitDb` is not shifted by the broadcast
-strictness profile, and a user rubric override applies to it like any other `CONFIG` leaf. Sources without baseline
+strictness profile, and a rubric override set through `setRubricOverrides` applies to it like any other `CONFIG` leaf. It is not in
+`GRADING_RUBRIC_KEYS`, so the rubric editor does not show it and saved settings do not carry it. Sources without baseline
 offsets, such as history entries and the committed golden cases, get no `band_deficit` item, so none of the 13
 committed golden cases moves.
 

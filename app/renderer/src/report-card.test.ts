@@ -1101,13 +1101,11 @@ describe('gradeBaselineFor', () => {
     expect(b.bandTargets.subBass).toBeGreaterThan(b.bandTargets.brilliance);
   });
 
-  it('carries the profile shape on its grid so band_deficit advice can read it (#1869)', () => {
+  it('carries the profile shape so band_deficit advice can read it (#1869)', () => {
     const speech = getProfile('speech-podcast')!;
     const b = gradeBaselineFor({ idealProfile: speech })!;
-    expect(b.freqs).toEqual(speech.freqs);
     expect(b.dbOffsets).toEqual(speech.dbOffsets);
     const slim = gradeBaselineFor({ idealProfile: { label: 'Slim', dbOffsets: speech.dbOffsets } })!;
-    expect(slim.freqs).toEqual(GRID48);
     expect(slim.dbOffsets).toEqual(speech.dbOffsets);
   });
 

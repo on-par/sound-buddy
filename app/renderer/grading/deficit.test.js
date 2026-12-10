@@ -21,7 +21,6 @@ function srcWith(curveDb, opts = {}) {
     baseline: {
       label: 'Target',
       bandTargets: { subBass: 0, bass: 0, lowMid: 0, mid: 0, highMid: 0, presence: 0, brilliance: 0 },
-      freqs: GRID,
       dbOffsets: opts.dbOffsets || FLAT,
     },
     ...opts.over,
@@ -46,11 +45,11 @@ describe('CONFIG.bandBalance.bodyDeficitDb (#1869)', () => {
 describe('band_deficit advice (#1869)', () => {
   it('is absent without a curve, without baseline offsets, or on a grid mismatch', () => {
     const deep = hole(150);
-    expect(deficits(makeSrc({ baseline: { label: 'T', bandTargets: {}, freqs: GRID, dbOffsets: FLAT } }))).toEqual([]);
+    expect(deficits(makeSrc({ baseline: { label: 'T', bandTargets: {}, dbOffsets: FLAT } }))).toEqual([]);
     expect(deficits(makeSrc({ curve: { freqs: GRID, db: deep }, baseline: { label: 'T', bandTargets: {} } }))).toEqual([]);
     expect(deficits(makeSrc({ curve: { freqs: GRID, db: deep }, baseline: null }))).toEqual([]);
     expect(deficits(srcWith(deep, { dbOffsets: FLAT.slice(1) }))).toEqual([]);
-    expect(deficits(makeSrc({ curve: { freqs: GRID.slice(1), db: deep.slice(1) }, baseline: { label: 'T', bandTargets: {}, freqs: GRID, dbOffsets: FLAT } }))).toEqual([]);
+    expect(deficits(makeSrc({ curve: { freqs: GRID.slice(1), db: deep.slice(1) }, baseline: { label: 'T', bandTargets: {}, dbOffsets: FLAT } }))).toEqual([]);
   });
 
   it('logs one debug line naming #1869 and the lengths when the grids do not match', () => {
