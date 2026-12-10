@@ -89,7 +89,10 @@ describe('band_deficit advice (#1869)', () => {
   });
 
   it('fires at the threshold and not just above it, after smoothing over three points', () => {
-    const atThreshold = 3 * -6 * (48 / 45);
+    // One point at depth d reads d - d/48 after mean removal and each neighbour -d/48,
+    // so the three point mean is d * 15/48.
+    const SMOOTHED_PER_DEPTH = 15 / GRID.length;
+    const atThreshold = grading.CONFIG.bandBalance.bodyDeficitDb / SMOOTHED_PER_DEPTH;
     const fires = hole(1000, atThreshold, 0);
     const misses = hole(1000, atThreshold + 0.3, 0);
     expect(deficits(srcWith(fires))).toHaveLength(1);
