@@ -19,6 +19,8 @@ import type {
   MixerAssistStatusDto,
   RecordMonitorEvent,
   TakePlaybackEvent,
+  InputLevelResult,
+  SetInputTrimResult,
 } from '../../electron/ipc/api';
 import { ALL_FEATURE_FLAGS_OFF } from '../../electron/feature-flags';
 
@@ -244,6 +246,9 @@ export function createMockSoundBuddy(overrides: Partial<SoundBuddyApi> = {}): Mo
     startTakePlayback: invoke('startTakePlayback', { success: true }),
     stopTakePlayback: invoke('stopTakePlayback', { success: true }),
     onTakePlaybackEvent: listen<[TakePlaybackEvent]>('onTakePlaybackEvent'),
+    getInputLevel: invoke('getInputLevel', { success: true, state: { name: 'Mock Input', id: 1, settable: true, volume: 0.75 } } as InputLevelResult),
+    setInputLevel: invoke('setInputLevel', { success: true, state: { name: 'Mock Input', id: 1, settable: true, volume: 0.75 } } as InputLevelResult),
+    setInputTrim: invoke('setInputTrim', { success: true, db: 0 } as SetInputTrimResult),
     onMeasurementEvent: listen<[unknown]>('onMeasurementEvent'),
     revealPath: invoke('revealPath', { success: true }),
     startPlayback: invoke('startPlayback', undefined),

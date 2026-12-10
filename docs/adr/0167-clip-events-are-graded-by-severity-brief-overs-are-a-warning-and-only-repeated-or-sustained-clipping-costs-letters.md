@@ -68,3 +68,18 @@ count and the longest run as an issue, with the deduction detail.
 - The default thresholds are reasonable starting values. Issue #1865 tunes them against reference mixes by changing
   `CONFIG.clipping` only.
 - `sox stat` still runs for the other level fields until it is removed from the bundle.
+
+## Amendment, 2026-12-04: rate floor and brief run limit (#1865)
+
+Two cases broke the rule that brief overs cost no letter.
+
+- **Short files.** The event rate divided by the file length, so on a file under 2 minutes one over came out above
+  `briefMaxPer10Min` and graded `repeated`. The rate now divides by `max(durationSeconds, rateFloorSeconds)`, with
+  `CONFIG.clipping.rateFloorSeconds` at 600. Every file gets at least the brief over budget of a 10 minute file. Longer
+  files are unchanged. A file with no measured duration still grades `repeated`.
+- **Run length.** `briefMaxRunMs` was 0.1 ms, so two overs of 5 samples (0.104 ms at 48 kHz, 0.113 ms at 44.1 kHz)
+  graded `repeated`. It is now 0.25 ms: the smallest quarter millisecond value that covers 5 samples at every common rate
+  down to 22.05 kHz (0.227 ms). It stays well below `sustainedRunMs` (1 ms).
+
+`sustained` and the many events case of `repeated` are unchanged. The values were chosen from sample arithmetic, not
+from recordings. Issue #1865 still tunes `CONFIG.clipping` against the reference set.

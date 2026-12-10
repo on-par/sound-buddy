@@ -7,13 +7,15 @@ import { renderToString } from 'react-dom/server';
 import AnalyzeLiveEqPanel from './AnalyzeLiveEqPanel';
 import { useLiveCaptureStore } from './stores/liveCaptureStore';
 import { useAnalyzeEntryStore } from './stores/analyzeEntryStore';
+import { useAnalysisStore } from './stores/analysisStore';
 import { useSpectrumStore } from './stores/spectrumStore';
 import { useSettingsStore } from './stores/settingsStore';
 import { ALL_FEATURE_FLAGS_OFF, resolveFeatureFlags } from '../../electron/feature-flags';
-import { ANALYZER_GRID_FREQS, type ChannelWindowData } from './live-capture-panel';
+import { ANALYZER_GRID_FREQS, measurementSourceOptionLabel, type ChannelWindowData, type StripConfig, type WindowData } from './live-capture-panel';
 import type { IdealProfileLike } from './spectrum-display';
 import { ElectronContext } from './useElectron';
 import { createMockSoundBuddy } from './mock-sound-buddy';
+import { ACCEPTED_TYPES_SUMMARY } from '../../electron/audio-types';
 
 const ROOM_CH: ChannelWindowData = {
   index: 0, name: 'Room', rms: -30, peak: -12, clipping: false, centroid: 1000, rolloff: 0,
@@ -46,13 +48,18 @@ beforeEach(() => {
 
 afterEach(() => {
   delete (globalThis as { window?: unknown }).window;
-  useAnalyzeEntryStore.setState({ listening: false, analyzeStage: false, listenChannel: 0 });
+  useAnalyzeEntryStore.setState({ listening: false, analyzeStage: false, listenChannel: 0, listenSource: 'room' });
+  useAnalysisStore.setState({ fileNotice: null, status: 'idle', analysisError: null });
   useLiveCaptureStore.setState({
     appMode: 'reportcard',
     secondaryMeasurement: { status: 'off', deviceName: '' },
     secondaryWindows: [],
     lastMeasurementChannels: null,
     devices: [],
+    liveWindows: [],
+    lastLiveChannels: null,
+    channelConfig: [],
+    measurementSource: null,
   });
   useSpectrumStore.setState({ idealProfile: null, isAutoProfile: false });
   useSettingsStore.setState({ featureFlags: ALL_FEATURE_FLAGS_OFF });
@@ -283,6 +290,46 @@ describe('AnalyzeLiveEqPanel (#1469, lc-06)', () => {
       expect(html).toContain('analyze-results-rail');
     });
 
+    it('shows the accepted types summary at the file dropzone (#1896)', () => {
+      useAnalyzeEntryStore.setState({ listening: false, analyzeStage: true });
+      useLiveCaptureStore.setState({
+        appMode: 'analyze',
+        secondaryMeasurement: { status: 'off', deviceName: '' },
+        lastMeasurementChannels: null,
+      });
+
+      const html = renderMarkup();
+
+      expect(html.replaceAll('<!-- -->', '')).toMatch(new RegExp(`<p class="dz-hint"[^>]*>[^<]*${ACCEPTED_TYPES_SUMMARY}`));
+    });
+
+    it('shows the run working at the file dropzone, since Analyze hides the spectrum panel (#1895)', () => {
+      useAnalyzeEntryStore.setState({ listening: false, analyzeStage: true });
+      useLiveCaptureStore.setState({
+        appMode: 'analyze',
+        secondaryMeasurement: { status: 'off', deviceName: '' },
+        lastMeasurementChannels: null,
+      });
+      useAnalysisStore.setState({ status: 'analyzing' });
+      expect(renderMarkup()).toMatch(/id="analyze-file-dropzone"[^]*role="status"[^]*class="stage-row/);
+
+      useAnalysisStore.setState({ status: 'cancelled' });
+      expect(renderMarkup()).toContain('role="status"');
+      expect(renderMarkup()).not.toContain('stage-row');
+    });
+
+    it('announces a failed analysis beside the file dropzone, since Analyze hides the spectrum panel (#1897)', () => {
+      useAnalyzeEntryStore.setState({ listening: false, analyzeStage: true });
+      useLiveCaptureStore.setState({
+        appMode: 'analyze',
+        secondaryMeasurement: { status: 'off', deviceName: '' },
+        lastMeasurementChannels: null,
+      });
+      useAnalysisStore.setState({ status: 'error', analysisError: 'failed' });
+
+      expect(renderMarkup()).toMatch(/role="alert"[^>]*>failed</);
+    });
+
     it('drops the Stop listening control once listening has stopped, keeping Load file', () => {
       useAnalyzeEntryStore.setState({ listening: false, analyzeStage: true });
       useLiveCaptureStore.setState({
@@ -420,5 +467,42 @@ describe('AnalyzeLiveEqPanel (#1469, lc-06)', () => {
 
       expect(html).toMatch(/<option value="2"[^>]*selected[^>]*>Ch 3</);
     });
+  });
+});
+
+// Measurement Input "None (use board channel)": Analyze Live shows the Board
+// measurement channel strip with Session's board strip label.
+describe('AnalyzeLiveEqPanel on the board measurement channel', () => {
+  const CONFIG: StripConfig[] = [
+    { kind: 'mono', a: 1, b: 0, label: 'Pastor' },
+    { kind: 'mono', a: 2, b: 0, label: 'Crowd Mic' },
+  ];
+  const CROWD_MIC = 1;
+  const PASTOR: ChannelWindowData = { ...ROOM_CH, index: 0, name: 'Pastor' };
+  const CROWD: ChannelWindowData = { ...ROOM_CH, index: 1, name: 'Crowd Mic' };
+  const boardHeader = `Room — ${measurementSourceOptionLabel(CONFIG[CROWD_MIC], CROWD_MIC)}`;
+
+  beforeEach(() => {
+    useAnalyzeEntryStore.setState({ listening: true, analyzeStage: true, listenSource: 'board' });
+    useLiveCaptureStore.setState({ appMode: 'analyze', channelConfig: CONFIG, measurementSource: CROWD_MIC });
+  });
+
+  it('renders the Board measurement channel from the board meter ticks', () => {
+    useLiveCaptureStore.setState({ lastLiveChannels: [PASTOR, CROWD] });
+
+    expect(renderMarkup()).toContain(boardHeader);
+  });
+
+  it('falls back to the last board window before the first meter tick', () => {
+    useLiveCaptureStore.setState({ liveWindows: [{ window: 1, channels: [PASTOR, CROWD] }] as unknown as WindowData[] });
+
+    expect(renderMarkup()).toContain(boardHeader);
+  });
+
+  it('shows the empty Room notice until the board has a reading', () => {
+    const html = renderMarkup();
+
+    expect(html).toContain('eq-pane-empty');
+    expect(html).not.toContain(boardHeader);
   });
 });

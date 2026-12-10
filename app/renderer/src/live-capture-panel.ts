@@ -34,6 +34,7 @@ import {
   type IdealProfileLike,
 } from './spectrum-display';
 import { fmt, type ReportCardSource, type GradeBaseline } from './report-card';
+import type { AnalysisPayloadClip } from '@sound-buddy/shared';
 import { soundcheckChannelOptions, type SessionManifestTrack } from './soundcheck-panel';
 import type {
   LiveEvent,
@@ -463,7 +464,7 @@ export function eqPaneHTML(view: EqPaneView): string {
     html += `<div class="eq-pane-section eq-pane-primary">${eqPaneSectionHTML(view.primary, header, 'pane-a', primaryParts)}</div>`;
   }
   if (view.secondary) {
-    const suffix = view.secondaryIsPrimary ? ' · Measurement source' : '';
+    const suffix = view.secondaryIsPrimary ? ' · Board measurement channel' : '';
     const header = `Selected — ${escapeHtml(view.secondary.label)}${suffix}`;
     const secondaryParts = view.secondaryIsPrimary && primaryParts ? primaryParts : eqPaneSectionParts(view.secondary);
     html += `<div class="eq-pane-section eq-pane-secondary">${eqPaneSectionHTML(view.secondary, header, 'pane-b', secondaryParts)}</div>`;
@@ -882,6 +883,20 @@ export function liveChannelContributors(
   }));
 }
 
+/* ── No-signal gate for live report cards ──
+ * A silent or near silent live input would otherwise grade A with a Low
+ * Recording Gain pill. Signal means the peak OR the rms clears its floor
+ * (strictly above). The live source builders below mark a source with no
+ * signal as `noSignal: true`; the card, chrome, Analyze rail and session stop
+ * show "No signal" for it instead of grading, scoring or saving it.
+ * File analysis never sets the marker. */
+export const NO_SIGNAL_PEAK_DBFS = -60;
+export const NO_SIGNAL_RMS_DBFS = -65;
+
+export function hasSignal(level: { rms: number; peak: number }): boolean {
+  return level.peak > NO_SIGNAL_PEAK_DBFS || level.rms > NO_SIGNAL_RMS_DBFS;
+}
+
 // `baseline` is the resolved ideal-curve baseline for live capture (the Ideal
 // selector's pick, or the live default when on Auto), attached so the live
 // card's band rules grade against it — see report-card.ts's GradeBaseline.
@@ -905,10 +920,12 @@ export function liveReportCardSource(
     peak: ch.peak,
     dynamicRange: null,
     clipping: ch.clipping,
+    ...(ch.clip ? { clip: ch.clip } : {}),
     centroid: ch.centroid,
     bands: liveBandsToCamel(ch.bands),
     channels: liveChannelContributors(win.channels, config),
     ...(baseline ? { baseline } : {}),
+    ...(hasSignal(ch) ? {} : { noSignal: true as const }),
   };
 }
 
@@ -944,6 +961,37 @@ function meanBands(campedBandsList: Record<string, number>[]): Record<string, nu
 
 interface UsableSessionWindow { idx: number; ch: ChannelWindowData; win: WindowData }
 
+// Session clip runs: events and totals add across windows, the longest run is
+// the max, so grading.js judges the whole capture by the same severity rule
+// as a file. Omitted unless every window carries run counts. `worst` keeps
+// the SESSION_CLIP_WORST_LIMIT longest runs (earlier first on a tie) in time
+// order, the same selection and cap levels.py uses.
+const SESSION_CLIP_WORST_LIMIT = 20;
+
+function longestClipRuns(worst: AnalysisPayloadClip['worst']): AnalysisPayloadClip['worst'] {
+  return [...worst]
+    .sort((a, b) => b.samples - a.samples || a.t - b.t)
+    .slice(0, SESSION_CLIP_WORST_LIMIT)
+    .sort((a, b) => a.t - b.t);
+}
+
+function sumSessionClips(clips: Array<AnalysisPayloadClip | undefined>): AnalysisPayloadClip | undefined {
+  if (!clips.every((c): c is AnalysisPayloadClip => !!c)) return undefined;
+  const sum = clips.reduce((acc, c) => ({
+    threshold: acc.threshold,
+    events: acc.events + c.events,
+    longestRunSamples: Math.max(acc.longestRunSamples, c.longestRunSamples),
+    longestRunMs: Math.max(acc.longestRunMs, c.longestRunMs),
+    totalClippedSamples: acc.totalClippedSamples + c.totalClippedSamples,
+    totalClippedMs: acc.totalClippedMs + c.totalClippedMs,
+    worst: acc.worst.concat(c.worst),
+    sampleRate: acc.sampleRate,
+    frames: acc.frames + c.frames,
+    durationSeconds: acc.durationSeconds + c.durationSeconds,
+  }));
+  return { ...sum, worst: longestClipRuns(sum.worst) };
+}
+
 export function liveSessionReportCardSource(
   liveWindows: LiveEvent[],
   measurementSource: number | null = null,
@@ -971,6 +1019,7 @@ export function liveSessionReportCardSource(
     .filter((c): c is number => typeof c === 'number' && Number.isFinite(c));
   const centroid = centroids.length > 0 ? centroids.reduce((sum, c) => sum + c, 0) / centroids.length : undefined;
   const clipping = usable.some((u) => !!u.ch.clipping);
+  const clip = sumSessionClips(usable.map((u) => u.ch.clip));
   const bands = meanBands(usable.map((u) => liveBandsToCamel(u.ch.bands)));
 
   const last = usable[usable.length - 1];
@@ -982,9 +1031,12 @@ export function liveSessionReportCardSource(
     peak,
     dynamicRange: null,
     clipping,
+    ...(clip ? { clip } : {}),
     centroid,
     bands,
     channels: liveChannelContributors(last.win.channels, config),
     ...(baseline ? { baseline } : {}),
+    // The session as a whole: any window with signal grades as before.
+    ...(usable.some((u) => hasSignal(u.ch)) ? {} : { noSignal: true as const }),
   };
 }

@@ -198,10 +198,12 @@ describe('recordSourceRows (#1648)', () => {
     const rows = recordSourceRows({
       devices: DEVICES, selectedDevice: '3', measurementDeviceName: 'Zoom H2n', mainChannels: '16-17', measurementChannels: null,
     });
-    expect(rows.map((r) => [r.key, r.title, r.deviceLabel, r.value, r.options.length])).toEqual([
-      ['main', 'Main input', 'X32 USB', '16-17', 48],
-      ['measurement', 'Measurement input', 'Zoom H2n', '0-1', 3],
+    expect(rows.map((r) => [r.key, r.deviceLabel, r.value, r.options.length])).toEqual([
+      ['main', 'X32 USB', '16-17', 48],
+      ['measurement', 'Zoom H2n', '0-1', 3],
     ]);
+    expect(rows.every((r) => r.title.length > 0)).toBe(true);
+    expect(rows[0].title).not.toBe(rows[1].title);
   });
 
   it('marks a device that is not connected and offers mono only', () => {

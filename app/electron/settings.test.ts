@@ -202,6 +202,37 @@ describe('inputInstrumentProfiles (#524 — persisted per-device instrument-prof
   });
 });
 
+describe('inputLevels (Analyze Live Input level, remembered per device)', () => {
+  it('defaults to no remembered levels', () => {
+    expect(getSettings().inputLevels).toEqual({});
+  });
+
+  it('persists a hardware volume and a software trim per device across a reload', () => {
+    const map = { 'USB Audio Device': { volume: 0.5 }, 'Fixed Gain Mic': { trimDb: -12 } };
+    updateSettings({ inputLevels: map });
+    expect(readFile().inputLevels).toEqual(map);
+    expect(getSettings().inputLevels).toEqual(map);
+  });
+
+  it('sanitizes a patch: clamps values, drops junk entries and empty device names', () => {
+    const after = updateSettings({
+      inputLevels: {
+        Loud: { volume: 3, trimDb: -99 },
+        Hot: { trimDb: 40 },
+        Junk: { volume: 'half', trimDb: Number.NaN },
+        '': { volume: 0.4 },
+        Weird: 'nope',
+      } as unknown as Record<string, { volume?: number; trimDb?: number }>,
+    });
+    expect(after.inputLevels).toEqual({ Loud: { volume: 1, trimDb: -24 }, Hot: { trimDb: 12 } });
+  });
+
+  it('treats a corrupted stored value as {}', () => {
+    writeFile({ inputLevels: ['nope'] });
+    expect(getSettings().inputLevels).toEqual({});
+  });
+});
+
 describe('usageSignalEnabled (#145; default-on with a Settings opt-out since v0.9.18)', () => {
   it('flips on and back off, persisting each value to the raw file', () => {
     const on = updateSettings({ usageSignalEnabled: true });
@@ -1277,6 +1308,7 @@ describe('SETTING_SPECS — the single owner of every field invariant (#747)', (
     channelLabels: {},
     channelGroups: {},
     inputInstrumentProfiles: {},
+    inputLevels: {},
     crashReportingEnabled: false,
     liveAdjustmentsEnabled: false,
     advancedFeaturesEnabled: false,
