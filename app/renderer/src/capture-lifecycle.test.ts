@@ -8,6 +8,7 @@ import { useAnalysisStore } from './stores/analysisStore';
 import { useSpectrumStore } from './stores/spectrumStore';
 import { useRigStore } from './stores/rigStore';
 import { useSettingsStore } from './stores/settingsStore';
+import { useAnalyzeEntryStore } from './stores/analyzeEntryStore';
 import { shouldOfferReportCard, liveSessionReportCardSource, normalizeMeasurementSource, type WindowData, type LiveDevice } from './live-capture-panel';
 import { SPECTRUM_TITLE } from './spectrum-chrome';
 import { createMockSoundBuddy } from './mock-sound-buddy';
@@ -128,6 +129,7 @@ afterEach(() => {
   useSpectrumStore.setState({ panelState: 'empty', panelText: '' });
   useRigStore.setState({ rigs: [], activeRigId: null, locked: false });
   useSettingsStore.setState({ settings: null, settingsError: null });
+  useAnalyzeEntryStore.setState({ listening: false, analyzeStage: false, listenSource: 'room' });
 });
 
 describe('liveIndicatorView (TD-001 slice 6i, #712)', () => {
@@ -648,6 +650,46 @@ describe('createCaptureLifecycle — onCaptureStopped', () => {
 
     expect(useAnalysisStore.getState().liveSource).not.toHaveProperty('noSignal');
     expect(reportCardChrome.persistSummary).toHaveBeenCalledWith(useAnalysisStore.getState().liveSource, 'live');
+  });
+
+  // Analyze Live on the board: Measurement Input None, an Input Device and a
+  // Board measurement channel set. Drives the real Analyze store, LiveControls
+  // and this lifecycle end to end. The board's other strip is loud, so only a
+  // gate that reads the Board measurement channel marks the session silent.
+  it('a silent Analyze board listen is not saved to History and gets no report card offer when Analyze stops', async () => {
+    const { lifecycle, reportCardChrome } = makeLifecycle();
+    const win = window as unknown as { soundBuddy: unknown; liveCaptureRuntime: unknown };
+    win.soundBuddy = createMockSoundBuddy({ startLive: async () => ({ success: true }) }).api;
+    win.liveCaptureRuntime = lifecycle.runtime;
+    useLiveCaptureStore.setState({
+      selectedDevice: '0',
+      devices: DEVICES,
+      channelConfig: [{ kind: 'mono', a: 1, b: 0, label: 'Pastor' }, { kind: 'mono', a: 2, b: 0, label: 'Crowd Mic' }],
+      measurementSource: 1,
+      secondaryMeasurement: { status: 'off', deviceName: '' },
+      isCapturing: false,
+    });
+    useSettingsStore.setState({ settings: null });
+
+    await useAnalyzeEntryStore.getState().listenLive();
+    expect(useAnalyzeEntryStore.getState().listenSource).toBe('board');
+    expect(useLiveCaptureStore.getState().isCapturing).toBe(true);
+
+    const boardTick = (n: number): WindowData => {
+      const loud = windowTick(n).channels[0];
+      const silent = silentTick(n).channels[0];
+      return { ...windowTick(n), channels: [{ ...loud, index: 0, name: 'Pastor' }, { ...silent, index: 1, name: 'Crowd Mic' }] };
+    };
+    const ticks = [boardTick(1), boardTick(2), boardTick(3)];
+    useLiveCaptureStore.setState({ liveWindows: ticks });
+    ticks.forEach((t) => lifecycle.onWindowTick(t));
+
+    await useAnalyzeEntryStore.getState().stopListening();
+
+    expect(useLiveCaptureStore.getState().isCapturing).toBe(false);
+    expect(useAnalysisStore.getState().liveSource?.noSignal).toBe(true);
+    expect(reportCardChrome.persistSummary).not.toHaveBeenCalled();
+    expect(useLiveCaptureStore.getState().sessionOffers.reportCard).toBe(false);
   });
 
   it('degrades to the not-enough-data offer when the session is too short to grade', () => {

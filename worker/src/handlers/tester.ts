@@ -1,7 +1,9 @@
 // Tester-access admin API (TL-9 slice 1):
 //   POST /api/tester/issue   — the shared issue function (tester-grants.ts)
 //   POST /api/tester/revoke  — revoke a tester grant by jti
-//   GET  /api/tester/grants  — hashed grant log (optional ?email=)
+//   GET  /api/tester/grants  — hashed grant log (optional ?emailHash=<sha256 of
+//                              the trimmed, lowercased email>; never ?email=,
+//                              because request URLs land in Cloudflare logs)
 //
 // Thin handlers: bearer auth, body parsing, then delegate to tester-grants.ts.
 // Auth mirrors WAITLIST_ADMIN_TOKEN / USAGE_ADMIN_TOKEN: a shared-secret
@@ -18,6 +20,7 @@ import {
   listGrants,
   revokeGrant,
   validateIssueRequest,
+  validateGrantsQuery,
   validateRevokeRequest,
   type Validation,
 } from "../tester-grants";
@@ -175,9 +178,10 @@ export async function handleTesterGrants(
   deps: TesterDeps = {},
 ): Promise<Response> {
   if (!(await isTesterAdminAuthorized(request, env))) return unauthorized();
-  const email = new URL(request.url).searchParams.get("email");
+  const query = validateGrantsQuery(new URL(request.url).searchParams);
+  if (!query.ok) return respond({ error: query.error, field: query.field }, 400);
   try {
-    const result = await listGrants(email !== null ? { email } : {}, { kv: env.LICENSE_KV, now: nowOf(deps) });
+    const result = await listGrants(query.value, { kv: env.LICENSE_KV, now: nowOf(deps) });
     return respond(result, 200);
   } catch {
     return serverError("grants");

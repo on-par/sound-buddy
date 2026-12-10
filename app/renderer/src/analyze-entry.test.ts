@@ -6,6 +6,7 @@ import {
   analyzeModeOf,
   droppedAudioPath,
   decideAnalyzeHomeAutoListen,
+  decideAnalyzeListenSource,
   effectiveSecondaryDeviceName,
   shouldYieldLiveToFileResult,
 } from './analyze-entry';
@@ -124,5 +125,33 @@ describe('droppedAudioPath (#1522)', () => {
     expect(droppedAudioPath([first, second], getPathForFile)).toBe('/tmp/a.scn');
     expect(getPathForFile).toHaveBeenCalledTimes(1);
     expect(getPathForFile).toHaveBeenCalledWith(first);
+  });
+});
+
+// "None (use board channel)" means the board channel in Analyze too: with no
+// Measurement Input, a configured board source plus Board measurement channel
+// is what Analyze Live grades. The system default input is only the fallback
+// when no board source is set, and an explicit Measurement Input always wins.
+describe('decideAnalyzeListenSource', () => {
+  const BOARD = { boardDevice: '2', boardChannel: 1 };
+
+  it('grades the board channel when Measurement Input is None and a board device plus channel are set', () => {
+    expect(decideAnalyzeListenSource({ measurementDeviceName: '', ...BOARD }))
+      .toEqual({ source: 'board', reason: 'board-channel' });
+  });
+
+  it('falls back to the default input when no board device is set', () => {
+    expect(decideAnalyzeListenSource({ measurementDeviceName: '', boardDevice: '', boardChannel: 1 }))
+      .toEqual({ source: 'room', reason: 'no-board-device' });
+  });
+
+  it('falls back to the default input when the board has no measurement channel', () => {
+    expect(decideAnalyzeListenSource({ measurementDeviceName: '', boardDevice: '2', boardChannel: null }))
+      .toEqual({ source: 'room', reason: 'no-board-channel' });
+  });
+
+  it('keeps an explicit Measurement Input even when a board channel is configured', () => {
+    expect(decideAnalyzeListenSource({ measurementDeviceName: 'MOTU M2', ...BOARD }))
+      .toEqual({ source: 'room', reason: 'measurement-input' });
   });
 });
