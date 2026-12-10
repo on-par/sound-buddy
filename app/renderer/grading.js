@@ -346,7 +346,10 @@
     const b = src && src.baseline;
     if (!curve || !Array.isArray(curve.db) || !Array.isArray(curve.freqs) || !b || !Array.isArray(b.dbOffsets)) return null;
     const n = curve.db.length;
-    if (curve.freqs.length !== n || b.dbOffsets.length !== n) return null;
+    if (curve.freqs.length !== n || b.dbOffsets.length !== n) {
+      console.debug('[#1869] band_deficit skipped: grid length mismatch', 'curve.db=' + n, 'curve.freqs=' + curve.freqs.length, 'baseline.dbOffsets=' + b.dbOffsets.length);
+      return null;
+    }
     const dev = levelMatchedDeviation(curve.db, b.dbOffsets);
     const deepest = dev && deepestSmoothedDeficit(curve.freqs, dev);
     if (!deepest || deepest.smooth > CONFIG.bandBalance.bodyDeficitDb + DEFICIT_EPSILON_DB) return null;

@@ -1,9 +1,10 @@
-import { describe, it, expect, afterEach } from 'vitest';
+import { describe, it, expect, afterEach, vi } from 'vitest';
 
 const grading = require('../grading.js');
 const { makeSrc, flatBands } = require('./fixtures.js');
 
 afterEach(() => {
+  vi.restoreAllMocks();
   grading.setRubricOverrides({});
   grading.setGradingProfile('casual');
 });
@@ -50,6 +51,16 @@ describe('band_deficit advice (#1869)', () => {
     expect(deficits(makeSrc({ curve: { freqs: GRID, db: deep }, baseline: null }))).toEqual([]);
     expect(deficits(srcWith(deep, { dbOffsets: FLAT.slice(1) }))).toEqual([]);
     expect(deficits(makeSrc({ curve: { freqs: GRID.slice(1), db: deep.slice(1) }, baseline: { label: 'T', bandTargets: {}, freqs: GRID, dbOffsets: FLAT } }))).toEqual([]);
+  });
+
+  it('logs one debug line naming #1869 and the lengths when the grids do not match', () => {
+    const debug = vi.spyOn(console, 'debug').mockImplementation(() => {});
+    deficits(srcWith(hole(150), { dbOffsets: FLAT.slice(1) }));
+    expect(debug).toHaveBeenCalledTimes(1);
+    expect(debug.mock.calls[0].join(' ')).toMatch(/#1869.*48.*47/);
+    debug.mockClear();
+    deficits(srcWith(hole(150)));
+    expect(debug).not.toHaveBeenCalled();
   });
 
   it('is absent when the curve matches the target', () => {
