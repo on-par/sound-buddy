@@ -14,11 +14,13 @@ Sound Buddy is a Mac desktop application (Electron + React) for church audio
 engineers. It analyzes recordings, generates report cards, recommends EQ
 changes, captures live multi-channel audio from a Midas M32R/X32 console, and
 supports virtual soundcheck playback. Sound Buddy is apps only (Mac/iOS):
-there is no browser version and no Free web tier. `site/` is the marketing
-site; the Cloudflare Worker (`worker/`) handles Stripe webhooks, offline
-license minting, the waitlist, and email delivery. The app is a paid
-product — a change that damages a paying customer's trust is a failed change,
-regardless of whether the tests pass.
+there is no browser version and no Free web tier. Starting in v0.9.20 the
+Mac app has a Free tier and a Pro tier under packaging option B (see
+Paid-product safety). `site/` is the marketing site; the Cloudflare Worker
+(`worker/`) handles Stripe webhooks, offline license minting, the waitlist,
+and email delivery. The app is a paid product — a change that damages a
+paying customer's trust is a failed change, regardless of whether the tests
+pass.
 
 ## Standards
 
@@ -73,6 +75,16 @@ The factory leases each lane a dedicated port and injects `PORT`,
   in the app.
 - Sound Buddy is apps only (Mac and iOS). There is no Free web tier and no
   browser version (2026-11-30).
+- Packaging option B (Patrick, 2026-12-01, 2:13 PM CT, via Cooper and Peggy)
+  supersedes the 2026-09-25 packaging lock (browser Free with 5 uploads a
+  month) and the 2026-12-01 "no free Mac tier, Pro is unlimited" copy line.
+  Effective in v0.9.20: Free on the Mac app is grade a recording, play it
+  back, and the single top fix tied to a timestamp. Pro is live analysis,
+  all suggestions, EQ curves, and channel listening. The 14-day full-Pro
+  trial stays. In-app recording stays flagged off until v0.9.20 and must
+  not be marketed until that release. Soundboard control stays flagged and
+  unmarketed. Grade history is unconfirmed and is not a marketed Pro
+  feature. Do not market a Free web tier or a browser product.
 - Marketing and product copy must not use negative claims such as "never
   leaves", "only leaves if", "doesn't upload", or "no tracking". State
   positively that the audio Sound Buddy analyzes stays on the user's
