@@ -744,6 +744,25 @@ describe('tester keys vs the trial and paid keys (TL-9 slice 3 review)', () => {
     }
   });
 
+  it('an expired or revoked tester key pasted over a paid key gets the generic invalid result, not tester ended', () => {
+    const revokedTester = testerKey('j-revoked');
+    const expiredTester = makeKey({
+      kind: 'subscription', expiresAt: new Date(NOW.getTime() - DAY_MS).toISOString(), typ: 'tester', jti: 'j-old',
+    });
+    for (const paid of [paidKey(), lifetimeKey()]) {
+      removeLicense(NOW);
+      activateLicense(paid, NOW);
+      markKeyRevoked(revokedTester);
+      for (const tester of [expiredTester, revokedTester]) {
+        const refused = activateLicense(tester, NOW);
+        expect(refused).toMatchObject({ tier: 'free', status: 'invalid' });
+        expect(refused.typ).toBeUndefined();
+        expect(refused.error).toBeUndefined();
+        expect(getStoredKey()).toBe(paid);
+      }
+    }
+  });
+
   it('a tester key replaces another tester key', () => {
     activateLicense(testerKey('j-1'), NOW);
     const next = testerKey('j-2');

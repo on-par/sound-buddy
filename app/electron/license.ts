@@ -368,14 +368,15 @@ export function ensureTrialStarted(now: Date = new Date()): LicenseState {
  */
 export function activateLicense(key: string, now: Date = new Date()): LicenseState {
   const state = verifyLicenseKey(key, now);
-  if (state.tier !== 'pro') return state;
   const store = readStore();
-  if (revokedIn(store, key)) return revokedState(state);
   if (state.typ === TESTER_TYP && store.key && paidKeyGrantsPro(store, store.key, now)) {
-    // TL-9: a tester key never replaces a paid key that still grants Pro. The
-    // generic invalid result reuses the existing failure message.
+    // TL-9: a tester key (active, ended or revoked) never replaces a paid key
+    // that still grants Pro. The generic invalid result reuses the existing
+    // failure message, so a paying user never sees the tester ended line.
     return { tier: 'free', status: 'invalid' };
   }
+  if (state.tier !== 'pro') return state;
+  if (revokedIn(store, key)) return revokedState(state);
   try {
     // Preserve any trial stamp so buy→remove can't reset the trial clock (#61).
     // A lifetime activation starts its offline window now.
