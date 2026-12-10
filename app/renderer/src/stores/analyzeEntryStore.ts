@@ -9,9 +9,10 @@
 // default). There is no route to Settings > Audio and no File-or-live dialog
 // any more: both were the "Live opens Settings" / "File is the default" bug.
 // Listening starts the existing room-mic secondary-source state machine
-// (measurement-device-state.ts / liveCaptureStore) — never startLiveCapture,
-// a console connect, channelConfig or appMode: 'live' (Analyze's live entry
-// stays room-mic-only; see the plan for #1468). Factory pattern with injected
+// (measurement-device-state.ts / liveCaptureStore) — never a console
+// connect, channelConfig or appMode: 'live' (see the plan for #1468); the one
+// exception is the board channel listen below (ADR 0168), which runs
+// startLiveCapture. Factory pattern with injected
 // deps (constitution: side effects injected, not imported globally).
 //
 // #1604: "a configured secondary measurement device" means the effective
@@ -20,12 +21,21 @@
 // seeds the in-memory name from settings while idle, so a user with a
 // configured room mic could otherwise still land on the system default input
 // before that seed lands.
+//
+// With Measurement Input "None (use board channel)" and a board source (the
+// Input Device) plus a Board measurement channel configured, Analyze Live
+// grades that board channel instead (decideAnalyzeListenSource): it runs the
+// Session board capture (startLiveCapture, monitor mode) and the report card
+// follows roomFeed's board branch, the same path Session grades it on.
 
 import { create } from 'zustand';
 import type { StoreApi, UseBoundStore } from 'zustand';
-import { effectiveSecondaryDeviceName } from '../analyze-entry';
+import { decideAnalyzeListenSource, effectiveSecondaryDeviceName, type AnalyzeListenSource } from '../analyze-entry';
 import { captureOptsFromCadence, deviceInputCount, type StartCaptureOpts } from '../measurement-device-state';
+import { normalizeMeasurementSource } from '../live-capture-panel';
+import { runtime, startLiveCapture, stopCaptureIfRunning } from '../LiveControls';
 import { chooseAndAnalyzeFile } from '../report-card-chrome';
+import type { WorkspaceMode } from '../mode-switch';
 import { useLiveCaptureStore } from './liveCaptureStore';
 import { useSettingsStore } from './settingsStore';
 import { useAnalysisStore } from './analysisStore';
@@ -59,6 +69,16 @@ export interface AnalyzeEntryDeps {
   // from. Production wiring is analyzeRecordStore.stop(), already a no-op
   // when nothing is recording.
   stopRecording(): Promise<void>;
+  // The board source: liveCaptureStore.selectedDevice ('' when no Input
+  // Device is set) and the Board measurement channel (a strip index, null
+  // when none is set or it no longer exists).
+  getBoardDevice(): string;
+  getBoardMeasurementChannel(): number | null;
+  isBoardCapturing(): boolean;
+  // Starts the Session board capture in monitor mode, the same
+  // startLiveCapture path the Session tab's auto-start uses.
+  startBoardCapture(): Promise<void>;
+  stopBoardCapture(): Promise<void>;
 }
 
 export interface AnalyzeEntryState {
@@ -82,17 +102,23 @@ export interface AnalyzeEntryState {
   // listen resumes on it; only listenLive()'s clamp and selectListenChannel()
   // ever change it.
   listenChannel: number;
+  // Which audio the current (or last) listen grades: 'room' is the
+  // Measurement Input stream (or the system default input), 'board' is the
+  // Board measurement channel of the Session board capture.
+  listenSource: AnalyzeListenSource;
   chooseFile(): Promise<void>;
   listenLive(): Promise<void>;
   // #1637: the Analyze Live toggle's single action — a no-op while already
   // listening (re-pressing Live must not restart the stream), otherwise
   // exactly listenLive(): it starts the listen in place on the configured
-  // device (in-memory or persisted, #1604) or, with none, on the system
-  // default input (#1646). It never opens Settings.
+  // device (in-memory or persisted, #1604), else on the Board measurement
+  // channel when a board source is set, else on the system default input
+  // (#1646). It never opens Settings.
   activateLive(): Promise<void>;
   stopListening(): Promise<void>;
   enterAnalyze(): Promise<void>;
-  exitAnalyze(): void;
+  // nextMode is the workspace switchMode() is leaving for ('live' is Session).
+  exitAnalyze(nextMode?: WorkspaceMode): void;
   // #1510: the non-interactive stage opener used by boot and Simple-mode
   // Report Card redirects (mode-switch.ts's showAnalyzeStage()) — sets
   // analyzeStage only, never `listening`, so landing here never starts a
@@ -115,6 +141,9 @@ export interface AnalyzeEntryState {
   selectListenChannel(channel: number): Promise<void>;
 }
 
+// The Session workspace's WorkspaceMode.
+const SESSION_MODE: WorkspaceMode = 'live';
+
 export function createAnalyzeEntryStore(
   deps: AnalyzeEntryDeps
 ): UseBoundStore<StoreApi<AnalyzeEntryState>> {
@@ -124,10 +153,47 @@ export function createAnalyzeEntryStore(
   const resolveDeviceName = (): string =>
     effectiveSecondaryDeviceName(deps.getSecondaryDeviceName(), deps.getPersistedSecondaryDeviceName());
 
+  // True only while the board capture is running because this store started
+  // it. A capture that was already running (Session's) is never stopped here,
+  // and one handed off on exitAnalyze() becomes Session's.
+  let startedBoardCapture = false;
+  // The board start while its start-live IPC is in flight. A stop waits for
+  // it, so a stop sent before stream.py spawns can never orphan the capture.
+  let boardStart: Promise<void> | null = null;
+  // The board stop while stopListening() runs. A new listen waits for it, so
+  // it never adopts a capture that is about to stop and then sticks.
+  let boardStop: Promise<void> | null = null;
+
+  const startBoard = async (endListen: () => void): Promise<void> => {
+    try {
+      await deps.startBoardCapture();
+    } catch (err) {
+      console.warn('analyze-board-capture', { action: 'start', code: err instanceof Error ? err.name : 'unknown' });
+    }
+    if (deps.isBoardCapturing()) return;
+    // A failed or blocked start (capture-lifecycle already showed why): end
+    // the listen so Live can be pressed again, and own nothing.
+    if (!startedBoardCapture) return;
+    startedBoardCapture = false;
+    endListen();
+    console.warn('analyze-board-capture', { action: 'start', code: 'not-capturing' });
+  };
+
+  // #1636: an active recording stops first. Then only a board capture this
+  // store started is stopped; Session's is left running.
+  const stopBoard = async (): Promise<void> => {
+    await deps.stopRecording();
+    if (boardStart) await boardStart;
+    if (!startedBoardCapture) return;
+    startedBoardCapture = false;
+    await deps.stopBoardCapture();
+  };
+
   return create<AnalyzeEntryState>()((set, get) => ({
     listening: false,
     analyzeStage: false,
     listenChannel: 0,
+    listenSource: 'room',
 
     // #1485: the single teardown point for every file-load button (the
     // Analyze island's Load file… and File-mode dropzone, the Report Card
@@ -158,8 +224,23 @@ export function createAnalyzeEntryStore(
     // system-default-input listen (no device configured) does not — Session's
     // room feed and EQ pane read any active secondary stream, and with no
     // device chosen they must keep metering the board channel.
-    exitAnalyze() {
+    exitAnalyze(nextMode) {
       set({ analyzeStage: false });
+      // A board channel listen runs on Session's own board capture. Going to
+      // Session hands it over still running, so Session keeps metering the
+      // board channel with no stop/start race. Going anywhere else,
+      // stopListening() stops it only if Analyze started it, so it is never
+      // orphaned behind a tab that does not show it.
+      if (get().listening && get().listenSource === 'board') {
+        if (nextMode === SESSION_MODE) {
+          startedBoardCapture = false;
+          set({ listening: false });
+          void deps.stopRecording();
+          return;
+        }
+        void get().stopListening();
+        return;
+      }
       if (get().listening && resolveDeviceName() === '') {
         // Fire-and-forget (exitAnalyze() stays sync for switchMode());
         // stopListening() stops an active recording first (#1636).
@@ -175,14 +256,36 @@ export function createAnalyzeEntryStore(
       set({ analyzeStage: true });
     },
 
-    // #1646: listens on the configured device, or — with none configured —
-    // on the system default input (an empty device name, which
-    // liveCaptureStore.startSecondaryMeasurement hands to stream.py as its
-    // default input). Never routes to Settings.
+    // #1646: listens on the configured device. With none configured it
+    // listens on the Board measurement channel when a board source is set
+    // (decideAnalyzeListenSource), else on the system default input (an
+    // empty device name, which liveCaptureStore.startSecondaryMeasurement
+    // hands to stream.py as its default input). Never routes to Settings.
     async listenLive() {
       const live = deps.getSecondaryDeviceName();
       const name = effectiveSecondaryDeviceName(live, deps.getPersistedSecondaryDeviceName());
       set({ analyzeStage: true });
+      const decision = decideAnalyzeListenSource({
+        measurementDeviceName: name,
+        boardDevice: deps.getBoardDevice(),
+        boardChannel: deps.getBoardMeasurementChannel(),
+      });
+      if (decision.source === 'board') {
+        set({ listening: true, listenSource: 'board' });
+        if (boardStop) await boardStop;
+        // A stop or exit while it waited ended this listen.
+        if (!get().listening) return;
+        if (deps.isBoardCapturing()) return;
+        startedBoardCapture = true;
+        boardStart = startBoard(() => set({ listening: false }));
+        await boardStart;
+        boardStart = null;
+        return;
+      }
+      if (decision.reason !== 'measurement-input') {
+        console.debug('analyze-listen-source', { source: 'default-input', reason: decision.reason });
+      }
+      set({ listenSource: 'room' });
       // #1604: the live name is empty but a persisted one resolved — adopt it
       // into liveCaptureStore before starting, so startSecondaryMeasurement
       // resolves a real device index instead of the system default input.
@@ -196,12 +299,26 @@ export function createAnalyzeEntryStore(
     },
 
     async activateLive() {
-      if (get().listening) return;
+      // A board listen whose capture stopped outside Analyze (the stream
+      // ended, or the top-bar Stop) is restarted rather than left stuck; one
+      // still starting is not gone.
+      const boardGone = get().listenSource === 'board' && !boardStart && !deps.isBoardCapturing();
+      if (get().listening && !boardGone) return;
       await get().listenLive();
     },
 
     async stopListening() {
       set({ listening: false });
+      if (get().listenSource === 'board') {
+        const stop = stopBoard();
+        boardStop = stop;
+        try {
+          await stop;
+        } finally {
+          if (boardStop === stop) boardStop = null;
+        }
+        return;
+      }
       // #1636: stop an active recording before tearing down the secondary
       // measurement, so a recording never outlives the Analyze listen.
       await deps.stopRecording();
@@ -216,7 +333,8 @@ export function createAnalyzeEntryStore(
     async selectListenChannel(channel) {
       if (!Number.isInteger(channel) || channel < 0 || channel === get().listenChannel) return;
       set({ listenChannel: channel });
-      if (!get().listening) return;
+      // The board channel is picked by Board measurement channel, not here.
+      if (!get().listening || get().listenSource === 'board') return;
       await deps.stopSecondaryMeasurement();
       const { windowSecs, meterIntervalMs } = deps.getCadence();
       await deps.startSecondaryMeasurement(captureOptsFromCadence(windowSecs, meterIntervalMs, channel));
@@ -260,4 +378,27 @@ export const useAnalyzeEntryStore = createAnalyzeEntryStore({
   getPersistedSecondaryDeviceName: () => useSettingsStore.getState().settings?.measurementDeviceName ?? '',
   adoptSecondaryDeviceName: (name) => useLiveCaptureStore.getState().setSecondaryDeviceName(name),
   stopRecording: () => useAnalyzeRecordStore.getState().stop(),
+  getBoardDevice: () => useLiveCaptureStore.getState().selectedDevice,
+  getBoardMeasurementChannel: () => {
+    const s = useLiveCaptureStore.getState();
+    return normalizeMeasurementSource(s.measurementSource, s.channelConfig.length);
+  },
+  isBoardCapturing: () => useLiveCaptureStore.getState().isCapturing,
+  // Same monitor-only normalize-then-start as mode-switch.ts's
+  // maybeAutoStartLive (#776): a rig hydrated in record mode must not record.
+  startBoardCapture: async () => {
+    const live = useLiveCaptureStore.getState();
+    if (live.liveMode !== 'monitor') live.setLiveMode('monitor');
+    const opts = captureOptsFromCadence(live.windowSecs, live.meterIntervalMs);
+    await startLiveCapture(runtime(), opts.windowSecs, opts.intervalSecs);
+  },
+  // A capture the user promoted to a recording (the top-bar Record button)
+  // is theirs now: Analyze never stops it.
+  stopBoardCapture: async () => {
+    if (useLiveCaptureStore.getState().liveMode === 'record') {
+      console.debug('analyze-board-capture', { action: 'stop', code: 'recording' });
+      return;
+    }
+    await stopCaptureIfRunning(runtime());
+  },
 });

@@ -204,7 +204,16 @@ export interface ReportCardSource {
   truePeakDbtp?: number | null;
   channelActivity?: ChannelActivitySummary | null;
   clip?: AnalysisPayloadClip | null;
+  // Live sources only: set when the input carried no signal (see
+  // live-capture-panel.ts's hasSignal). The card shows "No signal" and is
+  // never graded, scored or saved to History. Absent on graded sources.
+  noSignal?: true;
 }
+
+// The live No signal state's copy, shown in place of a grade (Report Card tab
+// and the Analyze results rail).
+export const NO_SIGNAL_TITLE = 'No signal';
+export const NO_SIGNAL_NOTE = 'No input was detected. Check that the right input device is selected and its level is turned up.';
 
 export type ClipSeverity = 'none' | 'brief' | 'repeated' | 'sustained';
 

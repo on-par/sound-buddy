@@ -10,6 +10,11 @@ import { useEffect, useRef, useState, type JSX } from 'react';
 import { createPortal } from 'react-dom';
 import { useStoreShallow } from './stores/useStoreShallow';
 import { useLicensingStore } from './stores/licensingStore';
+import { useLiveCaptureStore } from './stores/liveCaptureStore';
+import { useRecordTakeStore } from './stores/recordTakeStore';
+import { useAnalyzeRecordStore } from './stores/analyzeRecordStore';
+import { useSoundcheckStore } from './stores/soundcheckStore';
+import { proUiGated, audioSessionInFlight } from './pro-gate-hold';
 import { graceBannerText } from './LicensePanel';
 import { iconSvg } from './report-card';
 import type { LicenseState } from '../../electron/ipc/api';
@@ -121,7 +126,7 @@ export function trialBannerView(state: LicenseState | null, now: Date): TrialBan
    currently supported by the server renderer"), so renderToString can't
    render it either. Every unit of actual logic it wires together — badge/
    trialBadgeText/graceBannerText/trialBannerView/trialDismissed/
-   isInRefreshWindow, and the LicenseBadgeButton/LicenseBanner/TrialBanner
+   isInRefreshWindow, proUiGated/audioSessionInFlight (pro-gate-hold.ts), and the LicenseBadgeButton/LicenseBanner/TrialBanner
    presentational pieces — is exhaustively unit-tested above/below. This
    function is exercised end-to-end by tests/e2e/license.spec.ts,
    trial.spec.ts, entitlement-matrix.spec.ts, and momentum.spec.ts. */
@@ -160,10 +165,22 @@ export default function LicenseChrome(): JSX.Element {
       void useLicensingStore.getState().refreshLicense();
     }
   });
+  // #1899: a recording or speaker playback started under Pro keeps the Pro
+  // UI (and its Stop) until it ends, even if the trial or license lapses
+  // midway. See pro-gate-hold.ts.
+  const live = useStoreShallow(useLiveCaptureStore, (s) => ({
+    liveCapturing: s.isCapturing, liveStopping: s.stopping, liveMode: s.liveMode,
+  }));
+  const take = useStoreShallow(useRecordTakeStore, (s) => ({
+    recordTakePhase: s.phase, takePlayback: s.playback, hear: s.hear, armedInputs: s.armed.length,
+  }));
+  const analyzeRecordPhase = useStoreShallow(useAnalyzeRecordStore, (s) => s.phase);
+  const soundcheckPlaying = useStoreShallow(useSoundcheckStore, (s) => s.playing);
+  const gated = proUiGated(b.pro, audioSessionInFlight({ ...live, ...take, analyzeRecordPhase, soundcheckPlaying }));
   useEffect(() => {
     // The single gating hook: every Pro surface keys off body.not-pro in CSS.
-    document.body.classList.toggle('not-pro', !b.pro);
-  }, [b.pro]);
+    document.body.classList.toggle('not-pro', gated);
+  }, [gated]);
 
   const badgeEl = document.getElementById('license-badge-island');
   const bannerEl = document.getElementById('license-banner-island');

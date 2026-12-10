@@ -100,7 +100,7 @@ export default function LiveSourceSettings() {
       )}
 
       <label className="select-label">
-        <span>Measurement Source</span>
+        <span>Board measurement channel</span>
         <div className="select-row">
           <div className="select-wrap">
             <select
