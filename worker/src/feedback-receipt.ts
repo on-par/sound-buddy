@@ -106,7 +106,7 @@ export async function sendFeedbackReceipt(
     });
 
     if (!res.ok) {
-      console.error("feedback receipt send failed", { status: res.status });
+      console.error("feedback receipt send failed", { ticket: params.ticketIdentifier, status: res.status });
       return { ok: false };
     }
 
@@ -114,7 +114,10 @@ export async function sendFeedbackReceipt(
     return { ok: true };
   } catch (err) {
     // Error name only (e.g. TimeoutError): the message could echo the recipient.
-    console.error("feedback receipt send failed", { error: err instanceof Error ? err.name : "unknown" });
+    console.error("feedback receipt send failed", {
+      ticket: params.ticketIdentifier,
+      error: err instanceof Error ? err.name : "unknown",
+    });
     return { ok: false };
   }
 }

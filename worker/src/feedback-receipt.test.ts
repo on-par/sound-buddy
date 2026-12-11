@@ -146,7 +146,7 @@ describe("sendFeedbackReceipt", () => {
     errorSpy.mockRestore();
   });
 
-  it("a non-2xx response returns { ok: false }", async () => {
+  it("a non-2xx response returns { ok: false } and logs the ticket and status", async () => {
     const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
     const fetchSpy = vi.fn(async () => new Response("", { status: 422 }));
 
@@ -157,13 +157,14 @@ describe("sendFeedbackReceipt", () => {
     );
 
     expect(result).toEqual({ ok: false });
+    expect(errorSpy).toHaveBeenCalledWith(expect.any(String), { ticket: TICKET, status: 422 });
     errorSpy.mockRestore();
   });
 
   it.each([
     [new TypeError(`network down for ${CONTACT}`), "TypeError"],
     [`network down for ${CONTACT}`, "unknown"],
-  ])("a rejecting fetch (%s) returns { ok: false }, does not throw, and logs only the error name", async (thrown, errorName) => {
+  ])("a rejecting fetch (%s) returns { ok: false }, does not throw, and logs the ticket and the error name only", async (thrown, errorName) => {
     const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
     const fetchSpy = vi.fn(async () => {
       throw thrown;
@@ -176,7 +177,7 @@ describe("sendFeedbackReceipt", () => {
     );
 
     expect(result).toEqual({ ok: false });
-    expect(errorSpy).toHaveBeenCalledWith(expect.any(String), { error: errorName });
+    expect(errorSpy).toHaveBeenCalledWith(expect.any(String), { ticket: TICKET, error: errorName });
     expect(JSON.stringify(errorSpy.mock.calls)).not.toContain(CONTACT);
     errorSpy.mockRestore();
   });
