@@ -18,7 +18,7 @@
 //
 // SECURITY (normative): counts KV key names only via `list()`. Never reads or
 // logs a `sess:` record's value (email, key hash) — the response exposes only
-// aggregate counts.
+// the `some_left` / `sold_out` status, never a count.
 
 import { json } from "../http";
 import { SESSION_RECORD_PREFIX } from "./checkout-completed";

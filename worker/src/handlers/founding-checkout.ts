@@ -37,7 +37,8 @@ import type { Env } from "../index";
 import { escapeHtml, html } from "../http";
 import { foundingCountCacheKey, readFoundingStatus, type FoundingStatus } from "./founding-count";
 
-/** Path of the Founding checkout route. The site's Founding CTA points here. */
+/** Path of the Founding checkout route. The site's Founding CTA moves here in a
+ *  follow-up PR, after this route is deployed (ADR 0170). */
 export const FOUNDING_CHECKOUT_PATH = "/api/stripe/founding-checkout";
 
 /** Stripe rejects a Checkout Session `expires_at` under 30 minutes from creation. */

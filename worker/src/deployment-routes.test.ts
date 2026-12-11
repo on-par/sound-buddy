@@ -38,8 +38,8 @@ it("routes the usage funnel URL, including its query string, to licensing", () =
   ))).toBe("licensing");
 });
 
-// The site's Founding CTA points at this route (ADR 0170); it must reach the
-// Worker on the production zone.
+// The site's Founding CTA moves to this route after the Worker deploys (ADR
+// 0170); it must reach the Worker on the production zone.
 it("routes the Founding checkout URL to licensing", () => {
   expect(matchRoutes(routes, new URL(
     "https://soundbuddy.online/api/stripe/founding-checkout",
