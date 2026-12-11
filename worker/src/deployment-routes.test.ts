@@ -38,6 +38,22 @@ it("routes the usage funnel URL, including its query string, to licensing", () =
   ))).toBe("licensing");
 });
 
+// The site's Founding CTA moves to this route after the Worker deploys (ADR
+// 0170); it must reach the Worker on the production zone.
+it("routes the Founding checkout URL to licensing", () => {
+  expect(matchRoutes(routes, new URL(
+    "https://soundbuddy.online/api/stripe/founding-checkout",
+  ))).toBe("licensing");
+});
+
+// The checkout route fails closed (503) without a Founding price, so the
+// committed config must carry one, next to a numeric cap.
+it("configures a Founding Stripe Price and a numeric cap for the checkout route", () => {
+  const vars = config.vars as Record<string, unknown>;
+  expect(vars.FOUNDING_PRICE_ID).toMatch(/^price_[A-Za-z0-9]+$/);
+  expect(vars.FOUNDING_CAP).toMatch(/^\d+$/);
+});
+
 // Tester-access admin API (TL-9), bearer-authed by TESTER_ADMIN_TOKEN; the
 // grants list carries an ?emailHash= query string.
 it.each([

@@ -1,5 +1,14 @@
-// `GET /api/stripe/founding-count` (#1170) — live founding-license sold count
-// for the marketing site's Founding tier display.
+// `GET /api/stripe/founding-count` (#1170) — live Founding availability for the
+// marketing site's Founding tier display.
+//
+// RESPONSE: `{ status: "some_left" | "sold_out" }` and nothing else. The body
+// carries no cap, sold, or remaining field, so the public page can make no
+// scarcity claim beyond "some left" / "sold out" against the real cap.
+//
+// SOURCE OF TRUTH: this count (minted `sess:` records minus full-refund
+// revocations, against FOUNDING_CAP) is the only Founding seat cap. The
+// checkout route (founding-checkout.ts) reads the same count, uncached, before
+// it creates a Stripe Checkout Session.
 //
 // REFUNDS: a fully refunded Founding session (revocation.ts) stops counting, so
 // its seat is available again. Partial refunds keep the seat (see
@@ -9,7 +18,7 @@
 //
 // SECURITY (normative): counts KV key names only via `list()`. Never reads or
 // logs a `sess:` record's value (email, key hash) — the response exposes only
-// aggregate counts.
+// the `some_left` / `sold_out` status, never a count.
 
 import { json } from "../http";
 import { SESSION_RECORD_PREFIX } from "./checkout-completed";
@@ -58,8 +67,30 @@ export async function countFoundingKeys(kv: KVNamespace): Promise<number> {
   }
 }
 
-/** GET /api/stripe/founding-count → { sold, cap, remaining }. Cache-first so a
- *  burst of page loads shares one KV count per TTL window. */
+/** Founding availability as the site sees it. */
+export type FoundingStatus = "some_left" | "sold_out";
+
+/** Parse the FOUNDING_CAP var. An unparseable or negative value degrades to 0,
+ *  which reads as sold out: a broken config never opens extra seats. */
+export function parseFoundingCap(raw: string): number {
+  const parsed = Number.parseInt(raw, 10);
+  return Number.isFinite(parsed) && parsed >= 0 ? parsed : 0;
+}
+
+/** `sold_out` once `sold` reaches `cap` (or passes it), else `some_left`. */
+export function foundingStatusFor(sold: number, cap: number): FoundingStatus {
+  return sold >= cap ? "sold_out" : "some_left";
+}
+
+/** Live (uncached) Founding status straight from LICENSE_KV. The checkout
+ *  route uses this so a cached `some_left` can never open a session. */
+export async function readFoundingStatus(env: Env): Promise<FoundingStatus> {
+  const sold = await countFoundingKeys(env.LICENSE_KV);
+  return foundingStatusFor(sold, parseFoundingCap(env.FOUNDING_CAP));
+}
+
+/** GET /api/stripe/founding-count → { status }. Cache-first so a burst of page
+ *  loads shares one KV count per TTL window. */
 export async function handleFoundingCount(
   request: Request,
   env: Env,
@@ -72,13 +103,9 @@ export async function handleFoundingCount(
   const hit = await cache.match(cacheKey);
   if (hit) return hit;
 
-  const sold = await countFoundingKeys(env.LICENSE_KV);
-  const parsedCap = Number.parseInt(env.FOUNDING_CAP, 10);
-  const cap = Number.isFinite(parsedCap) && parsedCap >= 0 ? parsedCap : 0;
-  const remaining = Math.max(0, cap - sold);
-
+  const status = await readFoundingStatus(env);
   const response = json(
-    { sold, cap, remaining },
+    { status },
     200,
     { "cache-control": `public, max-age=${FOUNDING_COUNT_CACHE_SECONDS}` },
   );

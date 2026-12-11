@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import {
   FOUNDING_CAP,
@@ -92,5 +94,15 @@ describe('remainingLabel', () => {
 describe('FOUNDING_CAP', () => {
   it('limits the founding pilot to ten churches', () => {
     expect(FOUNDING_CAP).toBe(10);
+  });
+
+  it('matches the Worker FOUNDING_CAP that actually gates checkout', () => {
+    const wrangler = readFileSync(
+      fileURLToPath(new URL('../../../worker/wrangler.jsonc', import.meta.url)),
+      'utf8',
+    );
+    const workerCap = wrangler.match(/"FOUNDING_CAP":\s*"(\d+)"/)?.[1];
+    expect(workerCap).toBeDefined();
+    expect(Number(workerCap)).toBe(FOUNDING_CAP);
   });
 });

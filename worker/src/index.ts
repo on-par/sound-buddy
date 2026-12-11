@@ -14,6 +14,7 @@ import { handleGetLicense } from "./handlers/license";
 import { handleRefreshLicense } from "./handlers/license-refresh";
 import { handleActivate } from "./handlers/activate";
 import { handleFoundingCount } from "./handlers/founding-count";
+import { FOUNDING_CHECKOUT_PATH, handleFoundingCheckout } from "./handlers/founding-checkout";
 import { handleIngestEvent } from "./handlers/ingest";
 import { handleWaitlistSignup } from "./handlers/waitlist";
 import { handleInvite, handleListInvitees } from "./handlers/waitlist-invite";
@@ -32,6 +33,12 @@ export interface Env {
   LICENSE_KV: KVNamespace;
   /** Founding-license count cap (string; parse where used). */
   FOUNDING_CAP: string;
+  /**
+   * Stripe Price id `price_…` the Founding checkout route sells. Non-secret;
+   * set in wrangler `vars`. Optional in the type so test envs need not carry
+   * it, but GET /api/stripe/founding-checkout fails closed (503) when unset.
+   */
+  FOUNDING_PRICE_ID?: string;
   /** Transactional email sender address. */
   FROM_EMAIL: string;
   /** Support contact shown in transactional email. */
@@ -140,6 +147,7 @@ const health: RouteHandler = () => json({ status: "ok", service: "sound-buddy-ap
 const routes: Route[] = [
   { method: "GET", path: "/api/stripe/health", handler: health },
   { method: "GET", path: "/api/stripe/founding-count", handler: handleFoundingCount },
+  { method: "GET", path: FOUNDING_CHECKOUT_PATH, handler: handleFoundingCheckout },
   { method: "POST", path: "/api/stripe/webhook", handler: handleStripeWebhook },
   { method: "GET", path: "/api/license", handler: handleGetLicense },
   { method: "POST", path: "/api/license/refresh", handler: handleRefreshLicense },

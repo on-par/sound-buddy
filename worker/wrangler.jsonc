@@ -44,7 +44,9 @@
     { "binding": "WAITLIST_KV", "id": "be250ecd5f9b427c859e8e451873e5b3" }
   ],
 
-  // Non-secret configuration. FOUNDING_CAP is the founding-license count cap;
+  // Non-secret configuration. FOUNDING_CAP is the founding-license count cap
+  // (the only Founding cap — see handlers/founding-checkout.ts); FOUNDING_PRICE_ID
+  // is the Founding Stripe Price the checkout route sells;
   // FROM_EMAIL is the transactional sender; SUPPORT_EMAIL is the support contact
   // shown in license email; CUSTOMER_PORTAL_URL is the Stripe Customer Portal
   // link shown in license email; APP_ORIGIN is the desktop app's activation
@@ -54,6 +56,11 @@
   // `wrangler secret put` and never appear in this file.
   "vars": {
     "FOUNDING_CAP": "10",
+    // Live Stripe Price for Founding Lifetime ($199 one-time). Not a secret.
+    // GET /api/stripe/founding-checkout sells exactly this price, and only
+    // while our own count (FOUNDING_CAP) has a seat left. Unset → the route
+    // returns 503 instead of opening checkout.
+    "FOUNDING_PRICE_ID": "price_1UCXnCF8DNgPKMmaq0Q9e02e",
     "FROM_EMAIL": "hello@soundbuddy.online",
     "SUPPORT_EMAIL": "support@soundbuddy.online",
     "CUSTOMER_PORTAL_URL": "https://billing.stripe.com/p/login/eVq28refH1f46VadbYawo00",

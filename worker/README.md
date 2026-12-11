@@ -30,6 +30,8 @@ provisioning steps.
 | ------ | ---------------------- | ---------------------------------- |
 | GET    | `/api/stripe/health`   | `200` — liveness probe             |
 | POST   | `/api/stripe/webhook`  | `200` — verify + idempotency (#108)|
+| GET    | `/api/stripe/founding-count` | `200` — `{ status: "some_left" \| "sold_out" }` only (#1170, ADR-0170) |
+| GET    | `/api/stripe/founding-checkout` | `303` to Stripe Checkout, or to `/#pricing` when sold out; `503` if unconfigured (ADR-0170) |
 | GET    | `/api/license`         | `200`/`202`/`4xx`/`410`/`429` (#112) |
 | GET    | `/activate`            | `200` — self-contained HTML (#112) |
 | POST   | `/api/ingest`          | `202` — feedback/crash/telemetry (#475) |

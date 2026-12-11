@@ -1,34 +1,49 @@
-// Live founding-license sold count (#1170) — fetched client-side from the
-// Worker's GET /api/stripe/founding-count and rendered on the pricing section.
+// Live Founding availability (#1170) — fetched client-side from the Worker's
+// GET /api/stripe/founding-count and rendered on the pricing section.
+//
+// The Worker sends `{ status: 'some_left' | 'sold_out' }` and nothing else: no
+// cap, sold, or remaining count reaches the browser, so the page can make no
+// scarcity claim beyond "some left" or "sold out" against the real cap.
+//
+// Deploy-order safety: the site and the Worker deploy separately, in either
+// order. The previous Worker sent `{ sold, cap, remaining }`; the parser maps
+// that shape to a status too, so the page works against either Worker.
 
 /** Same-origin endpoint (Worker owns soundbuddy.online/api/stripe/*). */
 export const FOUNDING_COUNT_ENDPOINT = '/api/stripe/founding-count';
 
+export type FoundingStatus = 'some_left' | 'sold_out';
+
 export interface FoundingCountResponse {
-  sold: number;
-  cap: number;
-  remaining: number;
+  status: FoundingStatus;
 }
+
+const isFoundingStatus = (v: unknown): v is FoundingStatus =>
+  v === 'some_left' || v === 'sold_out';
 
 const isFiniteNumber = (v: unknown): v is number =>
   typeof v === 'number' && Number.isFinite(v);
 
-/** Validate an unknown fetched body into a FoundingCountResponse, else null. */
-export function parseFoundingCount(data: unknown): FoundingCountResponse | null {
-  if (typeof data !== 'object' || data === null) return null;
-  const { sold, cap, remaining } = data as Record<string, unknown>;
-  if (!isFiniteNumber(sold) || !isFiniteNumber(cap) || !isFiniteNumber(remaining)) {
-    return null;
-  }
-  return { sold, cap, remaining };
+/** Status from the previous Worker's `{ sold, cap, remaining }` body, else null. */
+function statusFromCounts(body: Record<string, unknown>): FoundingStatus | null {
+  const { sold, cap, remaining } = body;
+  if (!isFiniteNumber(sold) || !isFiniteNumber(cap) || !isFiniteNumber(remaining)) return null;
+  return remaining > 0 ? 'some_left' : 'sold_out';
 }
 
-/**
- * Numberless scarcity line: "some left" while licenses remain, a sold-out line
- * at 0. Never interpolates the remaining count or the cap into page copy.
- */
+/** Validate an unknown fetched body into a FoundingCountResponse, else null.
+ *  Accepts the status-only body or the previous numeric one; only `status` is
+ *  kept and every count is dropped. */
+export function parseFoundingCount(data: unknown): FoundingCountResponse | null {
+  if (typeof data !== 'object' || data === null) return null;
+  const body = data as Record<string, unknown>;
+  const status = isFoundingStatus(body.status) ? body.status : statusFromCounts(body);
+  return status ? { status } : null;
+}
+
+/** Numberless scarcity line: "some left" or sold out. */
 export function foundingRemainingLabel(count: FoundingCountResponse): string {
-  if (count.remaining <= 0) {
+  if (count.status === 'sold_out') {
     return 'Founding is sold out.';
   }
   return 'Some founding licenses are still left.';
