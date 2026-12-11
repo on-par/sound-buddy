@@ -127,7 +127,7 @@ A missing band is now reported as advice. The grading baseline on the source (`g
    normal vocal high pass (24 dB per octave at 120 Hz, or 12 dB per octave at 150 Hz) is not read as missing body.
 2. It is smoothed over up to 3 adjacent grid points, using only points inside the window. On a tie, the point with the
    fuller neighborhood wins.
-3. The deepest smoothed point is at or below `CONFIG.bandBalance.bodyDeficitDb` (new, -6 dB).
+3. The deepest smoothed point is at or below `CONFIG.bandBalance.bodyDeficitDb` (new, -4 dB).
 
 The item carries a friendly frequency, the nearest (in log frequency) of 100, 120, 150, 200, 250, 300 and 400 Hz, and
 the band key (`bass` below 250 Hz, `lowMid` from 250 Hz) of that friendly frequency, so the frequency shown and the band
