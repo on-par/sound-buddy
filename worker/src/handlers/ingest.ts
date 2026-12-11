@@ -20,6 +20,7 @@ const RATE_LIMIT_MAX_REQUESTS = 30; // per client IP per window
 // crash/telemetry unaffected.
 const FEEDBACK_RATE_LIMIT_WINDOW_SECONDS = 60;
 const FEEDBACK_RATE_LIMIT_MAX_REQUESTS = 1; // per client IP per window
+const FEEDBACK_UNAVAILABLE_RETRY_AFTER_SECONDS = 60; // Retry-After on the 503 feedback_unavailable response
 const MIN_FEEDBACK_MESSAGE_LENGTH = 10; // trimmed; rejects empty/whitespace/garbage
 const EVENT_TTL_SECONDS = 90 * 24 * 60 * 60; // events self-expire from KV after 90 days
 const MAX_MESSAGE_LENGTH = 4000; // feedback.message
@@ -610,7 +611,9 @@ export async function handleIngestEvent(
       });
     }
     console.error("feedback_unavailable: no destination accepted the event", { id });
-    return json({ error: "feedback_unavailable" }, 503);
+    return json({ error: "feedback_unavailable" }, 503, {
+      "Retry-After": String(FEEDBACK_UNAVAILABLE_RETRY_AFTER_SECONDS),
+    });
   }
 
   await storeIngestEvent(env, event, receivedAt, id);

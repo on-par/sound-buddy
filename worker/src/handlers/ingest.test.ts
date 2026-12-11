@@ -1949,6 +1949,17 @@ describe("POST /api/ingest (#475)", () => {
       errorSpy.mockRestore();
     });
 
+    it("the 503 feedback_unavailable response tells the client to retry after 60 seconds", async () => {
+      const { kv } = makeKv();
+      const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+
+      const res = await handleIngestEvent(request(validFeedback), makeEnv(kv), ctx, deps);
+
+      expect(res.status).toBe(503);
+      expect(res.headers.get("Retry-After")).toBe("60");
+      errorSpy.mockRestore();
+    });
+
     it("sends no receipt on the 503 path, even with a contactEmail and the receipt gate on", async () => {
       const { kv } = makeKv();
       const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
