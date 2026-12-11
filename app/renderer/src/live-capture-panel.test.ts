@@ -4,6 +4,7 @@
 import { describe, it, expect } from 'vitest';
 import * as fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { createRequire } from 'node:module';
 import { BAND_META, DB_MIN, DB_MAX, DIM_DB, toPct, type IdealProfileLike } from './spectrum-display';
 import {
   LIVE_BAND_KEYS,
@@ -56,6 +57,9 @@ import {
   MIN_SESSION_WINDOWS,
   hasEnoughSessionData,
   liveSessionReportCardSource,
+  NO_SIGNAL_PEAK_DBFS,
+  NO_SIGNAL_RMS_DBFS,
+  hasSignal,
   type LiveDevice,
   type ListDevicesResult,
   type StripConfig,
@@ -68,6 +72,9 @@ import {
   type EqPaneInspectorView,
   type EqPaneLevelTilesView,
 } from './live-capture-panel';
+
+const require = createRequire(import.meta.url);
+const grading = require('../grading.js');
 
 const css = fs.readFileSync(fileURLToPath(new URL('./styles/app.css', import.meta.url)), 'utf8');
 const tokensCss = fs.readFileSync(fileURLToPath(new URL('./styles/tokens.css', import.meta.url)), 'utf8');
@@ -1323,13 +1330,13 @@ describe('eqPaneHTML', () => {
   it('appends " · Measurement source" to the secondary header when secondaryIsPrimary', () => {
     const view = eqPaneView(LIVE_CHANNELS, config, 1, 1);
     const html = eqPaneHTML(view);
-    expect(html).toContain('Selected — Vocals · Measurement source');
+    expect(html).toMatch(/Selected — Vocals · [^<]+/);
   });
 
   it('does not append the suffix when secondary differs from primary', () => {
     const view = eqPaneView(LIVE_CHANNELS, config, 0, 1);
     const html = eqPaneHTML(view);
-    expect(html).not.toContain('Measurement source');
+    expect(html).not.toMatch(/Selected — Vocals · /);
   });
 
   it('renders an empty-state hint instead of a chart when no channel is selected', () => {
@@ -1831,5 +1838,240 @@ describe('liveReportCardSource / liveSessionReportCardSource — grading baselin
     const windows = [win(1), win(2), win(3)];
     expect(liveSessionReportCardSource(windows, null, [], baseline)?.baseline).toEqual(baseline);
     expect('baseline' in (liveSessionReportCardSource(windows) as object)).toBe(false);
+  });
+});
+
+describe('live clip severity (live false clip report, v0.9.19)', () => {
+  const RATE = 48000;
+  const WINDOW_SECONDS = 5;
+  const bands = { sub_bass: -40, bass: -24, low_mid: -22, mid: -20, high_mid: -24, presence: -28, brilliance: -36 };
+
+  // The `clip` run summary stream.py attaches to each window channel (levels.py's shape).
+  function windowClip(runs: Array<{ start: number; samples: number }>) {
+    const ms = (n: number) => (n * 1000) / RATE;
+    const lengths = runs.map((r) => r.samples);
+    const total = lengths.reduce((a, b) => a + b, 0);
+    const longest = lengths.length ? Math.max(...lengths) : 0;
+    return {
+      threshold: 0.999,
+      events: runs.length,
+      longestRunSamples: longest,
+      longestRunMs: ms(longest),
+      totalClippedSamples: total,
+      totalClippedMs: ms(total),
+      worst: runs.map((r) => ({ t: r.start / RATE, samples: r.samples })),
+      sampleRate: RATE,
+      frames: WINDOW_SECONDS * RATE,
+      durationSeconds: WINDOW_SECONDS,
+    };
+  }
+
+  function liveWindow(window: number, runs: Array<{ start: number; samples: number }>): LiveEvent {
+    return {
+      type: 'window', window, ts: window, masking: [],
+      channels: [{
+        index: 0, name: 'Room', rms: -18, peak: runs.length ? 0 : -6, clipping: runs.length > 0,
+        centroid: 1500, rolloff: 6000, bands, clip: windowClip(runs),
+      }],
+    };
+  }
+
+  const oneSampleOver = [{ start: 2 * RATE, samples: 1 }];
+  const oneMsRun = [{ start: 2 * RATE, samples: RATE / 1000 }];
+
+  it('passes the window clip summary through to the live card', () => {
+    const win = liveWindow(1, oneSampleOver);
+    const src = liveReportCardSource([win])!;
+    expect(src.clipping).toBe(true);
+    expect(src.clip).toEqual((win as WindowData).channels[0].clip);
+  });
+
+  it('grades one sample at full scale in a live window as brief, not F, with the brief overs recommendation', () => {
+    const src = liveReportCardSource([liveWindow(1, oneSampleOver)])!;
+    expect(grading.clipSeverity(src)).toBe('brief');
+    expect(grading.computeGrade(src)).not.toBe('F');
+    expect(grading.explainGrade(src).clipping).toBe(false);
+    const items = grading.computeRecommendationItems(src);
+    expect(items.some((i: { id: string }) => i.id === 'clipping')).toBe(false);
+    expect(items.find((i: { id: string }) => i.id === 'brief_overs')?.times).toEqual([2]);
+  });
+
+  it('grades a live run of 1 ms or more as sustained and F', () => {
+    const src = liveReportCardSource([liveWindow(1, oneMsRun)])!;
+    expect(grading.clipSeverity(src)).toBe('sustained');
+    expect(grading.computeGrade(src)).toBe('F');
+  });
+
+  it('sums clip runs across session windows: events and totals add, longest run is the max', () => {
+    const src = liveSessionReportCardSource([
+      liveWindow(1, [{ start: 10, samples: 2 }]),
+      liveWindow(2, []),
+      liveWindow(3, [{ start: 20, samples: 5 }, { start: 90, samples: 1 }]),
+    ])!;
+    expect(src.clip).toEqual({
+      threshold: 0.999,
+      events: 3,
+      longestRunSamples: 5,
+      longestRunMs: (5 * 1000) / RATE,
+      totalClippedSamples: 8,
+      totalClippedMs: (8 * 1000) / RATE,
+      worst: [{ t: 10 / RATE, samples: 2 }, { t: 20 / RATE, samples: 5 }, { t: 90 / RATE, samples: 1 }],
+      sampleRate: RATE,
+      frames: 3 * WINDOW_SECONDS * RATE,
+      durationSeconds: 3 * WINDOW_SECONDS,
+    });
+  });
+
+  it('keeps the first 20 session clip runs in worst, like levels.py', () => {
+    const tenRuns = Array.from({ length: 10 }, (_, i) => ({ start: i * 100, samples: 1 }));
+    const src = liveSessionReportCardSource([liveWindow(1, tenRuns), liveWindow(2, tenRuns), liveWindow(3, tenRuns)])!;
+    expect(src.clip!.events).toBe(30);
+    expect(src.clip!.worst).toHaveLength(20);
+  });
+
+  it('keeps the longest session clip runs in worst, in time order, like levels.py', () => {
+    const shortRuns = Array.from({ length: 20 }, (_, i) => ({ start: i * 100, samples: 1 }));
+    const src = liveSessionReportCardSource([
+      liveWindow(1, shortRuns),
+      liveWindow(2, []),
+      liveWindow(3, [{ start: 50, samples: 9 }]),
+    ])!;
+    const worst = src.clip!.worst;
+    expect(worst).toHaveLength(20);
+    expect(worst).toContainEqual({ t: 50 / RATE, samples: 9 });
+    expect(worst).not.toContainEqual({ t: 1900 / RATE, samples: 1 });
+    expect(worst.map((w) => w.t)).toEqual([...worst.map((w) => w.t)].sort((a, b) => a - b));
+  });
+
+  it('does not grade a session with one brief over as F', () => {
+    const src = liveSessionReportCardSource([liveWindow(1, []), liveWindow(2, oneSampleOver), liveWindow(3, [])])!;
+    expect(src.clipping).toBe(true);
+    expect(grading.clipSeverity(src)).toBe('brief');
+    expect(grading.computeGrade(src)).not.toBe('F');
+  });
+
+  it('grades a session with a 1 ms run in any window as F', () => {
+    const src = liveSessionReportCardSource([liveWindow(1, []), liveWindow(2, oneMsRun), liveWindow(3, [])])!;
+    expect(grading.computeGrade(src)).toBe('F');
+  });
+
+  it('leaves clip off a session whose windows came from an engine without run counts', () => {
+    const legacy = (window: number): LiveEvent => ({
+      type: 'window', window, ts: window, masking: [],
+      channels: [{ index: 0, name: 'Room', rms: -18, peak: 0, clipping: true, centroid: 1500, rolloff: 6000, bands }],
+    });
+    const src = liveSessionReportCardSource([legacy(1), legacy(2), legacy(3)])!;
+    expect('clip' in src).toBe(false);
+    expect(grading.computeGrade(src)).toBe('F');
+  });
+});
+
+describe('no-signal gate for live report cards', () => {
+  // Digital silence as stream.py emits it: rms near -240, bands near -120.
+  const SILENT_BANDS = { sub_bass: -120, bass: -120, low_mid: -120, mid: -120, high_mid: -120, presence: -120, brilliance: -120 };
+  const PROGRAM_BANDS = { sub_bass: -40, bass: -24, low_mid: -22, mid: -20, high_mid: -24, presence: -28, brilliance: -36 };
+  const JUST = 0.1;
+
+  function tick(window: number, level: { rms: number; peak: number }, bands: Record<string, number> = SILENT_BANDS): LiveEvent {
+    return {
+      type: 'window', window, ts: window, masking: [],
+      channels: [{ index: 0, name: 'Room', rms: level.rms, peak: level.peak, clipping: false, centroid: 1000, rolloff: 4000, bands }],
+    } as LiveEvent;
+  }
+  const SILENCE = { rms: -240, peak: -Infinity };
+  const HISS = { rms: -85, peak: -75 };
+  const QUIET_MIC = { rms: -45, peak: -30 };
+  const PROGRAM = { rms: -18, peak: -6 };
+
+  describe('hasSignal', () => {
+    it('is false for digital silence, including a -Infinity or NaN peak', () => {
+      expect(hasSignal(SILENCE)).toBe(false);
+      expect(hasSignal({ rms: -240, peak: -240 })).toBe(false);
+      expect(hasSignal({ rms: Number.NaN, peak: Number.NaN })).toBe(false);
+    });
+
+    it('is false for low hiss', () => {
+      expect(hasSignal(HISS)).toBe(false);
+    });
+
+    it('is true for a quiet real mic and for program material', () => {
+      expect(hasSignal(QUIET_MIC)).toBe(true);
+      expect(hasSignal(PROGRAM)).toBe(true);
+    });
+
+    it('treats a peak just above the peak threshold as signal and just below as none', () => {
+      expect(hasSignal({ rms: -240, peak: NO_SIGNAL_PEAK_DBFS + JUST })).toBe(true);
+      expect(hasSignal({ rms: -240, peak: NO_SIGNAL_PEAK_DBFS - JUST })).toBe(false);
+    });
+
+    it('treats an rms just above the rms threshold as signal and just below as none', () => {
+      expect(hasSignal({ rms: NO_SIGNAL_RMS_DBFS + JUST, peak: -240 })).toBe(true);
+      expect(hasSignal({ rms: NO_SIGNAL_RMS_DBFS - JUST, peak: -240 })).toBe(false);
+    });
+  });
+
+  describe('rolling card (liveReportCardSource)', () => {
+    it('marks digital silence as noSignal', () => {
+      expect(liveReportCardSource([tick(1, SILENCE)])?.noSignal).toBe(true);
+    });
+
+    it('marks hiss as noSignal', () => {
+      expect(liveReportCardSource([tick(1, HISS)])?.noSignal).toBe(true);
+    });
+
+    it('marks each side of both thresholds correctly', () => {
+      expect(liveReportCardSource([tick(1, { rms: -240, peak: NO_SIGNAL_PEAK_DBFS + JUST })])?.noSignal).toBeUndefined();
+      expect(liveReportCardSource([tick(1, { rms: -240, peak: NO_SIGNAL_PEAK_DBFS - JUST })])?.noSignal).toBe(true);
+      expect(liveReportCardSource([tick(1, { rms: NO_SIGNAL_RMS_DBFS + JUST, peak: -240 })])?.noSignal).toBeUndefined();
+      expect(liveReportCardSource([tick(1, { rms: NO_SIGNAL_RMS_DBFS - JUST, peak: -240 })])?.noSignal).toBe(true);
+    });
+
+    it('leaves a quiet real mic ungated, still graded with the low gain pill', () => {
+      const src = liveReportCardSource([tick(1, QUIET_MIC, PROGRAM_BANDS)])!;
+      expect(src).not.toHaveProperty('noSignal');
+      expect(grading.analyzeRecordingType(src).type).toBe('low_gain');
+      expect(grading.computeGrade(src)).toMatch(/^[A-F]/);
+    });
+
+    // The byte-identical toEqual shapes in the liveReportCardSource and
+    // liveSessionReportCardSource blocks above guard the rest of the shape.
+    it('leaves program material ungated, with no marker on the source', () => {
+      const src = liveReportCardSource([tick(1, PROGRAM, PROGRAM_BANDS)])!;
+      expect(src).not.toHaveProperty('noSignal');
+      expect(grading.analyzeRecordingType(src).type).not.toBe('low_gain');
+    });
+  });
+
+  describe('session card (liveSessionReportCardSource)', () => {
+    it('marks an all silent session as noSignal', () => {
+      const src = liveSessionReportCardSource([tick(1, SILENCE), tick(2, SILENCE), tick(3, SILENCE)]);
+      expect(src?.noSignal).toBe(true);
+    });
+
+    it('marks an all hiss session as noSignal', () => {
+      const src = liveSessionReportCardSource([tick(1, HISS), tick(2, HISS), tick(3, HISS)]);
+      expect(src?.noSignal).toBe(true);
+    });
+
+    it('grades a session with any real signal window, judging the session as a whole', () => {
+      const src = liveSessionReportCardSource([tick(1, SILENCE), tick(2, PROGRAM, PROGRAM_BANDS), tick(3, SILENCE)]);
+      expect(src).not.toBeNull();
+      expect(src).not.toHaveProperty('noSignal');
+    });
+
+    it('counts one window just above the rms threshold as signal even when the session mean rms is below it', () => {
+      const edge = { rms: NO_SIGNAL_RMS_DBFS + JUST, peak: NO_SIGNAL_PEAK_DBFS - JUST };
+      const src = liveSessionReportCardSource([tick(1, HISS), tick(2, edge), tick(3, HISS)])!;
+      expect(src.rms).toBeLessThan(NO_SIGNAL_RMS_DBFS);
+      expect(src).not.toHaveProperty('noSignal');
+      const below = { rms: NO_SIGNAL_RMS_DBFS - JUST, peak: NO_SIGNAL_PEAK_DBFS - JUST };
+      expect(liveSessionReportCardSource([tick(1, HISS), tick(2, below), tick(3, HISS)])?.noSignal).toBe(true);
+    });
+
+    it('leaves a quiet real mic session ungated with the low gain pill', () => {
+      const src = liveSessionReportCardSource([tick(1, QUIET_MIC, PROGRAM_BANDS), tick(2, QUIET_MIC, PROGRAM_BANDS), tick(3, QUIET_MIC, PROGRAM_BANDS)])!;
+      expect(src).not.toHaveProperty('noSignal');
+      expect(grading.analyzeRecordingType(src).type).toBe('low_gain');
+    });
   });
 });

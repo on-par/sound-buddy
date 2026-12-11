@@ -128,6 +128,19 @@ describe("parseEbur128Summary", () => {
 });
 
 describe("runEbur128", () => {
+  it("runs ebur128 alone by default and chains a pre filter ahead of it when given", async () => {
+    executeMock.mockResolvedValueOnce({ stdout: "", stderr: TONE_SUMMARY });
+    executeMock.mockResolvedValueOnce({ stdout: "", stderr: TONE_SUMMARY });
+    await runEbur128("/tmp/a.wav");
+    await runEbur128("/tmp/b.wav", { preFilter: "pan=mono|c0=0.5*c0+0.5*c1" });
+    const graphOf = (call: number): string => {
+      const args: string[] = executeMock.mock.calls[call][1];
+      return args[args.indexOf("-filter_complex") + 1];
+    };
+    expect(graphOf(0)).toBe("ebur128=peak=true");
+    expect(graphOf(1)).toBe("pan=mono|c0=0.5*c0+0.5*c1,ebur128=peak=true");
+  });
+
   it("passes a maxBuffer large enough for multi-hour recordings — ebur128 writes a stderr progress line roughly every 100ms, which can exceed Node's 1MB execFile default well before a long service recording finishes", async () => {
     executeMock.mockResolvedValueOnce({ stdout: "", stderr: TONE_SUMMARY });
     await runEbur128("/tmp/service.wav");

@@ -30,7 +30,7 @@ function isPaymentLink(value, placeholder) {
 
 /** Founding may use the Worker route or a real Payment Link. Both are
  *  accepted so this check passes before and after the follow-up PR that
- *  switches .env.production to the route (ADR 0167); that PR ships only after
+ *  switches .env.production to the route (ADR 0170); that PR ships only after
  *  the Worker route is deployed, and may then refuse live Payment Links. */
 function isFoundingCheckout(value) {
   return value === FOUNDING_CHECKOUT_ROUTE_URL || isPaymentLink(value, PLACEHOLDER_FOUNDING_URL);

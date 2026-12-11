@@ -1,5 +1,6 @@
 import type { FfprobeResult, AudioStream, AudioFormat } from "../types.js";
 import { execFileWithTimeout, FFPROBE_TIMEOUT_MS } from "./timeout.js";
+import { AnalysisError } from "./errors.js";
 
 export interface RunFfprobeOptions {
   bin?: string;
@@ -34,7 +35,16 @@ interface RawFfprobeOutput {
   format?: RawFfprobeFormat;
 }
 
+export interface ProbeResult {
+  ffprobe: FfprobeResult;
+  audioStreamCount: number;
+}
+
 export async function runFfprobe(filePath: string, opts: RunFfprobeOptions = {}): Promise<FfprobeResult> {
+  return (await probeAudio(filePath, opts)).ffprobe;
+}
+
+export async function probeAudio(filePath: string, opts: RunFfprobeOptions = {}): Promise<ProbeResult> {
   const { bin = "ffprobe", signal } = opts;
   const { stdout } = await execFileWithTimeout(
     bin,
@@ -43,6 +53,7 @@ export async function runFfprobe(filePath: string, opts: RunFfprobeOptions = {})
       "-print_format", "json",
       "-show_format",
       "-show_streams",
+      "-select_streams", "a",
       filePath,
     ],
     { encoding: "utf8", signal },
@@ -53,10 +64,11 @@ export async function runFfprobe(filePath: string, opts: RunFfprobeOptions = {})
   const raw: RawFfprobeOutput = JSON.parse(stdout);
 
   const rawFormat = raw.format ?? {};
-  const audioStream = (raw.streams ?? []).find((s) => s.codec_type === "audio");
+  const audioStreams = (raw.streams ?? []).filter((s) => s.codec_type === "audio");
+  const audioStream = audioStreams[0];
 
   if (!audioStream) {
-    throw new Error(`ffprobe: no audio stream found in "${filePath}"`);
+    throw new AnalysisError("no_audio_stream");
   }
 
   // Bit depth: prefer bits_per_raw_sample, fall back to bits_per_sample
@@ -91,5 +103,5 @@ export async function runFfprobe(filePath: string, opts: RunFfprobeOptions = {})
     tags: rawFormat.tags ?? {},
   };
 
-  return { format, stream };
+  return { ffprobe: { format, stream }, audioStreamCount: audioStreams.length };
 }

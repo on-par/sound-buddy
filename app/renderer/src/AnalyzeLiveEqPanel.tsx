@@ -29,23 +29,29 @@ import { useElectron } from './useElectron';
 import { useStoreShallow } from './stores/useStoreShallow';
 import { useLiveCaptureStore } from './stores/liveCaptureStore';
 import { useAnalyzeEntryStore } from './stores/analyzeEntryStore';
+import { useAnalysisStore } from './stores/analysisStore';
 import { useSpectrumStore } from './stores/spectrumStore';
 import { roomPaneOverride, deviceInputCount } from './measurement-device-state';
 import { eqPaneRoomSectionHTML, eqPaneRoomSectionPatch, patchEqPaneSection } from './live-capture-panel';
 import { spectrumLegendHTML } from './spectrum-display';
-import { analyzeLiveEqView } from './analyze-live-eq';
+import { analyzeBoardOverride, analyzeLiveEqView, analyzeInputLevelVisible } from './analyze-live-eq';
 import { analyzeModeOf, droppedAudioPath } from './analyze-entry';
 import { iconSvg } from './report-card';
 import AnalyzeResultsPanel from './AnalyzeResultsPanel';
 import AnalyzeRecordInputs from './AnalyzeRecordInputs';
+import FileNotice from './FileNotice';
+import AnalysisWorking from './AnalysisWorking';
+import InputLevelControl from './InputLevelControl';
+import { ACCEPTED_TYPES_SUMMARY } from '../../electron/audio-types';
 
 export default function AnalyzeLiveEqPanel(): JSX.Element | null {
   const sb = useElectron();
   const [dragOver, setDragOver] = useState(false);
-  const { listening, analyzeStage, listenChannel } = useStoreShallow(useAnalyzeEntryStore, (s) => ({
+  const { listening, analyzeStage, listenChannel, listenSource } = useStoreShallow(useAnalyzeEntryStore, (s) => ({
     listening: s.listening,
     analyzeStage: s.analyzeStage,
     listenChannel: s.listenChannel,
+    listenSource: s.listenSource,
   }));
   const s = useStoreShallow(useLiveCaptureStore, (st) => ({
     appMode: st.appMode,
@@ -58,6 +64,13 @@ export default function AnalyzeLiveEqPanel(): JSX.Element | null {
     // meter-rate array itself, so this leaf still never re-renders at meter
     // rate (ADR-0005/ADR-0135).
     hasRoomReading: st.lastMeasurementChannels !== null,
+    // The board channel source (Measurement Input "None (use board
+    // channel)"): the board's window buffer plus the same once-per-stream
+    // boolean for its meter ticks.
+    liveWindows: st.liveWindows,
+    channelConfig: st.channelConfig,
+    measurementSource: st.measurementSource,
+    hasBoardReading: st.lastLiveChannels !== null,
   }));
   // #1524: option count for the single-select channel picker below.
   const inputCount = deviceInputCount(s.devices, s.secondaryMeasurement.deviceName);
@@ -69,13 +82,20 @@ export default function AnalyzeLiveEqPanel(): JSX.Element | null {
     idealProfile: st.idealProfile,
     isAutoProfile: st.isAutoProfile,
   }));
-  const override = roomPaneOverride(
-    s.secondaryMeasurement.status === 'active',
-    s.secondaryWindows,
-    useLiveCaptureStore.getState().lastMeasurementChannels,
-    s.secondaryMeasurement.deviceName,
-  );
-  const view = analyzeLiveEqView({ listening, analyzeStage, appMode: s.appMode, secondary: s.secondaryMeasurement, override });
+  const override = listenSource === 'board'
+    ? analyzeBoardOverride(
+      useLiveCaptureStore.getState().lastLiveChannels ?? s.liveWindows[s.liveWindows.length - 1]?.channels ?? null,
+      s.channelConfig,
+      s.measurementSource,
+    )
+    : roomPaneOverride(
+      s.secondaryMeasurement.status === 'active',
+      s.secondaryWindows,
+      useLiveCaptureStore.getState().lastMeasurementChannels,
+      s.secondaryMeasurement.deviceName,
+      s.secondaryMeasurement.openedDeviceName,
+    );
+  const view = analyzeLiveEqView({ listening, analyzeStage, appMode: s.appMode, source: listenSource, secondary: s.secondaryMeasurement, override });
 
   /* c8 ignore start -- document.body class toggle, no jsdom in this harness
      (renderToString doesn't run effects) — exercised by an e2e spec driving
@@ -99,13 +119,15 @@ export default function AnalyzeLiveEqPanel(): JSX.Element | null {
       const live = useLiveCaptureStore.getState();
       const entry = useAnalyzeEntryStore.getState();
       if (!entry.listening || live.appMode !== 'analyze') return;
-      if (live.secondaryMeasurement.status !== 'active') return;
-      const channels = live.lastMeasurementChannels;
+      const board = entry.listenSource === 'board';
+      if (!board && live.secondaryMeasurement.status !== 'active') return;
+      const channels = board ? live.lastLiveChannels : live.lastMeasurementChannels;
       if (!channels || channels.length === 0 || channels === seen) return;
       const section = document.getElementById('analyze-live-island')?.querySelector('.eq-pane-primary') ?? null;
       if (!section?.querySelector('.veq-chart')) return;
       seen = channels;
-      patchEqPaneSection(section, eqPaneRoomSectionPatch(channels[0]));
+      const ch = board ? analyzeBoardOverride(channels, live.channelConfig, live.measurementSource)?.ch : channels[0];
+      if (ch) patchEqPaneSection(section, eqPaneRoomSectionPatch(ch));
     };
     const arm = () => {
       if (scheduled) return;
@@ -138,27 +160,38 @@ export default function AnalyzeLiveEqPanel(): JSX.Element | null {
             configured (#1646). It never opens Settings. Live is the default
             mode; the File button never opens the native picker, it only
             switches mode, matching the dropzone/Load-file… buttons below. */}
-        <div className="analyze-mode-toggle" role="group" aria-label="Analyze mode">
-          <button
-            type="button"
-            id="analyze-mode-live"
-            className={`btn btn-secondary sm${mode === 'live' ? ' active' : ''}`}
-            aria-pressed={mode === 'live'}
-            /* c8 ignore next -- click dispatch, no jsdom */
-            onClick={() => { void useAnalyzeEntryStore.getState().activateLive(); }}
-          >
-            Live
-          </button>
-          <button
-            type="button"
-            id="analyze-mode-file"
-            className={`btn btn-secondary sm${mode === 'file' ? ' active' : ''}`}
-            aria-pressed={mode === 'file'}
-            /* c8 ignore next -- click dispatch, no jsdom */
-            onClick={() => { void useAnalyzeEntryStore.getState().switchToFile(); }}
-          >
-            File
-          </button>
+        <div className="il-row">
+          <div className="analyze-mode-toggle" role="group" aria-label="Analyze mode">
+            <button
+              type="button"
+              id="analyze-mode-live"
+              className={`btn btn-secondary sm${mode === 'live' ? ' active' : ''}`}
+              aria-pressed={mode === 'live'}
+              /* c8 ignore next -- click dispatch, no jsdom */
+              onClick={() => { void useAnalyzeEntryStore.getState().activateLive(); }}
+            >
+              Live
+            </button>
+            <button
+              type="button"
+              id="analyze-mode-file"
+              className={`btn btn-secondary sm${mode === 'file' ? ' active' : ''}`}
+              aria-pressed={mode === 'file'}
+              /* c8 ignore next -- click dispatch, no jsdom */
+              onClick={() => { void useAnalyzeEntryStore.getState().switchToFile(); }}
+            >
+              File
+            </button>
+          </div>
+          {/* Input level for the room input this stream listens to, inline
+              to the right of the toggle. Mounted as soon as the room stream
+              is active (before its first reading), so a remembered trim
+              reaches that stream when Live listening starts. Keyed by the
+              device so a new input starts from a fresh, disabled read and the
+              slider never sets the previous device. */}
+          {analyzeInputLevelVisible(view, s.secondaryMeasurement.status, listenSource) && (
+            <InputLevelControl key={s.secondaryMeasurement.deviceName} deviceName={s.secondaryMeasurement.deviceName} />
+          )}
         </div>
         {/* #1524: a Pro user with a multi-input room-mic device picks which
             input Analyze listens to. Single-select only (no `multiple`) — see
@@ -206,7 +239,7 @@ export default function AnalyzeLiveEqPanel(): JSX.Element | null {
                 e.preventDefault();
                 setDragOver(false);
                 const fp = droppedAudioPath(e.dataTransfer?.files, sb.getPathForFile);
-                if (fp) void useAnalyzeEntryStore.getState().analyzeDroppedFile(fp);
+                if (useAnalysisStore.getState().acceptFile(fp)) void useAnalyzeEntryStore.getState().analyzeDroppedFile(fp);
               }}
               /* c8 ignore stop */
             >
@@ -216,6 +249,9 @@ export default function AnalyzeLiveEqPanel(): JSX.Element | null {
                 <span className="dz-hint">or click to browse</span>
               </div>
             </div>
+            <p className="dz-hint" style={{ textAlign: 'center' }}>Drop {ACCEPTED_TYPES_SUMMARY}.</p>
+            <AnalysisWorking />
+            <FileNotice includeAnalysisError />
           </div>
           : <div className="eq-pane-section eq-pane-primary eq-pane-empty">
             <div className="eq-pane-header">Room</div>

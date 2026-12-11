@@ -92,7 +92,7 @@ describe('checkFoundingCheckoutConfig', () => {
     expect(FOUNDING_CHECKOUT_ROUTE_URL).toBe('https://soundbuddy.online/api/stripe/founding-checkout');
   });
 
-  it('passes for the live Founding Payment Link: the site keeps it until the follow-up switch PR (ADR 0167)', () => {
+  it('passes for the live Founding Payment Link: the site keeps it until the follow-up switch PR (ADR 0170)', () => {
     const problems = checkFoundingCheckoutConfig({
       PUBLIC_SITE_MODE: 'live',
       PUBLIC_FOUNDING_CHECKOUT_URL: 'https://buy.stripe.com/eVq28refH1f46VadbYawo00',

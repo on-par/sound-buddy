@@ -26,7 +26,7 @@ describe('main ↔ renderer length-cap drift guard (#747)', () => {
   // This is a value-based guard (house precedent: timeout.test.ts, profile-
   // drift.test.ts): it fails the instant a renderer copy diverges.
   const caps = [
-    { main: MAX_CHANNEL_LABEL_LEN, source: '../renderer/src/stores/liveCaptureStore.ts', name: 'MAX_LABEL_LEN' },
+    { main: MAX_CHANNEL_LABEL_LEN, source: '../renderer/src/stores/liveCapture/strips.ts', name: 'MAX_LABEL_LEN' },
     { main: MAX_PROFILE_ID_LEN, source: '../renderer/instrument-profiles.js', name: 'MAX_PROFILE_ID_LEN' },
     { main: MAX_SHARE_CHURCH_NAME_LEN, source: '../renderer/src/share-card.ts', name: 'MAX_CHURCH_NAME_LEN' },
   ] as const;

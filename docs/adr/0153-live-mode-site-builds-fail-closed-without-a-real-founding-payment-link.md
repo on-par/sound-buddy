@@ -1,9 +1,9 @@
 # Live-mode site builds fail closed without a real Founding Payment Link
 
-- Status: Accepted (amended 2026-12-01 by ADR-0167)
+- Status: Accepted (amended 2026-12-01 by ADR-0170)
 - Date: 2026-09-25
 
-> **Amendment (ADR-0167):** Founding moves from the Payment Link to the Worker
+> **Amendment (ADR-0170):** Founding moves from the Payment Link to the Worker
 > route `https://soundbuddy.online/api/stripe/founding-checkout`, which checks
 > our own seat count before it opens Stripe Checkout. In live mode,
 > PUBLIC_FOUNDING_CHECKOUT_URL may now be that route or a real Payment Link.
@@ -50,5 +50,5 @@ enforced check.
 ## References
 
 - [Issue](https://github.com/on-par/sound-buddy/issues/1528)
-- [ADR-0167 the Worker owns Founding checkout](0167-the-worker-owns-founding-checkout-and-our-seat-count-is-the-only-founding-cap.md)
+- [ADR-0170 the Worker owns Founding checkout](0170-the-worker-owns-founding-checkout-and-our-seat-count-is-the-only-founding-cap.md)
 - [ADR-0093 app checkout URLs are env-only and fail loudly](docs/adr/0093-app-checkout-urls-are-env-only-and-fail-loudly-no-baked-placeholder-fallback.md)

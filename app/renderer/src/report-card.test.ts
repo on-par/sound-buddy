@@ -24,6 +24,7 @@ import {
   levelColor,
   bandMeterHTML,
   reportCardSourceFromAnalysis,
+  clipNote,
   contentTypeView,
   fmtClock,
   bandBreakdownHTML,
@@ -336,6 +337,78 @@ describe('metricRowsHTML', () => {
   });
 });
 
+const RATE = 48000;
+const briefClip = {
+  threshold: 0.999, events: 2, longestRunSamples: 3, longestRunMs: (3 / RATE) * 1000,
+  totalClippedSamples: 6, totalClippedMs: (6 / RATE) * 1000,
+  worst: [{ t: 90, samples: 3 }, { t: 465, samples: 3 }], sampleRate: RATE, frames: 600 * RATE, durationSeconds: 600,
+};
+const repeatedClip = {
+  ...briefClip, events: 200, totalClippedSamples: 600, totalClippedMs: (600 / RATE) * 1000,
+  worst: [{ t: 3, samples: 3 }],
+};
+const withClip = (clip: typeof briefClip) => makeSrc({ peak: 0, truePeakDbtp: 0.1, clipping: true, clip });
+
+describe('clipNote (#1868)', () => {
+  it('reports brief overs with their count and times', () => {
+    expect(clipNote(withClip(briefClip), grading)).toEqual({ kind: 'brief', events: 2, longestRunMs: briefClip.longestRunMs, times: [90, 465] });
+  });
+
+  it('reports repeated clipping with its count and longest run', () => {
+    expect(clipNote(withClip(repeatedClip), grading)).toEqual({ kind: 'repeated', events: 200, longestRunMs: repeatedClip.longestRunMs, times: [3] });
+  });
+
+  it('has no note for a clean source, a legacy clipping flag, or sustained clipping', () => {
+    expect(clipNote(makeSrc(), grading)).toBeNull();
+    expect(clipNote(makeSrc({ clipping: true }), grading)).toBeNull();
+    expect(clipNote(withClip({ ...briefClip, longestRunSamples: 20 * RATE, longestRunMs: 20000 }), grading)).toBeNull();
+  });
+});
+
+describe('Clipping rows for clip events (#1868)', () => {
+  it('shows brief overs as a warning that costs nothing', () => {
+    const src = withClip(briefClip);
+    const explain = grading.explainGrade(src);
+    const row = buildScoreRows(src, grading, explain).find((r) => r.name === 'Clipping')!;
+    expect(row.tone).toBe('check');
+    expect(row.hardFail).toBe(false);
+    expect(row.detail.impact).toBe('No impact');
+    expect(row.extra).not.toBeNull();
+    expect(row.value).not.toBe(buildScoreRows(makeSrc(), grading, grading.explainGrade(makeSrc())).find((r) => r.name === 'Clipping')!.value);
+    expect(buildScoreRows(src, grading, explain).find((r) => r.name === 'True Peak')!.tone).toBe('good');
+    expect(buildMetricRows(src, grading).find((r) => r.name === 'Clipping')!.tone).toBe('check');
+  });
+
+  it('shows a single brief over as a warning too', () => {
+    const one = { ...briefClip, events: 1, totalClippedSamples: 3, worst: [{ t: 90, samples: 3 }] };
+    const src = withClip(one);
+    const row = buildScoreRows(src, grading, grading.explainGrade(src)).find((r) => r.name === 'Clipping')!;
+    expect(clipNote(src, grading)?.events).toBe(1);
+    expect(row.tone).toBe('check');
+    expect(row.extra).not.toBeNull();
+    expect(buildMetricRows(src, grading).find((r) => r.name === 'Clipping')!.tone).toBe('check');
+  });
+
+  it('shows a brief over count beyond ten as a warning', () => {
+    const many = { ...briefClip, events: 12, durationSeconds: 3600, frames: 3600 * RATE };
+    const src = withClip(many);
+    expect(grading.clipSeverity(src)).toBe('brief');
+    expect(buildScoreRows(src, grading, grading.explainGrade(src)).find((r) => r.name === 'Clipping')!.extra).not.toBeNull();
+  });
+
+  it('shows repeated clipping as an issue carrying the deduction', () => {
+    const src = withClip(repeatedClip);
+    const explain = grading.explainGrade(src);
+    const row = buildScoreRows(src, grading, explain).find((r) => r.name === 'Clipping')!;
+    const ded = explain.deductions[explain.ruleIds.indexOf('clipping_repeated')];
+    expect(row.tone).toBe('issue');
+    expect(row.hardFail).toBe(false);
+    expect(row.detail).toEqual({ measured: ded.measured, target: ded.target, impact: ded.letterImpact });
+    expect(row.value).toBe(ded.measured);
+    expect(buildMetricRows(src, grading).find((r) => r.name === 'Clipping')!.tone).toBe('issue');
+  });
+});
+
 describe('buildScoreRows', () => {
   it('returns 6 rows in order, every graded row "good"/"No impact" and Peak/Centroid "Not graded" for a clean fixture', () => {
     const src = makeSrc();
@@ -624,6 +697,20 @@ describe('reportCardSourceFromAnalysis', () => {
     ]);
   });
 
+  it('carries the clip summary so brief overs on a full scale file do not grade F (#1868)', () => {
+    const src = reportCardSourceFromAnalysis({
+      ...analysis,
+      sox: { ...analysis.sox, peakDbfs: 0, maximumAmplitude: 1, clipping: true },
+      loudness: { integratedLufs: -16, loudnessRange: 5, truePeakDbtp: 0.1 },
+      clip: briefClip,
+    })!;
+    expect(src.clip).toEqual(briefClip);
+    expect(grading.clipSeverity(src)).toBe('brief');
+    expect(grading.computeGrade(src)).not.toBe('F');
+    expect(grading.explainGrade(src).grade).toBe(grading.computeGrade(src));
+    expect(reportCardSourceFromAnalysis(analysis)).not.toHaveProperty('clip');
+  });
+
   it('defaults loudness fields to null when the analysis has no loudness block', () => {
     const src = reportCardSourceFromAnalysis({ ...analysis, loudness: null });
     expect(src?.lufsIntegrated).toBeNull();
@@ -636,6 +723,21 @@ describe('reportCardSourceFromAnalysis', () => {
     // it exercises is runtime-only defense (#748).
     const src = reportCardSourceFromAnalysis({ ...analysis, ffprobe: { format: {} } } as unknown as AnalysisPayload);
     expect(src?.filename).toBe('Untitled');
+  });
+
+  it('carries the active channel picture from analysis.channels and omits it for older payloads', () => {
+    const withChannels = reportCardSourceFromAnalysis({
+      ...analysis,
+      channels: {
+        count: 6,
+        layout: '5.1',
+        active: [2],
+        mode: 'mono',
+        perChannel: [1, 2, 3, 4, 5, 6].map((index) => ({ index, rmsDbfs: index === 2 ? -20 : -120, peakDbfs: index === 2 ? -8 : -110, active: index === 2 })),
+      },
+    });
+    expect(withChannels?.channelActivity).toEqual({ count: 6, active: [2], mode: 'mono' });
+    expect(reportCardSourceFromAnalysis(analysis)).not.toHaveProperty('channelActivity');
   });
 
   it.each([null, undefined, 42, {}, { sox: analysis.sox }, { spectrum: analysis.spectrum }])(
@@ -1190,5 +1292,53 @@ describe('band meter ideal-level overlay', () => {
     expect(html).toContain('+0.0 dB');
     const flat = bandBreakdownWithBaseline(pink, grading);
     expect(flat).toContain('balanced level vs. the other bands');
+  });
+});
+
+/* ── Channel note (#1867) ── */
+import { channelNote, channelNoteText, type ChannelNote } from './report-card';
+
+describe('channelNote', () => {
+  const numbersIn = (text: string | null): number[] => (text ?? '').match(/\d+/g)?.map(Number) ?? [];
+
+  it('one live channel of many is one_of_many with its 1 based index', () => {
+    expect(channelNote({ channelActivity: { count: 6, active: [2], mode: 'mono' } })).toEqual({ kind: 'one_of_many', active: [2], count: 6 });
+  });
+
+  it('a live pair of many is pair_of_many', () => {
+    expect(channelNote({ channelActivity: { count: 8, active: [1, 2], mode: 'stereo' } })).toEqual({ kind: 'pair_of_many', active: [1, 2], count: 8 });
+  });
+
+  it('more than two live channels is multichannel', () => {
+    expect(channelNote({ channelActivity: { count: 8, active: [1, 2, 3, 5, 6, 7], mode: 'multichannel' } })).toEqual({
+      kind: 'multichannel',
+      active: [1, 2, 3, 5, 6, 7],
+      count: 8,
+    });
+    expect(channelNote({ channelActivity: { count: 3, active: [1, 2, 3], mode: 'multichannel' } })?.kind).toBe('multichannel');
+  });
+
+  it('plain mono and stereo files, missing data and unknown modes have no note', () => {
+    expect(channelNote({ channelActivity: { count: 1, active: [1], mode: 'mono' } })).toBeNull();
+    expect(channelNote({ channelActivity: { count: 2, active: [1, 2], mode: 'stereo' } })).toBeNull();
+    expect(channelNote({ channelActivity: null })).toBeNull();
+    expect(channelNote({})).toBeNull();
+    expect(channelNote(null)).toBeNull();
+    expect(channelNote({ channelActivity: { count: 4, active: [], mode: 'none' } })).toBeNull();
+  });
+
+  it('renders one line carrying the measured channel numbers, counted from 1', () => {
+    const one: ChannelNote = { kind: 'one_of_many', active: [2], count: 6 };
+    const pair: ChannelNote = { kind: 'pair_of_many', active: [1, 2], count: 8 };
+    const many: ChannelNote = { kind: 'multichannel', active: [1, 2, 3, 4, 5, 6], count: 8 };
+    expect(numbersIn(channelNoteText(one))).toEqual([2, 6]);
+    expect(numbersIn(channelNoteText(pair))).toEqual([1, 2, 8]);
+    expect(numbersIn(channelNoteText(many))).toEqual([6]);
+    for (const note of [one, pair, many]) {
+      const text = channelNoteText(note) ?? '';
+      expect(text.split('\n')).toHaveLength(1);
+      expect(text).not.toMatch(/[\u002d\u2010-\u2015\u2212]/);
+    }
+    expect(channelNoteText(null)).toBeNull();
   });
 });

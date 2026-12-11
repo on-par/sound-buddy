@@ -158,9 +158,11 @@ export function maybeAutoStartLive(): void {
 export function maybeAutoListenAnalyzeHome(): void {
   const live = useLiveCaptureStore.getState();
   const entry = useAnalyzeEntryStore.getState();
+  const analysis = useAnalysisStore.getState();
   const decision = decideAnalyzeHomeAutoListen({
     currentMode: live.appMode,
     listening: entry.listening,
+    fileResult: analysis.isAnalyzing || analysis.currentAnalysis !== null || analysis.historySummary !== null,
   });
   console.log('analyze-auto-listen', { decision });
   if (decision !== 'startListening') return;
@@ -261,7 +263,7 @@ export function switchMode(mode: WorkspaceMode, opts?: { boot?: boolean }): void
   // 'analyzeEntry' branch short-circuits before this into enterAnalyzeFromTab()),
   // so every real call here is a navigation away from it. Never touches
   // `listening` (see analyzeEntryStore's analyzeStage doc comment).
-  useAnalyzeEntryStore.getState().exitAnalyze();
+  useAnalyzeEntryStore.getState().exitAnalyze(mode);
   // Live replaces the spectrum area with unrelated content — don't leave the
   // analyzed file playing silently in the background with no visible control.
   if (mode === 'live') spectrumTransport.pauseIfPlaying();

@@ -4,11 +4,27 @@ import { promisify } from "node:util";
 export const SOX_TIMEOUT_MS = 60_000;
 export const FFPROBE_TIMEOUT_MS = 30_000;
 export const SPECTRUM_TIMEOUT_MS = 300_000;
+export const LEVELS_TIMEOUT_MS = 300_000;
 // ebur128 decodes the whole file with 4x true-peak oversampling; long service
 // recordings need the same headroom as the spectrum analysis.
 export const EBUR128_TIMEOUT_MS = 300_000;
-// Pre-extraction decodes a full video container to WAV; same scale as SPECTRUM/EBUR128.
-export const EXTRACT_TIMEOUT_MS = 300_000;
+export const DECODE_TIMEOUT_FLOOR_MS = 300_000;
+export const DECODE_TIMEOUT_MS_PER_AUDIO_MINUTE = 2_000;
+const SECONDS_PER_MINUTE = 60;
+
+export type DecodeTimeoutStage = "scan" | "decode" | "packets";
+
+const DECODE_STAGE_TIMEOUTS: Record<DecodeTimeoutStage, { floorMs: number; perAudioMinuteMs: number }> = {
+  scan: { floorMs: DECODE_TIMEOUT_FLOOR_MS, perAudioMinuteMs: DECODE_TIMEOUT_MS_PER_AUDIO_MINUTE },
+  decode: { floorMs: DECODE_TIMEOUT_FLOOR_MS, perAudioMinuteMs: DECODE_TIMEOUT_MS_PER_AUDIO_MINUTE },
+  packets: { floorMs: DECODE_TIMEOUT_FLOOR_MS, perAudioMinuteMs: DECODE_TIMEOUT_MS_PER_AUDIO_MINUTE },
+};
+
+export function timeoutMsFor(stage: DecodeTimeoutStage, durationSeconds: number): number {
+  const { floorMs, perAudioMinuteMs } = DECODE_STAGE_TIMEOUTS[stage];
+  if (!Number.isFinite(durationSeconds) || durationSeconds <= 0) return floorMs;
+  return floorMs + Math.ceil((durationSeconds / SECONDS_PER_MINUTE) * perAudioMinuteMs);
+}
 
 const execFileAsync = promisify(execFile);
 

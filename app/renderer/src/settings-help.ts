@@ -94,7 +94,7 @@ export const SETTINGS_HELP_ENTRIES: readonly SettingsHelpEntry[] = [
   {
     control: 'secondaryMeasurementDevice',
     noteId: 'secondary-measurement-note',
-    text: 'The room mic Sound Buddy measures the house with — and the source Analyze listens to when you choose Listen live. Listen live is offered whenever Advanced features is on; that is the only setting it needs, and no Labs experiment is involved. Pick the device here first: while this is None (use board channel), Listen live sends you back to this row instead of starting.',
+    text: 'The room mic Sound Buddy measures the house with. While this is None (use board channel), Analyze listens to your Board measurement channel on your Input Device. If either one is not set, Analyze listens to your Mac\'s default input.',
   },
   {
     control: 'splCalibration',
@@ -105,7 +105,7 @@ export const SETTINGS_HELP_ENTRIES: readonly SettingsHelpEntry[] = [
 
 export const SETTINGS_SECTION_HELP: Record<SettingsSection, string> = {
   general: 'Workspace tabs, grading strictness, weekly reminders, and what appears on shared images.',
-  audio: 'Rig, input device, measurement source, and meter cadence for live capture.',
+  audio: 'Rig, input device, board measurement channel, and meter cadence for live capture.',
   console: 'Read-only network access to your digital mixer.',
   storage: 'Where recordings and reports are saved on this Mac.',
   privacy: 'What Sound Buddy sends off this machine. Everything here is off unless you turn it on.',

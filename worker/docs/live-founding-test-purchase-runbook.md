@@ -2,7 +2,7 @@
 
 This uses one real $199 payment and consumes one of the 10 Founding seats. Use a controlled buyer email and a real card; keep the session ID and charge ID private. Stop and investigate any failed check before proceeding.
 
-The Founding checkout is the Worker route `https://soundbuddy.online/api/stripe/founding-checkout`. It checks our own seat count (`FOUNDING_CAP`) and then redirects to a Stripe Checkout Session for the Founding price (ADR-0167). The site switch ships in a follow-up PR after the Worker is deployed. Until that PR is merged, the site's Founding button still opens the old Founding Payment Link (`https://buy.stripe.com/eVq28refH1f46VadbYawo00`), so run this runbook after the switch, or open the route URL directly in step 2. The old Payment Link stays live after the switch, but the site no longer uses it. The live Pro Payment Links are:
+The Founding checkout is the Worker route `https://soundbuddy.online/api/stripe/founding-checkout`. It checks our own seat count (`FOUNDING_CAP`) and then redirects to a Stripe Checkout Session for the Founding price (ADR-0170). The site switch ships in a follow-up PR after the Worker is deployed. Until that PR is merged, the site's Founding button still opens the old Founding Payment Link (`https://buy.stripe.com/eVq28refH1f46VadbYawo00`), so run this runbook after the switch, or open the route URL directly in step 2. The old Payment Link stays live after the switch, but the site no longer uses it. The live Pro Payment Links are:
 
 - [Pro Monthly — $19/month](https://buy.stripe.com/aFacN52wZe1Q2EUc7Uawo03)
 - [Pro Annual — $159/year](https://buy.stripe.com/eVqdR93B39LA1AQfk6awo04)

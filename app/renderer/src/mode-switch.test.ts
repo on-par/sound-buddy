@@ -147,7 +147,7 @@ afterEach(() => {
   useRigStore.setState({ activeRigId: null });
   useSettingsStore.setState({ settings: null, settingsError: null, featureFlags: ALL_FEATURE_FLAGS_OFF });
   useAnalysisStore.setState({
-    currentAnalysis: null, startAnalysis: REAL_START_ANALYSIS, historySummary: null,
+    currentAnalysis: null, isAnalyzing: false, startAnalysis: REAL_START_ANALYSIS, historySummary: null,
     selectedFilePath: null, prevSummary: null,
   });
   useAnalyzeEntryStore.setState({ analyzeStage: false, listening: false });
@@ -506,6 +506,17 @@ describe('switchMode', () => {
     switchMode('recent');
 
     expect(useAnalyzeEntryStore.getState().analyzeStage).toBe(false);
+  });
+
+  // A board channel listen is handed to Session only when Session is where
+  // the user is going, so exitAnalyze needs the destination.
+  it('tells exitAnalyze which workspace it is leaving for', () => {
+    const exitSpy = vi.spyOn(useAnalyzeEntryStore.getState(), 'exitAnalyze');
+
+    switchMode('recent');
+
+    expect(exitSpy).toHaveBeenCalledWith('recent');
+    exitSpy.mockRestore();
   });
 
   it('clears the Analyze stage flag even on a boot switch', () => {
@@ -1319,6 +1330,21 @@ describe('maybeAutoListenAnalyzeHome (#1577, #1578)', () => {
 
     expect(startSecondaryMeasurement).not.toHaveBeenCalled();
     expect(logSpy).toHaveBeenCalledWith('analyze-auto-listen', { decision: 'skip' });
+  });
+
+  it.each([
+    ['a file analysis is in flight', { isAnalyzing: true }],
+    ['a file result is on the stage', { currentAnalysis: { sox: {}, spectrum: {}, ffprobe: { format: {} } } as never }],
+    ['a history entry is on the stage', { historySummary: { file: 'x' } as never }],
+  ])('does not start when %s', (_label, analysis) => {
+    useLiveCaptureStore.setState({ appMode: 'analyze', secondaryMeasurement: { status: 'off', deviceName: 'UMIK-1' } });
+    useAnalysisStore.setState(analysis);
+    vi.spyOn(useLiveCaptureStore.getState(), 'startSecondaryMeasurement').mockResolvedValue(undefined);
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+
+    maybeAutoListenAnalyzeHome();
+
+    expect(useAnalyzeEntryStore.getState().listening).toBe(false);
   });
 
   it('does nothing when the current mode is not analyze', () => {

@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
-import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { toolAvailable, skipWithoutTool, spectrumPython } from "./test-audio.js";
 import { runSox } from "./sox.js";
 import { runFfprobe } from "./ffprobe.js";
 import { runSpectrum } from "./spectrum.js";
@@ -28,23 +28,13 @@ const TONE = fixture("tone.wav");
 const SILENCE = fixture("silence.wav");
 const SPECTRUM_SCRIPT = fileURLToPath(new URL("../../scripts/spectrum.py", import.meta.url));
 
-function toolAvailable(cmd: string, args: string[]): boolean {
-  try {
-    const r = spawnSync(cmd, args, { stdio: "ignore" });
-    return !r.error && (r.status === 0 || r.status === null);
-  } catch {
-    return false;
-  }
-}
-
 const HAS_SOX = toolAvailable("sox", ["--version"]);
 const HAS_FFPROBE = toolAvailable("ffprobe", ["-version"]);
 const HAS_FFMPEG = toolAvailable("ffmpeg", ["-version"]);
-// spectrum.py shells out to `python3`; it needs numpy/soundfile. Probe
-// the exact interpreter the parser will use so the gate matches reality.
-const HAS_SPECTRUM_DEPS = toolAvailable("python3", ["-c", "import numpy, soundfile"]);
+const SPECTRUM_PYTHON = spectrumPython(fileURLToPath(new URL("../../../../", import.meta.url)));
+const HAS_SPECTRUM_DEPS = SPECTRUM_PYTHON !== null;
 
-describe.skipIf(!HAS_SOX)("sox stat parser (fixture)", () => {
+describe.skipIf(skipWithoutTool(HAS_SOX))("sox stat parser (fixture)", () => {
   it("tone.wav: peak/RMS dBFS, length, no clipping", async () => {
     const s = await runSox(TONE);
     expect(s.lengthSeconds).toBeCloseTo(1.0, 3);
@@ -68,7 +58,7 @@ describe.skipIf(!HAS_SOX)("sox stat parser (fixture)", () => {
   });
 });
 
-describe.skipIf(!HAS_FFPROBE)("ffprobe parser (fixture)", () => {
+describe.skipIf(skipWithoutTool(HAS_FFPROBE))("ffprobe parser (fixture)", () => {
   it("tone.wav: channels, sample rate, duration, codec, bit depth", async () => {
     const f = await runFfprobe(TONE);
     expect(f.stream.channels).toBe(1);
@@ -89,13 +79,13 @@ describe.skipIf(!HAS_FFPROBE)("ffprobe parser (fixture)", () => {
   });
 });
 
-describe.skipIf(!HAS_SPECTRUM_DEPS)("spectrum parser (fixture)", () => {
+describe.skipIf(skipWithoutTool(HAS_SPECTRUM_DEPS))("spectrum parser (fixture)", () => {
   // spectrum.py's cold numpy import can still exceed vitest's 5 s
   // default on a fresh CI runner; give each spawn generous headroom.
   const SPECTRUM_TIMEOUT = 60_000;
 
   it("tone.wav: seven band values, energy concentrated in the mid band", { timeout: SPECTRUM_TIMEOUT }, async () => {
-    const sp = await runSpectrum(TONE, { scriptPath: SPECTRUM_SCRIPT });
+    const sp = await runSpectrum(TONE, { scriptPath: SPECTRUM_SCRIPT, python: SPECTRUM_PYTHON ?? "python3" });
     const b = sp.bands;
     // A 1 kHz tone lands in the mid band (500–2000 Hz); every other band sits
     // far below it. Expected values captured from spectrum.py on the fixture.
@@ -115,7 +105,7 @@ describe.skipIf(!HAS_SPECTRUM_DEPS)("spectrum parser (fixture)", () => {
   });
 
   it("silence.wav: all seven bands near the noise floor and roughly equal", { timeout: SPECTRUM_TIMEOUT }, async () => {
-    const sp = await runSpectrum(SILENCE, { scriptPath: SPECTRUM_SCRIPT });
+    const sp = await runSpectrum(SILENCE, { scriptPath: SPECTRUM_SCRIPT, python: SPECTRUM_PYTHON ?? "python3" });
     const vals = Object.values(sp.bands);
     // No tone → the bands collapse to a flat, low floor.
     for (const v of vals) expect(v).toBeLessThan(-55);
@@ -124,7 +114,7 @@ describe.skipIf(!HAS_SPECTRUM_DEPS)("spectrum parser (fixture)", () => {
   });
 });
 
-describe.skipIf(!HAS_FFMPEG)("ebur128 parser (fixture)", () => {
+describe.skipIf(skipWithoutTool(HAS_FFMPEG))("ebur128 parser (fixture)", () => {
   it("tone.wav: integrated loudness ~ -9.0 LUFS, true peak ~ -6.0 dBTP, LRA < 1", async () => {
     const s = await runEbur128(TONE);
     // 1 kHz sine at 0.5 amplitude, K-weighted loudness of a pure tone tracks

@@ -38,7 +38,7 @@ it("routes the usage funnel URL, including its query string, to licensing", () =
   ))).toBe("licensing");
 });
 
-// The site's Founding CTA points at this route (ADR 0167); it must reach the
+// The site's Founding CTA points at this route (ADR 0170); it must reach the
 // Worker on the production zone.
 it("routes the Founding checkout URL to licensing", () => {
   expect(matchRoutes(routes, new URL(
@@ -52,4 +52,15 @@ it("configures a Founding Stripe Price and a numeric cap for the checkout route"
   const vars = config.vars as Record<string, unknown>;
   expect(vars.FOUNDING_PRICE_ID).toMatch(/^price_[A-Za-z0-9]+$/);
   expect(vars.FOUNDING_CAP).toMatch(/^\d+$/);
+});
+
+// Tester-access admin API (TL-9), bearer-authed by TESTER_ADMIN_TOKEN; the
+// grants list carries an ?emailHash= query string.
+it.each([
+  "/api/tester/issue",
+  "/api/tester/revoke",
+  "/api/tester/grants",
+  "/api/tester/grants?emailHash=0000000000000000000000000000000000000000000000000000000000000000",
+])("routes the tester admin URL %s to licensing", (path) => {
+  expect(matchRoutes(routes, new URL(`https://soundbuddy.online${path}`))).toBe("licensing");
 });

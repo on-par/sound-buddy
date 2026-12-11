@@ -17,7 +17,7 @@
 // imported globally).
 
 import { MAX_NOTE_LENGTH } from '../../electron/ipc/api';
-import type { AnalysisPayload } from '@sound-buddy/shared';
+import type { AnalysisPayload, AnalysisPayloadClip } from '@sound-buddy/shared';
 import { evaluateRules, gradeSymptoms, type GradeSymptom } from '@sound-buddy/audio-engine/dist/analyze/rules.js';
 import { bandTargetsFromProfile, GRID_FREQS } from '@sound-buddy/audio-engine/dist/profiles/index.js';
 import {
@@ -202,6 +202,80 @@ export interface ReportCardSource {
   lufsIntegrated?: number | null;
   loudnessRange?: number | null;
   truePeakDbtp?: number | null;
+  channelActivity?: ChannelActivitySummary | null;
+  clip?: AnalysisPayloadClip | null;
+  // Live sources only: set when the input carried no signal (see
+  // live-capture-panel.ts's hasSignal). The card shows "No signal" and is
+  // never graded, scored or saved to History. Absent on graded sources.
+  noSignal?: true;
+}
+
+// The live No signal state's copy, shown in place of a grade (Report Card tab
+// and the Analyze results rail).
+export const NO_SIGNAL_TITLE = 'No signal';
+export const NO_SIGNAL_NOTE = 'No input was detected. Check that the right input device is selected and its level is turned up.';
+
+export type ClipSeverity = 'none' | 'brief' | 'repeated' | 'sustained';
+
+export interface ClipNote {
+  kind: 'brief' | 'repeated';
+  events: number;
+  longestRunMs: number;
+  times: number[];
+}
+
+const COUNT_WORDS = ['Zero', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten'];
+
+export function clipNote(src: ReportCardSource, g: GradingPillApi): ClipNote | null {
+  const kind = g.clipSeverity(src);
+  if ((kind !== 'brief' && kind !== 'repeated') || !src.clip) return null;
+  return { kind, events: src.clip.events, longestRunMs: src.clip.longestRunMs, times: src.clip.worst.map((w) => w.t) };
+}
+
+function clipValueText(note: ClipNote): string {
+  if (note.kind === 'repeated') return `${note.events} clip events, longest ${note.longestRunMs.toFixed(1)} ms`;
+  return `${note.events} brief ${note.events === 1 ? 'over' : 'overs'}`;
+}
+
+function briefWarningText(note: ClipNote, g: GradingPillApi): string {
+  const count = COUNT_WORDS[note.events] ?? String(note.events);
+  const peaks = note.events === 1 ? 'brief peak' : 'brief peaks';
+  return `${count} ${peaks} hit full scale at ${g.clipTimesText(note.times)}. This is a warning, not an automatic fail.`;
+}
+
+export interface ChannelActivitySummary {
+  count: number;
+  active: number[];
+  mode: string;
+}
+
+export interface ChannelNote {
+  kind: 'one_of_many' | 'pair_of_many' | 'multichannel';
+  active: number[];
+  count: number;
+}
+
+const STEREO_PAIR = 2;
+
+export function channelNote(src: { channelActivity?: ChannelActivitySummary | null } | null | undefined): ChannelNote | null {
+  const ch = src?.channelActivity;
+  if (!ch) return null;
+  const base = { active: [...ch.active], count: ch.count };
+  if (ch.mode === 'mono' && ch.count > 1) return { kind: 'one_of_many', ...base };
+  if (ch.mode === 'stereo' && ch.count > STEREO_PAIR) return { kind: 'pair_of_many', ...base };
+  if (ch.mode === 'multichannel') return { kind: 'multichannel', ...base };
+  return null;
+}
+
+export function channelNoteText(note: ChannelNote | null): string | null {
+  if (!note) return null;
+  if (note.kind === 'one_of_many') {
+    return `Only channel ${note.active[0]} of ${note.count} has audio. Sound Buddy graded that channel.`;
+  }
+  if (note.kind === 'pair_of_many') {
+    return `Channels ${note.active[0]} and ${note.active[1]} of ${note.count} have audio. Sound Buddy graded them as a stereo pair.`;
+  }
+  return `This file has ${note.active.length} channels with audio. Sound Buddy checked each one for clipping and graded their tone together.`;
 }
 
 // The narrow slice of grading.js's report-card pill classifiers this module
@@ -215,6 +289,8 @@ export interface GradingPillApi {
   rcLufsStatus(lufs: number): PillTone;
   rcTruePeakStatus(truePeak: number): PillTone;
   rcMetricTarget(key: string): string | null;
+  clipSeverity(src: ReportCardSource): ClipSeverity;
+  clipTimesText(times: number[]): string;
 }
 
 /* ══ Lucide icon subset (from the design system) ══ */
@@ -372,6 +448,8 @@ export function recTypePillHTML(recType: RecordingType): string {
 const measured = (v: number | null | undefined): v is number => typeof v === 'number' && !Number.isNaN(v);
 
 export function buildMetricRows(src: ReportCardSource, g: GradingPillApi): MetricRow[] {
+  const clip = clipNote(src, g);
+  const clipFails = g.clipSeverity(src) === 'sustained';
   return [
     { name: 'Peak Level', note: 'Sample peak', value: fmt(src.peak), unit: 'dBFS', tone: g.rcPeakStatus(src.peak, src.clipping), target: g.rcMetricTarget('peak') },
     ...(measured(src.truePeakDbtp) ? [{ name: 'True Peak', note: 'Inter-sample peak (EBU R128)', value: fmt(src.truePeakDbtp), unit: 'dBTP', tone: g.rcTruePeakStatus(src.truePeakDbtp), target: g.rcMetricTarget('truePeak') }] : []),
@@ -385,7 +463,7 @@ export function buildMetricRows(src: ReportCardSource, g: GradingPillApi): Metri
     ...(measured(src.lufsIntegrated) ? [{ name: 'Integrated Loudness', note: 'Program loudness (EBU R128)', value: fmt(src.lufsIntegrated), unit: 'LUFS', tone: g.rcLufsStatus(src.lufsIntegrated), target: g.rcMetricTarget('lufs') }] : []),
     ...(measured(src.loudnessRange) ? [{ name: 'Loudness Range', note: 'LRA (EBU R128)', value: fmt(src.loudnessRange), unit: 'LU', tone: 'info' as PillTone, target: null }] : []),
     { name: 'Dynamic Range', note: src.dynamicRange != null ? null : 'Not measured for live capture', value: src.dynamicRange != null ? fmt(src.dynamicRange) : '—', unit: src.dynamicRange != null ? 'dB' : '', tone: g.rcDrStatus(src.dynamicRange), target: src.dynamicRange != null ? g.rcMetricTarget('dynamicRange') : null },
-    { name: 'Clipping', value: src.clipping ? 'Yes' : 'None', unit: '', tone: src.clipping ? 'issue' : 'good', target: g.rcMetricTarget('clipping') },
+    { name: 'Clipping', value: clip ? clipValueText(clip) : clipFails ? 'Yes' : 'None', unit: '', tone: clip?.kind === 'brief' ? 'check' : clip || clipFails ? 'issue' : 'good', target: g.rcMetricTarget('clipping') },
     { name: 'Spectral Centroid', value: src.centroid ? Math.round(src.centroid).toLocaleString() : '—', unit: src.centroid ? 'Hz' : '', tone: g.rcCentroidStatus(src.centroid), target: src.centroid ? g.rcMetricTarget('centroid') : null },
   ];
 }
@@ -502,14 +580,17 @@ export function buildScoreRows(
 
   // 5. Clipping
   {
-    const value = src.clipping ? 'Yes' : 'None';
+    const clip = clipNote(src, g);
+    const value = clip ? clipValueText(clip) : explain.clipping ? 'Yes' : 'None';
     const d = ded(DEDUCTION_RULES.clipping);
     const hardFail = explain.clipping;
-    const tone: PillTone = d ? 'issue' : 'good';
+    const tone: PillTone = d ? 'issue' : clip ? 'check' : 'good';
     const detail: ScoreRowDetail = d
       ? { measured: d.measured, target: d.target, impact: d.letterImpact }
-      : { measured: 'None', target: 'No clipping', impact: 'No impact' };
-    const extra = hardFail ? 'Clipping forced an automatic F — the other grading rules were not evaluated.' : null;
+      : { measured: clip ? value : 'None', target: 'No clipping', impact: 'No impact' };
+    const extra = hardFail
+      ? 'Clipping forced an automatic F — the other grading rules were not evaluated.'
+      : clip?.kind === 'brief' ? briefWarningText(clip, g) : null;
     rows.push({ name: 'Clipping', note: null, value, tone, hardFail, detail, extra });
   }
 
@@ -657,6 +738,10 @@ export function reportCardSourceFromAnalysis(analysis: AnalysisPayload, ctx?: Gr
     lufsIntegrated: loudness ? loudness.integratedLufs ?? null : null,
     loudnessRange: loudness ? loudness.loudnessRange ?? null : null,
     truePeakDbtp: loudness ? loudness.truePeakDbtp ?? null : null,
+    ...(analysis.channels
+      ? { channelActivity: { count: analysis.channels.count, active: [...analysis.channels.active], mode: analysis.channels.mode } }
+      : {}),
+    ...(analysis.clip ? { clip: analysis.clip } : {}),
   };
 }
 

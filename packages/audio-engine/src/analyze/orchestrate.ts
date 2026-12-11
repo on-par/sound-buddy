@@ -1,17 +1,32 @@
 import { runSox, type RunSoxOptions } from "./sox.js";
-import { runFfprobe, type RunFfprobeOptions } from "./ffprobe.js";
+import { runLevels, type RunLevelsOptions } from "./run-levels.js";
+import type { RunFfprobeOptions } from "./ffprobe.js";
 import { runSpectrum, type RunSpectrumOptions } from "./spectrum.js";
 import { runEbur128, type RunEbur128Options } from "./ebur128.js";
 import { isAbortError } from "./timeout.js";
-import type { AudioAnalysis, SpectrumResult } from "../types.js";
+import {
+  channelMeanFilter,
+  decodeToScratch,
+  defaultScratchDir,
+  prepareScratchDir,
+  removeScratchFile,
+  scratchFilePath,
+  type DecodeToScratchOptions,
+} from "./decode.js";
+import type { AudioAnalysis, ChannelActivity, LoudnessStats, SpectrumResult } from "../types.js";
 
-export type AnalyzeStage = "sox" | "ffprobe" | "spectrum" | "ebur128";
+export type AnalyzeStage = "decode" | "sox" | "levels" | "ffprobe" | "spectrum" | "ebur128";
+
+export type AnalyzeDecodeOptions = Pick<DecodeToScratchOptions, "bin" | "probe" | "freeBytes">;
 
 export interface AnalyzeAudioOptions {
   sox?: RunSoxOptions;
   ffprobe?: RunFfprobeOptions;
   spectrum?: RunSpectrumOptions;
+  levels?: RunLevelsOptions;
   ebur128?: RunEbur128Options;
+  decode?: AnalyzeDecodeOptions;
+  scratchDir?: string;
   signal?: AbortSignal;
   noSpectrum?: boolean;
   onProgress?: (stage: AnalyzeStage) => void;
@@ -50,10 +65,31 @@ function requireSpectrumOpts(opts: AnalyzeAudioOptions): RunSpectrumOptions {
   return { ...opts.spectrum, signal: opts.signal ?? opts.spectrum.signal };
 }
 
+async function measureLoudness(
+  scratchPath: string,
+  channels: ChannelActivity,
+  ebur128Opts: RunEbur128Options,
+): Promise<LoudnessStats> {
+  if (channels.mode !== "multichannel") {
+    return { ...(await runEbur128(scratchPath, ebur128Opts)), basis: "program" };
+  }
+  const [perChannel, mean] = await Promise.all([
+    runEbur128(scratchPath, ebur128Opts),
+    runEbur128(scratchPath, { ...ebur128Opts, preFilter: channelMeanFilter(channels.active.length) }),
+  ]);
+  return {
+    integratedLufs: mean.integratedLufs,
+    loudnessRange: mean.loudnessRange,
+    truePeakDbtp: perChannel.truePeakDbtp,
+    basis: "channel_mean",
+  };
+}
+
 export async function analyzeAudio(
   filePath: string,
   opts: AnalyzeAudioOptions = {},
 ): Promise<AudioAnalysis> {
+  const spectrumOpts = opts.noSpectrum ? null : requireSpectrumOpts(opts);
   const track = async <T>(stage: AnalyzeStage, p: Promise<T>): Promise<T> => {
     const r = await p;
     opts.onProgress?.(stage);
@@ -61,27 +97,44 @@ export async function analyzeAudio(
   };
 
   const soxOpts: RunSoxOptions = { ...opts.sox, signal: opts.signal ?? opts.sox?.signal };
-  const ffprobeOpts: RunFfprobeOptions = { ...opts.ffprobe, signal: opts.signal ?? opts.ffprobe?.signal };
   const ebur128Opts: RunEbur128Options = { ...opts.ebur128, signal: opts.signal ?? opts.ebur128?.signal };
+  const scratchDir = opts.scratchDir ?? defaultScratchDir();
+  const scratchPath = scratchFilePath(scratchDir);
 
-  const [sox, ffprobe, spectrum, loudness] = await Promise.all([
-    track("sox", runSox(filePath, soxOpts)),
-    track("ffprobe", runFfprobe(filePath, ffprobeOpts)),
-    opts.noSpectrum
-      ? track("spectrum", Promise.resolve(SILENT_SPECTRUM))
-      : track("spectrum", runSpectrum(filePath, requireSpectrumOpts(opts))),
-    track("ebur128", runEbur128(filePath, ebur128Opts)).catch((err) => {
-      if (isAbortError(err)) throw err;
-      opts.onEbur128Error?.(err);
-      return null;
-    }),
-  ]);
+  try {
+    await prepareScratchDir(scratchDir);
+    const decoded = await decodeToScratch(filePath, scratchPath, {
+      ...opts.decode,
+      ffprobeBin: opts.ffprobe?.bin,
+      signal: opts.signal ?? opts.ffprobe?.signal,
+      onStage: (stage) => opts.onProgress?.(stage),
+    });
 
-  return {
-    filePath,
-    sox,
-    ffprobe,
-    spectrum,
-    loudness,
-  };
+    const levelsOpts = opts.levels ? { ...opts.levels, signal: opts.signal ?? opts.levels.signal } : null;
+    const [sox, clip, spectrum, loudness] = await Promise.all([
+      track("sox", runSox(scratchPath, soxOpts)),
+      levelsOpts ? track("levels", runLevels(scratchPath, levelsOpts)) : Promise.resolve(null),
+      spectrumOpts
+        ? track("spectrum", runSpectrum(scratchPath, spectrumOpts))
+        : track("spectrum", Promise.resolve(SILENT_SPECTRUM)),
+      track("ebur128", measureLoudness(scratchPath, decoded.channels, ebur128Opts)).catch((err) => {
+        if (isAbortError(err)) throw err;
+        opts.onEbur128Error?.(err);
+        return null;
+      }),
+    ]);
+
+    return {
+      filePath,
+      sox,
+      ffprobe: decoded.ffprobe,
+      spectrum,
+      loudness,
+      decode: decoded.decode,
+      channels: decoded.channels,
+      ...(clip ? { clip } : {}),
+    };
+  } finally {
+    await removeScratchFile(scratchPath);
+  }
 }

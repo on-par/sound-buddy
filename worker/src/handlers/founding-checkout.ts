@@ -18,7 +18,7 @@
 // exactly like Payment Link sessions, and founding-count.ts counts them by the
 // same `sess:` record.
 //
-// LAST-SEAT RACE (accepted, documented in ADR 0167): the check counts minted
+// LAST-SEAT RACE (accepted, documented in ADR 0170): the check counts minted
 // seats only, not open sessions. Buyers who open checkout while the last seat
 // is free can all finish paying within the session's expiry
 // (FOUNDING_CHECKOUT_TTL_SECONDS), so the cap can be passed by the number of

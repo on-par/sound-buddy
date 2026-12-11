@@ -34,7 +34,7 @@ export interface RecordTake {
 export const RECORD_MAIN_NOT_FOUND_ERROR =
   'Main input not found — reconnect the board interface or pick it as Input Device in Settings ▸ Audio, then press Record.';
 export const RECORD_MEASUREMENT_NOT_FOUND_ERROR =
-  'Measurement input not found — reconnect the room mic or pick it in Settings ▸ Audio, then press Record.';
+  'Measurement Input not found — reconnect the room mic or pick it in Settings ▸ Audio, then press Record.';
 
 // A system-default input ('' device) is recorded mono: its real channel count
 // isn't known until stream.py opens it.
@@ -145,7 +145,7 @@ export function recordSourceRows(input: RecordSourcesInput): RecordSourceRow[] {
   };
   return [
     row('main', 'Main input', mainPick(input.devices, input.selectedDevice), 'Input Device', input.mainChannels),
-    row('measurement', 'Measurement input', measurementPick(input.devices, input.measurementDeviceName), input.measurementDeviceName, input.measurementChannels),
+    row('measurement', 'Measurement channels', measurementPick(input.devices, input.measurementDeviceName), input.measurementDeviceName, input.measurementChannels),
   ];
 }
 

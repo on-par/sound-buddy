@@ -25,7 +25,7 @@ it('renders all live checkout links and only shipped features', () => {
     });
     const html = readFileSync(`${root}/${outDir}/index.html`, 'utf8');
     // Founding stays on the live Payment Link from .env.production until the
-    // follow-up PR switches it to the Worker route (ADR 0167), so the site
+    // follow-up PR switches it to the Worker route (ADR 0170), so the site
     // works whether or not the new Worker is deployed yet.
     expect(html).toMatch(/<a\b[^>]*href="https:\/\/buy\.stripe\.com\/eVq28refH1f46VadbYawo00"[^>]*>\s*Buy Founding Lifetime/);
     expect(html).not.toContain('soundbuddy.online/api/stripe/founding-checkout');

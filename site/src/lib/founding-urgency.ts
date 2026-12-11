@@ -3,7 +3,7 @@
 // no urgency may render above it until the real checkout is wired in via
 // PUBLIC_FOUNDING_CHECKOUT_URL. Live builds use the Founding Payment Link
 // until a follow-up PR, shipped after the Worker is deployed, switches it to
-// the Worker's founding-checkout route (ADR 0167), which checks our own seat
+// the Worker's founding-checkout route (ADR 0170), which checks our own seat
 // count before it opens Stripe Checkout.
 
 /** Mirrors the Worker's FOUNDING_CAP (worker/wrangler.jsonc), which gates

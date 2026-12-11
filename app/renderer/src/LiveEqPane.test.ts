@@ -192,7 +192,7 @@ describe('LiveEqPane', () => {
     expect(html).toBe(expectedMarkup());
     expect(html).toContain('eq-pane-inspector');
     expect(html).toContain('<option value="1" selected>Ch 2</option>');
-    expect(html).toContain('Selected — Track 1 · Measurement source');
+    expect(html).toMatch(/Selected — Track 1 · [^<]+/);
     expect(html).not.toContain('eq-pane-empty-hint');
   });
 

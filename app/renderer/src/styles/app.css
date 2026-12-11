@@ -290,6 +290,58 @@
        16px default down to 8px — the remaining status/offer rows read as one
        compact header above the DAW-ish meter board. */
     #tab-live { gap:8px; }
+    /* Input level control (InputLevelControl.tsx): a compact cluster on
+       Analyze's Live/File row (.il-row), right of the toggle. The slider is a
+       fixed width (never flex) so the control stays small; at the narrow
+       window only widths and gaps tighten, never the shape. The blue fill and
+       light unfilled track are this control's own colours, so it does not
+       read as a gold feature. */
+    .il-row { display:flex; align-items:center; gap:16px; min-height:30px; flex-shrink:0; min-width:0; }
+    .il-control { --il-fill:#006FF9; --il-unfilled:#EDEDED; --il-slider-w:180px; --il-readout-w:68px;
+      position:relative; display:flex; flex-direction:column; gap:4px; min-width:0; }
+    .il-control[aria-disabled="true"] { opacity:.45; }
+    .il-control[aria-disabled="true"] #input-level-slider { pointer-events:none; }
+    /* Positioned so the trim note anchors to this line, not below an error line. */
+    .il-main { position:relative; display:flex; align-items:center; gap:10px; min-width:0; }
+    .il-ident { flex:0 1 auto; min-width:0; display:flex; flex-direction:column; gap:3px; }
+    .il-label { font:var(--fw-medium) var(--fs-micro)/1.2 var(--font-sans); letter-spacing:var(--tracking-label); color:var(--text-tertiary); white-space:nowrap; }
+    .il-device { position:relative; font:var(--fw-medium) var(--fs-label)/1.2 var(--font-sans); color:var(--text-secondary); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; outline:none; }
+    /* Keyboard focus shows the full name (the title covers hover). */
+    .il-device:focus-visible { overflow:visible; z-index:2; width:max-content; padding:0 4px; margin:0 -4px; border-radius:var(--radius-xs); background:var(--neutral-850); box-shadow:var(--glow-focus); }
+    .il-slider { flex:0 0 var(--il-slider-w); width:var(--il-slider-w); height:22px; display:flex; flex-direction:column; justify-content:center; }
+    #input-level-slider { -webkit-appearance:none; appearance:none; display:block; width:100%; height:14px; margin:0; background:transparent; cursor:pointer; }
+    #input-level-slider:focus { outline:none; }
+    #input-level-slider::-webkit-slider-runnable-track { height:6px; border-radius:var(--radius-pill); background:linear-gradient(to right, var(--il-fill) var(--il-pos), var(--il-unfilled) var(--il-pos)); }
+    #input-level-slider:focus-visible::-webkit-slider-runnable-track { box-shadow:var(--glow-focus); }
+    #input-level-slider::-webkit-slider-thumb { -webkit-appearance:none; appearance:none; width:14px; height:14px; margin-top:-4px; border-radius:var(--radius-full); background:var(--il-fill); box-shadow:0 0 0 1px rgba(0,0,0,0.35), 0 1px 2px rgba(0,0,0,0.4); }
+    /* 5px under the 6px track (the 14px input box centres it). */
+    .il-meter { position:relative; height:3px; margin-top:1px; border-radius:var(--radius-pill); background:rgba(255,255,255,0.08); }
+    .il-meter-fill { height:100%; border-radius:inherit; background:var(--gold-500); }
+    .il-meter-hold { position:absolute; top:0; bottom:0; width:2px; margin-left:-1px; background:var(--gold-300); }
+    .il-meter.is-clip .il-meter-fill { background:var(--issue-500); }
+    .il-meter.is-clip .il-meter-hold { background:var(--issue-text); }
+    .il-readout { flex:0 0 auto; min-width:var(--il-readout-w); display:flex; flex-direction:column; gap:3px; font-family:var(--font-mono); font-variant-numeric:tabular-nums lining-nums; white-space:nowrap; }
+    .il-value { font-size:var(--fs-label); line-height:1.2; color:var(--text-primary); }
+    .il-peak { font-size:var(--fs-micro); line-height:1.2; color:var(--text-tertiary); }
+    .il-peak.is-clip { color:var(--issue-text); }
+    /* Visually hidden live region (the canonical recipe, as .settings-note-hidden). */
+    .il-sr { position:absolute; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden; clip:rect(0 0 0 0); clip-path:inset(50%); white-space:nowrap; border:0; }
+    .il-badge { flex-shrink:0; display:inline-flex; align-items:center; height:18px; padding:0 7px; border-radius:var(--radius-xs); background:var(--gold-500); color:var(--text-on-accent); font:var(--fw-semibold) 10px/1 var(--font-sans); white-space:nowrap; }
+    .il-info { flex-shrink:0; display:inline-flex; align-items:center; justify-content:center; width:16px; height:16px; padding:0; border:1px solid var(--border-strong); border-radius:var(--radius-full); background:transparent; color:var(--text-tertiary); font:var(--fw-semibold) 10px/1 var(--font-sans); cursor:pointer; }
+    .il-info:hover, .il-info[data-open] { border-color:var(--gold-500); color:var(--gold-text); }
+    .il-info:focus-visible { outline:none; box-shadow:var(--glow-focus); }
+    /* The trim note: a tooltip overlaying the graph, opening down and left
+       from the info button so it stays in the left column. */
+    .il-popover { position:absolute; top:calc(100% + 10px); right:0; z-index:20; width:280px; padding:10px 12px; background:var(--neutral-850); border:1px solid var(--border-default); border-radius:var(--radius-md); box-shadow:var(--elevation-popover); font:var(--fw-regular) var(--fs-label)/1.45 var(--font-sans); color:var(--text-secondary); }
+    .il-popover[hidden] { display:none; }
+    .il-popover::before { content:''; position:absolute; top:-5px; right:4px; width:8px; height:8px; background:inherit; border-left:1px solid var(--border-default); border-top:1px solid var(--border-default); transform:rotate(45deg); }
+    @media (max-width:1000px) {
+      .il-row { gap:8px; }
+      .il-control { --il-slider-w:160px; --il-readout-w:58px; }
+      .il-main { gap:6px; }
+      .il-ident { max-width:80px; }
+      .il-popover { width:260px; }
+    }
 
     /* #884: Console panel — scan/found list/identity read. */
     #console-panel-island { display:flex; flex-direction:column; gap:8px; }
@@ -340,6 +392,11 @@
     .dz-title { font:var(--fw-semibold) var(--fs-body-sm)/1.3 var(--font-sans); color:var(--text-secondary); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; max-width:100%; }
     .dropzone.loaded .dz-title { color:var(--text-primary); }
     .dz-hint { font:var(--fw-regular) var(--fs-label)/1.3 var(--font-sans); color:var(--text-muted); }
+    .dz-working, .dz-working [role="status"] { display:flex; flex-direction:column; align-items:center; gap:10px; }
+    .dz-working { padding-top:6px; color:var(--text-muted); }
+    .dz-working:has(> [role="status"]:empty) { position:absolute; }
+    .dz-working p { margin:0; font:var(--fw-regular) var(--fs-body-sm)/1.3 var(--font-sans); color:var(--text-secondary); }
+    .dz-notice { margin:0; text-align:center; font:var(--fw-regular) var(--fs-label)/1.4 var(--font-sans); color:var(--issue-text); }
     .dz-meta { font:var(--fw-regular) var(--fs-micro)/1.3 var(--font-mono); color:var(--text-muted); }
     .dz-body { display:flex; flex-direction:column; gap:3px; align-items:center; min-width:0; width:100%; }
 
@@ -589,7 +646,7 @@
     .settings-pane .select-row { min-width:0; }
     .settings-pane .record-row .ghost-btn { order:2; }
     .settings-pane .record-path { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-    .settings-pane .rig-actions { width:var(--settings-control-w); margin-left:auto; }
+    .settings-pane .rig-actions { width:var(--settings-control-w); margin-left:auto; flex-wrap:wrap; }
     .settings-pane .storage-path-row { min-width:0; margin-top:0; }
     .settings-pane .storage-path { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; word-break:normal; }
     /* Compact controls inside the dialog only (#1009): --control-h-sm, not
@@ -1491,6 +1548,8 @@
     .rcu-trust { margin:0; font:var(--fw-regular) var(--fs-label)/1.45 var(--font-sans); color:var(--text-muted); text-align:center; }
     .rcu-later { align-self:center; background:none; border:none; padding:2px 4px; cursor:pointer; color:var(--text-muted); font:var(--fw-medium) var(--fs-label)/1.3 var(--font-sans); -webkit-app-region:no-drag; }
     .rcu-later:hover { color:var(--text-secondary); }
+    .rc-no-signal-title { font:var(--fw-semibold) var(--fs-h2)/1.2 var(--font-sans); color:var(--text-primary); }
+    .rc-no-signal-note { margin:0; max-width:360px; font:var(--fw-regular) var(--fs-body)/1.4 var(--font-sans); }
     .rc-empty { flex:1; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:16px; color:var(--text-muted); text-align:center; padding:80px 20px; }
     /* File input moved onto the Report Card empty state (#203) — was the
        standalone File tab. Constrained to a form-like column instead of the
@@ -1512,6 +1571,7 @@
     .rc-rectype .txt { font:var(--fw-medium) var(--fs-body-sm)/1.35 var(--font-sans); min-width:0; }
     .rc-rectype > svg { flex-shrink:0; }
     .rc-delta { font:var(--fw-medium) var(--fs-body-sm)/1.35 var(--font-sans); }
+    .rc-channel-note { font:var(--fw-medium) var(--fs-body-sm)/1.35 var(--font-sans); color:var(--text-muted); max-width:min(420px, 100%); text-align:center; }
     /* Handoff note (#267) — add-at-save-time field on the freshly-rendered card,
        plus its read-only rendering on a saved/printed card. */
     .rc-note { width:100%; max-width:420px; margin:0 auto 30px; text-align:center; }

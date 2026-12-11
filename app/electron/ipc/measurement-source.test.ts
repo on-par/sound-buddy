@@ -202,6 +202,14 @@ describe('start-measurement handler', () => {
     );
   });
 
+  it('seeds the measurement stream with the Input level trim', async () => {
+    spawnMock.mockReturnValueOnce(fakeProc());
+    mod.measurementTrim.set(6);
+    await startMeasurement({ device: '2', windowSecs: 5 }, fakeSender());
+    const argv = spawnMock.mock.calls[0][1] as string[];
+    expect(argv.slice(-2)).toEqual(['--trim-db', '6']);
+  });
+
   it('never passes --session-dir (monitor mode only)', async () => {
     spawnMock.mockReturnValueOnce(fakeProc());
     const sender = fakeSender();
