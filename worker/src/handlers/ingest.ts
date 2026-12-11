@@ -524,8 +524,9 @@ function withoutContactEmail(event: FeedbackEvent): FeedbackEvent {
  * Handle `POST /api/ingest`: bound + parse the body, rate-limit per client
  * IP, validate against a per-type schema, redact PII, then route: feedback
  * files a private Linear ticket (ADR-0164) and returns its id/identifier;
- * everything else — and feedback no destination accepted — is stored in
- * `EVENTS_KV` with a bounded TTL (feedback without its contactEmail). No auth — the app is an
+ * feedback no destination accepted keeps a KV copy without its contactEmail
+ * and returns 503 `feedback_unavailable` so the app can retry; crash and
+ * telemetry are stored in `EVENTS_KV` with a bounded TTL. No auth — the app is an
  * unauthenticated client; bounds are body size + rate limit + strict schemas.
  */
 export async function handleIngestEvent(
@@ -596,9 +597,34 @@ export async function handleIngestEvent(
         202,
       );
     }
-    // Failures are already logged by the callees; fall through to the KV fallback.
+    // No destination accepted it (the callees logged why). Keep a KV copy
+    // without the reply address, then 503 so the app keeps the note and the
+    // user can retry. A retry may leave a duplicate copy; that is fine.
+    try {
+      await storeIngestEvent(env, event, receivedAt, id);
+    } catch (err) {
+      // Error name only: the message could echo the stored value.
+      console.warn("feedback KV fallback write failed", {
+        id,
+        error: err instanceof Error ? err.name : "unknown",
+      });
+    }
+    console.error("feedback_unavailable: no destination accepted the event", { id });
+    return json({ error: "feedback_unavailable" }, 503);
   }
 
+  await storeIngestEvent(env, event, receivedAt, id);
+  return json({ status: "accepted", id }, 202);
+}
+
+/** Writes one event to `EVENTS_KV` with the bounded TTL. Feedback is stored
+ * without its contactEmail (ADR-0164); telemetry carries funnel metadata. */
+async function storeIngestEvent(
+  env: Env,
+  event: IngestEvent,
+  receivedAt: string,
+  id: string,
+): Promise<void> {
   const storedEvent = event.type === "feedback" ? withoutContactEmail(event) : event;
   await env.EVENTS_KV.put(
     `ingest:${event.type}:${receivedAt}:${id}`,
@@ -608,6 +634,4 @@ export async function handleIngestEvent(
       ...(event.type === "telemetry" ? { metadata: usageEventMetadata(event) } : {}),
     },
   );
-
-  return json({ status: "accepted", id }, 202);
 }

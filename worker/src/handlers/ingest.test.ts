@@ -320,7 +320,7 @@ describe("POST /api/ingest (#475)", () => {
         deps,
       );
 
-      expect(res.status).toBe(202);
+      expect(res.status).toBe(503);
     });
   });
 
@@ -475,7 +475,7 @@ describe("POST /api/ingest (#475)", () => {
         deps,
       );
 
-      expect(res.status).toBe(202);
+      expect(res.status).toBe(503);
       const ingestPutCall = putSpy.mock.calls.find((call) =>
         String(call[0]).startsWith("ingest:"),
       );
@@ -494,7 +494,7 @@ describe("POST /api/ingest (#475)", () => {
 
       const res = await handleIngestEvent(request(validFeedback), env, ctx, deps);
 
-      expect(res.status).toBe(202);
+      expect(res.status).toBe(503);
       const ingestPutCall = putSpy.mock.calls.find((call) =>
         String(call[0]).startsWith("ingest:"),
       );
@@ -579,7 +579,7 @@ describe("POST /api/ingest (#475)", () => {
         deps,
       );
 
-      expect(res.status).toBe(202);
+      expect(res.status).toBe(503);
       const ingestPutCall = putSpy.mock.calls.find((call) =>
         String(call[0]).startsWith("ingest:"),
       );
@@ -618,7 +618,7 @@ describe("POST /api/ingest (#475)", () => {
         deps,
       );
 
-      expect(res.status).toBe(202);
+      expect(res.status).toBe(503);
       const ingestPutCall = putSpy.mock.calls.find((call) =>
         String(call[0]).startsWith("ingest:"),
       );
@@ -668,7 +668,7 @@ describe("POST /api/ingest (#475)", () => {
         deps,
       );
 
-      expect(res.status).toBe(202);
+      expect(res.status).toBe(503);
     });
 
     it("redacts emails, license strings, and home paths inside diagnosticLog and keeps contactEmail out of KV", async () => {
@@ -686,7 +686,7 @@ describe("POST /api/ingest (#475)", () => {
         deps,
       );
 
-      expect(res.status).toBe(202);
+      expect(res.status).toBe(503);
       const ingestPutCall = putSpy.mock.calls.find((call) =>
         String(call[0]).startsWith("ingest:"),
       );
@@ -1395,7 +1395,7 @@ describe("POST /api/ingest (#475)", () => {
         ctx,
         deps,
       );
-      expect(other.status).toBe(202);
+      expect(other.status).toBe(503);
 
       const unknownIpRes = await handleIngestEvent(
         new Request("https://sound-buddy-api.test/api/ingest", {
@@ -1406,7 +1406,7 @@ describe("POST /api/ingest (#475)", () => {
         ctx,
         deps,
       );
-      expect(unknownIpRes.status).toBe(202);
+      expect(unknownIpRes.status).toBe(503);
       expect(store.has("rl:ingest:unknown")).toBe(true);
 
       expect(store.has("rl:ingest:1.2.3.4")).toBe(true);
@@ -1484,7 +1484,7 @@ describe("POST /api/ingest (#475)", () => {
       expect(putSpy.mock.calls.some((call) => String(call[0]).startsWith("ingest:"))).toBe(false);
     });
 
-    it("KV fallback on non-2xx GitHub response: 202, event stored in KV with the existing key/ttl, and a status-only console.error (no message text)", async () => {
+    it("KV fallback on non-2xx GitHub response: 503, event stored in KV with the existing key/ttl, and a status-only console.error (no message text)", async () => {
       const { kv, store, putSpy } = makeKv();
       const consoleErrorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
       const fetchSpy = makeFetch(new Response("", { status: 500 }));
@@ -1495,7 +1495,7 @@ describe("POST /api/ingest (#475)", () => {
         fetch: fetchSpy as unknown as typeof fetch,
       });
 
-      expect(res.status).toBe(202);
+      expect(res.status).toBe(503);
       const ingestPutCall = putSpy.mock.calls.find((call) =>
         String(call[0]).startsWith("ingest:"),
       );
@@ -1511,7 +1511,7 @@ describe("POST /api/ingest (#475)", () => {
       consoleErrorSpy.mockRestore();
     });
 
-    it("KV fallback on fetch rejection: same 202 + KV-write behavior as a non-2xx response", async () => {
+    it("KV fallback on fetch rejection: same 503 + KV-write behavior as a non-2xx response", async () => {
       const { kv, store, putSpy } = makeKv();
       const fetchSpy = vi.fn(async () => {
         throw new Error("timeout");
@@ -1523,7 +1523,7 @@ describe("POST /api/ingest (#475)", () => {
         fetch: fetchSpy as unknown as typeof fetch,
       });
 
-      expect(res.status).toBe(202);
+      expect(res.status).toBe(503);
       const ingestPutCall = putSpy.mock.calls.find((call) =>
         String(call[0]).startsWith("ingest:"),
       );
@@ -1542,7 +1542,7 @@ describe("POST /api/ingest (#475)", () => {
         fetch: fetchSpy as unknown as typeof fetch,
       });
 
-      expect(res.status).toBe(202);
+      expect(res.status).toBe(503);
       expect(fetchSpy).not.toHaveBeenCalled();
       const ingestPutCall = putSpy.mock.calls.find((call) =>
         String(call[0]).startsWith("ingest:"),
@@ -1731,7 +1731,7 @@ describe("POST /api/ingest (#475)", () => {
       expect(description).not.toContain("/Users/patrick");
     });
 
-    it("Linear failure falls back to KV without the contactEmail, sends no receipt, and returns no ticket", async () => {
+    it("Linear failure keeps a KV copy without the contactEmail, sends no receipt, and returns 503 feedback_unavailable", async () => {
       const { kv, store, putSpy } = makeKv();
       const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
       const upstreams = makeUpstreams({ linearStatus: 500 });
@@ -1743,8 +1743,8 @@ describe("POST /api/ingest (#475)", () => {
         { ...deps, fetch: upstreams.fetch },
       );
 
-      expect(res.status).toBe(202);
-      expect(await res.json()).toEqual({ status: "accepted", id: FIXED_ID });
+      expect(res.status).toBe(503);
+      expect(await res.json()).toEqual({ error: "feedback_unavailable" });
       expect(upstreams.callsTo("api.resend.com")).toHaveLength(0);
       const puts = ingestPuts(putSpy);
       expect(puts).toHaveLength(1);
@@ -1762,7 +1762,7 @@ describe("POST /api/ingest (#475)", () => {
       ["LINEAR_API_KEY unset", { LINEAR_TEAM_ID: "team-test" }],
       ["both empty", { LINEAR_API_KEY: "", LINEAR_TEAM_ID: "" }],
     ])(
-      "Linear %s (GitHub flag off): no network call, 202, and the event lands in EVENTS_KV with the pre-ADR-0164 key and 90-day TTL",
+      "Linear %s (GitHub flag off): no network call, 503, and the event lands in EVENTS_KV with the pre-ADR-0164 key and 90-day TTL",
       async (_label, linear) => {
         const { kv, store, putSpy } = makeKv();
         const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
@@ -1775,8 +1775,8 @@ describe("POST /api/ingest (#475)", () => {
           fetch: upstreams.fetch,
         });
 
-        expect(res.status).toBe(202);
-        expect(await res.json()).toEqual({ status: "accepted", id: FIXED_ID });
+        expect(res.status).toBe(503);
+        expect(await res.json()).toEqual({ error: "feedback_unavailable" });
         expect(upstreams.calls).toHaveLength(0);
         const puts = ingestPuts(putSpy);
         expect(puts).toHaveLength(1);
@@ -1790,7 +1790,7 @@ describe("POST /api/ingest (#475)", () => {
       },
     );
 
-    it("unconfigured Linear makes no Linear call and falls back to KV", async () => {
+    it("unconfigured Linear makes no Linear call, keeps a KV copy, and returns 503", async () => {
       const { kv, putSpy } = makeKv();
       const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
       const upstreams = makeUpstreams();
@@ -1800,7 +1800,7 @@ describe("POST /api/ingest (#475)", () => {
         fetch: upstreams.fetch,
       });
 
-      expect(res.status).toBe(202);
+      expect(res.status).toBe(503);
       expect(upstreams.calls).toHaveLength(0);
       expect(ingestPuts(putSpy)).toHaveLength(1);
       errorSpy.mockRestore();
@@ -1859,18 +1859,19 @@ describe("POST /api/ingest (#475)", () => {
       errorSpy.mockRestore();
     });
 
-    it("with the flag on, both destinations failing falls back to KV", async () => {
+    it("with the flag on, both destinations failing keeps a KV copy and returns 503", async () => {
       const { kv, putSpy } = makeKv();
       const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
       const upstreams = makeUpstreams({ linearStatus: 500, githubStatus: 500 });
 
-      await handleIngestEvent(
+      const res = await handleIngestEvent(
         request(validFeedback),
         makeEnv(kv, { ...LINEAR_ON, ...GITHUB_ON }),
         ctx,
         { ...deps, fetch: upstreams.fetch },
       );
 
+      expect(res.status).toBe(503);
       expect(ingestPuts(putSpy)).toHaveLength(1);
       errorSpy.mockRestore();
     });
@@ -1902,15 +1903,138 @@ describe("POST /api/ingest (#475)", () => {
     });
   });
 
+  describe("feedback no destination accepted → 503 feedback_unavailable (ADR-0164)", () => {
+    const FEEDBACK_KEY = `ingest:feedback:${NOW.toISOString()}:${FIXED_ID}`;
+    const withEmail = { ...validFeedback, contactEmail: "pat@example.test" };
+    const logged = (spy: { mock: { calls: unknown[][] } }): string =>
+      spy.mock.calls.map((call) => JSON.stringify(call)).join("\n");
+
+    it("Linear unset and GitHub off: 503, and the KV copy is written without the contactEmail", async () => {
+      const { kv, store, putSpy } = makeKv();
+      const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+
+      const res = await handleIngestEvent(request(withEmail), makeEnv(kv), ctx, deps);
+
+      expect(res.status).toBe(503);
+      expect(await res.json()).toEqual({ error: "feedback_unavailable" });
+      const puts = ingestPuts(putSpy);
+      expect(puts).toHaveLength(1);
+      expect(puts[0]![0]).toBe(FEEDBACK_KEY);
+      expect(puts[0]![2]).toEqual({ expirationTtl: 90 * 24 * 60 * 60 });
+      const stored = JSON.parse(store.get(FEEDBACK_KEY)!) as StoredIngestEvent;
+      expect(stored.event).toEqual(validFeedback);
+      expect([...store.values()].some((v) => v.includes(withEmail.contactEmail))).toBe(false);
+      errorSpy.mockRestore();
+    });
+
+    it.each([
+      ["without a contactEmail", validFeedback],
+      ["with a contactEmail", withEmail],
+    ])("Linear down (fetch rejects) %s: 503 and a KV copy", async (_label, body) => {
+      const { kv, putSpy } = makeKv();
+      const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+      const failingFetch = vi.fn(async () => {
+        throw new TypeError("network down");
+      });
+
+      const res = await handleIngestEvent(request(body), makeEnv(kv, LINEAR_ON), ctx, {
+        ...deps,
+        fetch: failingFetch as unknown as typeof fetch,
+      });
+
+      expect(failingFetch).toHaveBeenCalled();
+      expect(res.status).toBe(503);
+      expect(await res.json()).toEqual({ error: "feedback_unavailable" });
+      expect(ingestPuts(putSpy)).toHaveLength(1);
+      errorSpy.mockRestore();
+    });
+
+    it("sends no receipt on the 503 path, even with a contactEmail and the receipt gate on", async () => {
+      const { kv } = makeKv();
+      const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+      const upstreams = makeUpstreams({ linearStatus: 500 });
+
+      const res = await handleIngestEvent(
+        request(withEmail),
+        makeEnv(kv, { ...LINEAR_ON, ...RECEIPT_ON }),
+        ctx,
+        { ...deps, fetch: upstreams.fetch },
+      );
+
+      expect(res.status).toBe(503);
+      expect(upstreams.callsTo("api.resend.com")).toHaveLength(0);
+      errorSpy.mockRestore();
+    });
+
+    it("logs the event id and feedback_unavailable, never the message or the contactEmail", async () => {
+      const { kv } = makeKv();
+      const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+
+      await handleIngestEvent(request(withEmail), makeEnv(kv), ctx, deps);
+
+      const line = errorSpy.mock.calls.find((call) =>
+        JSON.stringify(call).includes("feedback_unavailable"),
+      );
+      expect(JSON.stringify(line)).toContain(FIXED_ID);
+      expect(logged(errorSpy)).not.toContain(validFeedback.message);
+      expect(logged(errorSpy)).not.toContain(withEmail.contactEmail);
+      errorSpy.mockRestore();
+    });
+
+    it("a throwing KV put still returns 503 and warns with the error name only", async () => {
+      const { kv, putSpy } = makeKv();
+      const rateLimitPut = putSpy.getMockImplementation()!;
+      putSpy.mockImplementation(async (key: string, value: string, options?: unknown) => {
+        if (key.startsWith("ingest:")) throw new RangeError(`KV refused ${value}`);
+        return rateLimitPut(key, value, options);
+      });
+      const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+      const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+
+      const res = await handleIngestEvent(request(withEmail), makeEnv(kv), ctx, deps);
+
+      expect(res.status).toBe(503);
+      expect(await res.json()).toEqual({ error: "feedback_unavailable" });
+      expect(warnSpy).toHaveBeenCalledTimes(1);
+      const warning = logged(warnSpy);
+      expect(warning).toContain("RangeError");
+      expect(warning).toContain(FIXED_ID);
+      expect(warning).not.toContain("KV refused");
+      expect(warning).not.toContain(validFeedback.message);
+      expect(warning).not.toContain(withEmail.contactEmail);
+      warnSpy.mockRestore();
+      errorSpy.mockRestore();
+    });
+
+    it("Linear failing but GitHub filed: still 202, no KV copy", async () => {
+      const { kv, putSpy } = makeKv();
+      const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+      const failingLinear = vi.fn(async (url: string) => {
+        if (new URL(url).host === "api.linear.app") throw new TypeError("network down");
+        return new Response(JSON.stringify({ number: 5 }), { status: 201 });
+      });
+
+      const res = await handleIngestEvent(request(withEmail), makeEnv(kv, { ...LINEAR_ON, ...GITHUB_ON }), ctx, {
+        ...deps,
+        fetch: failingLinear as unknown as typeof fetch,
+      });
+
+      expect(res.status).toBe(202);
+      expect(await res.json()).toEqual({ status: "accepted", id: FIXED_ID });
+      expect(ingestPuts(putSpy)).toHaveLength(0);
+      errorSpy.mockRestore();
+    });
+  });
+
   describe("accepted event storage", () => {
-    it("accepted feedback → 202 with fixed id, KV put once with expected key/value/ttl", async () => {
+    it("unrouted feedback → 503 feedback_unavailable, KV put once with expected key/value/ttl", async () => {
       const { kv, store, putSpy } = makeKv();
       const env = makeEnv(kv);
 
       const res = await handleIngestEvent(request(validFeedback), env, ctx, deps);
 
-      expect(res.status).toBe(202);
-      expect(await res.json()).toEqual({ status: "accepted", id: FIXED_ID });
+      expect(res.status).toBe(503);
+      expect(await res.json()).toEqual({ error: "feedback_unavailable" });
 
       const ingestPutCall = putSpy.mock.calls.find((call) =>
         String(call[0]).startsWith("ingest:"),
@@ -1941,7 +2065,7 @@ describe("POST /api/ingest (#475)", () => {
         deps,
       );
 
-      expect(res.status).toBe(202);
+      expect(res.status).toBe(503);
       const ingestPutCall = putSpy.mock.calls.find((call) =>
         String(call[0]).startsWith("ingest:"),
       );
@@ -2093,7 +2217,7 @@ describe("POST /api/ingest (#475)", () => {
       const { kv, store, putSpy } = makeKv();
       const env = makeEnv(kv);
 
-      const res = await handleIngestEvent(request(validFeedback), env, ctx);
+      const res = await handleIngestEvent(request(validCrash), env, ctx);
 
       expect(res.status).toBe(202);
       const body = (await res.json()) as { status: string; id: string };
