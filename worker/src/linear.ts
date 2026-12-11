@@ -225,14 +225,19 @@ export async function createLinearFeedbackIssue(
     );
     const issue = created.data?.issueCreate.success ? created.data.issueCreate.issue : null;
     if (!issue) {
-      console.error("feedback ticket create failed", { status: created.status });
+      console.error("feedback ticket: Linear issueCreate failed — check LINEAR_API_KEY permissions; falling back to KV", {
+        status: created.status,
+      });
       return { ok: false };
     }
 
     console.log("feedback ticket created", { identifier: issue.identifier });
     return { ok: true, id: issue.id, identifier: issue.identifier };
-  } catch {
-    console.error("feedback ticket create failed", { status: undefined });
+  } catch (err) {
+    // Error name only (e.g. TimeoutError): the message could echo request data.
+    console.error("feedback ticket: Linear request failed — check Linear availability; falling back to KV", {
+      error: err instanceof Error ? err.name : "unknown",
+    });
     return { ok: false };
   }
 }

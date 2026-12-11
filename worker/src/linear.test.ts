@@ -380,10 +380,13 @@ describe("createLinearFeedbackIssue", () => {
     errorSpy.mockRestore();
   });
 
-  it("a rejecting fetch returns { ok: false } and does not throw", async () => {
+  it.each([
+    [new DOMException("secret-bearing detail", "TimeoutError"), "TimeoutError"],
+    ["secret-bearing detail", "unknown"],
+  ])("a rejecting fetch (%s) returns { ok: false }, does not throw, and logs only the error name", async (thrown, errorName) => {
     const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
     const rejecting = vi.fn(async () => {
-      throw new Error("timeout");
+      throw thrown;
     }) as unknown as typeof fetch;
 
     const result = await createLinearFeedbackIssue(
@@ -393,6 +396,8 @@ describe("createLinearFeedbackIssue", () => {
     );
 
     expect(result).toEqual({ ok: false });
+    expect(errorSpy).toHaveBeenCalledWith(expect.any(String), { error: errorName });
+    expect(JSON.stringify(errorSpy.mock.calls)).not.toContain("secret-bearing detail");
     errorSpy.mockRestore();
   });
 

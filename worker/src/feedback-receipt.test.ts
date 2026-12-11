@@ -160,10 +160,13 @@ describe("sendFeedbackReceipt", () => {
     errorSpy.mockRestore();
   });
 
-  it("a rejecting fetch returns { ok: false } and does not throw", async () => {
+  it.each([
+    [new TypeError(`network down for ${CONTACT}`), "TypeError"],
+    [`network down for ${CONTACT}`, "unknown"],
+  ])("a rejecting fetch (%s) returns { ok: false }, does not throw, and logs only the error name", async (thrown, errorName) => {
     const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
     const fetchSpy = vi.fn(async () => {
-      throw new Error("network down");
+      throw thrown;
     });
 
     const result = await sendFeedbackReceipt(
@@ -173,6 +176,8 @@ describe("sendFeedbackReceipt", () => {
     );
 
     expect(result).toEqual({ ok: false });
+    expect(errorSpy).toHaveBeenCalledWith(expect.any(String), { error: errorName });
+    expect(JSON.stringify(errorSpy.mock.calls)).not.toContain(CONTACT);
     errorSpy.mockRestore();
   });
 
