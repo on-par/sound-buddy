@@ -51,7 +51,7 @@
     // Per-band level vs. the mean of the other bands, in dB. hotDiff is the
     // recommendation/score threshold; severeHotDiff drops the letter grade;
     // quietDiff flags a band sitting well below the others in the UI.
-    bandBalance: { hotDiff: 12, severeHotDiff: 15, quietDiff: -15 },
+    bandBalance: { hotDiff: 12, severeHotDiff: 15, quietDiff: -15, bodyDeficitDb: -4 },
     // Spectral centroid in Hz — the "good" tonal-balance window for the pill.
     centroid: { min: 500, max: 4000 },
     // #135 — EBU R128 level targets, used instead of the rms band whenever the
@@ -281,6 +281,73 @@
   }
   function maxSrcBandDiff(src) {
     return Object.keys(src.bands).reduce((m, k) => Math.max(m, srcBandDiff(src, k)), 0);
+  }
+
+  const DEFICIT_LOW_HZ = 100;
+  const DEFICIT_HIGH_HZ = 500;
+  const DEFICIT_BASS_LOW_MID_SPLIT_HZ = 250;
+  const DEFICIT_SMOOTHING_HALF_WIDTH = 1;
+  const DEFICIT_EPSILON_DB = 1e-9;
+  const FRIENDLY_DEFICIT_HZ = [100, 120, 150, 200, 250, 300, 400];
+  const DEFICIT_BANDS = [
+    { key: 'bass', lo: DEFICIT_LOW_HZ, hi: DEFICIT_BASS_LOW_MID_SPLIT_HZ, region: 'body in the bass' },
+    { key: 'lowMid', lo: DEFICIT_BASS_LOW_MID_SPLIT_HZ, hi: DEFICIT_HIGH_HZ, region: 'low mids' },
+  ];
+
+  function meanOf(xs) {
+    return xs.reduce((a, b) => a + b, 0) / xs.length;
+  }
+
+  function friendlyDeficitHz(hz) {
+    return FRIENDLY_DEFICIT_HZ.reduce((best, f) => (Math.abs(Math.log2(f / hz)) < Math.abs(Math.log2(best / hz)) ? f : best));
+  }
+
+  function levelMatchedDeviation(db, offsets) {
+    const usable = (i) => Number.isFinite(db[i]) && Number.isFinite(offsets[i]);
+    const idx = db.map((_, i) => i).filter(usable);
+    if (idx.length === 0) return null;
+    const dbMean = meanOf(idx.map((i) => db[i]));
+    const offMean = meanOf(idx.map((i) => offsets[i]));
+    return db.map((v, i) => (usable(i) ? (v - dbMean) - (offsets[i] - offMean) : null));
+  }
+
+  function inDeficitWindow(freqs, dev, i) {
+    return i >= 0 && i < dev.length && dev[i] !== null && freqs[i] >= DEFICIT_LOW_HZ && freqs[i] < DEFICIT_HIGH_HZ;
+  }
+
+  function deepestSmoothedDeficit(freqs, dev) {
+    let best = null;
+    for (let i = 0; i < dev.length; i++) {
+      if (!inDeficitWindow(freqs, dev, i)) continue;
+      const near = [];
+      for (let j = i - DEFICIT_SMOOTHING_HALF_WIDTH; j <= i + DEFICIT_SMOOTHING_HALF_WIDTH; j++) {
+        if (inDeficitWindow(freqs, dev, j)) near.push(dev[j]);
+      }
+      const smooth = meanOf(near);
+      const tied = best && Math.abs(smooth - best.smooth) <= DEFICIT_EPSILON_DB;
+      const deeper = !best || smooth < best.smooth - DEFICIT_EPSILON_DB
+        || (tied && near.length > best.count)
+        || (tied && near.length === best.count && dev[i] < best.raw - DEFICIT_EPSILON_DB);
+      if (deeper) best = { index: i, smooth, raw: dev[i], count: near.length };
+    }
+    return best;
+  }
+
+  function bandDeficit(src) {
+    const curve = src && src.curve;
+    const b = src && src.baseline;
+    if (!curve || !Array.isArray(curve.db) || !Array.isArray(curve.freqs) || !b || !Array.isArray(b.dbOffsets)) return null;
+    const n = curve.db.length;
+    if (curve.freqs.length !== n || b.dbOffsets.length !== n) {
+      console.debug('[#1869] band_deficit skipped: grid length mismatch', 'curve.db=' + n, 'curve.freqs=' + curve.freqs.length, 'baseline.dbOffsets=' + b.dbOffsets.length);
+      return null;
+    }
+    const dev = levelMatchedDeviation(curve.db, b.dbOffsets);
+    const deepest = dev && deepestSmoothedDeficit(curve.freqs, dev);
+    if (!deepest || deepest.smooth > CONFIG.bandBalance.bodyDeficitDb + DEFICIT_EPSILON_DB) return null;
+    const hz = friendlyDeficitHz(curve.freqs[deepest.index]);
+    const band = DEFICIT_BANDS.find((d) => hz >= d.lo && hz < d.hi);
+    return { band: band.key, region: band.region, hz };
   }
 
   // Fallback label for a live channel with no saved label and no engine-supplied
@@ -687,6 +754,10 @@
     if (top) {
       const fix = typeof top.instruction === 'string' && top.instruction !== '' ? ': ' + top.instruction + ' on ' + MAIN_EQ_CONTROL + '.' : '';
       add('symptom', top.symptom + fix);
+    }
+    const deficit = bandDeficit(src);
+    if (deficit) {
+      add('band_deficit', formatEqMove('Add more', deficit.region + ' around ' + deficit.hz + ' Hz', null, MAIN_EQ_CONTROL), { band: deficit.band, hz: deficit.hz });
     }
     if (recs.length === 0) add('all_clear', 'Great job! No major issues detected — levels and balance are solid.');
     return recs.slice(0, MAX_RECOMMENDATIONS);

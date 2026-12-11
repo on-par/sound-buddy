@@ -18,7 +18,7 @@ describe('configForProfile (#266)', () => {
       rms: { acceptableMin: -18, acceptableMax: -16, quietEdge: -23, hotEdge: -12 },
       peak: { issueAbove: -3, checkAbove: -5 },
       dynamicRange: { good: 8, check: 5 },
-      bandBalance: { hotDiff: 10, severeHotDiff: 13, quietDiff: -15 },
+      bandBalance: { hotDiff: 10, severeHotDiff: 13, quietDiff: -15, bodyDeficitDb: grading.CONFIG.bandBalance.bodyDeficitDb },
       centroid: { min: 500, max: 4000 },
       lufs: { acceptableMin: -18, acceptableMax: -16, quietEdge: -23, hotEdge: -12 },
       truePeak: { ceiling: -3 },
