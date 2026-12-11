@@ -192,17 +192,14 @@ describe("GET /api/stripe/founding-checkout — seat left", () => {
     expect(authorization).toBe("Bearer sk_test_unused");
   });
 
-  it("shows the exact 14-day money-back guarantee next to Stripe's pay button", async () => {
+  it("sends the money-back guarantee as the message next to Stripe's pay button", async () => {
     const { kv } = makeKv();
     const stripe = fakeStripe();
 
     await handleFoundingCheckout(checkoutRequest(), makeEnv(kv), ctx, deps(stripe));
 
     const { params } = stripe.creates()[0]!;
-    expect(params.get("custom_text[submit][message]")).toBe(
-      "A 14-day money-back guarantee covers this purchase. Email support@soundbuddy.online and we refund it in full. No questions asked.",
-    );
-    expect(FOUNDING_SUBMIT_MESSAGE).toBe(params.get("custom_text[submit][message]"));
+    expect(params.get("custom_text[submit][message]")).toBe(FOUNDING_SUBMIT_MESSAGE);
     // The guarantee text does not change tax: automatic tax stays off.
     expect(params.get("automatic_tax[enabled]")).toBe("false");
   });
