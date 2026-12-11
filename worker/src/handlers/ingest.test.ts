@@ -1532,7 +1532,7 @@ describe("POST /api/ingest (#475)", () => {
       expect(stored.event).toEqual(validFeedback);
     });
 
-    it("unset GITHUB_ISSUES_TOKEN makes no network call and stores the event in KV (unchanged pre-#930 behavior)", async () => {
+    it("unset GITHUB_ISSUES_TOKEN makes no network call, keeps a KV copy, and returns 503", async () => {
       const { kv, store, putSpy } = makeKv();
       const fetchSpy = vi.fn();
       const env = makeEnv(kv); // default empty token

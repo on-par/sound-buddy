@@ -19,8 +19,9 @@ change. First, the destination must be private so the reply address and the diag
 log can sit next to the message. Second, the unauthenticated-endpoint bounds from
 ADR-0064 (body size, per-IP rate limits, strict schemas, a 10-character message floor)
 still apply — and a receipt email to a submitted address makes the endpoint able to send
-mail to any address, which needs its own guardrail. Third, the app is a fire-and-forget
-client, so an upstream outage must still never lose a submission.
+mail to any address, which needs its own guardrail. Third, an upstream outage must still never lose a
+submission: the Worker keeps a copy and tells the app to keep the note so the user can
+retry.
 
 ## Decision
 
