@@ -121,19 +121,19 @@ A missing band is now reported as advice. The grading baseline on the source (`g
 `app/renderer/src/report-card.ts`) also carries the profile's `dbOffsets`. `computeRecommendationItems` in
 `app/renderer/grading.js` adds a `band_deficit` item when:
 
-1. The level matched deviation of `src.curve` from the baseline shape is taken on the grid points from 100 Hz to 8 kHz.
-   The window starts at 100 Hz so a normal vocal high pass (24 dB per octave at 120 Hz, or 12 dB per octave at 150 Hz)
-   is not read as missing body.
+1. The level matched deviation of `src.curve` from the baseline shape is taken over the whole 20 Hz to 20 kHz grid.
+   The deepest point is searched only on the low end, the grid points from 100 Hz up to but not including 500 Hz (the
+   bass and low mid bands), because #1869 asks for a low end deficit on thin speech. The window starts at 100 Hz so a
+   normal vocal high pass (24 dB per octave at 120 Hz, or 12 dB per octave at 150 Hz) is not read as missing body.
 2. It is smoothed over up to 3 adjacent grid points, using only points inside the window. On a tie, the point with the
    fuller neighborhood wins.
 3. The deepest smoothed point is at or below `CONFIG.bandBalance.bodyDeficitDb` (new, -6 dB).
 
-The item carries a friendly frequency, the nearest (in log frequency) of 100, 120, 150, 200, 250, 300, 400, 500, 600,
-800, 1000, 1200, 1500, 2000, 2500, 3000, 4000, 5000, 6000 and 8000 Hz, and the band key of that friendly frequency, so
-the frequency shown and the band agree at band edges (250 Hz is the low mids). The item comes after `lacks_air` and the
-tonal symptom, so it can never push a symptom's fix off the 5 item list. When the deepest point is in the highs and
-`lacks_air` already fires, only `lacks_air` is shown. A tilt within 1.5 dB per octave of the target gets no
-`band_deficit` item. A darker mix, about -2 dB per octave, does get advice to add highs around 8 kHz. It is advice only.
+The item carries a friendly frequency, the nearest (in log frequency) of 100, 120, 150, 200, 250, 300 and 400 Hz, and
+the band key (`bass` below 250 Hz, `lowMid` from 250 Hz) of that friendly frequency, so the frequency shown and the band
+agree at band edges (250 Hz is the low mids). The item comes after `lacks_air` and the tonal symptom, so it can never
+push a symptom's fix off the 5 item list. Missing mids and highs are not reported as a deficit; missing highs stay with
+`lacks_air`. A tilt within 1.5 dB per octave of the target gets no `band_deficit` item. It is advice only.
 `computeGrade`, `explainGrade` and `computeScore` never read it. `bodyDeficitDb` is not shifted by the broadcast
 strictness profile, and a rubric override set through `setRubricOverrides` applies to it like any other `CONFIG` leaf. It is not in
 `GRADING_RUBRIC_KEYS`, so the rubric editor does not show it and saved settings do not carry it. Sources without baseline

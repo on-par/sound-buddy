@@ -92,16 +92,23 @@ describe('band_deficit advice (#1869)', () => {
     // so the three point mean is d * 15/48.
     const SMOOTHED_PER_DEPTH = 15 / GRID.length;
     const atThreshold = grading.CONFIG.bandBalance.bodyDeficitDb / SMOOTHED_PER_DEPTH;
-    const fires = hole(1000, atThreshold, 0);
-    const misses = hole(1000, atThreshold + 0.3, 0);
+    const fires = hole(200, atThreshold, 0);
+    const misses = hole(200, atThreshold + 0.3, 0);
     expect(deficits(srcWith(fires))).toHaveLength(1);
     expect(deficits(srcWith(misses))).toEqual([]);
   });
 
-  it('ignores holes below 100 Hz and above 8 kHz', () => {
+  it('only looks at the low end, from 100 Hz up to but not including 500 Hz', () => {
     expect(deficits(srcWith(hole(30, -20, 1)))).toEqual([]);
     expect(deficits(srcWith(hole(60, -20, 1)))).toEqual([]);
+    expect(deficits(srcWith(hole(500, -24, 0)))).toEqual([]);
+    expect(deficits(srcWith(hole(1000, -20, 1)))).toEqual([]);
+    expect(deficits(srcWith(hole(2500, -20, 1)))).toEqual([]);
     expect(deficits(srcWith(hole(14000, -20, 1)))).toEqual([]);
+    const top = deficits(srcWith(hole(440, -24, 0)));
+    expect(top).toHaveLength(1);
+    expect(top[0].band).toBe('lowMid');
+    expect(top[0].hz).toBe(400);
   });
 
   it('does not smooth in points outside the window', () => {
@@ -141,13 +148,6 @@ describe('band_deficit advice (#1869)', () => {
     expect(d[0].hz).toBe(100);
   });
 
-  it('rounds to the friendly frequency set in the kHz range', () => {
-    const d = deficits(srcWith(hole(2500)));
-    expect(d).toHaveLength(1);
-    expect(d[0].band).toBe('highMid');
-    expect(d[0].hz).toBe(2500);
-  });
-
   it('follows a rubric override of the threshold', () => {
     grading.setRubricOverrides({ 'bandBalance.bodyDeficitDb': -20 });
     expect(deficits(srcWith(hole(150)))).toEqual([]);
@@ -182,16 +182,5 @@ describe('band_deficit beside other recommendations (#1869)', () => {
     const order = ids(src);
     expect(order).toContain('symptom');
     expect(order).not.toContain('band_deficit');
-  });
-
-  it('gives way to lacks_air when the deepest point is in the highs', () => {
-    const lowPassed = GRID.map((f) => LEVEL - 10 * Math.log10(f) - 10 * Math.log10(1 + Math.pow(f / 10000, 8)));
-    const quietHighs = srcWith(lowPassed, { over: { bands: { ...flatBands(), brilliance: -60 } } });
-    const order = ids(quietHighs);
-    expect(order).toContain('lacks_air');
-    expect(order).not.toContain('band_deficit');
-    const d = deficits(srcWith(lowPassed));
-    expect(d).toHaveLength(1);
-    expect(d[0].band).toBe('brilliance');
   });
 });

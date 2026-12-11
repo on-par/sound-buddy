@@ -284,18 +284,13 @@
   }
 
   const DEFICIT_LOW_HZ = 100;
-  const DEFICIT_HIGH_HZ = 8000;
+  const DEFICIT_HIGH_HZ = 500;
   const DEFICIT_SMOOTHING_HALF_WIDTH = 1;
   const DEFICIT_EPSILON_DB = 1e-9;
-  const HZ_PER_KHZ = 1000;
-  const FRIENDLY_DEFICIT_HZ = [100, 120, 150, 200, 250, 300, 400, 500, 600, 800, 1000, 1200, 1500, 2000, 2500, 3000, 4000, 5000, 6000, 8000];
+  const FRIENDLY_DEFICIT_HZ = [100, 120, 150, 200, 250, 300, 400];
   const DEFICIT_BANDS = [
     { key: 'bass', lo: DEFICIT_LOW_HZ, hi: 250, region: 'body in the bass' },
-    { key: 'lowMid', lo: 250, hi: 500, region: 'low mids' },
-    { key: 'mid', lo: 500, hi: 2000, region: 'mids' },
-    { key: 'highMid', lo: 2000, hi: 4000, region: 'upper mids' },
-    { key: 'presence', lo: 4000, hi: 6000, region: 'presence' },
-    { key: 'brilliance', lo: 6000, hi: 20000, region: 'highs' },
+    { key: 'lowMid', lo: 250, hi: DEFICIT_HIGH_HZ, region: 'low mids' },
   ];
 
   function meanOf(xs) {
@@ -304,10 +299,6 @@
 
   function friendlyDeficitHz(hz) {
     return FRIENDLY_DEFICIT_HZ.reduce((best, f) => (Math.abs(Math.log2(f / hz)) < Math.abs(Math.log2(best / hz)) ? f : best));
-  }
-
-  function friendlyHzText(hz) {
-    return hz < HZ_PER_KHZ ? hz + ' Hz' : hz / HZ_PER_KHZ + ' kHz';
   }
 
   function levelMatchedDeviation(db, offsets) {
@@ -320,7 +311,7 @@
   }
 
   function inDeficitWindow(freqs, dev, i) {
-    return i >= 0 && i < dev.length && dev[i] !== null && freqs[i] >= DEFICIT_LOW_HZ && freqs[i] <= DEFICIT_HIGH_HZ;
+    return i >= 0 && i < dev.length && dev[i] !== null && freqs[i] >= DEFICIT_LOW_HZ && freqs[i] < DEFICIT_HIGH_HZ;
   }
 
   function deepestSmoothedDeficit(freqs, dev) {
@@ -750,8 +741,7 @@
     // diff as the band verdicts (the old absolute -40 dBFS cutoff fired on every
     // normally-levelled recording — brilliance density always sits far below
     // -40 dBFS in a real mix).
-    const lacksAir = srcBandDiff(src, 'brilliance') < CONFIG.bandBalance.quietDiff;
-    if (lacksAir) {
+    if (srcBandDiff(src, 'brilliance') < CONFIG.bandBalance.quietDiff) {
       add('lacks_air', formatEqMove('Boost', 'the highs (above 8 kHz)', '2-3 dB', MAIN_EQ_CONTROL));
     }
     // #1246 — a named symptom must never sit beside "Great job! No major issues
@@ -765,8 +755,8 @@
       add('symptom', top.symptom + fix);
     }
     const deficit = bandDeficit(src);
-    if (deficit && !(lacksAir && deficit.band === 'brilliance')) {
-      add('band_deficit', formatEqMove('Add more', deficit.region + ' around ' + friendlyHzText(deficit.hz), null, MAIN_EQ_CONTROL), { band: deficit.band, hz: deficit.hz });
+    if (deficit) {
+      add('band_deficit', formatEqMove('Add more', deficit.region + ' around ' + deficit.hz + ' Hz', null, MAIN_EQ_CONTROL), { band: deficit.band, hz: deficit.hz });
     }
     if (recs.length === 0) add('all_clear', 'Great job! No major issues detected — levels and balance are solid.');
     return recs.slice(0, MAX_RECOMMENDATIONS);
