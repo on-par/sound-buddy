@@ -285,12 +285,13 @@
 
   const DEFICIT_LOW_HZ = 100;
   const DEFICIT_HIGH_HZ = 500;
+  const DEFICIT_BASS_LOW_MID_SPLIT_HZ = 250;
   const DEFICIT_SMOOTHING_HALF_WIDTH = 1;
   const DEFICIT_EPSILON_DB = 1e-9;
   const FRIENDLY_DEFICIT_HZ = [100, 120, 150, 200, 250, 300, 400];
   const DEFICIT_BANDS = [
-    { key: 'bass', lo: DEFICIT_LOW_HZ, hi: 250, region: 'body in the bass' },
-    { key: 'lowMid', lo: 250, hi: DEFICIT_HIGH_HZ, region: 'low mids' },
+    { key: 'bass', lo: DEFICIT_LOW_HZ, hi: DEFICIT_BASS_LOW_MID_SPLIT_HZ, region: 'body in the bass' },
+    { key: 'lowMid', lo: DEFICIT_BASS_LOW_MID_SPLIT_HZ, hi: DEFICIT_HIGH_HZ, region: 'low mids' },
   ];
 
   function meanOf(xs) {
