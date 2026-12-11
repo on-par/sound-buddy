@@ -1981,12 +1981,14 @@ describe("POST /api/ingest (#475)", () => {
       errorSpy.mockRestore();
     });
 
-    it("a throwing KV put still returns 503 and warns with the error name only", async () => {
-      const { kv, putSpy } = makeKv();
-      const rateLimitPut = putSpy.getMockImplementation()!;
-      putSpy.mockImplementation(async (key: string, value: string, options?: unknown) => {
-        if (key.startsWith("ingest:")) throw new RangeError(`KV refused ${value}`);
-        return rateLimitPut(key, value, options);
+    it.each([
+      ["an Error", (value: string) => new RangeError(`KV refused ${value}`), "RangeError"],
+      ["a non-Error value", (value: string) => `KV refused ${value}`, "unknown"],
+    ])("a KV put throwing %s still returns 503 and warns with the error name only", async (_label, makeThrown, expectedName) => {
+      const { kv, store, putSpy } = makeKv();
+      putSpy.mockImplementation(async (key: string, value: string) => {
+        if (key.startsWith("ingest:")) throw makeThrown(value);
+        store.set(key, value);
       });
       const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
       const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
@@ -1997,7 +1999,7 @@ describe("POST /api/ingest (#475)", () => {
       expect(await res.json()).toEqual({ error: "feedback_unavailable" });
       expect(warnSpy).toHaveBeenCalledTimes(1);
       const warning = logged(warnSpy);
-      expect(warning).toContain("RangeError");
+      expect(warning).toContain(expectedName);
       expect(warning).toContain(FIXED_ID);
       expect(warning).not.toContain("KV refused");
       expect(warning).not.toContain(validFeedback.message);
