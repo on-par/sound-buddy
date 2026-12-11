@@ -104,18 +104,13 @@ function centeredOnGrid(values: number[]): number[] {
   return values.map((v) => Math.round((v - mean) * 100) / 100);
 }
 
-// Long term average speech spectrum: Byrne et al. 1994, JASA 96(4), Table II, combined
-// male and female column at 70 dB SPL, one third octave band levels in dB. See ADR 0169.
-export const BYRNE_1994_LTASS_THIRD_OCTAVE_DB:ReadonlyArray<readonly [number, number]> = [
+export const BYRNE_1994_LTASS_THIRD_OCTAVE_DB: ReadonlyArray<readonly [number, number]> = [
   [63, 38.6], [80, 43.5], [100, 54.4], [125, 57.7], [160, 56.8], [200, 60.2], [250, 60.3], [315, 59.0],
   [400, 62.1], [500, 62.1], [630, 60.5], [800, 56.8], [1000, 53.7], [1250, 53.0], [1600, 52.0], [2000, 48.7],
   [2500, 48.1], [3150, 46.8], [4000, 45.6], [5000, 44.5], [6300, 44.3], [8000, 43.7], [10000, 43.4],
   [12500, 41.3], [16000, 40.7],
 ];
 
-// A one third octave band level minus 10*log10(centre Hz) is a per Hz density, the same
-// basis as the analysed curve. Interpolated on the grid in log frequency, held flat past
-// the table ends, then centred on the grid mean.
 export function densityOffsetsFromThirdOctave(table: ReadonlyArray<readonly [number, number]>): number[] {
   const points = table.map(([hz, level]) => [log2(hz), level - 10 * Math.log10(hz)] as const);
   const first = points[0];
@@ -135,9 +130,7 @@ export function densityOffsetsFromThirdOctave(table: ReadonlyArray<readonly [num
 
 export const LTASS_DENSITY_OFFSETS: number[] = densityOffsetsFromThirdOctave(BYRNE_1994_LTASS_THIRD_OCTAVE_DB);
 
-// Pink noise has equal energy per octave, so its per Hz density falls 10*log10(f), about
-// 3 dB per octave. The balanced music target. See ADR 0169.
-export const PINK_DENSITY_OFFSETS:number[] = centeredOnGrid(GRID_FREQS.map((f) => -10 * Math.log10(f)));
+export const PINK_DENSITY_OFFSETS: number[] = centeredOnGrid(GRID_FREQS.map((f) => -10 * Math.log10(f)));
 
 // ── Built-in profiles ─────────────────────────────────────────────────────────
 export const PROFILES: IdealProfile[] = [
@@ -195,11 +188,7 @@ export const PROFILES: IdealProfile[] = [
     label: "Speech – Clear Voice",
     description: "Intelligibility: high-pass tilt, 2–5 kHz presence bump.",
     freqs: GRID_FREQS,
-    dbOffsets: shapeOn(
-      LTASS_DENSITY_OFFSETS,
-      lowShelf(100, -3, 1.0), // gentle rumble cut
-      bell(3000, 2, 1.0), // intelligibility bump
-    ),
+    dbOffsets: shapeOn(LTASS_DENSITY_OFFSETS, lowShelf(100, -3, 1.0), bell(3000, 2, 1.0)),
   },
   {
     id: "broadcast",
