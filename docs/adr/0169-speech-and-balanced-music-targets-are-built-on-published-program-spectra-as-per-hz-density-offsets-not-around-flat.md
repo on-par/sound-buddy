@@ -68,15 +68,15 @@ in one constant. The iOS fixture and bundled curves must be regenerated with it 
 
 `LTASS_DENSITY_OFFSETS` is `densityOffsetsFromThirdOctave(BYRNE_1994_LTASS_THIRD_OCTAVE_DB)`.
 
-### 3. The clarity shaping sits on top of the real shape
+### 3. The speech clarity shaping sits on top of the real shape
 
 The shape helpers (`lowShelf`, `bell`, `highShelf`) are unchanged and are added to the base by `shapeOn(base, ...terms)`,
 which rounds the sum to 0.01 dB.
 
 - `speech-podcast`: LTASS base + `lowShelf(100, -3, 1.0)` + `bell(3000, 2, 1.0)`. This is a gentle low cut below about
   100 Hz and a modest 2 to 5 kHz presence lift.
-- `broadcast`: LTASS base + `lowShelf(120, -5, 1.0)` + `bell(2500, 1.5, 1.1)` + `highShelf(10000, -1.5, 1.2)`. This is a
-  firmer low cut, a little presence and a slight top roll off.
+- `broadcast`: the plain LTASS, `LTASS_DENSITY_OFFSETS` with no shaping terms. No published source gives a broadcast
+  shaping on top of the LTASS, so none is invented here.
 
 The old shaping terms were sized for a flat base, so they are not carried over. For example, the old speech target cut
 6 dB below 110 Hz relative to flat. On the real speech shape the shelves only shape the clarity on top.
@@ -111,8 +111,8 @@ New 7 band targets (from `bandTargetsFromProfile`):
 ### 6. Band balance rules are unchanged; deficits become advice only
 
 No band balance threshold, no band balance formula and no `rules.ts` row changes. With correct targets, LTASS shaped
-speech graded against either speech target has a worst band of about +3.6 dB (`speech-podcast`) and +5.2 dB
-(`broadcast`) in the end to end test, against the 12 dB `hotDiff`, and fires no tonal symptom.
+speech graded against `speech-podcast` has a worst band of about +3.6 dB in the end to end test, against the 12 dB
+`hotDiff`. The same test holds `broadcast`, now the plain LTASS, under that limit. Neither target fires a tonal symptom.
 
 The addendum to #1869 says taste differences must not cost letters. That is held by tests, not by new rules: a tilt of
 1.5 dB per octave around any built in target, or a +4 dB bump in the mids, grades A with no cut advice.

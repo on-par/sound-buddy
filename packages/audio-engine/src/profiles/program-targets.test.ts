@@ -127,12 +127,8 @@ describe("speech targets are offsets from the LTASS density (#1869)", () => {
     expect(Math.abs(shaping[GRID_POINTS - 1])).toBeLessThan(0.2);
   });
 
-  it("broadcast is the LTASS base plus a 5 dB low shelf at 120 Hz, a 1.5 dB bell at 2.5 kHz and a 1.5 dB high shelf cut at 10 kHz", () => {
-    const shaping = diff(getProfile("broadcast")!.dbOffsets, LTASS_DENSITY_OFFSETS);
-    expect(shaping[0]).toBeCloseTo(-5, 1);
-    expect(shaping[indexNearest(2500)]).toBeCloseTo(1.5, 1);
-    expect(Math.abs(shaping[GRID_POINTS - 1] + 1.5)).toBeLessThan(0.1);
-    expect(Math.abs(shaping[indexNearest(500)])).toBeLessThan(0.3);
+  it("broadcast is the published LTASS density with no shaping terms", () => {
+    expect(getProfile("broadcast")!.dbOffsets).toEqual(LTASS_DENSITY_OFFSETS);
   });
 
   it("puts most speech energy between 100 and 800 Hz and falls steeply above it", () => {

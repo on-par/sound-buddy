@@ -195,7 +195,7 @@ export const PROFILES: IdealProfile[] = [
     label: "Speech – Broadcast",
     description: "Loudness-normalized speech: controlled lows, gentle presence.",
     freqs: GRID_FREQS,
-    dbOffsets: shapeOn(LTASS_DENSITY_OFFSETS, lowShelf(120, -5, 1.0), bell(2500, 1.5, 1.1), highShelf(10000, -1.5, 1.2)),
+    dbOffsets: [...LTASS_DENSITY_OFFSETS],
   },
 ];
 
