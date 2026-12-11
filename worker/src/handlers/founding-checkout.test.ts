@@ -418,6 +418,22 @@ describe("GET /api/stripe/founding-checkout — fails closed", () => {
     error.mockRestore();
   });
 
+  it("never logs a Checkout Session id: /api/license signs a key for whoever holds one", async () => {
+    for (const createUrl of [undefined, null]) {
+      const { kv } = makeKv();
+      const log = vi.spyOn(console, "log").mockImplementation(() => {});
+      const error = vi.spyOn(console, "error").mockImplementation(() => {});
+
+      await handleFoundingCheckout(checkoutRequest(), makeEnv(kv), ctx, deps(fakeStripe({ createUrl })));
+
+      const logged = [...log.mock.calls, ...error.mock.calls].flat().join(" ");
+      expect(logged).toContain("founding-checkout");
+      expect(logged).not.toContain("cs_test_route");
+      log.mockRestore();
+      error.mockRestore();
+    }
+  });
+
   it("HTML-escapes the support address in the error page", async () => {
     const { kv } = makeKv();
     const error = vi.spyOn(console, "error").mockImplementation(() => {});

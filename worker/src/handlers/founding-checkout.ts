@@ -27,8 +27,9 @@
 // an hour, which is worse at a 10-seat cap than a rare oversell that can be
 // refunded or honoured.
 //
-// SECURITY: never log STRIPE_SECRET_KEY, request bodies, or KV values. Log
-// outcomes and Stripe error types only.
+// SECURITY: never log STRIPE_SECRET_KEY, request bodies, KV values, or a
+// Checkout Session id (GET /api/license signs a key for whoever holds one; see
+// license.ts). Log outcomes and Stripe error types only.
 
 import Stripe from "stripe";
 import type { Env } from "../index";
@@ -160,10 +161,10 @@ export async function handleFoundingCheckout(
   }
 
   if (!session.url) {
-    console.error(`founding-checkout: session ${session.id} has no URL`);
+    console.error("founding-checkout: Stripe returned a session with no URL");
     return checkoutUnavailable(env);
   }
 
-  console.log(`founding-checkout: created session ${session.id}`);
+  console.log("founding-checkout: session created");
   return seeOther(session.url);
 }
