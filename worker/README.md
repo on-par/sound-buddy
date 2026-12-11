@@ -32,7 +32,7 @@ provisioning steps.
 | POST   | `/api/stripe/webhook`  | `200` — verify + idempotency (#108)|
 | GET    | `/api/license`         | `200`/`202`/`4xx`/`410`/`429` (#112) |
 | GET    | `/activate`            | `200` — self-contained HTML (#112) |
-| POST   | `/api/ingest`          | `202` — feedback/crash/telemetry (#475) |
+| POST   | `/api/ingest`          | `202` — feedback/crash/telemetry (#475); `503 feedback_unavailable` when no feedback destination accepted it (ADR-0164) |
 | POST   | `/api/waitlist`        | `200` — signup + KV storage (#599) |
 | GET    | `/api/waitlist/invitees` | `200`/`401` — list invitees (#642) |
 | POST   | `/api/waitlist/invite` | `200`/`400`/`401`/`413`/`500` — mark invited (#642) |

@@ -66,7 +66,11 @@ contains the reply address.
 `EVENTS_KV` stays the fallback. A feedback event is written there only when no destination
 accepted it (Linear failed and GitHub was off or also failed), with the existing key and
 90-day TTL. **The KV copy is rebuilt without `contactEmail`.** The reply address now exists
-only in the private ticket, and on fallback it is dropped rather than stored.
+only in the private ticket, and on fallback it is dropped rather than stored. After that
+write the Worker returns `503 { error: "feedback_unavailable" }`, so the app keeps the note
+in the dialog and the user can retry. A retry can leave a duplicate KV copy; that is
+accepted. A failed KV write is logged by error name and still returns the 503. When GitHub
+filing is on and succeeded but Linear failed, the response stays 202 with no KV write.
 
 The feedback-only rate limit (`rl:ingest:feedback:<ip>`, one per 60 s) and the shared
 30-per-60 s bucket are unchanged. The feedback limit is checked before any Linear, Resend,
@@ -84,14 +88,15 @@ Nothing a user sends is published by default. The reply address no longer sits u
 a KV namespace. Resolving the label and state by name means a renamed id or a recreated
 label needs no deploy. The pure builders (`buildLinearFeedbackIssue`, `pickIntakeIds`,
 `buildFeedbackReceiptEmail`) are unit-testable without the network. An unprovisioned
-deploy keeps working: feedback goes to KV exactly as before, minus the reply address.
+deploy keeps a KV copy of each note, minus the reply address, and answers 503 so the user
+keeps the note and can retry.
 
 Negative: a feedback submission now costs two synchronous Linear round trips, plus a
 Resend call when a reply address is present, so `/api/ingest` is slower for feedback. Id
 resolution is not cached. If the label or Triage state is missing or renamed, every
-submission falls back to KV until someone fixes Linear. The log line says what to create,
-but nobody is paged. On fallback the reply address is lost by design, so that user cannot
-be answered. The receipt makes the unauthenticated endpoint able to email any address at
+submission gets a 503 (with a KV copy) until someone fixes Linear. The log line says what
+to create, but nobody is paged. The KV copy holds no reply address by design, so a note
+that only ever reached KV cannot be answered unless the user retries once Linear works. The receipt makes the unauthenticated endpoint able to email any address at
 up to one message per minute per client IP. The fixed, echo-free content and the
 existing per-IP limit are the only guards against abuse. The in-app diagnostic-log
 disclosure copy, which says the log "is posted to a public GitHub issue", is now
