@@ -15,6 +15,9 @@ export type {
   AnalysisPayloadFfprobe, AnalysisPayloadBands, AnalysisPayloadCurve,
   AnalysisPayloadContentClass, AnalysisPayloadContentType, AnalysisPayloadFrame,
   AnalysisPayloadSegment, AnalysisPayloadSpectrum, AnalysisPayloadLoudness,
+  AnalysisPayloadLoudnessBasis, AnalysisPayloadDurationSource, AnalysisPayloadDecode,
+  AnalysisPayloadChannelMode, AnalysisPayloadChannelLevel, AnalysisPayloadChannels,
+  AnalysisPayloadClip, AnalysisPayloadClipEvent,
 } from './analysis-payload.js'
 
 export { buildReleaseNotes, INSTALL_INTRO, UNSIGNED_STEPS } from './install-instructions.js'

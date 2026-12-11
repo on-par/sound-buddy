@@ -2,12 +2,13 @@
 // Licensed under the Sound Buddy Desktop Application License (app/LICENSE).
 
 import { describe, it, expect, afterEach, beforeEach } from 'vitest';
-import { createElement } from 'react';
+import { createElement, isValidElement, type ReactElement, type ReactNode } from 'react';
 import { renderToString } from 'react-dom/server';
 import { createRequire } from 'node:module';
-import ReportCardIsland from './ReportCardIsland';
+import ReportCardIsland, { EmptyState } from './ReportCardIsland';
 import { TROUBLESHOOTING_EMPTY_MESSAGE } from './report-card-troubleshooting';
 import { ElectronContext } from './useElectron';
+import { ACCEPTED_TYPES_SUMMARY } from '../../electron/audio-types';
 import { useAnalysisStore } from './stores/analysisStore';
 import { useSpectrumStore } from './stores/spectrumStore';
 import { useSettingsStore } from './stores/settingsStore';
@@ -39,6 +40,8 @@ const gradingMock: GradingPillApi & BandDiffApi & {
   rcLufsStatus: () => 'good',
   rcTruePeakStatus: () => 'good',
   rcMetricTarget: () => null,
+  clipSeverity: () => 'none',
+  clipTimesText: () => '',
   bandDiffFromOthers: () => 0,
   CONFIG: { bandBalance: { hotDiff: 5, quietDiff: -5, severeHotDiff: 15 } },
 };
@@ -153,6 +156,7 @@ afterEach(() => {
     status: 'idle',
     analysisProgress: null,
     analysisError: null,
+    fileNotice: null,
     selectedFilePath: null,
     historySummary: null,
     liveSource: null,
@@ -187,6 +191,84 @@ describe('ReportCardIsland', () => {
     expect(html).toContain('id="analyze-btn"');
     expect(html).toMatch(/id="analyze-btn"[^>]*disabled/);
     expect(html).not.toContain('id="rc-content"><div class="rc-header"');
+  });
+
+  it('shows the accepted types summary under the dropzone (#1896)', () => {
+    const html = renderMarkup();
+    expect(html.replaceAll('<!-- -->', '')).toMatch(new RegExp(`<p class="dz-hint"[^>]*>[^<]*${ACCEPTED_TYPES_SUMMARY}`));
+  });
+
+  it('announces a refused file beside the dropzone (#1897)', () => {
+    useAnalysisStore.setState({ fileNotice: 'refused' });
+    expect(renderMarkup()).toMatch(/role="alert"[^>]*>refused</);
+  });
+
+  it('shows the run working at the dropzone while analyzing, and drops it when the run ends (#1895)', () => {
+    const atDropzone = () => renderMarkup().split('id="rc-content"')[0].split('id="rc-empty"')[1];
+    useAnalysisStore.setState({ selectedFilePath: '/x/service.m4a', status: 'analyzing' });
+    expect(atDropzone()).toMatch(/role="status"[^]*class="stage-row/);
+    useAnalysisStore.setState({ status: 'error' });
+    expect(atDropzone()).toContain('role="status"');
+    expect(atDropzone()).not.toContain('stage-row');
+  });
+
+  it('announces a file refused from Load a file while a report is showing (#1897)', () => {
+    useAnalysisStore.setState({ currentAnalysis: ANALYSIS, status: 'done', fileNotice: 'refused' });
+    const html = renderMarkup();
+    expect(html.match(/role="alert"[^>]*>refused</g)).toHaveLength(1);
+    // The empty state is hidden (display:none) while a report shows, so the
+    // notice must sit outside it.
+    expect(html.indexOf('role="alert"')).toBeLessThan(html.indexOf('id="rc-empty"'));
+  });
+
+  it('leaves a failed analysis to the spectrum panel, which already shows it (#1897)', () => {
+    useAnalysisStore.setState({ status: 'error', analysisError: 'failed' });
+    expect(renderMarkup()).not.toMatch(/role="alert"[^>]*>failed</);
+  });
+
+  // No jsdom here, so render EmptyState inside a probe (hooks need a render)
+  // and call the real onDrop it returned.
+  it('selects a dropped file by the path Electron resolves for it (#1896)', () => {
+    const dropped = {} as File;
+    const resolved = '/Users/someone/service.m4a';
+    const mock = createMockSoundBuddy({ getPathForFile: (f) => (f === dropped ? resolved : '') });
+    let tree: ReactNode = null;
+    const Probe = () => {
+      tree = EmptyState({ visible: true, selectedFilePath: null, status: 'idle' });
+      return tree;
+    };
+    renderToString(createElement(ElectronContext.Provider, { value: mock.api }, createElement(Probe)));
+
+    const find = (node: ReactNode): ReactElement<{ id?: string; children?: ReactNode; onDrop?: (e: unknown) => void }> | undefined => {
+      if (!isValidElement<{ id?: string; children?: ReactNode }>(node)) return undefined;
+      if (node.props.id === 'file-dropzone') return node;
+      return [node.props.children].flat().map(find).find(Boolean);
+    };
+    find(tree)!.props.onDrop!({ preventDefault: () => {}, dataTransfer: { files: [dropped] } });
+
+    expect(useAnalysisStore.getState().selectedFilePath).toBe(resolved);
+  });
+
+  it('refuses a picked file Sound Buddy cannot analyze, keeping the earlier pick (#1897)', async () => {
+    useAnalysisStore.setState({ selectedFilePath: '/Users/someone/service.m4a' });
+    const mock = createMockSoundBuddy({ openFileDialog: async () => '/Users/someone/notes.txt' });
+    let tree: ReactNode = null;
+    const Probe = () => {
+      tree = EmptyState({ visible: true, selectedFilePath: null, status: 'idle' });
+      return tree;
+    };
+    renderToString(createElement(ElectronContext.Provider, { value: mock.api }, createElement(Probe)));
+
+    const find = (node: ReactNode): ReactElement<{ id?: string; children?: ReactNode; onClick?: () => void }> | undefined => {
+      if (!isValidElement<{ id?: string; children?: ReactNode }>(node)) return undefined;
+      if (node.props.id === 'file-dropzone') return node;
+      return [node.props.children].flat().map(find).find(Boolean);
+    };
+    find(tree)!.props.onClick!();
+    await new Promise((r) => setTimeout(r, 0));
+
+    expect(useAnalysisStore.getState().fileNotice).toContain('notes.txt');
+    expect(useAnalysisStore.getState().selectedFilePath).toBe('/Users/someone/service.m4a');
   });
 
   it('shows the picked filename and enables Analyze once a file is selected', () => {
@@ -230,6 +312,29 @@ describe('ReportCardIsland', () => {
     expect(html).toContain('rc-build-guide-link');
   });
 
+  it('shows the channel note for a multichannel file with one live channel, and none for a plain file (#1867)', () => {
+    useAnalysisStore.setState({ currentAnalysis: ANALYSIS, status: 'done' });
+    expect(renderMarkup()).not.toContain('id="rc-channel-note"');
+
+    useAnalysisStore.setState({
+      currentAnalysis: {
+        ...ANALYSIS,
+        channels: {
+          count: 6,
+          layout: '5.1',
+          active: [2],
+          mode: 'mono',
+          perChannel: [1, 2, 3, 4, 5, 6].map((index) => ({ index, rmsDbfs: -20, peakDbfs: -8, active: index === 2 })),
+        },
+      },
+      status: 'done',
+    });
+    const html = renderMarkup();
+    const note = html.match(/id="rc-channel-note"[^>]*>([^<]*)</);
+    expect(note).not.toBeNull();
+    expect(note?.[1].match(/\d+/g)?.map(Number)).toEqual([2, 6]);
+  });
+
   it('renders the live-capture card from liveSource when there is no currentAnalysis', () => {
     useAnalysisStore.setState({
       liveSource: {
@@ -249,6 +354,57 @@ describe('ReportCardIsland', () => {
     expect(html).toContain('id="rc-content"');
     // liveSource carries no curve, so the troubleshooting section renders nothing (#862).
     expect(html).not.toContain('rc-troubleshooting-section');
+  });
+
+  it('shows the No signal state instead of a grade for a live source with no signal', () => {
+    const calls: string[] = [];
+    (globalThis as unknown as { window: { grading: unknown } }).window.grading = {
+      ...gradingMock,
+      computeGrade: () => { calls.push('grade'); return 'A'; },
+      computeScore: () => { calls.push('score'); return 99; },
+    };
+    useAnalysisStore.setState({
+      liveSource: {
+        filename: 'Live capture — Room (window #1)', rms: -240, peak: -240, dynamicRange: null, clipping: false, centroid: 1000,
+        bands: { subBass: -120, bass: -120, lowMid: -120, mid: -120, highMid: -120, presence: -120, brilliance: -120 },
+        noSignal: true,
+      },
+    });
+
+    const html = renderMarkup();
+
+    expect(html).toMatch(/id="rc-no-signal"[^>]*role="status"/);
+    expect(html).not.toContain('id="rc-ring"');
+    expect(html).not.toContain('id="rc-content"');
+    expect(html).toMatch(/id="rc-empty"[^>]*style="display:none"/);
+    expect(calls).toEqual([]);
+  });
+
+  it('still grades a silent file analysis as before (the gate is live only)', () => {
+    const silentBands = { subBass: -120, bass: -120, lowMid: -120, mid: -120, highMid: -120, presence: -120, brilliance: -120 };
+    useAnalysisStore.setState({
+      currentAnalysis: {
+        ...ANALYSIS,
+        sox: { ...ANALYSIS.sox, rmsDbfs: -240, peakDbfs: -240, maximumAmplitude: 0, minimumAmplitude: 0, rmsAmplitude: 0 },
+        spectrum: { ...ANALYSIS.spectrum, bands: silentBands },
+      },
+    });
+
+    const html = renderMarkup();
+
+    expect(html).toContain('id="rc-ring"');
+    expect(html).not.toContain('id="rc-no-signal"');
+  });
+
+  it('does not show the No signal state for a graded live source', () => {
+    useAnalysisStore.setState({
+      liveSource: { filename: 'Live capture — Main (window #1)', rms: -45, peak: -30, dynamicRange: null, clipping: false, centroid: 1, bands: {} },
+    });
+
+    const html = renderMarkup();
+
+    expect(html).not.toContain('id="rc-no-signal"');
+    expect(html).toContain('id="rc-ring"');
   });
 
   it('currentAnalysis wins over liveSource when both are present', () => {

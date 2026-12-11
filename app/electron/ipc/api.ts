@@ -36,6 +36,7 @@ export interface UpdateSettingsPatch {
   channelLabels?: Record<string, Record<string, string>>;
   channelGroups?: Record<string, PersistedChannelGroup[]>;
   inputInstrumentProfiles?: Record<string, Record<string, string>>;
+  inputLevels?: Record<string, InputLevelSetting>;
   crashReportingEnabled?: boolean;
   liveAdjustmentsEnabled?: boolean;
   advancedFeaturesEnabled?: boolean;
@@ -461,6 +462,14 @@ export interface AppSettings {
    */
   inputInstrumentProfiles: Record<string, Record<string, string>>;
   /**
+   * Analyze Live Input level, remembered per input device: CoreAudio device name
+   * → the hardware input volume (0..1) when the device has a settable one,
+   * or the software trim in dB when it does not. No env layer. Optional in
+   * the type only (getSettings always fills it, default {}) so existing
+   * AppSettings literals need no edit.
+   */
+  inputLevels?: Record<string, InputLevelSetting>;
+  /**
    * Opt-in crash reporting (#473). Default false (off). Unlike
    * usageSignalEnabled, this flag *does* gate real behavior — it controls
    * all capture and sending in crash-reporting.ts. No env layer: opt-in
@@ -739,10 +748,60 @@ export interface AnalysisPayloadSpectrumDto {
   contentType?: AnalysisPayloadContentTypeDto;
 }
 
+export type AnalysisPayloadLoudnessBasisDto = 'program' | 'channel_mean';
+
 export interface AnalysisPayloadLoudnessDto {
   integratedLufs: number;
   loudnessRange: number;
   truePeakDbtp: number;
+  basis?: AnalysisPayloadLoudnessBasisDto;
+}
+
+export type AnalysisPayloadDurationSourceDto = 'stream' | 'format' | 'packets';
+
+export interface AnalysisPayloadDecodeDto {
+  container: string;
+  codec: string;
+  sampleRate: number;
+  probeDurationSeconds: number;
+  decodedDurationSeconds: number;
+  durationSource: AnalysisPayloadDurationSourceDto;
+  audioStreamCount: number;
+}
+
+export type AnalysisPayloadChannelModeDto = 'mono' | 'stereo' | 'multichannel' | 'none';
+
+export interface AnalysisPayloadChannelLevelDto {
+  index: number;
+  rmsDbfs: number;
+  peakDbfs: number;
+  active: boolean;
+}
+
+export interface AnalysisPayloadChannelsDto {
+  count: number;
+  layout: string;
+  active: number[];
+  mode: AnalysisPayloadChannelModeDto;
+  perChannel: AnalysisPayloadChannelLevelDto[];
+}
+
+export interface AnalysisPayloadClipEventDto {
+  t: number;
+  samples: number;
+}
+
+export interface AnalysisPayloadClipDto {
+  threshold: number;
+  events: number;
+  longestRunSamples: number;
+  longestRunMs: number;
+  totalClippedSamples: number;
+  totalClippedMs: number;
+  worst: AnalysisPayloadClipEventDto[];
+  sampleRate: number;
+  frames: number;
+  durationSeconds: number;
 }
 
 export interface AnalysisPayloadDto {
@@ -751,6 +810,9 @@ export interface AnalysisPayloadDto {
   ffprobe: AnalysisPayloadFfprobeDto;
   spectrum: AnalysisPayloadSpectrumDto;
   loudness: AnalysisPayloadLoudnessDto | null;
+  decode?: AnalysisPayloadDecodeDto;
+  channels?: AnalysisPayloadChannelsDto;
+  clip?: AnalysisPayloadClipDto;
 }
 
 /** analyze-file resolves to a typed envelope; `data` is the audio-engine analysis
@@ -758,7 +820,7 @@ export interface AnalysisPayloadDto {
  *  out of the renderer program (see the file header). */
 export type AnalyzeFileResult =
   | { success: true; data: AnalysisPayloadDto }
-  | { success: false; cancelled?: boolean; error?: string };
+  | { success: false; cancelled?: boolean; error?: string; code?: string };
 
 export interface CancelAnalysisResult {
   success: boolean;
@@ -1249,7 +1311,36 @@ export interface LiveApi {
   startTakePlayback(takeDir: string): Promise<OperationResult>;
   stopTakePlayback(): Promise<OperationResult>;
   onTakePlaybackEvent(cb: (data: TakePlaybackEvent) => void): void;
+  // Analyze Live Input level control: the device's CoreAudio input volume
+  // (deviceName '' = the system default input), and the software trim for a
+  // device without a settable volume, applied by the measurement stream.py child.
+  getInputLevel(deviceName: string): Promise<InputLevelResult>;
+  setInputLevel(deviceName: string, volume: number): Promise<InputLevelResult>;
+  setInputTrim(db: number): Promise<SetInputTrimResult>;
 }
+
+/** One device's remembered Input level (see AppSettings.inputLevels). */
+export interface InputLevelSetting {
+  volume?: number;
+  trimDb?: number;
+}
+
+/** One input device's hardware input volume, as input_volume.py reports it. */
+export interface InputLevelState {
+  /** CoreAudio's device name (the per-device key for the remembered setting). */
+  name: string;
+  id: number;
+  /** True when the device exposes a settable input volume scalar. */
+  settable: boolean;
+  /** 0..1, or null when the device has no input volume at all. */
+  volume: number | null;
+}
+
+export type InputLevelResult =
+  | { success: true; state: InputLevelState }
+  | { success: false; error: string; id?: number; status?: number };
+
+export type SetInputTrimResult = { success: true; db: number } | { success: false; error: string };
 
 // ─── Soundcheck waveform-peak DTOs (new — #734) ──────────────────────────────
 // Mirror the JSON document waveform_peaks.py writes: per-track min/max buckets

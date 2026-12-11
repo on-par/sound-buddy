@@ -15,7 +15,7 @@ import * as path from 'path';
 import { log, logError } from '../logger';
 import { recordTelemetryEvent } from '../telemetry';
 import { saveAnalysisSummary, listAnalysisSummaries, setAnalysisSummaryNote, type AnalysisSummary } from '../storage';
-import { toolBin, pythonBin, childEnv, SPECTRUM_SCRIPT, DEMO_AUDIO, WHATS_NEW_NOTE, defaultRecordDir } from './shared';
+import { toolBin, pythonBin, childEnv, SPECTRUM_SCRIPT, LEVELS_SCRIPT, DEMO_AUDIO, WHATS_NEW_NOTE, defaultRecordDir } from './shared';
 import {
   MAX_NOTE_LENGTH,
   type AnalyzeFileOpts,
@@ -127,6 +127,7 @@ export function registerAnalysisHandlers(): void {
           ffprobeBin: toolBin('ffprobe'),
           ffmpegBin: toolBin('ffmpeg'),
           spectrumScript: SPECTRUM_SCRIPT,
+          levelsScript: LEVELS_SCRIPT,
           python: pythonBin(),
           env: childEnv(),
         },

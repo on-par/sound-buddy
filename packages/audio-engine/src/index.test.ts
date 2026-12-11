@@ -7,7 +7,7 @@ vi.mock('node:fs', async (importOriginal) => {
 })
 
 import { rmSync } from 'node:fs'
-import { analyzeAudio, cleanupChannelFiles } from './index.js'
+import { analyzeAudio, cleanupChannelFiles, AnalysisError, isAnalysisError, ANALYSIS_ERROR_CODES } from './index.js'
 
 function chFile(i: number, name: string, needsCleanup = true): ChannelFile {
   return { index: i, name, tmpPath: `/tmp/ch${i}.wav`, needsCleanup }
@@ -20,6 +20,13 @@ beforeEach(() => {
 describe('audio-engine exports', () => {
   it('exports analyzeAudio as a function', () => {
     expect(typeof analyzeAudio).toBe('function')
+  })
+
+  it('exports the typed analysis error for library callers', () => {
+    const err = new AnalysisError('no_active_channels')
+    expect(isAnalysisError(err)).toBe(true)
+    expect(err.code).toBe('no_active_channels')
+    expect(ANALYSIS_ERROR_CODES).toContain('duration_mismatch')
   })
 
   it('analyzeAudio returns a promise', () => {

@@ -50,8 +50,8 @@ export const RECORD_TAKE_NO_FILE_ERROR = 'Recording stopped but no audio was wri
 export const RECORD_MONITOR_FAILED_ERROR = 'Could not monitor the armed inputs — check the interface is connected, then disarm and arm the input again.';
 export const TAKE_PLAYBACK_FAILED_ERROR = 'Could not play the take — press Play again; if it still fails, open the take folder in Finder.';
 
-function missingSourceError(source: 'Main' | 'Measurement'): string {
-  return `${source} input wrote no audio — check it is connected and selected in Settings ▸ Audio, then record again.`;
+function missingSourceError(source: 'Main input' | 'Measurement Input'): string {
+  return `${source} wrote no audio — check it is connected and selected in Settings ▸ Audio, then record again.`;
 }
 
 function missingArmedError(count: number): string {
@@ -226,8 +226,8 @@ export function createRecordTakeStore(deps: RecordTakeDeps): UseBoundStore<Store
       const missingArmed = get().armed.length - armedFiles.length;
       let error: string | null = null;
       if (takeDir === null) error = RECORD_TAKE_NO_FILE_ERROR;
-      else if (files.main === null) error = missingSourceError('Main');
-      else if (files.measurement === null) error = missingSourceError('Measurement');
+      else if (files.main === null) error = missingSourceError('Main input');
+      else if (files.measurement === null) error = missingSourceError('Measurement Input');
       else if (missingArmed > 0) error = missingArmedError(missingArmed);
       set({
         phase: 'idle',

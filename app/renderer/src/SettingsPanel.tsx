@@ -493,7 +493,7 @@ export default function SettingsPanel({ booted = false }: { booted?: boolean }) 
             <p className="storage-usage" id="storage-usage">
               {usageText}
             </p>
-            <p className="storage-unlimited">Unlimited recordings. Stored on your machine.</p>
+            <p className="storage-unlimited">Analyzed files stay in a folder you choose on this Mac.</p>
             <SettingsNote control="storageDir" className="storage-note" />
             <button
               type="button"
@@ -594,7 +594,7 @@ export default function SettingsPanel({ booted = false }: { booted?: boolean }) 
             <p className="ai-dialog-note" id="settings-audio-capture-lock-note">
               A capture is running — record folder and meter cadence sliders are locked until
               it stops. Rig and input device changes restart capture on the selected setup.
-              Measurement source and the secondary measurement device can still be changed.
+              The board measurement channel and the Measurement Input can still be changed.
             </p>
           )}
           {booted && (

@@ -12,9 +12,8 @@ describe('GUARANTEE_BADGE / GUARANTEE_SENTENCE', () => {
     expect(GUARANTEE_SENTENCE).toContain(`${GUARANTEE_WINDOW_DAYS}-day`);
   });
 
-  it('the badge promises "no questions asked" with an em dash', () => {
-    expect(GUARANTEE_BADGE).toContain('no questions asked');
-    expect(GUARANTEE_BADGE).toContain('—');
+  it('the badge promises "no questions asked" in a second sentence', () => {
+    expect(GUARANTEE_BADGE).toBe(`${GUARANTEE_WINDOW_DAYS}-day money-back guarantee. No questions asked.`);
   });
 
   it('the sentence form ends with a period', () => {

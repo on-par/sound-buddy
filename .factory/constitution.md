@@ -61,18 +61,25 @@ The factory leases each lane a dedicated port and injects `PORT`,
 - Never ship a change that can revoke, corrupt, or fail-closed a valid
   customer license. License validation failures must degrade to the last known
   good state, not to locked-out.
-- Pro/desktop analysis stays on-device. A change to the desktop app (`app/`)
-  or to the `packages/*` it bundles fails regardless of test status if it
-  sends audio, file paths, or recording content off the machine. This is the
-  Pro privacy claim.
-- No browser product, no audio upload. There is no Free web tier and no
-  browser version (2026-11-30: apps only, Mac/iOS). A change that adds an
-  audio upload path under `site/` or `worker/`, or wires one into the
-  desktop app, fails.
-- No global "never leaves your machine" claims. New or edited marketing/
-  product copy must scope any on-device privacy claim to Pro/desktop. The
-  existing locked phrase in `scripts/check-positioning.mjs` stays as-is until
-  a follow-up site copy PR requalifies it in the same PR as the copy.
+- Analysis runs locally on the user's computer. Audio is not uploaded for
+  analysis. A change that sends audio, file paths, or recording content off
+  the machine for analysis, from the desktop app (`app/`), the `packages/*`
+  it bundles, `site/`, or `worker/`, fails regardless of test status.
+- Audio the user explicitly chooses to share, such as a feedback attachment,
+  may be sent to private storage under the R2 rules in PR #1864 (and ADR
+  0165 once accepted): a presigned PUT to a private bucket, read only through
+  short-lived signed GET links, and deleted after 30 days. That path must not
+  be used for analysis. Wiring it requires the user to choose the attachment
+  in the app.
+- Sound Buddy is apps only (Mac and iOS). There is no Free web tier and no
+  browser version (2026-11-30).
+- Marketing and product copy must not use negative claims such as "never
+  leaves", "only leaves if", "doesn't upload", or "no tracking". State
+  positively that the audio Sound Buddy analyzes stays on the user's
+  computer. Do not mention that feedback attachments send audio; that is
+  obvious when the user attaches a clip. Use plain sentences with no dashes.
+  Update the locked phrase in `scripts/check-positioning.mjs` in the same
+  pull request as the user-facing copy that uses it.
 - The updater is check-only by design. Do not convert it to auto-install
   without an explicit issue authorizing it.
 

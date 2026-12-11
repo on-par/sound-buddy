@@ -107,8 +107,8 @@ export function checkFaqInvariants(html) {
     }
   }
 
-  if (/14[-\s]day money-back/i.test(html)) {
-    problems.push('Guarantee window must derive from GUARANTEE_WINDOW_DAYS — "14-day money-back" found (#558).');
+  if (/30[-\s]day money-back/i.test(html)) {
+    problems.push('Guarantee window must derive from GUARANTEE_WINDOW_DAYS — "30-day money-back" found (#558).');
   }
 
   return problems;

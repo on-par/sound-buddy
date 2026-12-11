@@ -1,16 +1,10 @@
 // Copyright (c) 2026 Patrick Robinson (on-par). All rights reserved.
 // Licensed under the Sound Buddy Desktop Application License (app/LICENSE).
 
-// Pure, Electron-free run orchestration extracted from the analyze-file IPC
-// handler (#275): video-detection + audio extraction, the analyzeAudio option
-// assembly, the AnalyzeStage -> UI stage mapping, success/cancel/error
-// translation, and scratch-WAV cleanup. Everything environment-dependent is
-// injected so this is unit-testable without a fake Electron event.sender.
-
-import * as fs from 'fs';
 import { isAbortError } from './timeout';
 import type { AudioAnalysis } from '@sound-buddy/audio-engine/dist-cjs/types';
 import type { AnalyzeStage, AnalyzeAudioOptions } from '@sound-buddy/audio-engine/dist-cjs/analyze/orchestrate';
+import type { AnalysisErrorCode as EngineAnalysisErrorCode } from '@sound-buddy/audio-engine/dist-cjs/analyze/errors';
 
 export type UiStage = 'reading' | 'levels' | 'spectrum';
 
@@ -25,8 +19,6 @@ export const UI_STAGE: Partial<Record<AnalyzeStage, UiStage>> = {
 /** The engine surface runAnalysis needs — a structural subset of EngineParsers
  *  so callers can pass loadEngineParsers() directly and tests can pass stubs. */
 export interface AnalysisEngine {
-  isVideoFile: (filePath: string) => boolean;
-  extractAudioToWav: (filePath: string, opts: { bin: string; signal?: AbortSignal }) => Promise<string>;
   analyzeAudio: (filePath: string, opts: AnalyzeAudioOptions) => Promise<AudioAnalysis>;
 }
 
@@ -36,6 +28,7 @@ export interface AnalysisTools {
   ffprobeBin: string;
   ffmpegBin: string;
   spectrumScript: string;
+  levelsScript: string;
   python: string;
   env: NodeJS.ProcessEnv;
 }
@@ -48,33 +41,40 @@ export interface RunAnalysisOptions {
   onStage?: (stage: UiStage) => void;
   log: (msg: string) => void;
   logError: (msg: string, err: unknown) => void;
-  /** Injected so tests can assert cleanup without touching disk.
-   *  Defaults to fs.rmSync(p, { force: true }). */
-  removeFile?: (filePath: string) => void;
 }
+
+export const ANALYSIS_ERROR_CODES = [
+  'no_audio_stream',
+  'no_active_channels',
+  'decode_failed',
+  'duration_mismatch',
+  'insufficient_scratch_space',
+] as const satisfies readonly EngineAnalysisErrorCode[];
+
+export type AnalysisErrorCode = (typeof ANALYSIS_ERROR_CODES)[number];
 
 export type AnalysisOutcome =
   | { success: true; data: AudioAnalysis }
   | { success: false; cancelled: true }
-  | { success: false; error: string };
+  | { success: false; error: string; code?: AnalysisErrorCode };
+
+export function analysisErrorCode(err: unknown): AnalysisErrorCode | null {
+  const e = err as { name?: unknown; code?: unknown } | null;
+  if (typeof e !== 'object' || e === null || e.name !== 'AnalysisError') return null;
+  return (ANALYSIS_ERROR_CODES as readonly unknown[]).includes(e.code) ? (e.code as AnalysisErrorCode) : null;
+}
 
 export async function runAnalysis(filePath: string, opts: RunAnalysisOptions): Promise<AnalysisOutcome> {
   const { tools } = opts;
-  let analyzePath = filePath;
-  let extractedWav: string | null = null;
 
   try {
-    if (opts.engine.isVideoFile(filePath)) {
-      opts.log(`analyze-file extracting audio from video: ${filePath}`);
-      extractedWav = await opts.engine.extractAudioToWav(filePath, { bin: opts.tools.ffmpegBin, signal: opts.signal });
-      analyzePath = extractedWav;
-    }
-
-    const analysis = await opts.engine.analyzeAudio(analyzePath, {
+    const analysis = await opts.engine.analyzeAudio(filePath, {
       sox: { bin: tools.soxBin },
       ffprobe: { bin: tools.ffprobeBin },
       spectrum: { scriptPath: tools.spectrumScript, python: tools.python, env: tools.env },
+      levels: { scriptPath: tools.levelsScript, python: tools.python, env: tools.env },
       ebur128: { bin: tools.ffmpegBin },
+      decode: { bin: tools.ffmpegBin },
       signal: opts.signal,
       onProgress: (stage) => {
         const ui = UI_STAGE[stage];
@@ -95,17 +95,8 @@ export async function runAnalysis(filePath: string, opts: RunAnalysisOptions): P
       return { success: false, cancelled: true };
     }
     opts.logError(`analyze-file failed for ${filePath}`, err);
+    const code = analysisErrorCode(err);
+    if (code) return { success: false, error: (err as Error).message, code };
     return { success: false, error: String(err) };
-  } finally {
-    // The extracted WAV is a scratch intermediate — remove it regardless of
-    // outcome. Best-effort: a removal failure (already gone, permissions)
-    // must not shadow the real success/error result above.
-    if (extractedWav) {
-      try {
-        (opts.removeFile ?? ((p: string) => fs.rmSync(p, { force: true })))(extractedWav);
-      } catch (err) {
-        opts.logError(`failed to remove extracted audio temp file ${extractedWav}`, err);
-      }
-    }
   }
 }

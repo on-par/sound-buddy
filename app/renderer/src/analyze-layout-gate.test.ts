@@ -152,8 +152,14 @@ describe('#1640 Analyze Live routing never reaches Session DAW chrome or LiveEqP
     expect(code).not.toContain('live-eq-pane');
   });
 
-  it.each(ANALYZE_LIVE_MODULES)('%s never imports a Session surface component', (_n, src) => {
-    expect(src).not.toMatch(/from '\.\.?\/(LiveEqPane|LiveWorkspace|LiveCapturePanel|LiveControls)'/);
+  // ADR-0168: with Measurement Input "None (use board channel)", Analyze Live
+  // grades the Board measurement channel on the Session board capture. Only
+  // analyzeEntryStore may import that, and only these named capture
+  // functions, never a Session component.
+  const BOARD_CAPTURE_IMPORT = "import { runtime, startLiveCapture, stopCaptureIfRunning } from '../LiveControls';";
+  it.each(ANALYZE_LIVE_MODULES)('%s never imports a Session surface component', (n, src) => {
+    const checked = n === 'stores/analyzeEntryStore.ts' ? src.replace(BOARD_CAPTURE_IMPORT, '') : src;
+    expect(checked).not.toMatch(/from '\.\.?\/(LiveEqPane|LiveWorkspace|LiveCapturePanel|LiveControls)'/);
   });
 
   it.each(ANALYZE_LIVE_MODULES)('%s never moves a DOM node', (_n, src) => {

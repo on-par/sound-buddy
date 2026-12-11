@@ -47,3 +47,14 @@ it.each(["FEEDBACK_RECEIPT_ENABLED", "FEEDBACK_GITHUB_ISSUES_ENABLED"])(
     expect((config.vars ?? {})[name]).toBe("");
   },
 );
+
+// Tester-access admin API (TL-9), bearer-authed by TESTER_ADMIN_TOKEN; the
+// grants list carries an ?emailHash= query string.
+it.each([
+  "/api/tester/issue",
+  "/api/tester/revoke",
+  "/api/tester/grants",
+  "/api/tester/grants?emailHash=0000000000000000000000000000000000000000000000000000000000000000",
+])("routes the tester admin URL %s to licensing", (path) => {
+  expect(matchRoutes(routes, new URL(`https://soundbuddy.online${path}`))).toBe("licensing");
+});

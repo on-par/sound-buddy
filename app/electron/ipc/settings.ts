@@ -29,6 +29,7 @@ import {
 import { isEntitled } from '../license';
 import { dirSizeBytes, formatBytes } from '../storage';
 import { APP_ROOT, defaultRecordDir, platformDefaultStorageDir } from './shared';
+import { OPEN_FILE_FILTERS } from '../audio-types';
 
 const DEFAULT_EXPORT_FILENAME = 'report.png';
 const PNG_EXTENSION = '.png';
@@ -179,11 +180,7 @@ export function registerSettingsHandlers(): void {
     if (!win) return null;
     const { filePaths } = await dialog.showOpenDialog(win, {
       properties: ['openFile'],
-      filters: [
-        { name: 'Audio Files', extensions: ['wav', 'aif', 'aiff', 'flac', 'mp3', 'ogg', 'm4a'] },
-        { name: 'Video Files', extensions: ['mp4', 'mov', 'm4v', 'mkv', 'webm'] },
-        { name: 'All Files', extensions: ['*'] },
-      ],
+      filters: OPEN_FILE_FILTERS,
     });
     return filePaths[0] ?? null;
   });

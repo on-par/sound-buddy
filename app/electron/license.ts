@@ -36,6 +36,12 @@
 // stamp and is never paused offline; its window starts at the first successful
 // check. Being offline alone never revokes anything.
 //
+// TESTER REVOCATION (TL-9 slice 2): an admin-issued tester key (a
+// `subscription` key with `typ: "tester"`) is checked on the same triggers.
+// A `revoked` answer records its hash in `revokedKeyHashes` exactly like a
+// refunded lifetime key, so it stops granting Pro, offline too. An `expired`
+// answer or a network failure changes nothing. Grace policy is unchanged here.
+//
 // This is a $19/mo product, not enterprise DRM — the design optimizes for zero
 // friction for paying users, not for defeating a determined pirate.
 
@@ -80,6 +86,9 @@ export const DAY_MS = policy.DAY_MS;
  * resumes on the next successful check.
  */
 export const LIFETIME_OFFLINE_GRACE_DAYS = 30;
+
+/** The `typ` claim on an admin-issued tester key (TL-9). */
+const TESTER_TYP = 'tester';
 
 /** Shown (after "License key could not be validated: ") for a refunded key. */
 const REVOKED_LICENSE_ERROR =
@@ -153,13 +162,22 @@ function invalid(error: string): LicenseState {
  * runtime-specific and stays here.
  */
 export function verifyLicenseKey(key: string, now: Date = new Date()): LicenseState {
+  const payload = verifiedPayload(key);
+  if ('error' in payload) return invalid(payload.error);
+  return policy.resolvePolicyState(payload, now);
+}
+
+type VerifiedPayload = import('../../packages/license-policy/dist-cjs/index').LicensePayload;
+
+/** Decode, signature-check and parse a key — or the reason it failed. */
+function verifiedPayload(key: string): VerifiedPayload | { error: string } {
   const decoded = policy.decodeSb1Key(key);
-  if (policy.isPolicyError(decoded)) return invalid(decoded.error);
+  if (policy.isPolicyError(decoded)) return decoded;
 
   try {
     // Ed25519: algorithm is implied by the key; pass null for the digest.
     if (!cryptoVerify(null, decoded.payloadBytes, licensePublicKey(), decoded.sigBytes)) {
-      return invalid('Invalid signature');
+      return { error: 'Invalid signature' };
     }
     /* c8 ignore start -- Node's crypto.verify(null, ...) returns false rather
      * than throwing for every wrong-key-type / malformed-signature input we
@@ -167,14 +185,21 @@ export function verifyLicenseKey(key: string, now: Date = new Date()): LicenseSt
      * future Node/OpenSSL version that throws instead. */
   } catch (err) {
     logWarn(`license signature check failed: ${String(err)}`);
-    return invalid('Invalid signature');
+    return { error: 'Invalid signature' };
   }
   /* c8 ignore stop */
 
-  const payload = policy.parsePayload(decoded.payloadBytes);
-  if (policy.isPolicyError(payload)) return invalid(payload.error);
+  return policy.parsePayload(decoded.payloadBytes);
+}
 
-  return policy.resolvePolicyState(payload, now);
+/**
+ * True when `key` is a signature-verified admin-issued tester key (TL-9:
+ * `typ: "tester"`). license-refresh.ts sends these for a status check instead
+ * of a renewal. LicenseState does not carry `typ` yet (slice 3).
+ */
+export function isTesterKey(key: string): boolean {
+  const payload = verifiedPayload(key);
+  return !('error' in payload) && payload.typ === TESTER_TYP;
 }
 
 /** The parsed license.json — a paid key and/or a first-launch trial stamp. */
@@ -186,6 +211,8 @@ interface LicenseStore {
   lifetimeCheckedAt?: string;
   /** SHA-256 (hex) of keys the server reported revoked. Never the keys themselves. */
   revokedKeyHashes?: string[];
+  /** ISO 8601 time of the last successful online tester key check (TL-9). */
+  testerCheckedAt?: string;
 }
 
 /** SHA-256 (lowercase hex) of a trimmed key string. */
@@ -204,6 +231,7 @@ function readStore(): LicenseStore {
       key: typeof parsed.key === 'string' ? parsed.key : undefined,
       trialStartedAt: typeof parsed.trialStartedAt === 'string' ? parsed.trialStartedAt : undefined,
       lifetimeCheckedAt: typeof parsed.lifetimeCheckedAt === 'string' ? parsed.lifetimeCheckedAt : undefined,
+      testerCheckedAt: typeof parsed.testerCheckedAt === 'string' ? parsed.testerCheckedAt : undefined,
       revokedKeyHashes: Array.isArray(parsed.revokedKeyHashes)
         ? parsed.revokedKeyHashes.filter((h): h is string => typeof h === 'string')
         : undefined,
@@ -221,6 +249,7 @@ function writeStore(store: LicenseStore): void {
   if (store.trialStartedAt) out.trialStartedAt = store.trialStartedAt;
   if (store.lifetimeCheckedAt) out.lifetimeCheckedAt = store.lifetimeCheckedAt;
   if (store.revokedKeyHashes?.length) out.revokedKeyHashes = store.revokedKeyHashes;
+  if (store.testerCheckedAt) out.testerCheckedAt = store.testerCheckedAt;
   fs.writeFileSync(licensePath(), JSON.stringify(out, null, 2));
 }
 
@@ -235,15 +264,29 @@ function revokedIn(store: LicenseStore, key: string): boolean {
  */
 function storedKeyState(store: LicenseStore, key: string, now: Date): LicenseState {
   const state = verifyLicenseKey(key, now);
-  if (state.tier !== 'pro' || state.kind !== 'lifetime') return state;
-  if (revokedIn(store, key)) {
-    return { tier: 'free', status: 'invalid', kind: 'lifetime', email: state.email, error: REVOKED_LICENSE_ERROR };
-  }
+  if (state.tier !== 'pro') return state;
+  if (revokedIn(store, key)) return revokedState(state);
+  if (state.kind !== 'lifetime') return state;
   const checkedMs = Date.parse(store.lifetimeCheckedAt ?? '');
   if (!Number.isNaN(checkedMs) && now.getTime() - checkedMs > LIFETIME_OFFLINE_GRACE_DAYS * DAY_MS) {
     return { tier: 'free', status: 'invalid', kind: 'lifetime', email: state.email, error: RECHECK_LICENSE_ERROR };
   }
   return state;
+}
+
+/**
+ * The state of a key the server reported revoked. Only a lifetime key carries
+ * the refund message; a revoked tester key gets no reason text (its copy is
+ * slice 3's), so the app never claims a refund that did not happen.
+ */
+function revokedState(state: LicenseState): LicenseState {
+  return {
+    tier: 'free',
+    status: 'invalid',
+    kind: state.kind,
+    email: state.email,
+    ...(state.kind === 'lifetime' ? { error: REVOKED_LICENSE_ERROR } : {}),
+  };
 }
 
 /**
@@ -314,9 +357,7 @@ export function activateLicense(key: string, now: Date = new Date()): LicenseSta
   const state = verifyLicenseKey(key, now);
   if (state.tier !== 'pro') return state;
   const store = readStore();
-  if (revokedIn(store, key)) {
-    return { tier: 'free', status: 'invalid', kind: state.kind, email: state.email, error: REVOKED_LICENSE_ERROR };
-  }
+  if (revokedIn(store, key)) return revokedState(state);
   try {
     // Preserve any trial stamp so buy→remove can't reset the trial clock (#61).
     // A lifetime activation starts its offline window now.
@@ -324,6 +365,8 @@ export function activateLicense(key: string, now: Date = new Date()): LicenseSta
       ...store,
       key: key.trim(),
       lifetimeCheckedAt: state.kind === 'lifetime' ? now.toISOString() : undefined,
+      // A newly activated key has not passed a tester check yet.
+      testerCheckedAt: undefined,
     });
   } catch (err) {
     logWarn(`could not write license.json: ${String(err)}`);
@@ -385,8 +428,24 @@ export function recordLifetimeCheck(now: Date = new Date()): void {
   }
 }
 
-/** Flag `key` as revoked by the server (refunded purchase): Pro drops and the
- *  key can't be re-activated offline. Stores only its hash. Never throws. */
+/** When the stored tester key last passed an online status check. */
+export function getTesterCheckedAt(): string | undefined {
+  return readStore().testerCheckedAt;
+}
+
+/** Record a successful online tester key check (throttles the next one).
+ *  Never throws: a lost write only means the next trigger checks again. */
+export function recordTesterCheck(now: Date = new Date()): void {
+  try {
+    writeStore({ ...readStore(), testerCheckedAt: now.toISOString() });
+  } catch (err) {
+    logWarn(`could not record tester license check: ${String(err)}`);
+  }
+}
+
+/** Flag `key` as revoked by the server (a refunded purchase, or a revoked or
+ *  replaced tester key): Pro drops and the key can't be re-activated offline.
+ *  Stores only its hash. Never throws. */
 export function markKeyRevoked(key: string): void {
   try {
     const store = readStore();
