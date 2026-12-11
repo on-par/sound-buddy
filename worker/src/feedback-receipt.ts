@@ -25,7 +25,7 @@ export function isFeedbackReceiptEnabled(env: Env): boolean {
   return env.FEEDBACK_RECEIPT_ENABLED === RECEIPT_FLAG_ON_VALUE;
 }
 
-// ---- Copy that needs Patrick OK (placeholders; see report.md) ----
+// ---- Copy that needs Patrick OK (placeholders; see ADR-0164) ----
 
 /** Display name on the From line; the address is env.SUPPORT_EMAIL. */
 export const PLACEHOLDER_FEEDBACK_RECEIPT_FROM_NAME = "Sound Buddy Support";
