@@ -365,7 +365,7 @@ describe("GET /api/stripe/founding-checkout — sold out", () => {
 
     expect(res.status).toBe(303);
     expect(res.headers.get("location")).toBe("https://soundbuddy.example/#pricing");
-    expect(warn).toHaveBeenCalled();
+    expect(warn.mock.calls.flat().join(" ")).toContain("cache purge failed (Error)");
     warn.mockRestore();
   });
 });

@@ -150,8 +150,9 @@ export async function handleFoundingCheckout(
       // Same colo as the buyer, so the pricing section they land on reads the
       // fresh sold-out count instead of a cached some_left.
       await (deps.cache ?? defaultCache()).delete(foundingCountCacheKey(env.APP_ORIGIN));
-    } catch {
-      console.warn("founding-checkout: founding-count cache purge failed — TTL will expire it");
+    } catch (err) {
+      const name = err instanceof Error ? err.name : "unknown";
+      console.warn(`founding-checkout: founding-count cache purge failed (${name}) — TTL will expire it`);
     }
     console.log("founding-checkout: sold out — no session created");
     return seeOther(`${env.APP_ORIGIN}/#pricing`);
