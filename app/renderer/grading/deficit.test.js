@@ -35,10 +35,11 @@ function hole(centerHz, depthDb = -24, halfWidthPoints = 0) {
 const deficits = (src) => grading.computeRecommendationItems(src).filter((i) => i.id === 'band_deficit');
 
 describe('CONFIG.bandBalance.bodyDeficitDb (#1869)', () => {
-  it('defaults to -6 dB and is not shifted by the broadcast strictness profile', () => {
-    expect(grading.CONFIG.bandBalance.bodyDeficitDb).toBe(-6);
-    expect(grading.configForProfile('broadcast').bandBalance.bodyDeficitDb).toBe(-6);
-    expect(grading.rubricDefaults('casual')['bandBalance.bodyDeficitDb']).toBe(-6);
+  it('defaults to -4 dB and is not shifted by the broadcast strictness profile', () => {
+    const threshold = grading.CONFIG.bandBalance.bodyDeficitDb;
+    expect(threshold).toBe(-4);
+    expect(grading.configForProfile('broadcast').bandBalance.bodyDeficitDb).toBe(threshold);
+    expect(grading.rubricDefaults('casual')['bandBalance.bodyDeficitDb']).toBe(threshold);
   });
 });
 

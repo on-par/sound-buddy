@@ -32,6 +32,10 @@ const BODY_HEAVY_HIGH_HZ = 80;
 const BODY_HOLE_DB = -8;
 const BODY_HOLE_LOW_HZ = 100;
 const BODY_HOLE_HIGH_HZ = 250;
+const DIP_CENTER_HZ = 250;
+const DIP_SIGMAS_OCTAVES = [1.0, 0.5, 0.33];
+const FIRING_DIP_DB = -6;
+const QUIET_DIP_DB = -3;
 const CUT_IDS = ['band_cut', 'symptom', 'sub_bass_hpf'];
 
 type Item = { id: string; band?: string; hz?: number };
@@ -205,4 +209,29 @@ describe('taste is not graded (#1869 addendum invariants)', () => {
     expect(grading.computeScore(src)).toBe(grading.computeScore(onTarget));
     expect(grading.explainGrade(src).deductions).toEqual(grading.explainGrade(onTarget).deductions);
   });
+});
+
+describe('a smooth dip at 250 Hz on the speech target (#1869)', () => {
+  const target = getProfile('speech-podcast')!.dbOffsets;
+  const dip = (depthDb: number, sigma: number) => (f: number) => depthDb * Math.exp(-0.5 * Math.pow(Math.log2(f / DIP_CENTER_HZ) / sigma, 2));
+  const threshold = grading.CONFIG.bandBalance.bodyDeficitDb;
+
+  it('the firing dip is deeper than the threshold and the quiet dip is shallower', () => {
+    expect(FIRING_DIP_DB).toBeLessThan(threshold);
+    expect(QUIET_DIP_DB).toBeGreaterThan(threshold);
+  });
+
+  for (const sigma of DIP_SIGMAS_OCTAVES) {
+    it(`a ${FIRING_DIP_DB} dB dip of sigma ${sigma} octaves gets one low end band_deficit item`, () => {
+      const src = sourceFor(shift(target, dip(FIRING_DIP_DB, sigma)), 'speech-podcast');
+      const deficit = items(src).filter((i) => i.id === 'band_deficit');
+      expect(deficit).toHaveLength(1);
+      expect(['bass', 'lowMid']).toContain(deficit[0].band);
+    });
+
+    it(`a ${QUIET_DIP_DB} dB dip of sigma ${sigma} octaves stays all clear`, () => {
+      const src = sourceFor(shift(target, dip(QUIET_DIP_DB, sigma)), 'speech-podcast');
+      expect(items(src).map((i) => i.id)).toEqual(['all_clear']);
+    });
+  }
 });

@@ -51,7 +51,7 @@
     // Per-band level vs. the mean of the other bands, in dB. hotDiff is the
     // recommendation/score threshold; severeHotDiff drops the letter grade;
     // quietDiff flags a band sitting well below the others in the UI.
-    bandBalance: { hotDiff: 12, severeHotDiff: 15, quietDiff: -15, bodyDeficitDb: -6 },
+    bandBalance: { hotDiff: 12, severeHotDiff: 15, quietDiff: -15, bodyDeficitDb: -4 },
     // Spectral centroid in Hz — the "good" tonal-balance window for the pill.
     centroid: { min: 500, max: 4000 },
     // #135 — EBU R128 level targets, used instead of the rms band whenever the
