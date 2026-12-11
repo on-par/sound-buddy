@@ -38,6 +38,16 @@ it("routes the usage funnel URL, including its query string, to licensing", () =
   ))).toBe("licensing");
 });
 
+// ADR-0164: both feedback side channels ship declared and OFF. The receipt
+// gate matters most: RESEND_API_KEY already exists for license email, so an
+// "on" value here would mail unapproved placeholder copy on the next deploy.
+it.each(["FEEDBACK_RECEIPT_ENABLED", "FEEDBACK_GITHUB_ISSUES_ENABLED"])(
+  "declares %s as an empty (off) var",
+  (name) => {
+    expect((config.vars ?? {})[name]).toBe("");
+  },
+);
+
 // Tester-access admin API (TL-9), bearer-authed by TESTER_ADMIN_TOKEN; the
 // grants list carries an ?emailHash= query string.
 it.each([
