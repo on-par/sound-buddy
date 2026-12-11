@@ -434,6 +434,23 @@ describe("GET /api/stripe/founding-checkout — fails closed", () => {
     }
   });
 
+  it("returns 503 and never calls Stripe when the seat count cannot be read", async () => {
+    const { kv } = makeKv();
+    kv.list = async () => {
+      throw new Error("KV list failed");
+    };
+    const stripe = fakeStripe();
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    const res = await handleFoundingCheckout(checkoutRequest(), makeEnv(kv), ctx, deps(stripe));
+
+    expect(res.status).toBe(503);
+    expect(res.headers.get("cache-control")).toBe("no-store");
+    expect(stripe.fetchMock).not.toHaveBeenCalled();
+    expect(error.mock.calls.flat().join(" ")).toContain("founding-checkout: seat count read failed (Error)");
+    error.mockRestore();
+  });
+
   it("HTML-escapes the support address in the error page", async () => {
     const { kv } = makeKv();
     const error = vi.spyOn(console, "error").mockImplementation(() => {});

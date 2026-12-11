@@ -8,7 +8,8 @@
 // checks it and only then asks Stripe for a Checkout Session.
 //
 // FLOW:
-//   1. FOUNDING_PRICE_ID unset → 503 (fail closed; never a priceless session).
+//   1. FOUNDING_PRICE_ID unset, or the seat count cannot be read → 503 (fail
+//      closed; never a priceless or uncounted session).
 //   2. Live (uncached) count at or past FOUNDING_CAP → 303 back to the site's
 //      pricing section, whose count line says sold out. Stripe is never called.
 //   3. Otherwise create a payment-mode Checkout Session for one Founding price
@@ -34,7 +35,7 @@
 import Stripe from "stripe";
 import type { Env } from "../index";
 import { escapeHtml, html } from "../http";
-import { foundingCountCacheKey, readFoundingStatus } from "./founding-count";
+import { foundingCountCacheKey, readFoundingStatus, type FoundingStatus } from "./founding-count";
 
 /** Path of the Founding checkout route. The site's Founding CTA points here. */
 export const FOUNDING_CHECKOUT_PATH = "/api/stripe/founding-checkout";
@@ -134,7 +135,17 @@ export async function handleFoundingCheckout(
     return checkoutUnavailable(env);
   }
 
-  if ((await readFoundingStatus(env)) === "sold_out") {
+  let status: FoundingStatus;
+  try {
+    status = await readFoundingStatus(env);
+  } catch (err) {
+    // Fail closed: no seat count, no session.
+    const name = err instanceof Error ? err.name : "unknown";
+    console.error(`founding-checkout: seat count read failed (${name})`);
+    return checkoutUnavailable(env);
+  }
+
+  if (status === "sold_out") {
     try {
       // Same colo as the buyer, so the pricing section they land on reads the
       // fresh sold-out count instead of a cached some_left.
