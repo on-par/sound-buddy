@@ -148,9 +148,9 @@ export const PROFILES: IdealProfile[] = [
     freqs: GRID_FREQS,
     dbOffsets: shapeOn(
       PINK_DENSITY_OFFSETS,
-      lowShelf(120, 3, 1.5),
-      bell(4500, 2.5, 1.1),
-      highShelf(12000, -1.5, 1.2),
+      lowShelf(120, 3, 1.5), // low-end warmth
+      bell(4500, 2.5, 1.1), // presence lift
+      highShelf(12000, -1.5, 1.2), // gentle air roll-off
     ),
   },
   {
