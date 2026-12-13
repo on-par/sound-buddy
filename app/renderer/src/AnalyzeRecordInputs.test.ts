@@ -53,9 +53,15 @@ describe('AnalyzeRecordInputs (#1844)', () => {
     expect(render(false)).toBe('');
   });
 
-  it('is not rendered with the record flag off (the default build), even in Live with inputs armed', () => {
-    useRecordTakeStore.setState({ armed: [KICK] });
+  it('is not rendered with the record flag off (the default build) in Live with nothing armed', () => {
     expect(render(true, false)).toBe('');
+  });
+
+  it('stays up with the record flag off while inputs are armed, so they can be disarmed', () => {
+    useRecordTakeStore.setState({ armed: [KICK] });
+    const html = render(true, false);
+    expect(html).toContain('data-armed-key="3|0"');
+    expect(html).toMatch(/aria-label="Disarm X32 USB Ch 1"/);
   });
 
   it('lists each armed input with a live meter, a Disarm, and the Hear toggle', () => {
