@@ -163,6 +163,7 @@ function settings(overrides: Partial<AppSettings> = {}): AppSettings {
     soundcheckBuses: [],
     splCalibrationOffsetDb: null, mixerAttentionCap: 3, mixerCloudAssistEnabled: false, mixerLocalAssistEnabled: false, mixerCloudAssistBinaryPath: '', mixerLocalAssistEndpoint: '', mixerLocalAssistModel: '',
     mixerTabEnabled: true,
+    multitrackRecordEnabled: false,
     lastAppMode: '',
     ...overrides,
   };

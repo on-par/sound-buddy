@@ -23,6 +23,7 @@ import {
   armPicker,
   recordSurfaceStatus,
   showRecordInputs,
+  showRecordButton,
   MAX_ARMED_INPUTS,
   RECORD_MAIN_NOT_FOUND_ERROR,
   RECORD_MEASUREMENT_NOT_FOUND_ERROR,
@@ -402,8 +403,25 @@ describe('showRecordInputs (#1844)', () => {
     expect(showRecordInputs({ enabled: true, live: false, armedCount: 0, hasTake: false })).toBe(false);
   });
 
-  it('never shows with the record flag off (the default build), whatever the state', () => {
+  it('hides with the record flag off (the default build) when nothing is armed', () => {
     expect(showRecordInputs({ enabled: false, live: true, armedCount: 0, hasTake: false })).toBe(false);
-    expect(showRecordInputs({ enabled: false, live: true, armedCount: 2, hasTake: true })).toBe(false);
+    expect(showRecordInputs({ enabled: false, live: true, armedCount: 0, hasTake: true })).toBe(false);
+  });
+
+  it('stays shown while inputs are armed after the flag turns off, so the open monitor can be disarmed', () => {
+    expect(showRecordInputs({ enabled: false, live: false, armedCount: 2, hasTake: false })).toBe(true);
+  });
+});
+
+describe('showRecordButton — the record flag can turn off mid-take (Settings toggle)', () => {
+  it('shows with the flag on, hides with it off while idle', () => {
+    expect(showRecordButton({ enabled: true, takePhase: 'idle' })).toBe(true);
+    expect(showRecordButton({ enabled: false, takePhase: 'idle' })).toBe(false);
+  });
+
+  it('keeps Stop reachable while a take is running even with the flag off', () => {
+    expect(showRecordButton({ enabled: false, takePhase: 'starting' })).toBe(true);
+    expect(showRecordButton({ enabled: false, takePhase: 'recording' })).toBe(true);
+    expect(showRecordButton({ enabled: false, takePhase: 'stopping' })).toBe(true);
   });
 });

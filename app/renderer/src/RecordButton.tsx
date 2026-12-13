@@ -16,7 +16,7 @@
 // status here.
 //
 // The take Record (Main + Measurement + armed inputs) is behind the
-// SOUND_BUDDY_FEATURES `record` flag, default off: with it off this renders
+// `record` flag, default off: with it off and no take running this renders
 // nothing and the header center slot stays empty. A running Session recording
 // still gets its Stop here regardless, so a session-flagged build can always
 // stop the capture it started.
@@ -29,7 +29,7 @@ import { useSettingsStore } from './stores/settingsStore';
 import { iconSvg } from './report-card';
 import { runtime, stopLiveCapture } from './LiveControls';
 import { recordButtonView, recordButtonAction, recordButtonGlyph } from './record-transport';
-import { recordTakeView } from './record-take';
+import { recordTakeView, showRecordButton } from './record-take';
 
 // Session capture phases that own the header button (a recording to stop).
 const SESSION_OWNED_PHASES = new Set(['starting-record', 'recording', 'stopping']);
@@ -66,7 +66,7 @@ export default function RecordButton(): JSX.Element | null {
     );
   }
 
-  if (!recordEnabled) return null;
+  if (!showRecordButton({ enabled: recordEnabled, takePhase })) return null;
 
   // Record/stop only (#1650 follow-up): the header shows the circle or the
   // square. Elapsed, Saving, the saved take, the error, and Show in Finder

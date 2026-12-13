@@ -134,7 +134,7 @@ describe('SettingsPanel markup', () => {
         crashReportingEnabled: false, liveAdjustmentsEnabled: false, advancedFeaturesEnabled: true, lineCheckCalibrationEnabled: false, shareChurchName: '', weeklyReminderEnabled: false, weeklyReminderServiceDay: 0,
         liveEqPaneWidth: 360, measurementDeviceName: '', gradingProfile: 'casual', gradingRubric: {}, consoleNetworkConsentGranted: false,
         soundcheckBuses: [],
-        splCalibrationOffsetDb: null, mixerAttentionCap: 3, mixerCloudAssistEnabled: false, mixerLocalAssistEnabled: false, mixerCloudAssistBinaryPath: '', mixerLocalAssistEndpoint: '', mixerLocalAssistModel: '', mixerTabEnabled: true, lastAppMode: '',
+        splCalibrationOffsetDb: null, mixerAttentionCap: 3, mixerCloudAssistEnabled: false, mixerLocalAssistEnabled: false, mixerCloudAssistBinaryPath: '', mixerLocalAssistEndpoint: '', mixerLocalAssistModel: '', mixerTabEnabled: true, multitrackRecordEnabled: false, lastAppMode: '',
       },
     });
     const html = renderMarkup();
@@ -770,6 +770,19 @@ describe('instant-apply Settings controls (#1018)', () => {
     for (const copy of [MIXER_TAB_TOGGLE_LABEL, help?.text ?? '', SETTINGS_SECTION_HELP.console]) {
       expect(copy).not.toMatch(/X32|M32|Midas|Behringer/i);
     }
+  });
+
+  it('shows the Multitrack recording toggle in General with every flag off (every build), unchecked by default', () => {
+    useSettingsStore.setState({ settings: { advancedFeaturesEnabled: false } as unknown as AppSettings, featureFlags: ALL_FEATURE_FLAGS_OFF });
+    const html = renderMarkup();
+    const generalPane = html.match(/id="settings-pane-general"[\s\S]*?id="settings-pane-audio"/)?.[0] ?? '';
+    expect(generalPane).toContain('id="multitrack-record-toggle"');
+    expect(generalPane).not.toMatch(/id="multitrack-record-toggle"[^>]*checked=""/);
+  });
+
+  it('renders the Multitrack recording toggle checked once the setting is on', () => {
+    useSettingsStore.setState({ settings: { multitrackRecordEnabled: true } as unknown as AppSettings, featureFlags: ALL_FEATURE_FLAGS_OFF });
+    expect(renderMarkup()).toMatch(/id="multitrack-record-toggle"[^>]*checked=""/);
   });
 
   it('renders the line-check calibration row unchecked when the flag is off', () => {

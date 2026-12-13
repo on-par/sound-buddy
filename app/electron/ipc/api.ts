@@ -59,6 +59,7 @@ export interface UpdateSettingsPatch {
   mixerLocalAssistEndpoint?: string;
   mixerLocalAssistModel?: string;
   mixerTabEnabled?: boolean;
+  multitrackRecordEnabled?: boolean;
 }
 
 export const MIXER_ASSIST_BINARY_PATH_MAX_LEN = 1024;
@@ -595,6 +596,8 @@ export interface AppSettings {
    * stay behind SOUND_BUDDY_FEATURES. No env layer.
    */
   mixerTabEnabled: boolean;
+  /** Turns the `record` feature flag on, alongside SOUND_BUDDY_FEATURES. Default false. */
+  multitrackRecordEnabled: boolean;
 }
 
 // ─── Analysis / storage DTOs (AnalysisSummary moved from electron/storage.ts) ─

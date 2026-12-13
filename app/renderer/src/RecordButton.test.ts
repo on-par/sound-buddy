@@ -166,11 +166,17 @@ describe('RecordButton — Main + Measurement take (#1648)', () => {
 });
 
 describe('RecordButton — record behind its flag', () => {
-  it('renders nothing with the record flag off (the default build), even mid-take state', () => {
+  it('renders nothing with the record flag off (the default build) while no take is active', () => {
     useSettingsStore.setState({ featureFlags: ALL_FEATURE_FLAGS_OFF });
     expect(renderMarkup()).toBe('');
+  });
+
+  it('keeps the take Stop reachable with the record flag off mid-take', () => {
+    useSettingsStore.setState({ featureFlags: ALL_FEATURE_FLAGS_OFF });
     useRecordTakeStore.setState({ phase: 'recording' });
-    expect(renderMarkup()).toBe('');
+    const html = renderMarkup();
+    expect(html).toContain('id="record-button"');
+    expect(html).toContain('aria-pressed="true"');
   });
 
   it('renders the take Record with the record flag on', () => {

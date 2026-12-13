@@ -479,6 +479,18 @@ describe('lineCheckCalibrationEnabled (#1463 — dark feature flag for epic #146
   });
 });
 
+describe('multitrackRecordEnabled (persisted Multitrack recording toggle, default off)', () => {
+  it('defaults to false on a fresh install', () => {
+    expect(getSettings().multitrackRecordEnabled).toBe(false);
+  });
+
+  it('persists true across a fresh read (save then load)', () => {
+    expect(updateSettings({ multitrackRecordEnabled: true }).multitrackRecordEnabled).toBe(true);
+    expect(readFile().multitrackRecordEnabled).toBe(true);
+    expect(getSettings().multitrackRecordEnabled).toBe(true);
+  });
+});
+
 describe('mixerTabEnabled (#1843 — persisted Mixer tab toggle, default on)', () => {
   it('defaults to true on a fresh install with no settings.json', () => {
     expect(getSettings().mixerTabEnabled).toBe(true);
@@ -1328,6 +1340,7 @@ describe('SETTING_SPECS — the single owner of every field invariant (#747)', (
     mixerLocalAssistEndpoint: '',
     mixerLocalAssistModel: '',
     mixerTabEnabled: true,
+    multitrackRecordEnabled: false,
   };
 
   it('covers every AppSettings key — and no extras (compile-time + runtime set equality)', () => {
@@ -1350,6 +1363,7 @@ describe('SETTING_SPECS — the single owner of every field invariant (#747)', (
     expect(SETTING_SPECS.consoleNetworkConsentGranted.default).toBe(false);
     expect(SETTING_SPECS.lineCheckCalibrationEnabled.default).toBe(false);
     expect(SETTING_SPECS.mixerTabEnabled.default).toBe(true);
+    expect(SETTING_SPECS.multitrackRecordEnabled.default).toBe(false);
   });
 });
 

@@ -357,7 +357,21 @@ export function recordSurfaceStatus(phase: RecordSurfacePhase, armedCount: numbe
   }
 }
 
-/** `enabled` is the SOUND_BUDDY_FEATURES `record` flag (default off). */
+/**
+ * The header Record button shows while the `record` flag is on, and also
+ * while a take is running: the flag can turn off mid-take (Settings ▸
+ * General ▸ Multitrack recording), and Stop must stay reachable.
+ */
+export function showRecordButton(input: { enabled: boolean; takePhase: RecordTakePhase }): boolean {
+  return input.enabled || input.takePhase !== 'idle';
+}
+
+/**
+ * `enabled` is the `record` flag (default off). Armed inputs keep the panel
+ * up even with the flag off: the flag can turn off mid-session, and the open
+ * monitor must stay reachable to disarm.
+ */
 export function showRecordInputs(input: { enabled: boolean; live: boolean; armedCount: number; hasTake: boolean }): boolean {
-  return input.enabled && (input.live || input.armedCount > 0 || input.hasTake);
+  if (input.armedCount > 0) return true;
+  return input.enabled && (input.live || input.hasTake);
 }

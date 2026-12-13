@@ -392,6 +392,15 @@ export default function SettingsPanel({ booted = false }: { booted?: boolean }) 
                 <SettingsNote control="mixerTab" />
               </>
             ) : null}
+            <label className="ai-enable-row">
+              <span className="settings-row-label">Multitrack recording</span>
+              <input
+                type="checkbox"
+                id="multitrack-record-toggle"
+                checked={controlValues.multitrackRecordEnabled}
+                onChange={(e) => void commitInstantSetting(useSettingsStore, 'multitrackRecordEnabled', e.target.checked)}
+              />
+            </label>
           </SettingsGroup>
           <SettingsGroup title="Grading">
             <label className="ai-field" id="grading-profile-field" {...helpFor('gradingProfile')}>
@@ -618,7 +627,7 @@ export default function SettingsPanel({ booted = false }: { booted?: boolean }) 
             )}
             <SettingsNote control="secondaryMeasurementDevice" />
           </SettingsGroup>
-          {/* Analyze record is behind the SOUND_BUDDY_FEATURES `record` flag. */}
+          {/* Analyze record is behind the `record` flag (env or Multitrack recording). */}
           {booted && featureFlags.record && (
             <SettingsGroup title="Record">
               <RecordSourceSettings />
