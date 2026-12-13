@@ -40,7 +40,9 @@
 // `subscription` key with `typ: "tester"`) is checked on the same triggers.
 // A `revoked` answer records its hash in `revokedKeyHashes` exactly like a
 // refunded lifetime key, so it stops granting Pro, offline too. An `expired`
-// answer or a network failure changes nothing. Grace policy is unchanged here.
+// answer or a network failure changes nothing. Slice 3: a tester key gets no
+// grace window (shared policy) and LicenseState carries `typ: "tester"` so the
+// renderer can show tester messaging and keep the Upgrade button visible.
 //
 // This is a $19/mo product, not enterprise DRM — the design optimizes for zero
 // friction for paying users, not for defeating a determined pirate.
@@ -87,8 +89,8 @@ export const DAY_MS = policy.DAY_MS;
  */
 export const LIFETIME_OFFLINE_GRACE_DAYS = 30;
 
-/** The `typ` claim on an admin-issued tester key (TL-9). */
-const TESTER_TYP = 'tester';
+/** The `typ` claim on an admin-issued tester key (TL-9) — shared policy. */
+const TESTER_TYP = policy.TESTER_TYP;
 
 /** Shown (after "License key could not be validated: ") for a refunded key. */
 const REVOKED_LICENSE_ERROR =
@@ -117,6 +119,8 @@ export interface LicenseState {
   trialEndsAt?: string;
   /** Human-readable reason when status === 'invalid'. */
   error?: string;
+  /** `'tester'` for an admin-issued tester key (TL-9), active, ended or revoked. */
+  typ?: 'tester';
 }
 
 const FREE_STATE: LicenseState = { tier: 'free', status: 'none' };
@@ -195,7 +199,7 @@ function verifiedPayload(key: string): VerifiedPayload | { error: string } {
 /**
  * True when `key` is a signature-verified admin-issued tester key (TL-9:
  * `typ: "tester"`). license-refresh.ts sends these for a status check instead
- * of a renewal. LicenseState does not carry `typ` yet (slice 3).
+ * of a renewal.
  */
 export function isTesterKey(key: string): boolean {
   const payload = verifiedPayload(key);
@@ -276,8 +280,9 @@ function storedKeyState(store: LicenseStore, key: string, now: Date): LicenseSta
 
 /**
  * The state of a key the server reported revoked. Only a lifetime key carries
- * the refund message; a revoked tester key gets no reason text (its copy is
- * slice 3's), so the app never claims a refund that did not happen.
+ * the refund message; a revoked tester key gets no reason text and keeps
+ * `typ: "tester"` (the renderer shows the tester ended copy), so the app never
+ * claims a refund that did not happen.
  */
 function revokedState(state: LicenseState): LicenseState {
   return {
@@ -286,6 +291,7 @@ function revokedState(state: LicenseState): LicenseState {
     kind: state.kind,
     email: state.email,
     ...(state.kind === 'lifetime' ? { error: REVOKED_LICENSE_ERROR } : {}),
+    ...(state.typ === TESTER_TYP ? { typ: TESTER_TYP } : {}),
   };
 }
 
@@ -310,10 +316,11 @@ function trialState(trialStartedAt: string | undefined, now: Date): LicenseState
 
 /**
  * The current license state, re-derived offline on every read. Precedence:
- * a paid key granting Pro (valid/grace) always wins; otherwise the first-launch
- * trial (active ⇒ Pro, lapsed ⇒ trial-expired free); otherwise a lapsed/invalid
- * key's messaging; otherwise free ({ status: 'none' }). The app works fully
- * unlicensed (report card only).
+ * a paid key granting Pro (valid/grace) always wins; otherwise an active
+ * first-launch trial; otherwise an ended or revoked tester key's messaging
+ * (TL-9); otherwise a lapsed trial (trial-expired free); otherwise a
+ * lapsed/invalid key's messaging; otherwise free ({ status: 'none' }). The app
+ * works fully unlicensed (report card only).
  */
 export function getLicenseState(now: Date = new Date()): LicenseState {
   const store = readStore();
@@ -321,6 +328,10 @@ export function getLicenseState(now: Date = new Date()): LicenseState {
   if (keyState && keyState.tier === 'pro') return keyState;
 
   const trial = trialState(store.trialStartedAt, now);
+  if (trial?.tier === 'pro') return trial;
+  // TL-9: an ended or revoked tester key outranks a lapsed trial, so the app
+  // shows that tester access ended rather than the trial ended line.
+  if (keyState?.typ === TESTER_TYP) return keyState;
   if (trial) return trial;
 
   if (keyState) return keyState; // invalid/expired paid key — keep its messaging
@@ -351,12 +362,20 @@ export function ensureTrialStarted(now: Date = new Date()): LicenseState {
  * Validate a pasted key and, when it grants Pro (valid or in-grace), persist it
  * — unlocking takes effect immediately, no restart. An invalid or expired key
  * is returned for messaging but never overwrites a stored key, and never locks
- * the app. Rethrows a write failure so a lost save surfaces to the caller.
+ * the app. A tester key (TL-9) is refused, as a generic invalid result, when a
+ * paid key that still grants Pro is stored. Rethrows a write failure so a lost
+ * save surfaces to the caller.
  */
 export function activateLicense(key: string, now: Date = new Date()): LicenseState {
   const state = verifyLicenseKey(key, now);
-  if (state.tier !== 'pro') return state;
   const store = readStore();
+  if (state.typ === TESTER_TYP && store.key && paidKeyGrantsPro(store, store.key, now)) {
+    // TL-9: a tester key (active, ended or revoked) never replaces a paid key
+    // that still grants Pro. The generic invalid result reuses the existing
+    // failure message, so a paying user never sees the tester ended line.
+    return { tier: 'free', status: 'invalid' };
+  }
+  if (state.tier !== 'pro') return state;
   if (revokedIn(store, key)) return revokedState(state);
   try {
     // Preserve any trial stamp so buy→remove can't reset the trial clock (#61).
@@ -373,6 +392,27 @@ export function activateLicense(key: string, now: Date = new Date()): LicenseSta
     throw err;
   }
   return state;
+}
+
+/** True when the stored `key` is a non-tester key that currently grants Pro. */
+function paidKeyGrantsPro(store: LicenseStore, key: string, now: Date): boolean {
+  const stored = storedKeyState(store, key, now);
+  return stored.tier === 'pro' && stored.typ !== TESTER_TYP;
+}
+
+/** The `plan` a `license_activated` telemetry event reports (TL-9). */
+export type LicensePlan = 'tester' | 'subscription' | 'lifetime';
+
+/**
+ * The plan to report for an activation result, or null when the activation
+ * did not grant Pro (nothing was saved, so nothing is reported). Testers are
+ * their own plan so they never count as a sale; a later paid key on the same
+ * Mac reports `subscription` or `lifetime`.
+ */
+export function licenseActivatedPlan(state: LicenseState): LicensePlan | null {
+  if (state.tier !== 'pro' || (state.status !== 'valid' && state.status !== 'grace')) return null;
+  if (state.typ === TESTER_TYP) return 'tester';
+  return state.kind ?? null;
 }
 
 /**

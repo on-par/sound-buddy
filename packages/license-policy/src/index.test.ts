@@ -9,6 +9,7 @@ import {
   parsePayload,
   resolvePolicyState,
   isPolicyError,
+  TESTER_TYP,
 } from './index.js';
 import { GOLDEN_VECTORS } from './golden-vectors.js';
 
@@ -113,5 +114,43 @@ describe('isPolicyError', () => {
 describe('resolvePolicyState — golden vectors', () => {
   it.each(GOLDEN_VECTORS)('$label', (vector) => {
     expect(resolvePolicyState(vector.payload, vector.now)).toEqual(vector.expected);
+  });
+});
+
+describe('resolvePolicyState — tester keys (TL-9, no grace)', () => {
+  const expiresAt = '2026-08-01T00:00:00.000Z';
+  const expiresMs = Date.parse(expiresAt);
+  const tester = { kind: 'subscription' as const, expiresAt, typ: TESTER_TYP };
+
+  it('TESTER_TYP is the tester grant claim value', () => {
+    expect(TESTER_TYP).toBe('tester');
+  });
+
+  it('a tester key never enters grace: expired from expiresAt onward', () => {
+    expect(resolvePolicyState(tester, new Date(expiresMs - 1)).status).toBe('valid');
+    for (const offset of [0, 1, DAY_MS, (GRACE_DAYS - 1) * DAY_MS]) {
+      const state = resolvePolicyState(tester, new Date(expiresMs + offset));
+      expect(state).toMatchObject({ tier: 'free', status: 'expired', typ: 'tester' });
+      expect(state.graceEndsAt).toBeUndefined();
+    }
+  });
+
+  it('a plain subscription keeps its grace window across the same instants', () => {
+    const plain = { kind: 'subscription' as const, expiresAt };
+    for (const offset of [0, 1, DAY_MS, (GRACE_DAYS - 1) * DAY_MS]) {
+      const state = resolvePolicyState(plain, new Date(expiresMs + offset));
+      expect(state).toMatchObject({ tier: 'pro', status: 'grace' });
+      expect(state.typ).toBeUndefined();
+    }
+  });
+
+  it('a lifetime key carrying typ tester is unaffected (still valid, untagged)', () => {
+    const state = resolvePolicyState({ kind: 'lifetime', typ: TESTER_TYP }, new Date(expiresMs + DAY_MS));
+    expect(state).toMatchObject({ tier: 'pro', status: 'valid', kind: 'lifetime' });
+    expect(state.typ).toBeUndefined();
+  });
+
+  it('a tester key without a valid expiry is invalid', () => {
+    expect(resolvePolicyState({ kind: 'subscription', typ: TESTER_TYP }, new Date(expiresMs)).status).toBe('invalid');
   });
 });

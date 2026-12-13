@@ -127,6 +127,7 @@ client hour, `p` props) so the rollup reads `list()` pages only.
 | `coaching_shown` | `category`: `tonal`\|`clipping`; `band`: one of the 7 bands or `broadband` |
 | `eq_change` | `band`: one of the 7 bands; `source`: `coaching`\|`manual` |
 | `eq_moved_toward_target` | `band`: one of the 7 bands; `value`: boolean |
+| `license_activated` | `plan`: `tester`\|`subscription`\|`lifetime` (TL-9; `tester` is never a sale, so exclude it from any licenses-sold count) |
 | `app_opened`, `analysis_started`, `analysis_completed`, `report_viewed`, `report_exported`, `browser_lite_used`, `feedback_sent` | none |
 
 Bands: `sub_bass`, `bass`, `low_mid`, `mid`, `high_mid`, `presence`,

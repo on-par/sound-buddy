@@ -25,6 +25,11 @@ const graceEndsMs = Date.parse(expiredYesterday) + GRACE_DAYS * DAY_MS;
 const rightAtGraceBoundaryExpiresAt = new Date(NOW.getTime() - (GRACE_DAYS * DAY_MS - 1)).toISOString();
 const justPastGraceExpiresAt = new Date(NOW.getTime() - GRACE_DAYS * DAY_MS).toISOString();
 
+// TL-9: a tester key and a plain subscription key that expire at the same
+// instant, probed 1ms before and exactly at expiresAt.
+const testerExpiresAt = NOW.toISOString();
+const oneMsBeforeExpiry = new Date(NOW.getTime() - 1);
+
 export const GOLDEN_VECTORS: GoldenVector[] = [
   {
     label: 'lifetime key is always valid, expiresAt stripped',
@@ -93,5 +98,49 @@ export const GOLDEN_VECTORS: GoldenVector[] = [
     payload: { kind: 'subscription', expiresAt: 'not-a-date' },
     now: NOW,
     expected: { tier: 'free', status: 'invalid', error: 'License has no valid expiry' },
+  },
+  {
+    label: 'tester key 1ms before expiresAt is valid and tagged typ tester',
+    payload: { kind: 'subscription', email: 't@b.c', expiresAt: testerExpiresAt, typ: 'tester' },
+    now: oneMsBeforeExpiry,
+    expected: { tier: 'pro', status: 'valid', kind: 'subscription', email: 't@b.c', expiresAt: testerExpiresAt, typ: 'tester' },
+  },
+  {
+    label: 'tester key at expiresAt is expired with no grace window',
+    payload: { kind: 'subscription', email: 't@b.c', expiresAt: testerExpiresAt, typ: 'tester' },
+    now: NOW,
+    expected: { tier: 'free', status: 'expired', kind: 'subscription', email: 't@b.c', expiresAt: testerExpiresAt, typ: 'tester' },
+  },
+  {
+    label: 'plain subscription 1ms before the same expiresAt is valid',
+    payload: { kind: 'subscription', expiresAt: testerExpiresAt },
+    now: oneMsBeforeExpiry,
+    expected: { tier: 'pro', status: 'valid', kind: 'subscription', email: undefined, expiresAt: testerExpiresAt },
+  },
+  {
+    label: 'plain subscription at the same expiresAt is still in grace',
+    payload: { kind: 'subscription', expiresAt: testerExpiresAt },
+    now: NOW,
+    expected: {
+      tier: 'pro',
+      status: 'grace',
+      kind: 'subscription',
+      email: undefined,
+      expiresAt: testerExpiresAt,
+      graceEndsAt: new Date(NOW.getTime() + GRACE_DAYS * DAY_MS).toISOString(),
+    },
+  },
+  {
+    label: 'a typ other than tester gets the normal grace window and no typ tag',
+    payload: { kind: 'subscription', expiresAt: testerExpiresAt, typ: 'promo' },
+    now: NOW,
+    expected: {
+      tier: 'pro',
+      status: 'grace',
+      kind: 'subscription',
+      email: undefined,
+      expiresAt: testerExpiresAt,
+      graceEndsAt: new Date(NOW.getTime() + GRACE_DAYS * DAY_MS).toISOString(),
+    },
   },
 ];
