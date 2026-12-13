@@ -772,6 +772,19 @@ describe('instant-apply Settings controls (#1018)', () => {
     }
   });
 
+  it('shows the Multitrack recording toggle in General with every flag off (every build), unchecked by default', () => {
+    useSettingsStore.setState({ settings: { advancedFeaturesEnabled: false } as unknown as AppSettings, featureFlags: ALL_FEATURE_FLAGS_OFF });
+    const html = renderMarkup();
+    const generalPane = html.match(/id="settings-pane-general"[\s\S]*?id="settings-pane-audio"/)?.[0] ?? '';
+    expect(generalPane).toContain('id="multitrack-record-toggle"');
+    expect(generalPane).not.toMatch(/id="multitrack-record-toggle"[^>]*checked=""/);
+  });
+
+  it('renders the Multitrack recording toggle checked once the setting is on', () => {
+    useSettingsStore.setState({ settings: { multitrackRecordEnabled: true } as unknown as AppSettings, featureFlags: ALL_FEATURE_FLAGS_OFF });
+    expect(renderMarkup()).toMatch(/id="multitrack-record-toggle"[^>]*checked=""/);
+  });
+
   it('renders the line-check calibration row unchecked when the flag is off', () => {
     useSettingsStore.setState({ settings: { advancedFeaturesEnabled: true, lineCheckCalibrationEnabled: false } as unknown as AppSettings });
     const html = renderMarkup();

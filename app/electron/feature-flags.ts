@@ -6,8 +6,9 @@
 // unpackaged alike) — the only way to turn one on is the SOUND_BUDDY_FEATURES
 // env var at launch. Flags are never persisted to settings.json and have no
 // UI toggle, with one exception: `record` is also on while the persisted
-// multitrackRecordEnabled setting is (resolveAppFeatureFlags). See mode-switch.ts's switchMode and ModeTabs.tsx for the two
-// enforcement points that read the resolved FeatureFlags.
+// multitrackRecordEnabled setting is (resolveAppFeatureFlags). See
+// mode-switch.ts's switchMode and ModeTabs.tsx for the two enforcement points
+// that read the resolved FeatureFlags.
 //
 // Each id gates one workspace surface:
 //   reportCard — the full Report Card workspace (mode-switch.ts's 'reportcard')

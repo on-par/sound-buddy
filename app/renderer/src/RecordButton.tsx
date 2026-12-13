@@ -16,7 +16,7 @@
 // status here.
 //
 // The take Record (Main + Measurement + armed inputs) is behind the
-// SOUND_BUDDY_FEATURES `record` flag, default off: with it off this renders
+// `record` flag, default off: with it off and no take running this renders
 // nothing and the header center slot stays empty. A running Session recording
 // still gets its Stop here regardless, so a session-flagged build can always
 // stop the capture it started.

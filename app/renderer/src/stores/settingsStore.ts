@@ -59,10 +59,18 @@ export function createSettingsStore(getApi: () => SettingsStoreApi) {
     async updateSettings(patch) {
       try {
         set({ settings: await getApi().updateSettings(patch) });
-        // The record flag follows this setting; re-read so it applies live.
-        if (patch.multitrackRecordEnabled !== undefined) set({ featureFlags: await getApi().getFeatureFlags() });
       } catch (err) {
         set({ settingsError: err instanceof Error ? err.message : String(err) });
+        return;
+      }
+      // The record flag follows this setting; re-read so it applies live.
+      // Separate try: the save already succeeded. Flags fail closed (#1520).
+      if (patch.multitrackRecordEnabled === undefined) return;
+      try {
+        set({ featureFlags: await getApi().getFeatureFlags() });
+      } catch (err) {
+        console.warn('get-feature-flags', { action: 'refresh', code: err instanceof Error ? err.name : 'unknown' });
+        set({ featureFlags: ALL_FEATURE_FLAGS_OFF });
       }
     },
     async grantConsoleNetworkConsent() {

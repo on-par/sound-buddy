@@ -21,11 +21,11 @@
 //   stopped when a take starts, so it can never start or overlap a recording.
 // See docs/analyze-record-monitor-states.md for the state diagram.
 //
-// All of this is behind the SOUND_BUDDY_FEATURES `record` flag (default off,
-// feature-flags.ts): with it off, start-record-take and start-take-playback
-// refuse before any license / mic / folder / spawn work. The stop handlers
-// stay unconditional — with the flag off nothing can be running, so they are
-// harmless no-ops.
+// All of this is behind the `record` flag (default off; SOUND_BUDDY_FEATURES
+// or the multitrackRecordEnabled setting, feature-flags.ts): with it off,
+// start-record-take and start-take-playback refuse before any license / mic /
+// folder / spawn work. The stop handlers stay unconditional, so a take that
+// was running when the setting turned off can still be stopped.
 
 import { ipcMain } from 'electron';
 import * as fs from 'fs';
@@ -59,7 +59,7 @@ const SOURCES: ReadonlyArray<{ key: SourceKey; subdir: string; label: string }> 
 export const RECORD_FLAG_OFF_ERROR =
   `Recording is not turned on in this build. Quit Sound Buddy and relaunch it with ${FEATURE_FLAGS_ENV}=record to use Record.`;
 /** The app flags, read per call: SOUND_BUDDY_FEATURES plus the multitrackRecordEnabled setting. */
-export const envFeatureFlags = (): FeatureFlags => resolveAppFeatureFlags(process.env, getSettings());
+export const appFeatureFlags = (): FeatureFlags => resolveAppFeatureFlags(process.env, getSettings());
 
 const BUSY_ERROR = 'A recording is already running — press Stop first, then Record again.';
 const NOT_ENTITLED_ERROR = 'Recording requires a Pro license.';
@@ -280,7 +280,7 @@ export function takePlaybackEventFromLine(line: Record<string, unknown>): TakePl
   return null;
 }
 
-export function registerRecordTakeHandlers(getFlags: () => FeatureFlags = envFeatureFlags): void {
+export function registerRecordTakeHandlers(getFlags: () => FeatureFlags = appFeatureFlags): void {
   ipcMain.handle('start-record-take', async (_event, opts: StartRecordTakeOpts) => {
     if (!getFlags().record) return { success: false, error: RECORD_FLAG_OFF_ERROR };
     if (takeDir !== null) return { success: false, error: BUSY_ERROR };

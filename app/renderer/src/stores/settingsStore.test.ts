@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Patrick Robinson (on-par). All rights reserved.
 // Licensed under the Sound Buddy Desktop Application License (app/LICENSE).
 
-import { describe, it, expect, afterEach } from 'vitest';
+import { describe, it, expect, afterEach, vi } from 'vitest';
 import { createSettingsStore, useSettingsStore } from './settingsStore';
 import { createMockSoundBuddy } from '../mock-sound-buddy';
 import { ALL_FEATURE_FLAGS_OFF, resolveFeatureFlags } from '../../../electron/feature-flags';
@@ -125,6 +125,20 @@ describe('createSettingsStore', () => {
 
     await store.getState().updateSettings({ multitrackRecordEnabled: true });
     expect(store.getState().featureFlags.record).toBe(true);
+  });
+
+  it('a rejected flag re-read after a saved multitrackRecordEnabled fails the flags closed, not the save', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const mock = createMockSoundBuddy({ getFeatureFlags: () => Promise.reject(new Error('ipc unavailable')) });
+    const store = createSettingsStore(() => mock.api);
+    store.setState({ featureFlags: { ...ALL_FEATURE_FLAGS_OFF, record: true } });
+
+    await store.getState().updateSettings({ multitrackRecordEnabled: false });
+    expect(store.getState().settingsError).toBeNull();
+    expect(store.getState().settings).not.toBeNull();
+    expect(store.getState().featureFlags).toEqual(ALL_FEATURE_FLAGS_OFF);
+    expect(warn).toHaveBeenCalledTimes(1);
+    warn.mockRestore();
   });
 
   it('captures a rejected updateSettings promise and retains previous settings', async () => {

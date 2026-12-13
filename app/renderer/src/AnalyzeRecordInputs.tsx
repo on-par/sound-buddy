@@ -9,7 +9,7 @@
 // whole take as one (Play always starts from the top). No timeline, no clips,
 // no Session tab. Backed by recordTakeStore; the Analyze Listen / RTA stream
 // is never touched. State diagram: docs/analyze-record-monitor-states.md.
-// Behind the SOUND_BUDDY_FEATURES `record` flag (default off).
+// Behind the `record` flag (default off; feature-flags.ts resolveAppFeatureFlags).
 
 import { useEffect, useRef, useState, type JSX } from 'react';
 import { useStoreShallow } from './stores/useStoreShallow';

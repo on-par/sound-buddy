@@ -20,7 +20,7 @@ import { pythonBin, childEnv, STREAM_SCRIPT } from './shared';
 import { ensureMicrophoneAccess } from './live-capture';
 import { loadEngineParsers, loadEngineUtils } from './engine-loader';
 import { createPythonStreamSlot, type PythonStreamSlot } from './python-stream';
-import { groupInputsByDevice, envFeatureFlags, RECORD_FLAG_OFF_ERROR, type ArmedDeviceGroup } from './record-take';
+import { groupInputsByDevice, appFeatureFlags, RECORD_FLAG_OFF_ERROR, type ArmedDeviceGroup } from './record-take';
 import type { FeatureFlags } from '../feature-flags';
 import type { RecordMonitorEvent, RecordMonitorLevel, StartRecordMonitorOpts } from './api';
 
@@ -70,7 +70,7 @@ async function stopAll(): Promise<void> {
   await Promise.all(slots.map((s) => s.stop()));
 }
 
-export function registerRecordMonitorHandlers(getFlags: () => FeatureFlags = envFeatureFlags): void {
+export function registerRecordMonitorHandlers(getFlags: () => FeatureFlags = appFeatureFlags): void {
   ipcMain.handle('start-record-monitor', async (event, opts: StartRecordMonitorOpts) => {
     if (!getFlags().record) return { success: false, error: RECORD_FLAG_OFF_ERROR };
     const gen = ++generation;
