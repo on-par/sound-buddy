@@ -2,7 +2,7 @@
 // Licensed under the Sound Buddy Desktop Application License (app/LICENSE).
 
 import { describe, it, expect } from 'vitest';
-import { ALL_FEATURE_FLAGS_OFF, FEATURE_FLAG_IDS, FEATURE_FLAGS_ENV, resolveFeatureFlags } from './feature-flags';
+import { ALL_FEATURE_FLAGS_OFF, FEATURE_FLAG_IDS, FEATURE_FLAGS_ENV, resolveAppFeatureFlags, resolveFeatureFlags } from './feature-flags';
 
 describe('resolveFeatureFlags', () => {
   it('resolves every flag to false when the env var is absent', () => {
@@ -133,5 +133,22 @@ describe('ALL_FEATURE_FLAGS_OFF', () => {
 
   it('is frozen', () => {
     expect(Object.isFrozen(ALL_FEATURE_FLAGS_OFF)).toBe(true);
+  });
+});
+
+describe('resolveAppFeatureFlags — record from env OR the multitrackRecordEnabled setting', () => {
+  it('turns record on from SOUND_BUDDY_FEATURES with the setting off', () => {
+    expect(resolveAppFeatureFlags({ [FEATURE_FLAGS_ENV]: 'record' }, { multitrackRecordEnabled: false }).record).toBe(true);
+  });
+
+  it('turns record on from the setting with the env var unset, leaving every other flag off', () => {
+    const flags = resolveAppFeatureFlags({}, { multitrackRecordEnabled: true });
+    expect(flags).toEqual({ ...ALL_FEATURE_FLAGS_OFF, record: true });
+    expect(Object.isFrozen(flags)).toBe(true);
+  });
+
+  it('leaves record off when both the env var and the setting are off', () => {
+    expect(resolveAppFeatureFlags({}, { multitrackRecordEnabled: false }).record).toBe(false);
+    expect(resolveAppFeatureFlags({ [FEATURE_FLAGS_ENV]: 'console' }, {}).record).toBe(false);
   });
 });

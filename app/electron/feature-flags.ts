@@ -5,7 +5,8 @@
 // workspaces. Every flag defaults to OFF in every build (packaged and
 // unpackaged alike) — the only way to turn one on is the SOUND_BUDDY_FEATURES
 // env var at launch. Flags are never persisted to settings.json and have no
-// UI toggle; see mode-switch.ts's switchMode and ModeTabs.tsx for the two
+// UI toggle, with one exception: `record` is also on while the persisted
+// multitrackRecordEnabled setting is (resolveAppFeatureFlags). See mode-switch.ts's switchMode and ModeTabs.tsx for the two
 // enforcement points that read the resolved FeatureFlags.
 //
 // Each id gates one workspace surface:
@@ -71,4 +72,18 @@ export function resolveFeatureFlags(env: Readonly<Record<string, string | undefi
       FEATURE_FLAG_IDS.map((id) => [id, allOn || tokens.has(id.toLowerCase())]),
     ) as Record<FeatureFlagId, boolean>,
   );
+}
+
+/**
+ * The flag set the app enforces: resolveFeatureFlags(env), plus `record` on
+ * while the persisted multitrackRecordEnabled setting (Settings ▸ General) is
+ * on. Every other flag stays env-only. Read per call, so toggling the setting
+ * applies without a relaunch.
+ */
+export function resolveAppFeatureFlags(
+  env: Readonly<Record<string, string | undefined>>,
+  settings: { readonly multitrackRecordEnabled?: boolean },
+): FeatureFlags {
+  const flags = resolveFeatureFlags(env);
+  return Object.freeze({ ...flags, record: flags.record || settings.multitrackRecordEnabled === true });
 }

@@ -59,6 +59,8 @@ export function createSettingsStore(getApi: () => SettingsStoreApi) {
     async updateSettings(patch) {
       try {
         set({ settings: await getApi().updateSettings(patch) });
+        // The record flag follows this setting; re-read so it applies live.
+        if (patch.multitrackRecordEnabled !== undefined) set({ featureFlags: await getApi().getFeatureFlags() });
       } catch (err) {
         set({ settingsError: err instanceof Error ? err.message : String(err) });
       }

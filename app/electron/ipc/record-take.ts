@@ -32,7 +32,8 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { log, logWarn, logError } from '../logger';
 import { isEntitled } from '../license';
-import { resolveFeatureFlags, FEATURE_FLAGS_ENV, type FeatureFlags } from '../feature-flags';
+import { resolveAppFeatureFlags, FEATURE_FLAGS_ENV, type FeatureFlags } from '../feature-flags';
+import { getSettings } from '../settings';
 import { pythonBin, childEnv, STREAM_SCRIPT, PLAYBACK_SCRIPT } from './shared';
 import { buildSessionDir, ensureMicrophoneAccess } from './live-capture';
 import { loadEngineParsers, loadEngineUtils, type LiveOptions } from './engine-loader';
@@ -57,8 +58,8 @@ const SOURCES: ReadonlyArray<{ key: SourceKey; subdir: string; label: string }> 
 /** Returned by every record start handler (take, take playback, monitor) while the `record` flag is off. */
 export const RECORD_FLAG_OFF_ERROR =
   `Recording is not turned on in this build. Quit Sound Buddy and relaunch it with ${FEATURE_FLAGS_ENV}=record to use Record.`;
-/** The launch-time flags, read per call: SOUND_BUDDY_FEATURES from the environment. */
-export const envFeatureFlags = (): FeatureFlags => resolveFeatureFlags(process.env);
+/** The app flags, read per call: SOUND_BUDDY_FEATURES plus the multitrackRecordEnabled setting. */
+export const envFeatureFlags = (): FeatureFlags => resolveAppFeatureFlags(process.env, getSettings());
 
 const BUSY_ERROR = 'A recording is already running — press Stop first, then Record again.';
 const NOT_ENTITLED_ERROR = 'Recording requires a Pro license.';

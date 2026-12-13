@@ -484,6 +484,16 @@ describe('update-settings IPC whitelist — mixerTabEnabled (#1843)', () => {
   });
 });
 
+describe('multitrackRecordEnabled turns the record flag on', () => {
+  it('update-settings persists it and get-feature-flags then reports record on', async () => {
+    expect(((await handlers.get('get-feature-flags')!(null)) as { record: boolean }).record).toBe(false);
+    const result = (await handlers.get('update-settings')!(null, { multitrackRecordEnabled: true })) as { multitrackRecordEnabled: boolean };
+    expect(result.multitrackRecordEnabled).toBe(true);
+    expect(readFile().multitrackRecordEnabled).toBe(true);
+    expect(((await handlers.get('get-feature-flags')!(null)) as { record: boolean }).record).toBe(true);
+  });
+});
+
 describe('update-settings IPC whitelist — measurementDeviceName (#460)', () => {
   it('accepts a string, trims it, and persists it', async () => {
     const handler = handlers.get('update-settings');

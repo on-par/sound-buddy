@@ -504,6 +504,13 @@ export const SETTING_SPECS: { [K in keyof AppSettings]-?: SettingSpec<AppSetting
     sanitizeFile: (v) => (typeof v === 'boolean' ? v : SETTING_SPECS.mixerTabEnabled.default),
     sanitizePatch: (v) => (typeof v === 'boolean' ? v : undefined),
   },
+  // Settings ▸ General ▸ Multitrack recording. Default OFF. Turns the `record`
+  // feature flag on alongside SOUND_BUDDY_FEATURES (resolveAppFeatureFlags).
+  multitrackRecordEnabled: {
+    default: false,
+    sanitizeFile: (v) => (typeof v === 'boolean' ? v : SETTING_SPECS.multitrackRecordEnabled.default),
+    sanitizePatch: (v) => (typeof v === 'boolean' ? v : undefined),
+  },
 };
 
 function sanitizeAssistText(v: unknown, maxLen: number): string | undefined {
