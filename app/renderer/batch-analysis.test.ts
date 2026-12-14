@@ -45,6 +45,7 @@ const {
   summaryText,
   shouldSuppressPushedResult,
   dirEmptyMessage,
+  DEFAULT_EMPTY_FOLDER_MESSAGE,
 } = require('./batch-analysis.js') as {
   runBatch: (files: string[], deps: RunBatchDeps) => Promise<ResultRow[]>;
   batchRowHtml: (result: ResultRow, index: number, escapeHtml: (s: unknown) => string) => string;
@@ -52,6 +53,7 @@ const {
   summaryText: (results: ResultRow[]) => string;
   shouldSuppressPushedResult: (batchRunning: boolean) => boolean;
   dirEmptyMessage: (res: { success: boolean; error?: string } | null) => string;
+  DEFAULT_EMPTY_FOLDER_MESSAGE: string;
 };
 
 function escapeHtml(s: unknown): string {
@@ -337,13 +339,11 @@ describe('dirEmptyMessage', () => {
 
   it('falls back to the generic empty-folder copy for a genuinely empty folder', () => {
     expect(dirEmptyMessage({ success: true, files: [] } as unknown as { success: boolean })).toBe(
-      'No audio files in that folder — pick a folder containing your service recordings.',
+      DEFAULT_EMPTY_FOLDER_MESSAGE,
     );
   });
 
   it('falls back to the generic copy when the IPC call itself rejected (res is null)', () => {
-    expect(dirEmptyMessage(null)).toBe(
-      'No audio files in that folder — pick a folder containing your service recordings.',
-    );
+    expect(dirEmptyMessage(null)).toBe(DEFAULT_EMPTY_FOLDER_MESSAGE);
   });
 });

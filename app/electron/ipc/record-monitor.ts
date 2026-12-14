@@ -24,7 +24,7 @@ import { groupInputsByDevice, appFeatureFlags, RECORD_FLAG_OFF_ERROR, type Armed
 import type { FeatureFlags } from '../feature-flags';
 import type { RecordMonitorEvent, RecordMonitorLevel, StartRecordMonitorOpts } from './api';
 
-const NOT_ENTITLED_ERROR = 'Live monitoring requires a Pro license.';
+export const NOT_ENTITLED_ERROR = 'Live monitoring requires a Pro license.';
 const MIC_DENIED_ERROR =
   'Microphone access is not granted. Enable it in System Settings ▸ Privacy & Security ▸ Microphone, then try again.';
 const DIED_ERROR =

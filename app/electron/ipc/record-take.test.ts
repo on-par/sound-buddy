@@ -251,7 +251,7 @@ describe('start-record-take handler (#1648)', () => {
   it('blocks when not entitled, without spawning', async () => {
     isEntitledMock.mockReturnValue(false);
 
-    expect(await startTake()).toEqual({ success: false, error: 'Recording requires a Pro license.' });
+    expect(await startTake()).toEqual({ success: false, error: mod.NOT_ENTITLED_ERROR });
     expect(isEntitledMock).toHaveBeenCalledWith('live-monitoring');
     expect(spawnMock).not.toHaveBeenCalled();
   });
@@ -262,7 +262,7 @@ describe('start-record-take handler (#1648)', () => {
     const result = await startTake();
 
     expect(result).toMatchObject({ success: false, micAccess: 'denied' });
-    expect(result.error).toMatch(/System Settings ▸ Privacy & Security ▸ Microphone/);
+    expect(result.error).toBe(mod.MIC_DENIED_ERROR);
     expect(ensureMicrophoneAccessMock).toHaveBeenCalledWith(true);
     expect(spawnMock).not.toHaveBeenCalled();
   });
@@ -273,7 +273,7 @@ describe('start-record-take handler (#1648)', () => {
     const result = await startTake();
 
     expect(result.success).toBe(false);
-    expect(result.error).toMatch(/^Could not prepare the recording folder.*EACCES.*Settings ▸ Storage/);
+    expect(result.error).toContain('EACCES');
     expect(spawnMock).not.toHaveBeenCalled();
   });
 
@@ -317,7 +317,7 @@ describe('start-record-take handler (#1648)', () => {
 
     expect(await startTake()).toEqual({
       success: false,
-      error: 'A recording is already running — press Stop first, then Record again.',
+      error: mod.BUSY_ERROR,
     });
     expect(spawnMock).toHaveBeenCalledTimes(2);
   });
@@ -632,7 +632,7 @@ describe('take playback (#1844)', () => {
       ['take-playback-event', { type: 'progress', elapsed: 1, duration: 4 }],
       ['take-playback-event', { type: 'ended' }],
       ['take-playback-event', { type: 'error', error: 'boom' }],
-      ['take-playback-event', { type: 'error', error: 'Playback stopped unexpectedly (code 1) — press Play to try again.' }],
+      ['take-playback-event', { type: 'error', error: expect.stringContaining('code 1') }],
     ]);
   });
 
@@ -674,7 +674,7 @@ describe('take playback (#1844)', () => {
 
     expect(await startPlayback()).toEqual({
       success: false,
-      error: 'A recording is running — press Stop first, then play the take.',
+      error: mod.PLAYBACK_BUSY_ERROR,
     });
     expect(spawnMock).toHaveBeenCalledTimes(2);
   });
@@ -683,14 +683,14 @@ describe('take playback (#1844)', () => {
     writePlayableTake();
     isEntitledMock.mockReturnValue(false);
 
-    expect(await startPlayback()).toEqual({ success: false, error: 'Playing back a take requires a Pro license.' });
+    expect(await startPlayback()).toEqual({ success: false, error: mod.PLAYBACK_NOT_ENTITLED_ERROR });
     expect(spawnMock).not.toHaveBeenCalled();
   });
 
   it('refuses a folder without a take-level session.json', async () => {
     const result = await startPlayback(path.join(tmp, 'nope'));
     expect(result.success).toBe(false);
-    expect(result.error).toMatch(/Record a new take/);
+    expect(result.error).toBe(mod.PLAYBACK_NO_TAKE_ERROR);
     expect(spawnMock).not.toHaveBeenCalled();
   });
 

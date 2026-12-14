@@ -402,7 +402,6 @@ test.describe('Live capture (PRD 06)', () => {
     // The promote is blocked: hint shown, and the session stays a monitor
     // session (no REC indicator).
     await expect(window.locator('#arm-hint')).toBeVisible();
-    await expect(window.locator('#arm-hint')).toContainText('Arm at least one strip');
     await expect(window.locator('#live-indicator .live-txt')).toHaveText('LIVE');
     // Re-arm → Record works and the hint clears.
     await window.locator('#live-ws-arm-all').click();

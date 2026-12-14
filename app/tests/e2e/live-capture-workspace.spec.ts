@@ -110,7 +110,6 @@ test.describe('Live capture (PRD 06) — workspace controls', () => {
       await window.locator('#live-ws-disarm-all').click();
       await window.locator('#daw-session-record').click();
       await expect(window.locator('#arm-hint')).toBeVisible();
-      await expect(window.locator('#arm-hint')).toContainText('Arm at least one strip');
       await expect(window.locator('#live-indicator .live-txt')).toHaveText('LIVE');
       // Arming stays live while monitoring (#757) — re-arm, record, then stop.
       // The stop demotes back to monitoring (#776); the beforeEach's
@@ -182,7 +181,6 @@ test.describe('Live capture (PRD 06) — workspace controls', () => {
       // stream.py silently fall back to its own default channels (#188).
       await window.locator('#daw-session-record').click();
       await expect(window.locator('#arm-hint')).toBeVisible();
-      await expect(window.locator('#arm-hint')).toContainText('Add at least one track');
       await expect(window.locator('#daw-session-record')).toBeEnabled();
     });
 

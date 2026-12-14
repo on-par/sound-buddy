@@ -5,6 +5,7 @@ import { describe, it, expect } from 'vitest';
 import {
   createConsoleStore,
   CONSENT_DECLINED_MESSAGE,
+  SCAN_FAILED_MESSAGE,
   NO_CONSOLE_SELECTED_MESSAGE,
   LIVE_STATE_FAILED_MESSAGE,
   CAPTURE_FAILED_MESSAGE,
@@ -122,9 +123,7 @@ describe('createConsoleStore', () => {
       await store.getState().scan();
 
       expect(store.getState().scanStatus).toBe('error');
-      expect(store.getState().scanError).toBe(
-        "Couldn't scan for a console. Check this Mac is on the same network as the console, then try again."
-      );
+      expect(store.getState().scanError).toBe(SCAN_FAILED_MESSAGE);
       expect(store.getState().found).toEqual([]);
     });
 

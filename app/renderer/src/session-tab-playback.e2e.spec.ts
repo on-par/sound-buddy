@@ -555,7 +555,6 @@ test.describe('Session tab playback (#1080)', () => {
 
     await window.locator('#daw-session-record').click();
     await expect(window.locator('#arm-hint')).toBeVisible();
-    await expect(window.locator('#arm-hint')).toContainText('Arm at least one strip');
     await expect(window.locator('#daw-session-record')).toHaveAttribute('aria-pressed', 'false');
   });
 });

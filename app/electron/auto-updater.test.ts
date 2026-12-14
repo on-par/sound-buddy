@@ -9,6 +9,7 @@ import {
   checkForUpdates,
   downloadUpdate,
   installUpdate,
+  DOWNLOAD_IN_PROGRESS_ERROR,
   type AutoUpdaterDeps,
   type AutoUpdaterLike,
 } from './auto-updater';
@@ -290,7 +291,7 @@ describe('downloadUpdate', () => {
     const first = downloadUpdate(deps);
     const second = await downloadUpdate(deps);
 
-    expect(second).toEqual({ success: false, error: 'An update download is already in progress.' });
+    expect(second).toEqual({ success: false, error: DOWNLOAD_IN_PROGRESS_ERROR });
     expect(updater.downloadUpdate).toHaveBeenCalledTimes(1);
 
     resolveDownload(null);

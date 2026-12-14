@@ -139,6 +139,7 @@
     summaryText: summaryText,
     shouldSuppressPushedResult: shouldSuppressPushedResult,
     dirEmptyMessage: dirEmptyMessage,
+    DEFAULT_EMPTY_FOLDER_MESSAGE: DEFAULT_EMPTY_FOLDER_MESSAGE,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.batchAnalysis = api;

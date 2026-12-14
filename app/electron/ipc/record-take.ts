@@ -60,13 +60,13 @@ export const RECORD_FLAG_OFF_ERROR = 'Turn on Multitrack recording in Settings t
 /** The app flags, read per call: SOUND_BUDDY_FEATURES plus the multitrackRecordEnabled setting. */
 export const appFeatureFlags = (): FeatureFlags => resolveAppFeatureFlags(process.env, getSettings());
 
-const BUSY_ERROR = 'A recording is already running — press Stop first, then Record again.';
-const NOT_ENTITLED_ERROR = 'Recording requires a Pro license.';
-const MIC_DENIED_ERROR =
+export const BUSY_ERROR = 'A recording is already running — press Stop first, then Record again.';
+export const NOT_ENTITLED_ERROR = 'Recording requires a Pro license.';
+export const MIC_DENIED_ERROR =
   'Microphone access is not granted. Enable it in System Settings ▸ Privacy & Security ▸ Microphone, then try again.';
-const PLAYBACK_BUSY_ERROR = 'A recording is running — press Stop first, then play the take.';
-const PLAYBACK_NOT_ENTITLED_ERROR = 'Playing back a take requires a Pro license.';
-const PLAYBACK_NO_TAKE_ERROR = 'This take has nothing to play back. Record a new take, then press Play.';
+export const PLAYBACK_BUSY_ERROR = 'A recording is running — press Stop first, then play the take.';
+export const PLAYBACK_NOT_ENTITLED_ERROR = 'Playing back a take requires a Pro license.';
+export const PLAYBACK_NO_TAKE_ERROR = 'This take has nothing to play back. Record a new take, then press Play.';
 const TAKE_MANIFEST = 'session.json';
 // Armed-input processes write `<take>/inputs-1`, `<take>/inputs-2`, … in device order.
 const ARMED_SUBDIR_PREFIX = 'inputs-';
