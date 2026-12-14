@@ -59,6 +59,15 @@ function parseJson(id, text, fallback) {
   }
 }
 
+/** `git ls-remote --exit-code` exits 2 when the ref is absent; any other failure must stop the release. */
+const LS_REMOTE_NOT_FOUND = 2;
+function remoteRefExists(id, ref) {
+  const res = run('git', ['ls-remote', '--exit-code', 'origin', ref]);
+  if (res.status === 0) return true;
+  if (res.status === LS_REMOTE_NOT_FOUND) return false;
+  return die(`${id} failed (exit ${res.status}) — check network access and git auth for origin, then retry`);
+}
+
 // ── Build the shared logic and load it ───────────────────────────────────────
 must('build packages/shared', 'npm', ['run', 'build', '-w', '@sound-buddy/shared']);
 const shared = await import(join(ROOT, 'packages/shared/dist/index.js'));
@@ -78,7 +87,8 @@ must('git fetch origin main + tags', 'git', ['fetch', '-q', '--tags', 'origin', 
 const mainSha = must('resolve origin/main', 'git', ['rev-parse', `origin/${MAIN_BRANCH}`]);
 const headSha = must('resolve HEAD', 'git', ['rev-parse', 'HEAD']);
 const mainPkg = must('read origin/main app/package.json', 'git', ['show', `origin/${MAIN_BRANCH}:app/package.json`]);
-const currentVersion = parseJson('origin/main app/package.json', mainPkg, { version: '0.0.0' }).version;
+const currentVersion = parseJson('origin/main app/package.json', mainPkg, {}).version;
+if (typeof currentVersion !== 'string') die('origin/main app/package.json has no readable version — fix it on main, then retry');
 const mainRunsJson = must('gh run list (origin/main)', 'gh', [
   'run', 'list', '-R', SOURCE_REPO, '--commit', mainSha, '--json', 'workflowName,status,conclusion',
 ]);
@@ -91,8 +101,8 @@ const state = {
   headSha,
   mainSha,
   tagExistsLocally: run('git', ['rev-parse', '-q', '--verify', `refs/tags/${tag}`]).status === 0,
-  tagExistsOnOrigin: run('git', ['ls-remote', '--exit-code', '--tags', 'origin', `refs/tags/${tag}`]).status === 0,
-  releaseBranchExistsOnOrigin: run('git', ['ls-remote', '--exit-code', '--heads', 'origin', `refs/heads/${branch}`]).status === 0,
+  tagExistsOnOrigin: remoteRefExists('git ls-remote (tag)', `refs/tags/${tag}`),
+  releaseBranchExistsOnOrigin: remoteRefExists('git ls-remote (release branch)', `refs/heads/${branch}`),
   mainRuns,
 };
 const verdict = evaluateReleaseCutPreflight(state);
