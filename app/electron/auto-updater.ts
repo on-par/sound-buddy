@@ -79,6 +79,7 @@ let lastCheckWasSilent = true;
 // failed check and a failed download) is routed to the right channel — a
 // download failure must always reach the renderer's progress banner, whether
 // or not the most recent *check* happened to be silent.
+export const DOWNLOAD_IN_PROGRESS_ERROR = 'An update download is already in progress.';
 let downloadInProgress = false;
 
 /** Wires electron-updater's events to the existing IPC channel names, once, at startup. */
@@ -141,7 +142,7 @@ export async function checkForUpdates(deps: AutoUpdaterDeps, silent: boolean): P
 
 export async function downloadUpdate(deps: AutoUpdaterDeps): Promise<{ success: boolean; error?: string }> {
   if (downloadInProgress) {
-    return { success: false, error: 'An update download is already in progress.' };
+    return { success: false, error: DOWNLOAD_IN_PROGRESS_ERROR };
   }
   downloadInProgress = true;
   try {

@@ -22,6 +22,8 @@ import type { LiveCaptureApi, LiveCaptureGet, LiveCaptureSet, LiveCaptureState }
 // > 10) liveWindows.shift()` (#208's report-card source).
 export const LIVE_WINDOWS_CAP = 10;
 
+export const STOP_CAPTURE_FAILED_ERROR = 'Could not stop live capture. Press Stop again; if the meters keep running, quit and reopen Sound Buddy.';
+
 export interface StartCaptureResult {
   success: boolean;
   error?: string;
@@ -197,7 +199,7 @@ export function createCaptureSlice(
         if (!result?.success) {
           set({
             isCapturing: wasCapturing,
-            lastError: 'Could not stop live capture. Press Stop again; if the meters keep running, quit and reopen Sound Buddy.',
+            lastError: STOP_CAPTURE_FAILED_ERROR,
           });
           return { success: false, sessionDir: null };
         }

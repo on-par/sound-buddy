@@ -34,6 +34,9 @@ import type { PreflightChecklistItem, PreflightSnapshot } from './rig-panel';
 import { SPECTRUM_TITLE } from './spectrum-chrome';
 import type { LiveSetupStepsApi } from './live-workspace-view';
 
+export const NO_TRACKS_REASON = 'Add at least one track before starting listening.';
+export const NOTHING_ARMED_REASON = 'Arm at least one strip to record.';
+
 // The still-inline 6j painters' seam (inline-app.js's window.dawShellRuntime) —
 // the lifecycle calls these wrappers instead of the module vars themselves.
 export interface DawShellSeam {
@@ -160,12 +163,12 @@ export function createCaptureLifecycle(deps: CaptureLifecycleDeps): {
     // than start a capture the UI just showed as empty. Record mode with
     // nothing armed would spawn an empty session — block that too (#43).
     if (lc.channelConfig.length === 0) {
-      const reason = 'Add at least one track before starting listening.';
+      const reason = NO_TRACKS_REASON;
       lc.showArmHint(reason);
       return { ok: false, reason };
     }
     if (lc.liveMode === 'record' && deps.armState().armedCount(lc.channelConfig) === 0) {
-      const reason = 'Arm at least one strip to record.';
+      const reason = NOTHING_ARMED_REASON;
       lc.showArmHint(reason);
       return { ok: false, reason };
     }

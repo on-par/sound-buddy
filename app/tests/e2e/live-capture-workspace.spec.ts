@@ -1,5 +1,6 @@
 import { test, expect, type ElectronApplication, type Page } from '@playwright/test';
 import { launchApp, stopCaptureIfRunning } from './e2e-helpers';
+import { NO_TRACKS_REASON, NOTHING_ARMED_REASON } from '../../renderer/src/capture-lifecycle';
 
 // Live capture workspace controls — split out of e2e.spec.ts as its own file
 // (#225): "Workspace arm controls (#191)" and "Persistent track workspace
@@ -109,8 +110,7 @@ test.describe('Live capture (PRD 06) — workspace controls', () => {
     test('starting with nothing armed is blocked from the workspace controls too', async () => {
       await window.locator('#live-ws-disarm-all').click();
       await window.locator('#daw-session-record').click();
-      await expect(window.locator('#arm-hint')).toBeVisible();
-      await expect(window.locator('#arm-hint')).toContainText('Arm at least one strip');
+      await expect(window.locator('#arm-hint')).toHaveText(NOTHING_ARMED_REASON);
       await expect(window.locator('#live-indicator .live-txt')).toHaveText('LIVE');
       // Arming stays live while monitoring (#757) — re-arm, record, then stop.
       // The stop demotes back to monitoring (#776); the beforeEach's
@@ -181,8 +181,7 @@ test.describe('Live capture (PRD 06) — workspace controls', () => {
       // The Session Record button must refuse an empty config rather than let
       // stream.py silently fall back to its own default channels (#188).
       await window.locator('#daw-session-record').click();
-      await expect(window.locator('#arm-hint')).toBeVisible();
-      await expect(window.locator('#arm-hint')).toContainText('Add at least one track');
+      await expect(window.locator('#arm-hint')).toHaveText(NO_TRACKS_REASON);
       await expect(window.locator('#daw-session-record')).toBeEnabled();
     });
 

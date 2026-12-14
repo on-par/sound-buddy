@@ -18,6 +18,9 @@ import { createPythonStreamSlot } from './python-stream';
 import { stopPlayback } from './playback';
 import type { StartLiveOpts } from './api';
 
+export const DEVICE_LIST_PARSE_ERROR = 'Failed to parse device list';
+export const LIVE_MONITORING_NOT_ENTITLED_ERROR = 'Live monitoring requires a Pro license.';
+
 const liveSlot = createPythonStreamSlot({
   log,
   logWarn,
@@ -131,7 +134,7 @@ export function enumerateDevices(
         resolve({ success: true, devices: parsed.devices ?? [] });
       } catch (err) {
         logError(`${label}: failed to parse device list`, errOutput.trim() || err);
-        resolve({ success: false, error: 'Failed to parse device list' });
+        resolve({ success: false, error: DEVICE_LIST_PARSE_ERROR });
       }
     });
 
@@ -166,7 +169,7 @@ export function registerLiveCaptureHandlers(): void {
     // Live monitoring is a Pro feature (#54) — enforce in the main process so
     // the gate holds even if the renderer's CSS gating is bypassed.
     if (!isEntitled('live-monitoring')) {
-      return { success: false, error: 'Live monitoring requires a Pro license.' };
+      return { success: false, error: LIVE_MONITORING_NOT_ENTITLED_ERROR };
     }
 
     // Clear any stale session dir up front so a failed/aborted start (e.g. mic

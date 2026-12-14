@@ -232,7 +232,7 @@ describe('start-record-monitor (#1844)', () => {
 
   it('requires Pro, without spawning', async () => {
     isEntitledMock.mockReturnValue(false);
-    expect(await startMonitor()).toEqual({ success: false, error: 'Live monitoring requires a Pro license.' });
+    expect(await startMonitor()).toEqual({ success: false, error: mod.NOT_ENTITLED_ERROR });
     expect(isEntitledMock).toHaveBeenCalledWith('live-monitoring');
     expect(spawnMock).not.toHaveBeenCalled();
   });

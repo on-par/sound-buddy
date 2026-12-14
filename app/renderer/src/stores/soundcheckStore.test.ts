@@ -2,7 +2,13 @@
 // Licensed under the Sound Buddy Desktop Application License (app/LICENSE).
 
 import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest';
-import { createSoundcheckStore, type SoundcheckApi } from './soundcheckStore';
+import {
+  createSoundcheckStore,
+  STOP_BEFORE_LOAD_MESSAGE,
+  READ_SESSION_FAILED_MESSAGE,
+  START_PLAYBACK_FAILED_MESSAGE,
+  type SoundcheckApi,
+} from './soundcheckStore';
 import { useLiveCaptureStore } from './liveCaptureStore';
 import { useSpectrumStore } from './spectrumStore';
 import { useSettingsStore } from './settingsStore';
@@ -171,7 +177,7 @@ describe('createSoundcheckStore', () => {
         routes: [[3], [4, 5]],
         playing: true,
         lastElapsedTick: { elapsed: 12, duration: 60 },
-        statusMessage: 'Stop playback before loading a different session.',
+        statusMessage: STOP_BEFORE_LOAD_MESSAGE,
       });
     });
   });
@@ -216,7 +222,7 @@ describe('createSoundcheckStore', () => {
         readSession: async () => ({ success: false }),
       });
       await store.getState().chooseSession();
-      expect(store.getState().statusMessage).toBe('Could not read that session.');
+      expect(store.getState().statusMessage).toBe(READ_SESSION_FAILED_MESSAGE);
     });
 
     it('loads the manifest and seeds default routes on success', async () => {
@@ -512,7 +518,7 @@ describe('createSoundcheckStore', () => {
       const { store } = makeStore({ startPlayback: async () => ({ success: false }) });
       store.setState({ manifest: MANIFEST, sessionDir: '/tmp/s', routes: [[0]] });
       await store.getState().play();
-      expect(store.getState().statusMessage).toBe('Could not start playback.');
+      expect(store.getState().statusMessage).toBe(START_PLAYBACK_FAILED_MESSAGE);
     });
   });
 

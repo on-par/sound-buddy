@@ -40,6 +40,8 @@ cd app && npm run dev  # dev mode (Electron app)
 
 **Releasing:**
 ```bash
+npm run release -- 0.9.22      # one call from any worktree: tag-only push, watch CI, verify, bump PR
+npm run release -- 0.9.22 --dry-run
 scripts/release.sh             # patch bump, tag, wait for the CI build
 scripts/release.sh minor       # minor or major bump
 scripts/release.sh --dry-run   # preflight only (no tag pushed)
