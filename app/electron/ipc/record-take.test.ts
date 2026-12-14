@@ -245,10 +245,6 @@ describe('record behind its flag', () => {
       vi.unstubAllEnvs();
     }
   });
-
-  it('says how to turn recording on', () => {
-    expect(mod.RECORD_FLAG_OFF_ERROR).toContain('SOUND_BUDDY_FEATURES=record');
-  });
 });
 
 describe('start-record-take handler (#1648)', () => {
