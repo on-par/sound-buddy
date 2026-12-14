@@ -22,4 +22,11 @@ describe('Founding live sold-count display (#1170)', () => {
     expect(indexSrc).toContain('parseFoundingCount(body)');
     expect(indexSrc).toContain('foundingRemainingLabel(count)');
   });
+
+  it('reads only the status from the response: no count field is referenced on the page', () => {
+    const scriptStart = indexSrc.indexOf('fetch(FOUNDING_COUNT_ENDPOINT)');
+    const script = indexSrc.slice(scriptStart, indexSrc.indexOf('</script>', scriptStart));
+    expect(script).not.toMatch(/\.(sold|cap|remaining)\b/);
+    expect(script).not.toMatch(/\b(sold|remaining)\s*:/);
+  });
 });

@@ -442,6 +442,9 @@ const tiers: Tier[] = [
     fetch(FOUNDING_COUNT_ENDPOINT)
       .then((res) => (res.ok ? res.json() : null))
       .then((body) => {
+        // parseFoundingCount keeps only { status: 'some_left' | 'sold_out' }
+        // (from the status-only Worker or the previous numeric one), so this
+        // line is the page's only scarcity copy and never shows a count.
         const count = parseFoundingCount(body);
         if (!count) return; // leave hidden on a bad/failed response — no empty claim
         remainingEl.textContent = foundingRemainingLabel(count);
