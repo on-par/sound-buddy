@@ -1,5 +1,6 @@
 import { test, expect, type ElectronApplication, type Page } from '@playwright/test';
 import { launchApp, renameHeader, stopCaptureIfRunning, captureSnapshot } from './e2e-helpers';
+import { NOTHING_ARMED_REASON } from '../../renderer/src/capture-lifecycle';
 
 // Live capture (PRD 06) — split out of e2e.spec.ts as its own file (#225).
 // Covers the rail, channel picker, per-strip meters, and Record-mode capture
@@ -401,7 +402,7 @@ test.describe('Live capture (PRD 06)', () => {
     await window.locator('#daw-session-record').click();
     // The promote is blocked: hint shown, and the session stays a monitor
     // session (no REC indicator).
-    await expect(window.locator('#arm-hint')).toBeVisible();
+    await expect(window.locator('#arm-hint')).toHaveText(NOTHING_ARMED_REASON);
     await expect(window.locator('#live-indicator .live-txt')).toHaveText('LIVE');
     // Re-arm → Record works and the hint clears.
     await window.locator('#live-ws-arm-all').click();

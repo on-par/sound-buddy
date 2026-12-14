@@ -9,6 +9,7 @@ import {
   MAX_LABEL_LEN,
   type LiveCaptureApi,
 } from './liveCaptureStore';
+import { STOP_CAPTURE_FAILED_ERROR } from './liveCapture/capture';
 import { createMockSoundBuddy } from '../mock-sound-buddy';
 import { useSettingsStore } from './settingsStore';
 import type { StripConfig, LiveDevice } from '../live-capture-panel';
@@ -916,7 +917,7 @@ describe('createLiveCaptureStore', () => {
       const result = await store.getState().stopCapture();
       expect(result).toEqual({ success: false, sessionDir: null });
       expect(store.getState().isCapturing).toBe(true);
-      expect(store.getState().lastError).toBeTruthy();
+      expect(store.getState().lastError).toBe(STOP_CAPTURE_FAILED_ERROR);
     });
   });
 

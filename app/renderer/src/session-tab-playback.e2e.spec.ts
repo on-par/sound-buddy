@@ -1,6 +1,7 @@
 import { test, expect, type ElectronApplication, type Page } from '@playwright/test';
 import * as path from 'path';
 import { launchApp, stopCaptureIfRunning } from '../../tests/e2e/e2e-helpers';
+import { NOTHING_ARMED_REASON } from './capture-lifecycle';
 
 let electronApp: ElectronApplication;
 let window: Page;
@@ -554,7 +555,7 @@ test.describe('Session tab playback (#1080)', () => {
     await expect(arms.first()).toHaveAttribute('aria-pressed', 'false');
 
     await window.locator('#daw-session-record').click();
-    await expect(window.locator('#arm-hint')).toBeVisible();
+    await expect(window.locator('#arm-hint')).toHaveText(NOTHING_ARMED_REASON);
     await expect(window.locator('#daw-session-record')).toHaveAttribute('aria-pressed', 'false');
   });
 });

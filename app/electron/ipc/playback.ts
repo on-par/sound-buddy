@@ -13,7 +13,7 @@ import { isEntitled } from '../license';
 import { pythonBin, childEnv, PLAYBACK_SCRIPT, WAVEFORM_PEAKS_SCRIPT, defaultRecordDir } from './shared';
 import { loadEngineParsers, loadEngineUtils } from './engine-loader';
 import { createPythonStreamSlot } from './python-stream';
-import { runWaveformPeaks, peaksSlot } from './waveform-peaks';
+import { runWaveformPeaks, peaksSlot, SESSION_READ_ERROR_PREFIX } from './waveform-peaks';
 import type { RecordedSessionSummary, StartPlaybackOpts, SetPlaybackRoutesOpts } from './api';
 
 export const NO_SESSION_DIR_ERROR = 'No session directory provided.';
@@ -33,7 +33,7 @@ function readSessionManifest(sessionDir: string): SessionReadResult {
     }
     return { success: true, manifest: manifest as Record<string, unknown> };
   } catch (err) {
-    return { success: false, error: `Could not read session.json: ${(err as Error).message}` };
+    return { success: false, error: `${SESSION_READ_ERROR_PREFIX}${(err as Error).message}` };
   }
 }
 
@@ -96,7 +96,7 @@ export function registerPlaybackHandlers(): void {
   ipcMain.handle('read-session', async (_event, sessionDir: string) => {
     if (!sessionDir || typeof sessionDir !== 'string') return { success: false, error: NO_SESSION_DIR_ERROR };
     const result = readSessionManifest(sessionDir);
-    if (!result.success && result.error.startsWith('Could not read session.json:')) logWarn(`read-session: ${result.error.slice('Could not read session.json: '.length)}`);
+    if (!result.success && result.error.startsWith(SESSION_READ_ERROR_PREFIX)) logWarn(`read-session: ${result.error.slice(SESSION_READ_ERROR_PREFIX.length)}`);
     return result;
   });
 

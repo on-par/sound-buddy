@@ -59,7 +59,7 @@ import {
   SOUNDCHECK_NOT_ENTITLED_ERROR,
 } from './playback';
 import { log, logWarn, logError } from '../logger';
-import { peakCachePathFor } from './waveform-peaks';
+import { peakCachePathFor, SESSION_READ_ERROR_PREFIX } from './waveform-peaks';
 import { WAVEFORM_PEAKS_SCRIPT } from './shared';
 import type { SessionPeaksDto } from './api';
 
@@ -169,7 +169,7 @@ describe('read-session', () => {
     const handler = handlers.get('read-session') as Handler;
     const result = (await handler(null, sessionDir)) as { success: boolean; error: string };
     expect(result.success).toBe(false);
-    expect(result.error).toBeTruthy();
+    expect(result.error.slice(0, SESSION_READ_ERROR_PREFIX.length)).toBe(SESSION_READ_ERROR_PREFIX);
     expect(logWarn).toHaveBeenCalledWith(expect.stringContaining('read-session'));
   });
 
