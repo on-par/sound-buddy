@@ -91,6 +91,13 @@ export type {
   ReleaseScriptAudit, ReleaseVersionSources, ReleaseVersionVerdict,
 } from './release-publish.js'
 
+export {
+  parseReleaseCutArgs, evaluateMainCi, evaluateReleaseCutPreflight, releaseBranchName, RELEASE_CUT_REFUSALS,
+} from './release-cut.js'
+export type {
+  ReleaseCutArgs, ReleaseCutArgError, ReleaseCutRefusal, CommitRun, MainCiState, ReleaseCutState, ReleaseCutVerdict,
+} from './release-cut.js'
+
 export interface EQBand {
   type: string
   freq: number
