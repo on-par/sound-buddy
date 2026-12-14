@@ -9,6 +9,7 @@ import { useLiveCaptureStore } from './stores/liveCaptureStore';
 import { useRecordTakeStore } from './stores/recordTakeStore';
 import { useSettingsStore } from './stores/settingsStore';
 import { ALL_FEATURE_FLAGS_OFF, resolveFeatureFlags } from '../../electron/feature-flags';
+import { RECORD_INPUTS_IDLE_STATUS, defaultTrackName } from './record-take';
 
 const INITIAL_LIVE_CAPTURE_STATE = useLiveCaptureStore.getInitialState();
 const INITIAL_RECORD_TAKE_STATE = useRecordTakeStore.getInitialState();
@@ -16,7 +17,7 @@ const DEVICES = [
   { index: 3, name: 'X32 USB', channels: 4, default_sr: 48000 },
   { index: 5, name: 'UMIK-1', channels: 1, default_sr: 48000 },
 ];
-const KICK = { device: '3', channels: '0', label: 'X32 USB Ch 1' };
+const KICK = { device: '3', channels: '0', label: 'Kick' };
 const TAKE = {
   dir: '/Music/Sound Buddy/sound-buddy-20261129-150000-000',
   files: { main: '/t/main/01-main.wav', measurement: null },
@@ -45,7 +46,8 @@ describe('AnalyzeRecordInputs (#1844)', () => {
     expect(html).toContain('id="analyze-arm-device"');
     expect(html).toMatch(/id="analyze-arm-channels"[\s\S]*Ch 1 \(mono\)/);
     expect(html).toContain('id="analyze-arm-add"');
-    expect(html).toContain('Arm an input to monitor and record it with Main + Measurement.');
+    expect(html).toContain('id="analyze-arm-all"');
+    expect(html).toContain(RECORD_INPUTS_IDLE_STATUS);
     expect(html).not.toMatch(/session-tab|session-timeline|timeline|ruler/i);
   });
 
@@ -61,24 +63,27 @@ describe('AnalyzeRecordInputs (#1844)', () => {
     useRecordTakeStore.setState({ armed: [KICK] });
     const html = render(true, false);
     expect(html).toContain('data-armed-key="3|0"');
-    expect(html).toMatch(/aria-label="Disarm X32 USB Ch 1"/);
+    expect(html).toMatch(/class="[^"]*analyze-armed-remove"/);
   });
 
-  it('lists each armed input with a live meter, a Disarm, and the Hear toggle', () => {
+  it('lists each track with its editable name, device + channel, a live meter, a Remove, and the Hear toggle', () => {
     useRecordTakeStore.setState({ armed: [KICK], hear: true });
     const html = render();
-    expect(html).toContain('X32 USB Ch 1');
+    expect(html).toMatch(new RegExp(`class="analyze-armed-name"[^>]*value="${KICK.label}"`));
+    expect(html).toContain(`${defaultTrackName(KICK.channels)} · ${DEVICES[0].name}`);
     expect(html).toContain('data-armed-key="3|0"');
     expect(html).toMatch(/id="analyze-record-hear"[^>]*aria-pressed="true"/);
     expect(html).toContain('Monitoring 1 input · Hear on');
-    expect(html).toMatch(/aria-label="Disarm X32 USB Ch 1"/);
+    expect(html).toMatch(new RegExp(`class="[^"]*analyze-armed-remove"[^>]*aria-label="[^"]*${KICK.label}"`));
   });
 
   it('locks arming while a take records, and says Analyze keeps listening', () => {
     useRecordTakeStore.setState({ armed: [KICK], phase: 'recording' });
     const html = render();
     expect(html).toMatch(/id="analyze-arm-add"[^>]*disabled=""/);
-    expect(html).toMatch(/aria-label="Disarm X32 USB Ch 1"[^>]*disabled=""|disabled=""[^>]*aria-label="Disarm X32 USB Ch 1"/);
+    expect(html).toMatch(/id="analyze-arm-all"[^>]*disabled=""/);
+    expect(html).toMatch(/class="analyze-armed-name"[^>]*disabled=""/);
+    expect(html).toMatch(/class="[^"]*analyze-armed-remove"[^>]*disabled=""/);
     expect(html).toContain('Recording — Analyze keeps listening');
   });
 

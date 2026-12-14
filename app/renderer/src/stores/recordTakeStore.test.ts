@@ -11,7 +11,7 @@ import {
   TAKE_PLAYBACK_FAILED_ERROR,
   type RecordTakeDeps,
 } from './recordTakeStore';
-import { RECORD_MEASUREMENT_NOT_FOUND_ERROR, ARM_LIMIT_ERROR, MAX_ARMED_INPUTS } from '../record-take';
+import { RECORD_MEASUREMENT_NOT_FOUND_ERROR, ARM_LIMIT_ERROR, defaultTrackName } from '../record-take';
 import type { RecordMonitorEvent, TakePlaybackEvent } from '../../../electron/ipc/api';
 
 const BOARD = { index: 3, name: 'X32 USB', channels: 32, default_sr: 48000 };
@@ -213,8 +213,8 @@ describe('recordTakeStore.reveal / channel choices (#1648)', () => {
 
 // ─── #1844: arm, monitor, hear, record armed inputs, play the take ───────────
 
-const KICK = { device: '3', channels: '0', label: 'X32 USB Ch 1' };
-const KEYS = { device: '3', channels: '4-5', label: 'X32 USB Ch 5–6' };
+const KICK = { device: '3', channels: '0', label: defaultTrackName('0') };
+const KEYS = { device: '3', channels: '4-5', label: defaultTrackName('4-5') };
 const KICK_WAV = `${TAKE}/inputs-1/01-x32-usb-ch-1.wav`;
 const KEYS_WAV = `${TAKE}/inputs-1/02-x32-usb-ch-5-6.wav`;
 
@@ -263,15 +263,68 @@ describe('recordTakeStore.arm / disarm (#1844)', () => {
     expect(deps.stopRecordMonitor).toHaveBeenCalledTimes(1);
   });
 
-  it('refuses past the cap with an actionable error, without touching the monitor', async () => {
+  it('refuses a track past the device input count, without touching the monitor', async () => {
     const deps = makeDeps();
     const store = createRecordTakeStore(deps);
-    store.setState({ armed: Array.from({ length: MAX_ARMED_INPUTS }, (_, i) => ({ device: '3', channels: String(i), label: `c${i}` })) });
+    store.setState({ armed: [{ device: '5', channels: '0', label: 'room' }] });
 
-    await store.getState().arm('3', '31');
+    await store.getState().arm('5', '0-1');
 
     expect(store.getState().monitorError).toBe(ARM_LIMIT_ERROR);
     expect(deps.startRecordMonitor).not.toHaveBeenCalled();
+  });
+
+  it('treats an unknown device as one input, and logs it', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const deps = makeDeps();
+    const store = createRecordTakeStore(deps);
+    await store.getState().arm('99', '0');
+    await store.getState().arm('99', '1');
+    expect(store.getState().armed).toHaveLength(1);
+    expect(store.getState().monitorError).toBe(ARM_LIMIT_ERROR);
+    expect(warn).toHaveBeenCalledWith('record-track', expect.objectContaining({ device: '99' }));
+    warn.mockRestore();
+  });
+
+  it('Add all inputs arms one mono track per device input and monitors them once', async () => {
+    const deps = makeDeps();
+    const store = createRecordTakeStore(deps);
+
+    await store.getState().armAll('3');
+
+    expect(store.getState().armed).toHaveLength(BOARD.channels);
+    expect(deps.startRecordMonitor).toHaveBeenCalledTimes(1);
+  });
+
+  it('Add all inputs is a no-op when the device is already full or a take records', async () => {
+    const deps = makeDeps();
+    const store = createRecordTakeStore(deps);
+    await store.getState().armAll('5');
+    await store.getState().armAll('5');
+    expect(deps.startRecordMonitor).toHaveBeenCalledTimes(1);
+    store.setState({ phase: 'recording' });
+    await store.getState().armAll('3');
+    expect(store.getState().armed).toHaveLength(ROOM.channels);
+  });
+
+  it('renames a track without restarting the monitor; the new name is what gets recorded', async () => {
+    const deps = makeDeps();
+    const store = createRecordTakeStore(deps);
+    await store.getState().arm('3', '0');
+
+    store.getState().renameTrack('3|0', 'Kick In');
+    await store.getState().start();
+
+    expect(deps.startRecordMonitor).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(deps.startRecordTake).mock.calls[0][0].armed).toEqual([{ ...KICK, label: 'Kick In' }]);
+  });
+
+  it('cannot rename while a take records', async () => {
+    const store = createRecordTakeStore(makeDeps());
+    await store.getState().arm('3', '0');
+    store.setState({ phase: 'recording' });
+    store.getState().renameTrack('3|0', 'Kick');
+    expect(store.getState().armed).toEqual([KICK]);
   });
 
   it('cannot change what is armed while a take records', async () => {

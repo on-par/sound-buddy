@@ -32,9 +32,11 @@ import type { LiveDevice } from '../live-capture-panel';
 import {
   resolveRecordSources,
   armInput,
+  armAllInputs,
   armedKey,
-  armedInputLabel,
+  defaultTrackName,
   disarmInput,
+  renameArmed,
   type RecordTake,
   type RecordTakePhase,
   type TakePlaybackPhase,
@@ -47,7 +49,7 @@ export const RECORD_TAKE_START_FAILED_ERROR = 'Could not start recording — che
 export const RECORD_TAKE_STOP_FAILED_ERROR = 'Could not stop the recording — press Stop again; if it keeps running, quit and reopen Sound Buddy.';
 export const RECORD_TAKE_NO_FILE_ERROR = 'Recording stopped but no audio was written — check both inputs are connected in Settings ▸ Audio, then record again.';
 
-export const RECORD_MONITOR_FAILED_ERROR = 'Could not monitor the armed inputs — check the interface is connected, then disarm and arm the input again.';
+export const RECORD_MONITOR_FAILED_ERROR = 'Could not monitor the tracks — check the interface is connected, then remove the track and add it again.';
 export const TAKE_PLAYBACK_FAILED_ERROR = 'Could not play the take — press Play again; if it still fails, open the take folder in Finder.';
 
 function missingSourceError(source: 'Main input' | 'Measurement Input'): string {
@@ -110,6 +112,8 @@ export interface RecordTakeState {
   setMeasurementChannels(token: string | null): void;
   arm(device: string, channels: string): Promise<void>;
   disarm(key: string): Promise<void>;
+  armAll(device: string): Promise<void>;
+  renameTrack(key: string, name: string): void;
   setHear(on: boolean): Promise<void>;
   playTake(): Promise<void>;
   stopPlayback(): Promise<void>;
@@ -147,6 +151,16 @@ async function syncMonitor(deps: RecordTakeDeps, set: SetState, get: GetState): 
     return;
   }
   set({ monitorError: null });
+}
+
+// Inputs on a device; an unknown device counts as one (the system default).
+const UNKNOWN_DEVICE_INPUTS = 1;
+
+function deviceInputs(deps: RecordTakeDeps, device: string): number {
+  const dev = deps.getSources().devices.find((d) => String(d.index) === device);
+  if (dev) return dev.channels;
+  console.warn('record-track', { device, code: 'device-not-found' });
+  return UNKNOWN_DEVICE_INPUTS;
 }
 
 async function haltPlayback(deps: RecordTakeDeps, set: SetState, get: GetState): Promise<void> {
@@ -256,14 +270,28 @@ export function createRecordTakeStore(deps: RecordTakeDeps): UseBoundStore<Store
 
     async arm(device, channels) {
       if (get().phase !== 'idle') return;
-      const label = armedInputLabel(deps.getSources().devices, device, channels);
-      const result = armInput(get().armed, { device, channels, label });
+      const result = armInput(get().armed, { device, channels, label: defaultTrackName(channels) }, deviceInputs(deps, device));
       if (!result.ok) {
         set({ monitorError: result.error });
         return;
       }
       set({ armed: result.armed });
       await syncMonitor(deps, set, get);
+    },
+
+    async armAll(device) {
+      if (get().phase !== 'idle') return;
+      const armed = armAllInputs(get().armed, device, deviceInputs(deps, device));
+      if (armed.length === get().armed.length) return;
+      set({ armed });
+      await syncMonitor(deps, set, get);
+    },
+
+    // The name only reaches the stem file and session.json at record time, so
+    // the running monitor is left alone.
+    renameTrack(key, name) {
+      if (get().phase !== 'idle') return;
+      set({ armed: renameArmed(get().armed, key, name) });
     },
 
     async disarm(key) {

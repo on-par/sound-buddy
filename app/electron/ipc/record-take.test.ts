@@ -507,6 +507,18 @@ describe('start-record-take with armed inputs (#1844)', () => {
     ]);
   });
 
+  it('records all 32 inputs of a 32-input device (Dante) as 32 mono stems in one process', async () => {
+    const DANTE_INPUTS = 32;
+    const armed = Array.from({ length: DANTE_INPUTS }, (_, i) => ({ device: '4', channels: String(i), label: `Track ${i + 1}` }));
+    expect(await startTake({ ...OPTS, armed })).toEqual({ success: true });
+
+    expect(spawnMock).toHaveBeenCalledTimes(3);
+    const argv = spawnMock.mock.calls[2][1] as string[];
+    const tokens = armed.map((a) => a.channels).join(',');
+    expect(argv[argv.indexOf('--arm') + 1]).toBe(tokens);
+    expect(JSON.parse(argv[argv.indexOf('--labels') + 1])).toEqual(armed.map((a) => a.label));
+  });
+
   it('never adds a monitor output to a record process', async () => {
     await startTake({ ...OPTS, armed: ARMED });
     for (const call of spawnMock.mock.calls) expect(call[1]).not.toContain('--monitor-out');
