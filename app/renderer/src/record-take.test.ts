@@ -13,7 +13,11 @@ import {
   savedFilePaths,
   takeName,
   armDeviceOptions,
-  armedInputLabel,
+  armedDeviceName,
+  defaultTrackName,
+  trackName,
+  armAllInputs,
+  renameArmed,
   armInput,
   disarmInput,
   armedKey,
@@ -24,7 +28,10 @@ import {
   recordSurfaceStatus,
   showRecordInputs,
   showRecordButton,
-  MAX_ARMED_INPUTS,
+  ARM_LIMIT_ERROR,
+  DEFAULT_TRACK_NAME_PREFIX,
+  MAX_TRACK_NAME_LENGTH,
+  RECORD_INPUTS_IDLE_STATUS,
   RECORD_MAIN_NOT_FOUND_ERROR,
   RECORD_MEASUREMENT_NOT_FOUND_ERROR,
 } from './record-take';
@@ -233,39 +240,83 @@ describe('armDeviceOptions (#1844)', () => {
   });
 });
 
-describe('armedInputLabel (#1844)', () => {
-  it('names the input by device and channel(s)', () => {
-    expect(armedInputLabel(DEVICES, '3', '16')).toBe('X32 USB Ch 17');
-    expect(armedInputLabel(DEVICES, '3', '16-17')).toBe('X32 USB Ch 17–18');
+describe('armedDeviceName / defaultTrackName (#1844)', () => {
+  it('names the device a track records from, generic when unknown', () => {
+    expect(armedDeviceName(DEVICES, '3')).toBe(BOARD.name);
+    expect(armedDeviceName(DEVICES, '99')).not.toBe(BOARD.name);
+    expect(armedDeviceName(DEVICES, undefined)).toBe(armedDeviceName(DEVICES, '99'));
   });
 
-  it('falls back to a generic name for an unknown device', () => {
-    expect(armedInputLabel(DEVICES, '99', '0')).toBe('Input Ch 1');
+  it('defaults a track name to its 1-based channel(s)', () => {
+    expect(defaultTrackName('16')).toBe(`${DEFAULT_TRACK_NAME_PREFIX}17`);
+    expect(defaultTrackName('16-17')).toBe(`${DEFAULT_TRACK_NAME_PREFIX}17–18`);
   });
 });
 
-describe('armInput / disarmInput (#1844)', () => {
-  const kick = { device: '3', channels: '0', label: 'X32 USB Ch 1' };
-  const keys = { device: '3', channels: '4-5', label: 'X32 USB Ch 5–6' };
+describe('trackName (#1844)', () => {
+  it('trims and single-spaces a typed name and strips control characters', () => {
+    expect(trackName('  Kick \t In\n ', 'x')).toBe('Kick In');
+    expect(trackName('a\u0000b', 'x')).toBe('a b');
+  });
+
+  it('falls back when the name is empty', () => {
+    expect(trackName('   ', 'fallback')).toBe('fallback');
+  });
+
+  it('caps the length', () => {
+    expect(trackName('k'.repeat(MAX_TRACK_NAME_LENGTH + 10), 'x')).toHaveLength(MAX_TRACK_NAME_LENGTH);
+  });
+});
+
+describe('armInput / disarmInput / renameArmed (#1844)', () => {
+  const kick = { device: '3', channels: '0', label: defaultTrackName('0') };
+  const keys = { device: '3', channels: '4-5', label: defaultTrackName('4-5') };
 
   it('adds a new input to the end of the list', () => {
-    expect(armInput([kick], keys)).toEqual({ ok: true, armed: [kick, keys] });
+    expect(armInput([kick], keys, BOARD.channels)).toEqual({ ok: true, armed: [kick, keys] });
   });
 
   it('is a no-op for an input that is already armed', () => {
-    expect(armInput([kick], { ...kick, label: 'other' })).toEqual({ ok: true, armed: [kick] });
+    expect(armInput([kick], { ...kick, label: 'other' }, BOARD.channels)).toEqual({ ok: true, armed: [kick] });
   });
 
-  it('refuses past the cap with an actionable error', () => {
-    const full = Array.from({ length: MAX_ARMED_INPUTS }, (_, i) => ({ device: '3', channels: String(i), label: `Ch ${i + 1}` }));
-    const result = armInput(full, { device: '3', channels: '31', label: 'Ch 32' });
-    expect(result.ok).toBe(false);
-    expect(result.ok === false && result.error).toMatch(/Disarm an input first/);
+  it('allows as many tracks as the device has inputs, past the old 16', () => {
+    const full = Array.from({ length: BOARD.channels - 1 }, (_, i) => ({ device: '3', channels: String(i), label: 'x' }));
+    const result = armInput(full, { device: '3', channels: '31', label: 'x' }, BOARD.channels);
+    expect(result.ok && result.armed).toHaveLength(BOARD.channels);
+  });
+
+  it('refuses a track past the device input count with an actionable error', () => {
+    const result = armInput([{ device: '6', channels: '0', label: 'L' }, { device: '6', channels: '1', label: 'R' }], { device: '6', channels: '0-1', label: 'x' }, STEREO_MIC.channels);
+    expect(result).toEqual({ ok: false, error: ARM_LIMIT_ERROR });
+  });
+
+  it('counts the limit per device', () => {
+    const result = armInput([{ device: '5', channels: '0', label: 'room' }], kick, BOARD.channels);
+    expect(result.ok).toBe(true);
   });
 
   it('removes an input by its key and leaves the rest', () => {
     expect(disarmInput([kick, keys], armedKey(kick))).toEqual([keys]);
     expect(armedKey({ channels: '0' })).toBe('|0');
+  });
+
+  it('renames one track, falling back to its default name when cleared', () => {
+    expect(renameArmed([kick, keys], armedKey(kick), ' Kick ')).toEqual([{ ...kick, label: 'Kick' }, keys]);
+    expect(renameArmed([{ ...kick, label: 'Kick' }], armedKey(kick), '')).toEqual([kick]);
+  });
+});
+
+describe('armAllInputs (#1844)', () => {
+  it('adds one mono track per device input', () => {
+    const armed = armAllInputs([], '3', BOARD.channels);
+    expect(armed).toHaveLength(BOARD.channels);
+    expect(armed[BOARD.channels - 1]).toEqual({ device: '3', channels: String(BOARD.channels - 1), label: defaultTrackName(String(BOARD.channels - 1)) });
+  });
+
+  it('keeps existing tracks and stops when the device is full', () => {
+    const pair = { device: '6', channels: '0-1', label: 'Stereo' };
+    expect(armAllInputs([pair], '6', STEREO_MIC.channels)).toEqual([pair, { device: '6', channels: '0', label: defaultTrackName('0') }]);
   });
 });
 
@@ -386,7 +437,7 @@ describe('armPicker (#1844)', () => {
 
 describe('recordSurfaceStatus (#1844)', () => {
   it('describes each phase in plain words', () => {
-    expect(recordSurfaceStatus('idle', 0, false)).toBe('Arm an input to monitor and record it with Main + Measurement.');
+    expect(recordSurfaceStatus('idle', 0, false)).toBe(RECORD_INPUTS_IDLE_STATUS);
     expect(recordSurfaceStatus('monitoring', 1, false)).toBe('Monitoring 1 input · Hear off');
     expect(recordSurfaceStatus('monitoring', 3, true)).toBe('Monitoring 3 inputs · Hear on');
     expect(recordSurfaceStatus('recording', 3, true)).toBe('Recording — Analyze keeps listening');

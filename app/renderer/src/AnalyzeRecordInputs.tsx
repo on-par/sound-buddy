@@ -18,7 +18,9 @@ import { useRecordTakeStore } from './stores/recordTakeStore';
 import { useSettingsStore } from './stores/settingsStore';
 import {
   armPicker,
+  armedDeviceName,
   armedKey,
+  defaultTrackName,
   meterPercent,
   recordSurfacePhase,
   recordSurfaceStatus,
@@ -116,7 +118,17 @@ export default function AnalyzeRecordInputs({ live }: { live: boolean }): JSX.El
             /* c8 ignore next -- click dispatch, no jsdom; arm() is recordTakeStore.test.ts */
             onClick={() => { void store().arm(picker.device, picker.channels); }}
           >
-            Arm
+            Add track
+          </button>
+          <button
+            type="button"
+            id="analyze-arm-all"
+            className="btn btn-secondary sm"
+            disabled={locked}
+            /* c8 ignore next -- click dispatch, no jsdom; armAll() is recordTakeStore.test.ts */
+            onClick={() => { void store().armAll(picker.device); }}
+          >
+            Add all inputs
           </button>
           <button
             type="button"
@@ -137,19 +149,33 @@ export default function AnalyzeRecordInputs({ live }: { live: boolean }): JSX.El
             const key = armedKey(input);
             return (
               <li key={key} className="analyze-armed-row" data-armed-key={key}>
-                <span className="analyze-armed-label">{input.label}</span>
+                <input
+                  type="text"
+                  className="analyze-armed-name"
+                  aria-label={`Track name, ${armedDeviceName(devices, input.device)} ${defaultTrackName(input.channels)}`}
+                  defaultValue={input.label}
+                  disabled={locked}
+                  /* c8 ignore start -- commit on blur / Enter, no jsdom; renameTrack() is recordTakeStore.test.ts */
+                  onBlur={(e) => {
+                    store().renameTrack(key, e.target.value);
+                    e.target.value = store().armed.find((a) => armedKey(a) === key)?.label ?? e.target.value;
+                  }}
+                  onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }}
+                  /* c8 ignore stop */
+                />
+                <span className="analyze-armed-label">{armedDeviceName(devices, input.device)} {defaultTrackName(input.channels)}</span>
                 <span className="analyze-armed-meter" aria-hidden="true">
                   <span className="analyze-armed-meter-fill" style={{ width: '0%' }} />
                 </span>
                 <button
                   type="button"
-                  className="btn btn-secondary sm"
-                  aria-label={`Disarm ${input.label}`}
+                  className="btn btn-secondary sm analyze-armed-remove"
+                  aria-label={`Remove ${input.label}`}
                   disabled={locked}
                   /* c8 ignore next -- click dispatch, no jsdom; disarm() is recordTakeStore.test.ts */
                   onClick={() => { void store().disarm(key); }}
                 >
-                  Disarm
+                  Remove
                 </button>
               </li>
             );

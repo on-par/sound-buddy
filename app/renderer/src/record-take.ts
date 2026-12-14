@@ -220,9 +220,12 @@ export function savedFilePaths(take: RecordTake): string {
 
 // ─── #1844: armed inputs, monitoring, take playback ──────────────────────────
 
-// More stems than this from one take is a multitrack rig, not Analyze's job.
-export const MAX_ARMED_INPUTS = 16;
-export const ARM_LIMIT_ERROR = `Up to ${MAX_ARMED_INPUTS} inputs can be armed. Disarm an input first, then arm the new one.`;
+// A track is one armed input (#1844): a device + a mono channel or stereo
+// pair, with an editable name its stem file and session.json label take.
+// A device holds at most as many tracks as it has inputs.
+export const ARM_LIMIT_ERROR = 'Every input on this device already has a track. Remove a track first.';
+export const DEFAULT_TRACK_NAME_PREFIX = 'Ch ';
+export const MAX_TRACK_NAME_LENGTH = 40;
 
 // The devices an input can be armed on: every device with inputs.
 export function armDeviceOptions(devices: LiveDevice[]): ChannelOption[] {
@@ -231,11 +234,22 @@ export function armDeviceOptions(devices: LiveDevice[]): ChannelOption[] {
 
 const UNKNOWN_DEVICE_NAME = 'Input';
 
-// "X32 USB Ch 17" / "X32 USB Ch 17–18": the stem's label and file name.
-export function armedInputLabel(devices: LiveDevice[], device: string, channels: string): string {
-  const name = devices.find((d) => String(d.index) === device)?.name ?? UNKNOWN_DEVICE_NAME;
-  const chans = channels.split('-').map((c) => Number(c) + 1);
-  return `${name} Ch ${chans.join('–')}`;
+// The device a track records from, for its row ("X32 USB").
+export function armedDeviceName(devices: LiveDevice[], device: string | undefined): string {
+  return devices.find((d) => String(d.index) === (device ?? ''))?.name ?? UNKNOWN_DEVICE_NAME;
+}
+
+// "Ch 17" / "Ch 17–18": a new track's name, from its 0-based channel token.
+export function defaultTrackName(channels: string): string {
+  return `${DEFAULT_TRACK_NAME_PREFIX}${channels.split('-').map((c) => Number(c) + 1).join('–')}`;
+}
+
+// A typed track name: trimmed, single-spaced, no control characters, capped.
+// Empty falls back. stream.py slugifies it again for the stem file name.
+export function trackName(raw: string, fallback: string): string {
+  // eslint-disable-next-line no-control-regex -- stripping control characters is the point
+  const clean = raw.replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, MAX_TRACK_NAME_LENGTH).trim();
+  return clean === '' ? fallback : clean;
 }
 
 // Identity of an armed input: device + channel token.
@@ -243,14 +257,36 @@ export function armedKey(input: RecordTakeSource): string {
   return `${input.device ?? ''}|${input.channels}`;
 }
 
+function tracksOnDevice(armed: readonly ArmedRecordInput[], device: string | undefined): number {
+  return armed.filter((a) => (a.device ?? '') === (device ?? '')).length;
+}
+
 export function armInput(
   armed: readonly ArmedRecordInput[],
   input: ArmedRecordInput,
+  deviceInputs: number,
 ): { ok: true; armed: ArmedRecordInput[] } | { ok: false; error: string } {
   const key = armedKey(input);
   if (armed.some((a) => armedKey(a) === key)) return { ok: true, armed: [...armed] };
-  if (armed.length >= MAX_ARMED_INPUTS) return { ok: false, error: ARM_LIMIT_ERROR };
+  if (tracksOnDevice(armed, input.device) >= deviceInputs) return { ok: false, error: ARM_LIMIT_ERROR };
   return { ok: true, armed: [...armed, input] };
+}
+
+// "Add all inputs": one mono track per device input not already a mono
+// track, while the device has room.
+export function armAllInputs(armed: readonly ArmedRecordInput[], device: string, deviceInputs: number): ArmedRecordInput[] {
+  let next = [...armed];
+  for (let i = 0; i < deviceInputs; i++) {
+    const channels = String(i);
+    const result = armInput(next, { device, channels, label: defaultTrackName(channels) }, deviceInputs);
+    if (!result.ok) break;
+    next = result.armed;
+  }
+  return next;
+}
+
+export function renameArmed(armed: readonly ArmedRecordInput[], key: string, raw: string): ArmedRecordInput[] {
+  return armed.map((a) => (armedKey(a) === key ? { ...a, label: trackName(raw, defaultTrackName(a.channels)) } : a));
 }
 
 export function disarmInput(armed: readonly ArmedRecordInput[], key: string): ArmedRecordInput[] {
@@ -342,6 +378,8 @@ export function armPicker(devices: LiveDevice[], deviceChoice: string, channelCh
   return { deviceOptions, device, channelOptions: options, channels };
 }
 
+export const RECORD_INPUTS_IDLE_STATUS = 'Add a track to monitor and record it with Main + Measurement.';
+
 export function recordSurfaceStatus(phase: RecordSurfacePhase, armedCount: number, hear: boolean): string {
   switch (phase) {
     case 'monitoring':
@@ -353,7 +391,7 @@ export function recordSurfaceStatus(phase: RecordSurfacePhase, armedCount: numbe
     case 'playback':
       return 'Playing the take';
     default:
-      return 'Arm an input to monitor and record it with Main + Measurement.';
+      return RECORD_INPUTS_IDLE_STATUS;
   }
 }
 

@@ -36,9 +36,9 @@ Code: `app/renderer/src/record-take.ts` (`recordSurfacePhase`),
 ```mermaid
 stateDiagram-v2
   [*] --> idle
-  idle --> monitoring: Arm an input
-  monitoring --> idle: Disarm the last input
-  monitoring --> monitoring: Arm / Disarm / Hear on-off
+  idle --> monitoring: Add a track
+  monitoring --> idle: Remove the last track
+  monitoring --> monitoring: Add / Remove / Hear on-off
   idle --> recording: header Record
   monitoring --> recording: header Record
   recording --> stopping: header Stop
@@ -53,16 +53,16 @@ stateDiagram-v2
 ```
 
 `recording` covers the short `starting` step before the record processes are
-up. Arm and Disarm are locked in `recording` and `stopping`.
+up. Add, Remove and renaming are locked in `recording` and `stopping`.
 
 ## Transitions
 
 | From → To | Listen / RTA | Record processes | Monitor processes | Speaker output |
 | --- | --- | --- | --- | --- |
-| idle → monitoring (Arm) | unchanged | none | one `stream.py` per armed device, meters only | silent (Hear off by default) |
+| idle → monitoring (Add track) | unchanged | none | one `stream.py` per armed device, meters only | silent (Hear off by default) |
 | monitoring → monitoring (Hear on) | unchanged | none | restarted with `--monitor-out` | armed inputs, folded to stereo; playback stopped if it was running |
 | monitoring → monitoring (Hear off) | unchanged | none | restarted without `--monitor-out` | silent |
-| monitoring → idle (Disarm last) | unchanged | none | stopped | silent |
+| monitoring → idle (Remove last) | unchanged | none | stopped | silent |
 | idle / monitoring → recording (Record) | unchanged | Main + Measurement + one per armed device, writing `<take>/main`, `<take>/measurement`, `<take>/inputs-<n>` | unchanged (keeps running) | unchanged (armed inputs if Hear is on) |
 | recording → stopping (Stop) | unchanged | SIGTERM; each `stream.py` closes its stems and writes `session.json` | unchanged | unchanged |
 | stopping → idle / monitoring | unchanged | gone; a take-level `<take>/session.json` lists every stem | unchanged | unchanged |
@@ -81,4 +81,5 @@ up. Arm and Disarm are locked in `recording` and `stopping`.
 - Hear opens the default output device at the input's sample rate. If that
   output will not open, the meters and recording keep running and the UI says
   Hear could not start.
-- Up to 16 inputs can be armed.
+- A device holds at most as many tracks as it has inputs (no fixed cap). Each
+  track's name (default "Ch N") names its stem file and session.json label.

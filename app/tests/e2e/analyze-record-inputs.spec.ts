@@ -135,6 +135,11 @@ test.describe('Analyze: arm, monitor, record and play back a take without Sessio
     await expect(inputs().locator('.analyze-armed-row')).toHaveCount(2);
     await expect(inputs()).toContainText('Board USB Ch 3');
     await expect(inputs()).toContainText('Board USB Ch 5–6');
+    const kickName = inputs().locator('[data-armed-key="0|2"] .analyze-armed-name');
+    await expect(kickName).toHaveValue('Ch 3');
+    await kickName.fill('Kick In');
+    await kickName.press('Enter');
+    await expect(kickName).toHaveValue('Kick In');
     await expect(window.locator('#analyze-record-inputs-status')).toHaveText('Monitoring 2 inputs · Hear off');
     const log = await ipcLog(app);
     expect(log.monitorStarts.at(-1)).toMatchObject({ hear: false, inputs: [{ device: '0', channels: '2' }, { device: '0', channels: '4-5' }] });
@@ -166,8 +171,8 @@ test.describe('Analyze: arm, monitor, record and play back a take without Sessio
     const started = await ipcLog(app);
     expect(started.takeStarts).toHaveLength(1);
     expect(started.takeStarts[0].armed).toEqual([
-      { device: '0', channels: '2', label: 'Board USB Ch 3' },
-      { device: '0', channels: '4-5', label: 'Board USB Ch 5–6' },
+      { device: '0', channels: '2', label: 'Kick In' },
+      { device: '0', channels: '4-5', label: 'Ch 5–6' },
     ]);
     expect(started.monitorStarts).toHaveLength(before.monitorStarts.length);
     expect(started.monitorStops).toBe(before.monitorStops);
@@ -208,10 +213,22 @@ test.describe('Analyze: arm, monitor, record and play back a take without Sessio
     await expect(window.locator('#analyze-record-inputs-status')).toHaveText('Monitoring 2 inputs · Hear off');
   });
 
-  test('disarming every input stops the monitor', async () => {
+  test('Add all inputs adds one mono track per device input, never more than the device has', async () => {
+    await window.locator('#analyze-arm-device').selectOption('0');
+    await window.locator('#analyze-arm-all').click();
+    await expect(inputs().locator('.analyze-armed-row')).toHaveCount(8);
+    expect((await ipcLog(app)).monitorStarts.at(-1)?.inputs).toHaveLength(8);
+    await window.locator('#analyze-arm-all').click();
+    await expect(inputs().locator('.analyze-armed-row')).toHaveCount(8);
+  });
+
+  test('removing every track stops the monitor', async () => {
     const before = await ipcLog(app);
-    await inputs().getByRole('button', { name: 'Disarm Board USB Ch 3' }).click();
-    await inputs().getByRole('button', { name: 'Disarm Board USB Ch 5–6' }).click();
+    await inputs().locator('[data-armed-key="0|4-5"] .analyze-armed-remove').click();
+    await expect(inputs().locator('.analyze-armed-row')).toHaveCount(7);
+    while (await inputs().locator('.analyze-armed-remove').count() > 0) {
+      await inputs().locator('.analyze-armed-remove').first().click();
+    }
     await expect(inputs().locator('.analyze-armed-row')).toHaveCount(0);
     expect((await ipcLog(app)).monitorStops).toBe(before.monitorStops + 1);
   });

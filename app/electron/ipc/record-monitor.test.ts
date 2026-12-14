@@ -209,7 +209,7 @@ describe('start-record-monitor (#1844)', () => {
     expect(sender.send).toHaveBeenCalledWith('record-monitor-event', {
       type: 'error',
       device: '9',
-      error: 'Monitoring stopped for an armed input — check the interface is connected, then disarm and arm it again.',
+      error: mod.DIED_ERROR,
     });
   });
 
