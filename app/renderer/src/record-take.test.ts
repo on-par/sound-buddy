@@ -266,6 +266,17 @@ describe('trackName (#1844)', () => {
   it('caps the length', () => {
     expect(trackName('k'.repeat(MAX_TRACK_NAME_LENGTH + 10), 'x')).toHaveLength(MAX_TRACK_NAME_LENGTH);
   });
+
+  it('strips C1 controls and bidi overrides, which can disguise a name', () => {
+    expect(trackName('a\u0085b\u202ec\u2066d', 'x')).toBe('a b c d');
+  });
+
+  it('caps the length by character, never splitting an emoji into a lone surrogate', () => {
+    const drum = '\u{1F941}';
+    const capped = trackName(drum.repeat(MAX_TRACK_NAME_LENGTH + 1), 'x');
+    expect(Array.from(capped)).toHaveLength(MAX_TRACK_NAME_LENGTH);
+    expect(capped).toBe(drum.repeat(MAX_TRACK_NAME_LENGTH));
+  });
 });
 
 describe('armInput / disarmInput / renameArmed (#1844)', () => {
@@ -328,9 +339,16 @@ describe('armAllInputs (#1844)', () => {
     expect(armed[BOARD.channels - 1]).toEqual({ device: '3', channels: String(BOARD.channels - 1), label: defaultTrackName(String(BOARD.channels - 1)) });
   });
 
-  it('keeps existing tracks and stops when the device is full', () => {
+  it('keeps existing tracks and adds none when every input already has one', () => {
     const pair = { device: '6', channels: '0-1', label: 'Stereo' };
-    expect(armAllInputs([pair], '6', STEREO_MIC.channels)).toEqual([pair, { device: '6', channels: '0', label: defaultTrackName('0') }]);
+    expect(armAllInputs([pair], '6', STEREO_MIC.channels)).toEqual([pair]);
+  });
+
+  it('skips inputs a stereo track already records, so the last inputs still get a track', () => {
+    const inputs = 8;
+    const pair = { device: '3', channels: '4-5', label: 'Keys' };
+    const armed = armAllInputs([pair], '3', inputs);
+    expect(armed.map((a) => a.channels)).toEqual(['4-5', '0', '1', '2', '3', '6', '7']);
   });
 });
 

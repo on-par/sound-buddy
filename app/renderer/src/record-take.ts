@@ -244,11 +244,17 @@ export function defaultTrackName(channels: string): string {
   return `${DEFAULT_TRACK_NAME_PREFIX}${channels.split('-').map((c) => Number(c) + 1).join('–')}`;
 }
 
-// A typed track name: trimmed, single-spaced, no control characters, capped.
-// Empty falls back. stream.py slugifies it again for the stem file name.
+// C0/C1 controls, DEL, and bidi marks/overrides/isolates (which can make a
+// name display as something else).
+// eslint-disable-next-line no-control-regex -- stripping control characters is the point
+const TRACK_NAME_CONTROL_CHARS = /[\u0000-\u001f\u007f-\u009f\u200e\u200f\u202a-\u202e\u2066-\u2069]/g;
+
+// A typed track name: trimmed, single-spaced, no control characters, capped
+// at MAX_TRACK_NAME_LENGTH characters (code points, so an emoji is never cut
+// in half). Empty falls back. stream.py slugifies it again for the stem file name.
 export function trackName(raw: string, fallback: string): string {
-  // eslint-disable-next-line no-control-regex -- stripping control characters is the point
-  const clean = raw.replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, MAX_TRACK_NAME_LENGTH).trim();
+  const spaced = raw.replace(TRACK_NAME_CONTROL_CHARS, ' ').replace(/\s+/g, ' ').trim();
+  const clean = Array.from(spaced).slice(0, MAX_TRACK_NAME_LENGTH).join('').trim();
   return clean === '' ? fallback : clean;
 }
 
@@ -272,11 +278,15 @@ export function armInput(
   return { ok: true, armed: [...armed, input] };
 }
 
-// "Add all inputs": one mono track per device input not already a mono
-// track, while the device has room.
+// "Add all inputs": one mono track per device input no track (mono or
+// stereo) already records, while the device has room.
 export function armAllInputs(armed: readonly ArmedRecordInput[], device: string, deviceInputs: number): ArmedRecordInput[] {
+  const covered = new Set(
+    armed.filter((a) => (a.device ?? '') === device).flatMap((a) => a.channels.split('-').map(Number)),
+  );
   let next = [...armed];
   for (let i = 0; i < deviceInputs; i++) {
+    if (covered.has(i)) continue;
     const channels = String(i);
     const result = armInput(next, { device, channels, label: defaultTrackName(channels) }, deviceInputs);
     if (!result.ok) break;

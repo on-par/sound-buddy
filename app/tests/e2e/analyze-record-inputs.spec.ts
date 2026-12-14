@@ -2,6 +2,7 @@ import { test, expect, type ElectronApplication, type Page } from '@playwright/t
 import * as fs from 'fs';
 import * as path from 'path';
 import { launchApp } from './e2e-helpers';
+import { defaultTrackName } from '../../renderer/src/record-take';
 
 // #1844: on Analyze (no Session tab), arm inputs beyond Main + Measurement,
 // monitor them (meters + Hear), record them with the header Record, then play
@@ -134,10 +135,10 @@ test.describe('Analyze: arm, monitor, record and play back a take without Sessio
     await window.locator('#analyze-arm-add').click();
 
     await expect(inputs().locator('.analyze-armed-row')).toHaveCount(2);
-    await expect(inputs()).toContainText('Ch 3 · Board USB');
-    await expect(inputs()).toContainText('Ch 5–6 · Board USB');
+    await expect(inputs()).toContainText(`${defaultTrackName('2')} · Board USB`);
+    await expect(inputs()).toContainText(`${defaultTrackName('4-5')} · Board USB`);
     const kickName = inputs().locator('[data-armed-key="0|2"] .analyze-armed-name');
-    await expect(kickName).toHaveValue('Ch 3');
+    await expect(kickName).toHaveValue(defaultTrackName('2'));
     await kickName.fill('Kick In');
     await kickName.press('Enter');
     await expect(kickName).toHaveValue('Kick In');
@@ -173,7 +174,7 @@ test.describe('Analyze: arm, monitor, record and play back a take without Sessio
     expect(started.takeStarts).toHaveLength(1);
     expect(started.takeStarts[0].armed).toEqual([
       { device: '0', channels: '2', label: 'Kick In' },
-      { device: '0', channels: '4-5', label: 'Ch 5–6' },
+      { device: '0', channels: '4-5', label: defaultTrackName('4-5') },
     ]);
     expect(started.monitorStarts).toHaveLength(before.monitorStarts.length);
     expect(started.monitorStops).toBe(before.monitorStops);
@@ -214,13 +215,18 @@ test.describe('Analyze: arm, monitor, record and play back a take without Sessio
     await expect(window.locator('#analyze-record-inputs-status')).toHaveText('Monitoring 2 inputs · Hear off');
   });
 
-  test('Add all inputs adds one mono track per device input, never more than the device has', async () => {
+  test('Add all inputs adds a mono track for each input no track records yet, never more than the device has', async () => {
+    // Board USB (8 inputs) already has Ch 3 and the Ch 5–6 pair: Add all
+    // inputs fills the other 6 inputs, ending with the last one.
+    const tracks = 7;
     await window.locator('#analyze-arm-device').selectOption('0');
     await window.locator('#analyze-arm-all').click();
-    await expect(inputs().locator('.analyze-armed-row')).toHaveCount(8);
-    expect((await ipcLog(app)).monitorStarts.at(-1)?.inputs).toHaveLength(8);
+    await expect(inputs().locator('.analyze-armed-row')).toHaveCount(tracks);
+    await expect(inputs().locator('[data-armed-key="0|7"]')).toHaveCount(1);
+    await expect(inputs().locator('[data-armed-key="0|4"]')).toHaveCount(0);
+    expect((await ipcLog(app)).monitorStarts.at(-1)?.inputs).toHaveLength(tracks);
     await window.locator('#analyze-arm-all').click();
-    await expect(inputs().locator('.analyze-armed-row')).toHaveCount(8);
+    await expect(inputs().locator('.analyze-armed-row')).toHaveCount(tracks);
   });
 
   test('Add all inputs on a 32-input Dante fixture adds 32 tracks named Ch 1 to Ch 32', async () => {
@@ -231,7 +237,7 @@ test.describe('Analyze: arm, monitor, record and play back a take without Sessio
     await expect(dante).toHaveCount(32);
     const names = await dante.locator('.analyze-armed-name').evaluateAll((els) => els.map((e) => (e as HTMLInputElement).value));
     expect(new Set(names).size).toBe(32);
-    expect(names.at(-1)).toBe('Ch 32');
+    expect(names.at(-1)).toBe(defaultTrackName('31'));
     await expect(inputs().locator('.analyze-armed-list')).toHaveCSS('overflow-y', 'auto');
     while (await dante.count() > 0) await dante.locator('.analyze-armed-remove').first().click();
   });
@@ -239,7 +245,7 @@ test.describe('Analyze: arm, monitor, record and play back a take without Sessio
   test('removing every track stops the monitor', async () => {
     const before = await ipcLog(app);
     await inputs().locator('[data-armed-key="0|4-5"] .analyze-armed-remove').click();
-    await expect(inputs().locator('.analyze-armed-row')).toHaveCount(7);
+    await expect(inputs().locator('.analyze-armed-row')).toHaveCount(6);
     while (await inputs().locator('.analyze-armed-remove').count() > 0) {
       await inputs().locator('.analyze-armed-remove').first().click();
     }
