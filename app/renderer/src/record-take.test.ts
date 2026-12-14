@@ -308,6 +308,20 @@ describe('armInput / disarmInput / renameArmed (#1844)', () => {
 });
 
 describe('armAllInputs (#1844)', () => {
+  it('handles a 32-input Dante device: 32 mono tracks with unique default names', () => {
+    const DANTE = { index: 4, name: 'Dante Virtual Soundcard', channels: 32, default_sr: 48000 };
+    const armed = armAllInputs([], String(DANTE.index), DANTE.channels);
+    expect(armed).toHaveLength(DANTE.channels);
+    expect(new Set(armed.map((a) => a.label)).size).toBe(DANTE.channels);
+    expect(armed.map((a) => a.label)).toEqual(Array.from({ length: DANTE.channels }, (_, i) => defaultTrackName(String(i))));
+    expect(armPicker([DANTE], '', null).channelOptions).toHaveLength(DANTE.channels + DANTE.channels / 2);
+  });
+
+  it('has no fixed cap below a 64-input device', () => {
+    const inputs = 64;
+    expect(armAllInputs([], '7', inputs)).toHaveLength(inputs);
+  });
+
   it('adds one mono track per device input', () => {
     const armed = armAllInputs([], '3', BOARD.channels);
     expect(armed).toHaveLength(BOARD.channels);

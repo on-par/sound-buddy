@@ -39,6 +39,7 @@ async function stubIpc(electronApp: ElectronApplication): Promise<void> {
       devices: [
         { index: 0, name: 'Board USB', channels: 8, default_sr: 48000 },
         { index: 1, name: 'UMIK-1', channels: 1, default_sr: 48000 },
+        { index: 2, name: 'Dante Virtual Soundcard', channels: 32, default_sr: 48000 },
       ],
     }));
     ipcMain.removeHandler('start-record-monitor');
@@ -220,6 +221,19 @@ test.describe('Analyze: arm, monitor, record and play back a take without Sessio
     expect((await ipcLog(app)).monitorStarts.at(-1)?.inputs).toHaveLength(8);
     await window.locator('#analyze-arm-all').click();
     await expect(inputs().locator('.analyze-armed-row')).toHaveCount(8);
+  });
+
+  test('Add all inputs on a 32-input Dante fixture adds 32 tracks named Ch 1 to Ch 32', async () => {
+    await window.locator('#analyze-arm-device').selectOption('2');
+    await expect(window.locator('#analyze-arm-channels option')).toHaveCount(48);
+    await window.locator('#analyze-arm-all').click();
+    const dante = inputs().locator('.analyze-armed-row[data-armed-key^="2|"]');
+    await expect(dante).toHaveCount(32);
+    const names = await dante.locator('.analyze-armed-name').evaluateAll((els) => els.map((e) => (e as HTMLInputElement).value));
+    expect(new Set(names).size).toBe(32);
+    expect(names.at(-1)).toBe('Ch 32');
+    await expect(inputs().locator('.analyze-armed-list')).toHaveCSS('overflow-y', 'auto');
+    while (await dante.count() > 0) await dante.locator('.analyze-armed-remove').first().click();
   });
 
   test('removing every track stops the monitor', async () => {
