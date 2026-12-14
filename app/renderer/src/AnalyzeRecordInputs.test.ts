@@ -70,7 +70,7 @@ describe('AnalyzeRecordInputs (#1844)', () => {
     useRecordTakeStore.setState({ armed: [KICK], hear: true });
     const html = render();
     expect(html).toMatch(new RegExp(`class="analyze-armed-name"[^>]*value="${KICK.label}"`));
-    expect(html).toContain(`${DEVICES[0].name} ${defaultTrackName(KICK.channels)}`);
+    expect(html).toContain(`${defaultTrackName(KICK.channels)} · ${DEVICES[0].name}`);
     expect(html).toContain('data-armed-key="3|0"');
     expect(html).toMatch(/id="analyze-record-hear"[^>]*aria-pressed="true"/);
     expect(html).toContain('Monitoring 1 input · Hear on');

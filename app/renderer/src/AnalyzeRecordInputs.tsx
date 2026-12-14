@@ -163,7 +163,7 @@ export default function AnalyzeRecordInputs({ live }: { live: boolean }): JSX.El
                   onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }}
                   /* c8 ignore stop */
                 />
-                <span className="analyze-armed-label">{armedDeviceName(devices, input.device)} {defaultTrackName(input.channels)}</span>
+                <span className="analyze-armed-label">{`${defaultTrackName(input.channels)} · ${armedDeviceName(devices, input.device)}`}</span>
                 <span className="analyze-armed-meter" aria-hidden="true">
                   <span className="analyze-armed-meter-fill" style={{ width: '0%' }} />
                 </span>

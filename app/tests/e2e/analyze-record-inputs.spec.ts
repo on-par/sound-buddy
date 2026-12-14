@@ -134,8 +134,8 @@ test.describe('Analyze: arm, monitor, record and play back a take without Sessio
     await window.locator('#analyze-arm-add').click();
 
     await expect(inputs().locator('.analyze-armed-row')).toHaveCount(2);
-    await expect(inputs()).toContainText('Board USB Ch 3');
-    await expect(inputs()).toContainText('Board USB Ch 5–6');
+    await expect(inputs()).toContainText('Ch 3 · Board USB');
+    await expect(inputs()).toContainText('Ch 5–6 · Board USB');
     const kickName = inputs().locator('[data-armed-key="0|2"] .analyze-armed-name');
     await expect(kickName).toHaveValue('Ch 3');
     await kickName.fill('Kick In');
