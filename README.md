@@ -83,8 +83,7 @@ single unified `./coverage/` report (`lcov`, `json-summary`, `text`).
 ### Releasing the macOS app
 
 Downloads are distributed from the **public** repo
-[`on-par/sound-buddy-releases`](https://github.com/on-par/sound-buddy-releases) so this
-source repo stays private. To cut a release in one call (works from any linked worktree):
+[`on-par/sound-buddy-releases`](https://github.com/on-par/sound-buddy-releases). To cut a release in one call (works from any linked worktree):
 
 ```bash
 npm run release -- 0.9.22            # explicit version required
