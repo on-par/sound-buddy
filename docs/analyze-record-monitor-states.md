@@ -8,8 +8,9 @@ the speaker output.
 
 All of it (the header Record button, these inputs, Settings ▸ Audio ▸ Record,
 and the record / monitor / take-playback IPC) is behind the `record` feature
-flag, which is off by default. To turn it on, launch with
-`SOUND_BUDDY_FEATURES=record`. See `app/electron/feature-flags.ts`.
+flag, which is off by default. To turn it on, enable Settings ▸ General ▸
+Multitrack recording, or launch with `SOUND_BUDDY_FEATURES=record`. See
+`resolveAppFeatureFlags` in `app/electron/feature-flags.ts`.
 
 Code: `app/renderer/src/record-take.ts` (`recordSurfacePhase`),
 `app/renderer/src/stores/recordTakeStore.ts`,
