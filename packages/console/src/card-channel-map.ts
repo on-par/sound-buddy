@@ -1,4 +1,4 @@
-// What feeds each recorder (card/USB) output channel (#1942, ADR-0171).
+// What feeds each recorder (card/USB) output channel (#1942, ADR-0172).
 //
 // Pure: reads plain-text console node lines (a .scn capture, or the lines a
 // live /node walk returns) and resolves, for card outputs 1..32, the chain

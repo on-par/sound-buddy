@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Patrick Robinson (on-par). All rights reserved.
 // Licensed under the Sound Buddy Desktop Application License (app/LICENSE).
 
-// The connected console's card channel map (#1942, ADR-0171): what each
+// The connected console's card channel map (#1942, ADR-0172): what each
 // recorder (card/USB) channel carries, read once per console over the
 // read-only read-console-card-map IPC. Track/strip naming reads it through
 // console-card-names.ts. Factory with an injected API, like consoleStore.ts.

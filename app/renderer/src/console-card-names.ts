@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Patrick Robinson (on-par). All rights reserved.
 // Licensed under the Sound Buddy Desktop Application License (app/LICENSE).
 
-// Track/strip names from the console's card channel map (#1942, ADR-0171).
+// Track/strip names from the console's card channel map (#1942, ADR-0172).
 // Pure: the map comes from the read-console-card-map IPC, which resolves the
 // console's routing in @sound-buddy/console. A recorder device channel N
 // (0-based) is card channel N+1. Hand-typed labels are never overwritten by
