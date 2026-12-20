@@ -390,9 +390,9 @@ export function createCaptureLifecycle(deps: CaptureLifecycleDeps): {
   }
 
   // Internal-only orchestration for the two call sites that stop a capture
-  // without going through RecordButton's own Stop press (a failed Start, and
-  // a failed promote-to-recording) — wraps store.stopCapture() with the same
-  // before/after split the button itself uses via the bridge.
+  // without going through the Session toolbar's own Stop press (a failed
+  // Start, and a failed promote-to-recording) — wraps store.stopCapture() with
+  // the same before/after split the button itself uses via the bridge.
   async function stopLive(): Promise<StopCaptureResult | undefined> {
     const stopPromise = deps.getLc().stopCapture();
     onCaptureStopping();

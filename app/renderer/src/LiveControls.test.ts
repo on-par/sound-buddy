@@ -213,8 +213,8 @@ describe('startLiveCapture / stopLiveCapture / recordCapture', () => {
     expect(useLiveCaptureStore.getState().soloedChannels).toEqual(soloedChannels);
   });
 
-  // Defensive branch: RecordButton only ever issues 'stop' for a record
-  // session, so stopping a monitor session must stay a plain full stop — no
+  // Defensive branch: the Session toolbar Record control only ever issues
+  // 'stop' for a record session, so stopping a monitor session must stay a plain full stop — no
   // resume, no startCapture call (#776).
   it('stopLiveCapture does not resume monitoring when stopping a monitor session (#776)', async () => {
     const rt = mockRuntime({ onResumeMonitoringStart: vi.fn() });
