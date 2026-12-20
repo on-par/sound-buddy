@@ -78,6 +78,17 @@ public struct PlanOutput: Equatable {
     }
 }
 
+/// A pack pair a live engine sends to device output channels (ADR-0171:
+/// Main to `main.output`, a bus to its `.device` channels).
+public struct DeviceFeed: Equatable {
+    public var id: String
+    public var packOffset: Int
+    public var deviceChannels: [Int]
+    public init(id: String, packOffset: Int, deviceChannels: [Int]) {
+        self.id = id; self.packOffset = packOffset; self.deviceChannels = deviceChannels
+    }
+}
+
 /// Where a track's send lands, so a live engine can change its level later.
 public struct SendTap: Equatable {
     public var trackId: String
@@ -96,6 +107,8 @@ public struct MixPlan: Equatable {
     public var outputChannelCount: Int
     public var outputNodeId: String
     public var sendTaps: [SendTap]
+    /// Live plans only: what goes to the device outputs. Empty offline.
+    public var deviceFeeds: [DeviceFeed] = []
 
     public func node(_ id: String) -> PlanNode? { nodes.first { $0.id == id } }
 }
@@ -188,8 +201,12 @@ private struct Builder {
 /// Builds the plan. `insertSupportsMono` answers whether an AU (by component
 /// id string) can run 1-in/1-out; a mono track whose chain has one that
 /// cannot is upmixed to dual-mono before its inserts.
+///
+/// `liveOutputs` (the live record engine): buses routed to device channels
+/// that are not printed also get a pack pair, after the printed ones, and the
+/// plan lists every device feed. Offline plans leave both out.
 public func buildMixPlan(mix: SessionMix, session: SessionManifest,
-                         insertSupportsMono: (String) -> Bool) throws -> MixPlan {
+                         insertSupportsMono: (String) -> Bool, liveOutputs: Bool = false) throws -> MixPlan {
     let errs = validateSessionMix(mix, session)
     guard errs.isEmpty else { throw MixPlanError.invalidMix(errs) }
 
@@ -244,6 +261,8 @@ public func buildMixPlan(mix: SessionMix, session: SessionManifest,
     var outputs = [PlanOutput(id: mainBusId, name: "Main", fileName: "main.wav", channelOffset: 0)]
     var usedNames: Set<String> = ["main.wav"]
     var printFeeds: [String] = []
+    var deviceOnly: [(bus: MixBus, fader: String)] = []
+    var printedDevice: [(bus: MixBus, outputIndex: Int)] = []
     for bus in mix.buses { // ids are unique (validated)
         let prefix = "bus:\(bus.id)"
         let sum = "\(prefix):sum"
@@ -261,6 +280,9 @@ public func buildMixPlan(mix: SessionMix, session: SessionManifest,
             usedNames.insert(name)
             outputs.append(PlanOutput(id: bus.id, name: bus.name, fileName: name, channelOffset: outputs.count * 2))
             printFeeds.append(fader)
+            if case .device = bus.output { printedDevice.append((bus, outputs.count - 1)) }
+        } else if liveOutputs, case .device = bus.output {
+            deviceOnly.append((bus, fader))
         }
     }
 
@@ -271,15 +293,30 @@ public func buildMixPlan(mix: SessionMix, session: SessionManifest,
                                            gains: [mix.main.mute ? silent2 : scaled(identity2, Float(dbToGain(mix.main.gainDb)))])))
     b.connect(mainLast, "main:fader", channels: 2)
 
-    // Output pack: Main on 0–1, each printed bus on the next pair.
-    let width = outputs.count * 2
+    // Output pack: Main on 0–1, each printed bus on the next pair, then (live
+    // only) the device-only buses.
+    let width = (outputs.count + (liveOutputs ? deviceOnly.count : 0)) * 2
     let place: (Int) -> [[Float]] = { offset in
         (0..<width).map { o in [o == offset ? 1 : 0, o == offset + 1 ? 1 : 0] }
     }
     b.feed("main:fader", into: "out", channels: 2, gains: place(0))
     for (i, f) in printFeeds.enumerated() { b.feed(f, into: "out", channels: 2, gains: place((i + 1) * 2)) }
+    var feeds: [DeviceFeed] = []
+    if liveOutputs {
+        feeds.append(DeviceFeed(id: mainBusId, packOffset: 0, deviceChannels: mix.main.output))
+        for (bus, index) in printedDevice {
+            if case .device(let ch) = bus.output { feeds.append(DeviceFeed(id: bus.id, packOffset: index * 2, deviceChannels: ch)) }
+        }
+        for (i, entry) in deviceOnly.enumerated() {
+            let offset = (outputs.count + i) * 2
+            b.feed(entry.fader, into: "out", channels: 2, gains: place(offset))
+            if case .device(let ch) = entry.bus.output { feeds.append(DeviceFeed(id: entry.bus.id, packOffset: offset, deviceChannels: ch)) }
+        }
+    }
     b.addSum("out", outputChannels: width)
 
-    return MixPlan(sampleRate: session.sampleRate, nodes: b.nodes, connections: b.connections, sources: sources,
-                   outputs: outputs, outputChannelCount: width, outputNodeId: "out", sendTaps: sendTaps)
+    var plan = MixPlan(sampleRate: session.sampleRate, nodes: b.nodes, connections: b.connections, sources: sources,
+                       outputs: outputs, outputChannelCount: width, outputNodeId: "out", sendTaps: sendTaps)
+    plan.deviceFeeds = feeds
+    return plan
 }
