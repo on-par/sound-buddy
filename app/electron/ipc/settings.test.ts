@@ -214,7 +214,7 @@ describe('list-rigs / set-active-rig / onboarding-disabled', () => {
     process.env.SOUND_BUDDY_FEATURES = 'console';
     try {
       expect(await handler(null)).toEqual({
-        reportCard: false, directory: false, session: false,
+        reportCard: false, directory: false, session: true, // default-on (ADR-0173)
         console: true, buildGuide: false, ringOut: false, mixer: false, mixerCloudAssistLogin: false, mixerListen: false, mixerDynamics: false, mixerAssistFeatures: false, record: false,
       });
     } finally {
@@ -222,7 +222,7 @@ describe('list-rigs / set-active-rig / onboarding-disabled', () => {
     }
 
     expect(await handler(null)).toEqual({
-      reportCard: false, directory: false, session: false,
+      reportCard: false, directory: false, session: true, // default-on (ADR-0173)
       console: false, buildGuide: false, ringOut: false, mixer: false, mixerCloudAssistLogin: false, mixerListen: false, mixerDynamics: false, mixerAssistFeatures: false, record: false,
     });
   });

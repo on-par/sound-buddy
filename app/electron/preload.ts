@@ -14,6 +14,9 @@ import type {
   TakePlaybackEvent,
   StartPlaybackOpts,
   SetPlaybackRoutesOpts,
+  SaveSessionMixOpts,
+  SetPlaybackMixOpts,
+  StartBounceOpts,
   UpdateSettingsPatch,
   AnalysisSummaryInput,
   SetSummaryNoteInput,
@@ -290,6 +293,16 @@ export function createBridge(ipc: IpcRendererLike, fileUtils: FilePathResolver) 
     cancelRenderMixNative: () => ipc.invoke('cancel-render-mix-native'),
     onMixRenderEvent: (cb: (event: MixEngineEvent) => void) =>
       ipc.on('mix-render-event', (_event, d) => cb(d as MixEngineEvent)),
+
+    // Session mixer (ADR-0173): mix.json load/save, live hot-swap, and the
+    // offline bounce (events on `bounce-event`).
+    loadSessionMix: (sessionDir: string) => ipc.invoke('load-session-mix', sessionDir),
+    saveSessionMix: (opts: SaveSessionMixOpts) => ipc.invoke('save-session-mix', opts),
+    setPlaybackMix: (opts: SetPlaybackMixOpts) => ipc.invoke('set-playback-mix', opts),
+    startBounce: (opts: StartBounceOpts) => ipc.invoke('start-bounce', opts),
+    cancelBounce: () => ipc.invoke('cancel-bounce'),
+    onBounceEvent: (cb: (data: unknown) => void) =>
+      ipc.on('bounce-event', (_event, d) => cb(d)),
 
     onLiveEvent: (cb: (data: unknown) => void) =>
       ipc.on('live-event', (_event, d) => cb(d)),

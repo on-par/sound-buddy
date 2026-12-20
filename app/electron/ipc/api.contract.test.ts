@@ -46,6 +46,8 @@ import type {
   MixerAssistStatusDto,
   SetMixerAssistTokenResult,
   MixerAssistAnswer,
+  SessionMixDto,
+  LoadSessionMixResult,
 } from './api';
 import { createMockSoundBuddy, DEFAULT_MIXER_ASSIST_STATUS } from '../../renderer/src/mock-sound-buddy';
 
@@ -60,6 +62,8 @@ import type { ConsoleIdentity } from './console-discovery';
 import type { ConsoleChannelState } from './console-channel-state';
 import type { Meters1Snapshot } from '@sound-buddy/console/dist-cjs/index.js';
 import type { MixerAssistService } from './mixer-assist';
+import type { SessionMix } from '@sound-buddy/shared';
+import type { loadSessionMix } from './session-mix';
 
 // ─── Composition coverage ────────────────────────────────────────────────────
 // The intersection of every domain sub-interface must describe exactly the
@@ -134,6 +138,14 @@ type _ConsoleDtoMatches = ConsoleIdentity extends ConsoleIdentityDto ? true : ne
 type _ConsoleDtoMatchesBack = ConsoleIdentityDto extends ConsoleIdentity ? true : never;
 const consoleDtoForward: _ConsoleDtoMatches = true;
 const consoleDtoBackward: _ConsoleDtoMatchesBack = true;
+
+// SessionMixDto (ADR-0173) mirrors @sound-buddy/shared's SessionMix — the
+// contract every mix engine reads — in both directions.
+type _SessionMixDtoMatches = SessionMix extends SessionMixDto ? true : never;
+type _SessionMixDtoMatchesBack = SessionMixDto extends SessionMix ? true : never;
+const sessionMixDtoForward: _SessionMixDtoMatches = true;
+const sessionMixDtoBackward: _SessionMixDtoMatchesBack = true;
+const loadSessionMixDrift: LoadSessionMixResult = null as unknown as ReturnType<typeof loadSessionMix>;
 
 // ConsoleChannelStateDto (#977) must stay structurally identical to what
 // console-channel-state.ts's readChannelStates actually returns.
@@ -312,6 +324,9 @@ describe('SoundBuddyApi composition (TD-011, #405)', () => {
     expect(listSummariesDrift.summaries).toEqual([]);
     expect(listFolderAudioDrift.files).toEqual([]);
     expect(cancelAnalysisDrift.success).toBe(true);
+    expect(sessionMixDtoForward).toBe(true);
+    expect(sessionMixDtoBackward).toBe(true);
+    expect(loadSessionMixDrift).toBeNull();
   });
 });
 
