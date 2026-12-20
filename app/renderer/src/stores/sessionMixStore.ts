@@ -117,7 +117,12 @@ export function createSessionMixStore(getApi: () => SessionMixApi, schedule: Sch
 
       async load(sessionDir) {
         if (!sessionDir) return;
-        dropPendingSave();
+        // An edit still inside the save debounce belongs to the session being
+        // left: write it now (save() reads that session's dir before awaiting).
+        if (cancelPendingSave) {
+          dropPendingSave();
+          void save(get().mix);
+        }
         const seq = ++loadSeq;
         set({ sessionDir, mix: null, enabled: false, error: null, warning: null, bounceState: IDLE_BOUNCE, busLevels: {} });
         const result = await getApi().loadSessionMix(sessionDir);

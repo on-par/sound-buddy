@@ -811,7 +811,7 @@ describe('default session-mixer seam (ADR-0173)', () => {
       readSession: async () => ({ success: true, manifest: MANIFEST }),
       loadSessionMix: async () => ({ success: true as const, saved: true, mix: MIX }),
     });
-    (globalThis as { window?: Record<string, unknown> }).window = { playbackRouting, soundBuddy: mock.api };
+    (globalThis as { window?: unknown }).window = { playbackRouting, soundBuddy: mock.api };
     const store = createSoundcheckStore(() => mock.api as unknown as SoundcheckApi);
     await store.getState().loadSession('/tmp/default-seam');
     await vi.waitFor(() => expect(useSessionMixStore.getState().mix).toEqual(MIX));

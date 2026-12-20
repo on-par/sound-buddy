@@ -69,6 +69,15 @@ describe('load', () => {
     expect(store.getState().playbackMix()).toBeUndefined();
   });
 
+  it('switching sessions writes the previous session\'s pending edit first', async () => {
+    const { store, timers, calls } = makeStore({ loadSessionMix: async () => ({ success: true as const, saved: true, mix: mix() }) });
+    await store.getState().load('/rec/old');
+    store.getState().edit((m) => updateTrack(m, 't1', { gainDb: -6 }));
+    await store.getState().load(DIR);
+    timers.runAll();
+    expect(calls('saveSessionMix')).toEqual([{ sessionDir: '/rec/old', mix: mix(-6) }]);
+  });
+
   it('ignores an empty session dir', async () => {
     const { store, calls } = makeStore();
     await store.getState().load('');
