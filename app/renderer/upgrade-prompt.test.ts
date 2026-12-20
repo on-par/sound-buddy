@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest';
+import { TESTER_TYP as POLICY_TESTER_TYP, DAY_MS as POLICY_DAY_MS } from '../../packages/license-policy/src/index';
 
 // upgrade-prompt.js is a plain classic script (window.upgradePrompt in the
 // browser, module.exports under Node) so its pure plan/trial-status logic is
@@ -7,15 +8,17 @@ const {
   UPGRADE_CTA_PLAN,
   UPGRADE_CTA_LABEL,
   DAY_MS,
+  TESTER_TYP,
   trialDaysLeft,
   planStatusView,
 } = require('./upgrade-prompt.js') as {
   UPGRADE_CTA_PLAN: string;
   UPGRADE_CTA_LABEL: string;
   DAY_MS: number;
+  TESTER_TYP: string;
   trialDaysLeft: (state: { status?: string; trialEndsAt?: string } | null, now?: Date) => number | null;
   planStatusView: (
-    state: { tier?: string; status?: string; kind?: string; expiresAt?: string; trialEndsAt?: string } | null,
+    state: { tier?: string; status?: string; kind?: string; typ?: string; expiresAt?: string; trialEndsAt?: string } | null,
     now?: Date
   ) => { label: string; isPro: boolean; showUpgrade: boolean; trialDaysLeft: number | null };
 };
@@ -34,6 +37,11 @@ describe('copy constants', () => {
 
   it('DAY_MS is one day in milliseconds', () => {
     expect(DAY_MS).toBe(24 * 60 * 60 * 1000);
+  });
+
+  it('TESTER_TYP and DAY_MS match the license policy', () => {
+    expect(TESTER_TYP).toBe(POLICY_TESTER_TYP);
+    expect(DAY_MS).toBe(POLICY_DAY_MS);
   });
 });
 
@@ -124,5 +132,21 @@ describe('planStatusView', () => {
   it('status "invalid" -> Free plan, shows upgrade', () => {
     const view = planStatusView({ tier: 'free', status: 'invalid' }, NOW);
     expect(view).toEqual({ label: 'Free plan', isPro: false, showUpgrade: true, trialDaysLeft: null });
+  });
+
+  it('an active tester key (typ tester) keeps the upgrade button visible (TL-9)', () => {
+    const view = planStatusView({ tier: 'pro', status: 'valid', kind: 'subscription', typ: 'tester' }, NOW);
+    expect(view.isPro).toBe(true);
+    expect(view.showUpgrade).toBe(true);
+  });
+
+  it('an ended tester key shows the upgrade button like any expired license', () => {
+    expect(planStatusView({ tier: 'free', status: 'expired', kind: 'subscription', typ: 'tester' }, NOW).showUpgrade).toBe(true);
+    expect(planStatusView({ tier: 'free', status: 'invalid', kind: 'subscription', typ: 'tester' }, NOW).showUpgrade).toBe(true);
+  });
+
+  it('paid valid keys still hide the upgrade button', () => {
+    expect(planStatusView({ tier: 'pro', status: 'valid', kind: 'subscription' }, NOW).showUpgrade).toBe(false);
+    expect(planStatusView({ tier: 'pro', status: 'valid', kind: 'lifetime' }, NOW).showUpgrade).toBe(false);
   });
 });

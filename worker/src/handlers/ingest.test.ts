@@ -1032,6 +1032,9 @@ describe("POST /api/ingest (#475)", () => {
       ["coaching_shown", { category: "tonal", band: "bass" }],
       ["eq_change", { band: "bass", source: "coaching" }],
       ["eq_moved_toward_target", { band: "bass", value: true }],
+      ["license_activated", { plan: "tester" }],
+      ["license_activated", { plan: "subscription" }],
+      ["license_activated", { plan: "lifetime" }],
     ])("%s with its allowlisted props → 202, stored with exactly those props", async (name, props) => {
       const { kv, store, putSpy } = makeKv();
       const env = makeEnv(kv);
