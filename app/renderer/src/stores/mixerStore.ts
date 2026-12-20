@@ -15,6 +15,7 @@ import { appendPeakAvgFrame, EMPTY_PEAK_AVG, type PeakAvgHistory } from '../mixe
 import { ANALYZER_GRID_FREQS } from '../live-capture-panel';
 import type { RoomCurve } from '../mixer/inspector';
 import { NO_ROOM_RING, roomRingIssue, trackRoomRing, type RoomRingState } from '../mixer/room-ring';
+import { DEFAULT_CONSOLE_BAND } from '../mixer/console-surface';
 
 export const ROOM_SAMPLE_MS = 500;
 
@@ -93,7 +94,7 @@ export const INITIAL_MIXER_STATE = {
   metersDegraded: false,
   peakAvg: EMPTY_PEAK_AVG,
   consoleBank: null as string | null,
-  consoleBand: 2,
+  consoleBand: DEFAULT_CONSOLE_BAND,
 };
 
 const WATCH_RUNNING: ReadonlySet<ConsoleLiveStateStatus> = new Set(['starting', 'watching']);

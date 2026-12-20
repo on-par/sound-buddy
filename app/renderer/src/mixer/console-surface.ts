@@ -202,6 +202,8 @@ const KNOB_START_DEG = 135;
 const KNOB_POINTER_START_DEG = -135;
 const KNOB_CENTER = 20;
 const KNOB_RADIUS = 16;
+/** Side of the knob dial's square SVG viewBox. */
+export const KNOB_BOX = KNOB_CENTER * 2;
 const HALF_TURN_DEG = 180;
 const BIPOLAR_CENTER = 0.5;
 const ARC_EPSILON = 1e-6;
@@ -262,7 +264,7 @@ export interface EqBandView {
   usesQ: boolean;
 }
 
-const BAND_KINDS: Readonly<Record<string, { kind: EqBandKind; short: string }>> = {
+export const BAND_SHAPES: Readonly<Record<string, { kind: EqBandKind; short: string }>> = {
   LCut: { kind: 'lowCut', short: 'LCUT' },
   LShv: { kind: 'lowShelf', short: 'LSHV' },
   PEQ: { kind: 'peq', short: 'PEQ' },
@@ -279,10 +281,38 @@ function makeBand(kind: EqBandKind, short: string, freqHz: number, gainDb: numbe
 /** One console band ("PEQ", "1k09", gain, Q) for display, or null when the
  *  shape or frequency is one this view cannot read. */
 export function eqBand(b: { type: string; freq: string; gain: number; q: number }): EqBandView | null {
-  const shape = BAND_KINDS[b.type];
+  const shape = BAND_SHAPES[b.type];
   const freqHz = parseConsoleFreq(b.freq);
   if (!shape || freqHz === null) return null;
   return makeBand(shape.kind, shape.short, freqHz, b.gain, b.q);
+}
+
+type EqBandInput = { type: string; freq: string; gain: number; q: number };
+
+/** Writes one warn line per key; the Console view re-renders on every meter
+ *  frame, so the same unreadable band is reported once, not per frame. */
+export type SurfaceWarn = (key: string, line: string) => void;
+
+export function onceLogger(log: (line: string) => void): SurfaceWarn {
+  const seen = new Set<string>();
+  return (key, line) => {
+    if (seen.has(key)) return;
+    seen.add(key);
+    log(line);
+  };
+}
+
+/** A channel's console bands for display. A band this view cannot read
+ *  becomes null and is reported through `warn` with a reason code. */
+function readEqBands(bands: readonly EqBandInput[], channel: number, warn: SurfaceWarn | undefined): (EqBandView | null)[] {
+  return bands.map((b, i) => {
+    const view = eqBand(b);
+    if (view === null && warn) {
+      const code = BAND_SHAPES[b.type] ? 'bad-freq' : 'unknown-type';
+      warn(`ch${channel}-b${i + 1}-${code}`, `console-surface: unreadable EQ band ch=${channel} band=${i + 1} code=${code}`);
+    }
+    return view;
+  });
 }
 
 const FACTORY_Q = 2;
@@ -405,7 +435,7 @@ const EQ_MIN_HZ = 20;
 const EQ_SPAN = 1000;
 const EQ_PAD = 0.02;
 const HALF = 0.5;
-const PERCENT = 100;
+export const PERCENT = 100;
 const COORD_DECIMALS = 2;
 
 /** 0..1 across, log 20 Hz to 20 kHz. */
@@ -483,6 +513,8 @@ export interface ConsoleSurfaceContext {
   metersAvailable: boolean;
   stripDetail: readonly ConsoleStripDetailDto[];
   selected: number | null;
+  /** Reports an EQ band the view could not read (see onceLogger). */
+  warn?: SurfaceWarn;
 }
 
 export interface StripFader {
@@ -519,15 +551,10 @@ function tintClass(channel: ConsoleChannelStateDto): string {
   return base === null || base === 'off' ? ACCENT_TINT : `mxc-t-${base}`;
 }
 
-function stripBands(detail: ConsoleStripDetailDto | undefined): (EqBandView | null)[] {
-  const eq = detail?.eq?.value;
-  return eq ? eq.bands.map(eqBand) : [...FACTORY_BANDS];
-}
-
-function curveInput(detail: ConsoleStripDetailDto | undefined): EqCurveInput {
+function curveInput(detail: ConsoleStripDetailDto | undefined, bands: readonly (EqBandView | null)[] | null): EqCurveInput {
   const hpf = detail?.preamp?.value.hpf;
   return {
-    bands: stripBands(detail),
+    bands: bands ?? FACTORY_BANDS,
     eqOn: detail?.eq?.value.on ?? false,
     hpfOn: hpf?.on ?? false,
     hpfFreqHz: hpf?.freq ?? HPF_LAW.min,
@@ -544,6 +571,8 @@ export function inputStrips(bank: ConsoleBank, ctx: ConsoleSurfaceContext): Cons
     .filter((c) => c.index >= bank.first && c.index <= bank.last)
     .map((c) => {
       const detail = ctx.stripDetail.find((d) => d.index === c.index);
+      const eq = detail?.eq?.value;
+      const bands = eq ? readEqBands(eq.bands, c.index, ctx.warn) : null;
       return {
         key: `ch-${c.index}`,
         kind: 'input',
@@ -559,7 +588,7 @@ export function inputStrips(bank: ConsoleBank, ctx: ConsoleSurfaceContext): Cons
         processing: {
           read: detail?.eq != null,
           trim: trimText(detail),
-          thumb: eqCurvePaths(curveInput(detail), THUMB_WIDTH, THUMB_HEIGHT, THUMB_POINTS),
+          thumb: eqCurvePaths(curveInput(detail, bands), THUMB_WIDTH, THUMB_HEIGHT, THUMB_POINTS),
         },
       };
     });
@@ -645,6 +674,9 @@ export interface ConsoleDetailView {
   nodes: EqNodeView[];
   bands: BandCardView[];
   readAge: string | null;
+  selectedBand: number;
+  /** The band whose curve node is in the tab order, or null with no nodes. */
+  nodeTabStop: number | null;
 }
 
 export interface ConsoleDetailInput extends ConsoleSurfaceContext {
@@ -676,9 +708,9 @@ export function consoleDetail(input: ConsoleDetailInput): ConsoleDetailView | nu
   const detail = input.stripDetail.find((d) => d.index === channel.index);
   const preamp = detail?.preamp?.value ?? null;
   const eq = detail?.eq ?? null;
-  const read = eq ? eq.value.bands.map(eqBand) : null;
+  const read = eq ? readEqBands(eq.value.bands, channel.index, input.warn) : null;
   const bands = Array.from({ length: BAND_COUNT }, (_, i) => read?.[i] ?? null);
-  const curve = eqCurvePaths(curveInput(detail), CURVE_WIDTH, CURVE_HEIGHT, CURVE_POINTS);
+  const curve = eqCurvePaths(curveInput(detail, read), CURVE_WIDTH, CURVE_HEIGHT, CURVE_POINTS);
   const nodes = bands.flatMap((b, i) =>
     b
       ? [{ band: i + 1, x: eqX(b.freqHz) * PERCENT, y: (b.usesGain ? eqY(b.gainDb) : HALF) * PERCENT, selected: input.selectedBand === i + 1 }]
@@ -706,6 +738,8 @@ export function consoleDetail(input: ConsoleDetailInput): ConsoleDetailView | nu
     nodes,
     bands: bands.map((b, i) => bandCard(i + 1, b, input.selectedBand === i + 1)),
     readAge: eq ? formatReadAge(eq.readAt, input.now) : null,
+    selectedBand: input.selectedBand,
+    nodeTabStop: tabStop(nodes.map((n) => n.band), input.selectedBand),
   };
 }
 
@@ -724,6 +758,8 @@ export interface ConsoleSurfaceView {
   strips: ConsoleStripView[];
   /** Channel indices in the shown bank that can be selected, left to right. */
   selectable: number[];
+  /** The strip whose button is in the tab order, or null with none. */
+  stripTabStop: number | null;
   main: ConsoleStripView;
   detail: ConsoleDetailView | null;
 }
@@ -734,13 +770,17 @@ export function consoleSurfaceView(input: ConsoleSurfaceInput): ConsoleSurfaceVi
   const banks = consoleBanks(lastChannel, lastBus);
   const bank = activeBank(banks, input.bankId);
   const strips = bank === null ? [] : bank.kind === 'input' ? inputStrips(bank, input) : busStrips(bank, input.surfaces);
+  const selectable = strips.flatMap((s) => (s.selectable && s.index !== null ? [s.index] : []));
+  // The deck follows a strip on screen; a selection in another bank opens none.
+  const shown = strips.some((s) => s.selected);
   return {
     banks,
     bank,
     strips,
-    selectable: strips.flatMap((s) => (s.selectable && s.index !== null ? [s.index] : [])),
+    selectable,
+    stripTabStop: tabStop(selectable, input.selected),
     main: mainStrip(input.surfaces),
-    detail: bank?.kind === 'input' ? consoleDetail({ ...input, selectedBand: input.band }) : null,
+    detail: shown ? consoleDetail({ ...input, selectedBand: input.band }) : null,
   };
 }
 
@@ -765,8 +805,15 @@ export function stepSelection(ids: readonly number[], current: number | null, ke
   }
 }
 
-const BAND_IDS: readonly number[] = Array.from({ length: BAND_COUNT }, (_, i) => i + 1);
-
-export function stepBand(current: number, key: string): number | null {
-  return stepSelection(BAND_IDS, current, key);
+/** The one id in a roving tab group that takes Tab focus: the current one
+ *  when it is shown, otherwise the first, or null for an empty group. */
+export function tabStop(ids: readonly number[], current: number | null): number | null {
+  if (current !== null && ids.includes(current)) return current;
+  return ids[0] ?? null;
 }
+
+/** Band 2 starts selected, as in Booth Brain. */
+export const DEFAULT_CONSOLE_BAND = 2;
+
+/** The four EQ bands, for keyboard stepping across the band cards. */
+export const BAND_IDS: readonly number[] = Array.from({ length: BAND_COUNT }, (_, i) => i + 1);

@@ -141,8 +141,8 @@
     .mxc-input-col > .mxc-knob:first-child { --mxc-knob-tint:var(--mxc-text); }
 
     /* Parametric EQ curve with numbered band nodes. */
-    .mxc-curve { position:relative; height:var(--mxc-curve-h); border-radius:10px; background:var(--mxc-glass); border:1px solid var(--mxc-hair); overflow:hidden; flex:none; }
-    .mxc-curve svg { position:absolute; inset:0; width:100%; height:100%; }
+    .mxc-curve { position:relative; height:var(--mxc-curve-h); border-radius:10px; background:var(--mxc-glass); border:1px solid var(--mxc-hair); flex:none; }
+    .mxc-curve svg { position:absolute; inset:0; width:100%; height:100%; border-radius:inherit; overflow:hidden; }
     .mxc-grid, .mxc-grid-major, .mxc-grid-zero { stroke-width:1; vector-effect:non-scaling-stroke; }
     .mxc-grid { stroke:rgba(255,255,255,0.04); }
     .mxc-grid-major { stroke:rgba(255,255,255,0.08); }

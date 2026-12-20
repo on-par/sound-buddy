@@ -365,4 +365,11 @@ describe('src/styles/mixer-console.css (Mixer Console view)', () => {
     expect(meterRules.length).toBeGreaterThan(0);
     for (const rule of meterRules) expect(rule).not.toMatch(/issue|#E5484D|#FF453A/i);
   });
+
+  it('EQ nodes at the curve edges are not clipped: the curve box shows overflow and only the SVG clips to the rounded corners', () => {
+    const rule = (sel: string) => consoleCss.split('\n').find((l) => l.trim().startsWith(`${sel} {`)) ?? '';
+    expect(rule('.mxc-curve')).not.toMatch(/overflow\s*:\s*hidden/);
+    expect(rule('.mxc-curve svg')).toMatch(/overflow\s*:\s*hidden/);
+    expect(rule('.mxc-curve svg')).toMatch(/border-radius\s*:\s*inherit/);
+  });
 });

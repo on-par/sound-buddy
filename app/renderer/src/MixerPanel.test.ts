@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Patrick Robinson (on-par). All rights reserved.
 // Licensed under the Sound Buddy Desktop Application License (app/LICENSE).
 
-import { describe, it, expect, afterEach, beforeEach } from 'vitest';
+import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest';
 import { createElement } from 'react';
 import { renderToString } from 'react-dom/server';
 import MixerPanel, {
@@ -496,6 +496,19 @@ describe('MixerPanel views', () => {
     expect(html).toMatch(/id="mixer-console-detail"[^>]*data-channel="2"/);
     expect(html).toContain('mxc-band mxc-b3 mxc-band-sel');
     expect(html).not.toContain('id="mixer-board"');
+  });
+
+  it('the Console view logs an EQ band it cannot read once, with a reason code', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const bands = [{ type: 'Odd', freq: '80', gain: 0, q: 1 }];
+    useConsoleStore.setState({ liveStripDetail: [{ index: 2, preamp: null, gate: null, eq: { value: { on: true, bands }, readAt: NOW - 1000 }, sends: null }] });
+    useMixerStore.setState({ view: 'console', inspected: 2 });
+    render();
+    render();
+    const lines = warn.mock.calls.map((c) => String(c[0])).filter((l) => l.startsWith('console-surface:'));
+    warn.mockRestore();
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toMatch(/ch=2 band=1 code=unknown-type$/);
   });
 
   it('shows the All Channels board with the inspector', () => {

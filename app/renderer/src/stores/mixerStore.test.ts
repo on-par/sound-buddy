@@ -22,6 +22,7 @@ import { EMPTY_PEAK_AVG, PEAK_AVG_MIN_SPAN_MS, PEAK_AVG_WINDOW_MS, peakToAverage
 import { CLIP_HOLD_MS } from '../mixer/rules';
 import { DISMISS_MUTE_MS } from '../mixer/attention';
 import { ROOM_RING_SUSTAIN_MS } from '../mixer/room-ring';
+import { DEFAULT_CONSOLE_BAND } from '../mixer/console-surface';
 import type { ConsoleChannelStateDto } from '../../../electron/ipc/api';
 
 const ONLINE = { status: 'online' as const, metersDegraded: false };
@@ -203,7 +204,7 @@ describe('mixerStore UI actions', () => {
 
   it('Console view: starts on the first bank and band 2, then pages banks and selects bands', () => {
     const store = createMixerStore();
-    expect(store.getState()).toMatchObject({ consoleBank: null, consoleBand: 2 });
+    expect(store.getState()).toMatchObject({ consoleBank: null, consoleBand: DEFAULT_CONSOLE_BAND });
     store.getState().showView('console');
     store.getState().showBank('inputs-17');
     store.getState().selectBand(4);

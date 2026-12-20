@@ -34,8 +34,13 @@ import {
   mainStrip,
   meterSegments,
   qLabel,
-  stepBand,
+  onceLogger,
+  BAND_IDS,
   stepSelection,
+  tabStop,
+  BAND_SHAPES,
+  DEFAULT_CONSOLE_BAND,
+  UNREAD_VALUE,
   type ConsoleSurfaceContext,
   type EqBandView,
 } from './console-surface';
@@ -159,7 +164,7 @@ describe('labels', () => {
     expect(faderReadout(5)).toBe('+5.0');
     expect(faderReadout(0)).toBe('0.0');
     expect(faderReadout(-Infinity)).toBe('-∞');
-    expect(faderReadout(null)).toBe('--');
+    expect(faderReadout(null)).toBe(UNREAD_VALUE);
   });
 });
 
@@ -237,8 +242,10 @@ describe('laws and knobs', () => {
 
 describe('eqBand', () => {
   it('reads every console band shape and its gain and Q use', () => {
-    const shapes = ['LCut', 'LShv', 'PEQ', 'VEQ', 'HShv', 'HCut'].map((type) => eqBand({ type, freq: '1k00', gain: 2, q: 1 }));
-    expect(shapes.map((b) => b?.short)).toEqual(['LCUT', 'LSHV', 'PEQ', 'VEQ', 'HSHV', 'HCUT']);
+    const types = ['LCut', 'LShv', 'PEQ', 'VEQ', 'HShv', 'HCut'];
+    const shapes = types.map((type) => eqBand({ type, freq: '1k00', gain: 2, q: 1 }));
+    expect(shapes.map((b) => b?.short)).toEqual(types.map((t) => BAND_SHAPES[t].short));
+    expect(shapes.map((b) => b?.kind)).toEqual(['lowCut', 'lowShelf', 'peq', 'veq', 'highShelf', 'highCut']);
     expect(shapes.map((b) => b?.usesGain)).toEqual([false, true, true, true, true, false]);
     expect(shapes.map((b) => b?.usesQ)).toEqual([false, false, true, true, false, false]);
     expect(shapes[0]?.freqHz).toBeCloseTo(1000, 6);
@@ -449,9 +456,9 @@ describe('consoleDetail', () => {
     expect(d?.eqRead).toBe(false);
     expect(d?.eqOn).toBe(false);
     expect(d?.nodes).toEqual([]);
-    expect(d?.bands.every((b) => !b.read && b.freq.valueText === '--')).toBe(true);
+    expect(d?.bands.every((b) => !b.read && b.freq.valueText === UNREAD_VALUE)).toBe(true);
     expect(d?.lowCut).toBeNull();
-    expect(d?.trim.valueText).toBe('--');
+    expect(d?.trim.valueText).toBe(UNREAD_VALUE);
     expect(d?.readAge).toBeNull();
   });
 
@@ -460,7 +467,30 @@ describe('consoleDetail', () => {
     const d = consoleDetail({ ...ctx({ stripDetail: [detail(1, eq)] }), selectedBand: 1, now: NOW });
     expect(d?.nodes.map((n) => n.band)).toEqual([2, 3, 4]);
     expect(d?.bands[0].read).toBe(false);
-    expect(d?.bands[0].short).toBe('--');
+    expect(d?.bands[0].short).toBe(UNREAD_VALUE);
+  });
+
+  it('logs one warn line per band it cannot read, with the channel, band and a reason code', () => {
+    const lines: string[] = [];
+    const warn = onceLogger((line) => lines.push(line));
+    const eq: ConsoleEqDto = { on: true, bands: [{ type: 'Odd', freq: '80', gain: 0, q: 1 }, { type: 'PEQ', freq: 'x', gain: 0, q: 1 }, ...EQ.bands.slice(2)] };
+    const c = { ...ctx({ stripDetail: [detail(1, eq)] }), warn };
+    consoleDetail({ ...c, selectedBand: 1, now: NOW });
+    inputStrips(consoleBanks(32, 0)[0], c);
+    consoleDetail({ ...c, selectedBand: 1, now: NOW });
+    expect(lines).toHaveLength(2);
+    expect(lines[0]).toMatch(/ch=1 band=1 code=unknown-type$/);
+    expect(lines[1]).toMatch(/ch=1 band=2 code=bad-freq$/);
+  });
+
+  it('carries the selected band and the node that holds the tab stop', () => {
+    const d = consoleDetail({ ...ctx(), selectedBand: 3, now: NOW });
+    expect(d?.selectedBand).toBe(3);
+    expect(d?.nodeTabStop).toBe(3);
+    const eq: ConsoleEqDto = { on: true, bands: [{ type: 'Odd', freq: '80', gain: 0, q: 1 }, ...EQ.bands.slice(1)] };
+    const unreadSel = consoleDetail({ ...ctx({ stripDetail: [detail(1, eq)] }), selectedBand: 1, now: NOW });
+    expect(unreadSel?.nodeTabStop).toBe(2);
+    expect(consoleDetail({ ...ctx({ selected: 2 }), selectedBand: 2, now: NOW })?.nodeTabStop).toBeNull();
   });
 
   it('a low cut that is off keeps its frequency but reads inactive', () => {
@@ -490,13 +520,35 @@ describe('keyboard stepping', () => {
     expect(stepSelection([], 2, 'ArrowRight')).toBeNull();
   });
 
-  it('stepBand walks bands 1 to 4 and ignores other keys', () => {
-    expect(stepBand(2, 'ArrowRight')).toBe(3);
-    expect(stepBand(4, 'ArrowRight')).toBe(4);
-    expect(stepBand(1, 'ArrowLeft')).toBe(1);
-    expect(stepBand(3, 'Home')).toBe(1);
-    expect(stepBand(1, 'End')).toBe(4);
-    expect(stepBand(2, 'x')).toBeNull();
+  it('tabStop keeps the current id when it is shown, else the first, else none', () => {
+    expect(tabStop([1, 2, 3], 2)).toBe(2);
+    expect(tabStop([1, 2, 3], 9)).toBe(1);
+    expect(tabStop([1, 2, 3], null)).toBe(1);
+    expect(tabStop([], 2)).toBeNull();
+  });
+
+  it('onceLogger writes each key once', () => {
+    const lines: string[] = [];
+    const log = onceLogger((line) => lines.push(line));
+    log('a', 'first');
+    log('a', 'again');
+    log('b', 'second');
+    expect(lines).toEqual(['first', 'second']);
+  });
+
+  it('the default band is one of the four bands', () => {
+    expect(DEFAULT_CONSOLE_BAND).toBeGreaterThanOrEqual(1);
+    expect(DEFAULT_CONSOLE_BAND).toBeLessThanOrEqual(4);
+  });
+
+  it('BAND_IDS lets stepSelection walk bands 1 to 4 and ignore other keys', () => {
+    expect(BAND_IDS).toEqual([1, 2, 3, 4]);
+    expect(stepSelection(BAND_IDS, 2, 'ArrowRight')).toBe(3);
+    expect(stepSelection(BAND_IDS, 4, 'ArrowRight')).toBe(4);
+    expect(stepSelection(BAND_IDS, 1, 'ArrowLeft')).toBe(1);
+    expect(stepSelection(BAND_IDS, 3, 'Home')).toBe(1);
+    expect(stepSelection(BAND_IDS, 1, 'End')).toBe(4);
+    expect(stepSelection(BAND_IDS, 2, 'x')).toBeNull();
   });
 });
 
@@ -518,12 +570,21 @@ describe('consoleSurfaceView', () => {
     expect(v.main.key).toBe('main');
     expect(v.detail?.index).toBe(1);
     expect(v.detail?.bands.find((b) => b.selected)?.band).toBe(3);
+    expect(v.stripTabStop).toBe(1);
+  });
+
+  it('a selection outside the shown input bank opens no deck and leaves the tab stop on the first strip', () => {
+    const v = consoleSurfaceView({ ...base, selected: 5, bankId: 'inputs-17' });
+    expect(v.strips.some((s) => s.selected)).toBe(false);
+    expect(v.detail).toBeNull();
+    expect(v.stripTabStop).toBe(17);
   });
 
   it('the Buses bank shows bus strips and no detail deck, since buses have no channel EQ here', () => {
     const v = consoleSurfaceView({ ...base, bankId: 'buses' });
     expect(v.strips.map((s) => s.kind)).toEqual(['bus', 'bus', 'bus']);
     expect(v.selectable).toEqual([]);
+    expect(v.stripTabStop).toBeNull();
     expect(v.detail).toBeNull();
   });
 

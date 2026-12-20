@@ -20,15 +20,17 @@ import {
   EQ_GRID,
   EQ_LABEL,
   EQ_NOT_READ,
+  BAND_IDS,
   FADER_TICKS,
+  KNOB_BOX,
   LOW_CUT_LABEL,
   MASTER_TAG,
   MUTED_TAG,
   MUTE_KEY,
+  PERCENT,
   THUMB_HEIGHT,
   THUMB_WIDTH,
   bandTitle,
-  stepBand,
   stepSelection,
   type BandCardView,
   type ConsoleDetailView,
@@ -49,10 +51,23 @@ export const MUTE_STATE: Readonly<Record<'muted' | 'open' | 'unread', string>> =
   unread: 'Mute not read yet',
 };
 
+const TRAVEL_DECIMALS = 4;
+const ANGLE_DECIMALS = 1;
+const POSITION_DECIMALS = 2;
+
+/** Roving tab order: one member of each arrow-key group sits in the Tab order. */
+function rovingTabIndex(isStop: boolean): 0 | -1 {
+  return isStop ? 0 : -1;
+}
+
+function percentPos(v: number): string {
+  return `${v.toFixed(POSITION_DECIMALS)}%`;
+}
+
 /** Fader travel position (0..1) as a CSS custom property, so the stylesheet
  *  can place the cap and the ticks inside the slot minus the cap height. */
 export function travelStyle(percent: number): CSSProperties {
-  return { '--mxc-p': (percent / 100).toFixed(4) } as CSSProperties;
+  return { '--mxc-p': (percent / PERCENT).toFixed(TRAVEL_DECIMALS) } as CSSProperties;
 }
 
 function muteState(muted: boolean | null): string {
@@ -64,12 +79,12 @@ export function Knob({ knob, size = 'md' }: { knob: KnobView; size?: 'sm' | 'md'
     <span className={`mxc-knob mxc-knob-${size}${knob.active ? '' : ' mxc-knob-off'}`} role="img" aria-label={`${knob.label} ${knob.valueText}`}>
       <span className="mxc-knob-l">{knob.label}</span>
       <span className="mxc-dial">
-        <svg viewBox="0 0 40 40" aria-hidden="true">
+        <svg viewBox={`0 0 ${KNOB_BOX} ${KNOB_BOX}`} aria-hidden="true">
           <path className="mxc-dial-track" d={knob.track} />
           {knob.arc && <path className="mxc-dial-arc" d={knob.arc} />}
         </svg>
         <span className="mxc-dial-cap" />
-        <span className="mxc-dial-ptr" style={{ transform: `rotate(${knob.angle.toFixed(1)}deg)` }} />
+        <span className="mxc-dial-ptr" style={{ transform: `rotate(${knob.angle.toFixed(ANGLE_DECIMALS)}deg)` }} />
       </span>
       <span className="mxc-knob-v">{knob.valueText}</span>
     </span>
@@ -110,7 +125,7 @@ function StripTop({ strip }: { strip: ConsoleStripView }): JSX.Element {
   );
 }
 
-export function ConsoleStrip({ strip }: { strip: ConsoleStripView }): JSX.Element {
+export function ConsoleStrip({ strip, tabbable = true }: { strip: ConsoleStripView; tabbable?: boolean }): JSX.Element {
   const cls = [
     'mxc-strip',
     `mxc-k-${strip.kind}`,
@@ -129,7 +144,7 @@ export function ConsoleStrip({ strip }: { strip: ConsoleStripView }): JSX.Elemen
       onClick={strip.selectable ? () => useMixerStore.getState().inspectChannel(strip.index) : undefined}
     >
       {strip.selectable ? (
-        <button type="button" className="mxc-top" aria-pressed={strip.selected} data-channel={strip.index ?? undefined}>
+        <button type="button" className="mxc-top" aria-pressed={strip.selected} data-channel={strip.index ?? undefined} tabIndex={rovingTabIndex(tabbable)}>
           <StripTop strip={strip} />
         </button>
       ) : (
@@ -179,8 +194,8 @@ function onStripsKey(e: KeyboardEvent<HTMLDivElement>, selectable: readonly numb
   e.currentTarget.querySelector<HTMLButtonElement>(`button[data-channel="${next}"]`)?.focus();
 }
 
-function onBandKey(e: KeyboardEvent<HTMLDivElement>, current: number): void {
-  const next = stepBand(current, e.key);
+function onBandKey(e: KeyboardEvent<HTMLDivElement>, bands: readonly number[], current: number): void {
+  const next = stepSelection(bands, current, e.key);
   if (next === null) return;
   e.preventDefault();
   useMixerStore.getState().selectBand(next);
@@ -189,12 +204,14 @@ function onBandKey(e: KeyboardEvent<HTMLDivElement>, current: number): void {
 /* c8 ignore stop */
 
 function BandCard({ band }: { band: BandCardView }): JSX.Element {
+  // Exactly one card is selected (bands 1 to 4 always render), so it is the tab stop.
   return (
     <button
       type="button"
       className={`mxc-band mxc-b${band.band}${band.selected ? ' mxc-band-sel' : ''}${band.read ? '' : ' mxc-band-unread'}`}
       aria-pressed={band.selected}
       data-band={band.band}
+      tabIndex={rovingTabIndex(band.selected)}
       /* c8 ignore next -- click dispatch, no jsdom */
       onClick={() => useMixerStore.getState().selectBand(band.band)}
     >
@@ -212,7 +229,7 @@ function BandCard({ band }: { band: BandCardView }): JSX.Element {
 }
 
 export function ConsoleDetail({ detail }: { detail: ConsoleDetailView }): JSX.Element {
-  const selectedBand = detail.bands.find((b) => b.selected)?.band ?? 1;
+  const nodeBands = detail.nodes.map((n) => n.band);
   return (
     <section className="mxc-detail" id="mixer-console-detail" aria-label={`${detail.header} ${detail.name}`} data-channel={detail.index}>
       <div className="mxc-detail-h">
@@ -241,25 +258,25 @@ export function ConsoleDetail({ detail }: { detail: ConsoleDetailView }): JSX.El
             role="group"
             aria-label={EQ_CURVE_ARIA}
             /* c8 ignore next -- keyboard dispatch, no jsdom */
-            onKeyDown={(e) => onBandKey(e, selectedBand)}
+            onKeyDown={(e) => onBandKey(e, nodeBands, detail.selectedBand)}
           >
             <svg viewBox={`0 0 ${CURVE_WIDTH} ${CURVE_HEIGHT}`} preserveAspectRatio="none" aria-hidden="true">
               {EQ_GRID.freqLines.map((l) => (
-                <line key={`f${l.x}`} className={l.major ? 'mxc-grid-major' : 'mxc-grid'} x1={(l.x / 100) * CURVE_WIDTH} y1="0" x2={(l.x / 100) * CURVE_WIDTH} y2={CURVE_HEIGHT} />
+                <line key={`f${l.x}`} className={l.major ? 'mxc-grid-major' : 'mxc-grid'} x1={(l.x / PERCENT) * CURVE_WIDTH} y1="0" x2={(l.x / PERCENT) * CURVE_WIDTH} y2={CURVE_HEIGHT} />
               ))}
               {EQ_GRID.dbLines.map((l) => (
-                <line key={`d${l.y}`} className={l.zero ? 'mxc-grid-zero' : 'mxc-grid'} x1="0" y1={(l.y / 100) * CURVE_HEIGHT} x2={CURVE_WIDTH} y2={(l.y / 100) * CURVE_HEIGHT} />
+                <line key={`d${l.y}`} className={l.zero ? 'mxc-grid-zero' : 'mxc-grid'} x1="0" y1={(l.y / PERCENT) * CURVE_HEIGHT} x2={CURVE_WIDTH} y2={(l.y / PERCENT) * CURVE_HEIGHT} />
               ))}
               <path className="mxc-curve-fill" d={detail.curve.fill} />
               <path className="mxc-curve-line" d={detail.curve.line} />
             </svg>
             {EQ_GRID.freqLabels.map((l) => (
-              <span key={l.label} className="mxc-curve-fl" style={{ left: `${l.x.toFixed(2)}%` }} aria-hidden="true">
+              <span key={l.label} className="mxc-curve-fl" style={{ left: percentPos(l.x) }} aria-hidden="true">
                 {l.label}
               </span>
             ))}
             {EQ_GRID.dbLabels.map((l) => (
-              <span key={l.label} className="mxc-curve-dl" style={{ top: `${l.y.toFixed(2)}%` }} aria-hidden="true">
+              <span key={l.label} className="mxc-curve-dl" style={{ top: percentPos(l.y) }} aria-hidden="true">
                 {l.label}
               </span>
             ))}
@@ -268,10 +285,11 @@ export function ConsoleDetail({ detail }: { detail: ConsoleDetailView }): JSX.El
                 key={n.band}
                 type="button"
                 className={`mxc-node mxc-b${n.band}${n.selected ? ' mxc-node-sel' : ''}`}
-                style={{ left: `${n.x.toFixed(2)}%`, top: `${n.y.toFixed(2)}%` }}
+                style={{ left: percentPos(n.x), top: percentPos(n.y) }}
                 aria-pressed={n.selected}
                 aria-label={bandTitle(n.band)}
                 data-band={n.band}
+                tabIndex={rovingTabIndex(n.band === detail.nodeTabStop)}
                 /* c8 ignore next -- click dispatch, no jsdom */
                 onClick={() => useMixerStore.getState().selectBand(n.band)}
               >
@@ -285,7 +303,7 @@ export function ConsoleDetail({ detail }: { detail: ConsoleDetailView }): JSX.El
             role="group"
             aria-label={BANDS_ARIA}
             /* c8 ignore next -- keyboard dispatch, no jsdom */
-            onKeyDown={(e) => onBandKey(e, selectedBand)}
+            onKeyDown={(e) => onBandKey(e, BAND_IDS, detail.selectedBand)}
           >
             {detail.bands.map((b) => (
               <BandCard key={b.band} band={b} />
@@ -326,7 +344,7 @@ export function MixerConsole({ view, selected }: { view: ConsoleSurfaceView; sel
           {view.strips.length === 0 ? (
             <p className="mxc-empty">{CONSOLE_NO_CHANNELS}</p>
           ) : (
-            view.strips.map((s) => <ConsoleStrip key={s.key} strip={s} />)
+            view.strips.map((s) => <ConsoleStrip key={s.key} strip={s} tabbable={s.index === view.stripTabStop} />)
           )}
         </div>
         <span className="mxc-divider" aria-hidden="true" />

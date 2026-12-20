@@ -125,6 +125,22 @@ describe('MixerConsole', () => {
     expect(html).toContain(CONSOLE_VIEW_ONLY);
   });
 
+  it('keeps one tab stop per group: the selected strip, node and band card', () => {
+    const html = render({ band: 3 });
+    expect(count(html, 'class="mxc-top" aria-pressed="true" data-channel="1" tabindex="0"')).toBe(1);
+    expect(count(html, 'class="mxc-top" aria-pressed="false"')).toBe(15);
+    expect(count(html, 'tabindex="-1"')).toBe(15 + 3 + 3);
+    expect(html).toMatch(/class="mxc-node mxc-b3 mxc-node-sel"[^>]*tabindex="0"/);
+    expect(html).toMatch(/class="mxc-band mxc-b3 mxc-band-sel"[^>]*tabindex="0"/);
+  });
+
+  it('the first strip holds the tab stop when the selection is in another bank', () => {
+    const html = render({ selected: 18 });
+    expect(html).toMatch(/data-channel="1" tabindex="0"/);
+    expect(html).not.toContain('mixer-console-detail');
+    expect(html).toContain(CONSOLE_PICK_STRIP);
+  });
+
   it('the Buses bank shows bus strips without meters or a detail deck', () => {
     const html = render({ bankId: 'buses' });
     expect(count(html, 'data-strip="bus-')).toBe(1);
@@ -150,7 +166,7 @@ describe('ConsoleStrip', () => {
   it('a selectable strip wraps its scribble and EQ preview in a pressed button', () => {
     const view = consoleSurfaceView(input());
     const html = renderToString(createElement(ConsoleStrip, { strip: view.strips[0] }));
-    expect(html).toMatch(/<button type="button" class="mxc-top" aria-pressed="true" data-channel="1">/);
+    expect(html).toMatch(/<button type="button" class="mxc-top" aria-pressed="true" data-channel="1" tabindex="0">/);
   });
 
   it('a strip whose EQ is not read dims its preview', () => {
