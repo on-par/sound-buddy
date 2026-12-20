@@ -200,6 +200,15 @@ describe('mixerStore UI actions', () => {
     store.getState().toggleSermonQuiet();
     expect(store.getState().sermonQuiet).toBe(false);
   });
+
+  it('Console view: starts on the first bank and band 2, then pages banks and selects bands', () => {
+    const store = createMixerStore();
+    expect(store.getState()).toMatchObject({ consoleBank: null, consoleBand: 2 });
+    store.getState().showView('console');
+    store.getState().showBank('inputs-17');
+    store.getState().selectBand(4);
+    expect(store.getState()).toMatchObject({ view: 'console', consoleBank: 'inputs-17', consoleBand: 4 });
+  });
 });
 
 describe('bindMixerIngest', () => {

@@ -341,3 +341,28 @@ describe('Report Card rectype pills wrap instead of clipping (#1484)', () => {
     }
   });
 });
+
+describe('src/styles/mixer-console.css (Mixer Console view)', () => {
+  const consoleCss = fs.readFileSync(fileURLToPath(new URL('./src/styles/mixer-console.css', import.meta.url)), 'utf8');
+
+  it('carries the proprietary license header and is imported at the React entry', () => {
+    expect(consoleCss).toContain(LICENSE_LINE);
+    expect(mainTsx).toContain("import './styles/mixer-console.css';");
+  });
+
+  it('scopes every rule under the .mxc prefix so the console palette cannot leak into other views', () => {
+    const selectors = consoleCss
+      .replace(/\/\*[\s\S]*?\*\//g, '')
+      .split('}')
+      .map((block) => block.split('{')[0].trim())
+      .filter((sel) => sel !== '');
+    expect(selectors.length).toBeGreaterThan(0);
+    for (const sel of selectors) for (const part of sel.split(',')) expect(part.trim()).toMatch(/^\.mxc/);
+  });
+
+  it('meter segments run green to amber and never use the red issue colour', () => {
+    const meterRules = consoleCss.split('\n').filter((l) => l.includes('.mxc-seg'));
+    expect(meterRules.length).toBeGreaterThan(0);
+    for (const rule of meterRules) expect(rule).not.toMatch(/issue|#E5484D|#FF453A/i);
+  });
+});

@@ -6,6 +6,7 @@ import { createElement } from 'react';
 import { renderToString } from 'react-dom/server';
 import { MixerToolbar, MixerBoard, MixerBuses, MixerRouting, MixerCalm, SermonQuietPill, MixerSermonBanner } from './MixerViews';
 import type { DockTile, ToolbarView } from './view-model';
+import { CONSOLE_VIEW_LABEL } from './console-surface';
 import type { RoutingView } from './routing';
 
 const TOOLBAR: ToolbarView = {
@@ -37,6 +38,12 @@ const ROUTING: RoutingView = {
 };
 
 describe('MixerToolbar', () => {
+  it('offers the Console view with the channel count, pressed while it is shown', () => {
+    const html = renderToString(createElement(MixerToolbar, { toolbar: TOOLBAR, view: 'console' }));
+    expect(html).toContain(`aria-pressed="true" data-view="console">${CONSOLE_VIEW_LABEL}<span class="mx-seg-n">32</span>`);
+    expect(html).toContain('aria-pressed="false" data-view="attention"');
+  });
+
   it('shows the connection chip and the filter group with real counts', () => {
     const html = renderToString(createElement(MixerToolbar, { toolbar: TOOLBAR, view: 'attention' }));
     expect(html).toContain('mx-conn mx-conn-connected');

@@ -23,7 +23,7 @@ export interface MixerRoomInput {
   lastMeasurementChannels: ReadonlyArray<{ curve?: number[] }> | null;
 }
 
-export type MixerViewFilter = 'attention' | 'all' | 'buses';
+export type MixerViewFilter = 'attention' | 'all' | 'buses' | 'console';
 
 export interface MixerConsoleInput {
   liveChannels: readonly ConsoleChannelStateDto[];
@@ -55,10 +55,16 @@ export interface MixerState {
   lastChannels: readonly ConsoleChannelStateDto[];
   metersDegraded: boolean;
   peakAvg: PeakAvgHistory;
+  /** Console view bank id (mixer/console-surface.ts); null = the first bank. */
+  consoleBank: string | null;
+  /** Console view EQ band 1 to 4 highlighted in the detail deck. */
+  consoleBand: number;
   ingestRoom(curve: readonly number[] | null, now: number): void;
   ingestConsole(input: MixerConsoleInput, now: number, dynamics?: boolean): void;
   showView(view: MixerViewFilter): void;
   inspectChannel(channel: number | null): void;
+  showBank(bank: string): void;
+  selectBand(band: number): void;
   toggleSermonQuiet(): void;
   watchChannel(channel: number | null): void;
   dismissCard(key: string, now: number): void;
@@ -86,6 +92,8 @@ export const INITIAL_MIXER_STATE = {
   lastChannels: [] as readonly ConsoleChannelStateDto[],
   metersDegraded: false,
   peakAvg: EMPTY_PEAK_AVG,
+  consoleBank: null as string | null,
+  consoleBand: 2,
 };
 
 const WATCH_RUNNING: ReadonlySet<ConsoleLiveStateStatus> = new Set(['starting', 'watching']);
@@ -177,6 +185,14 @@ export function createMixerStore(): UseBoundStore<StoreApi<MixerState>> {
 
     inspectChannel(channel) {
       set({ inspected: channel });
+    },
+
+    showBank(bank) {
+      set({ consoleBank: bank });
+    },
+
+    selectBand(band) {
+      set({ consoleBand: band });
     },
 
     toggleSermonQuiet() {

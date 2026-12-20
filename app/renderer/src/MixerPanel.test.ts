@@ -485,6 +485,19 @@ describe('MixerPanel views', () => {
     expect(render()).not.toContain('No urgent issues detected');
   });
 
+  it('shows the Console view: bank bar, strips with the inspected channel selected, Main and the detail deck', () => {
+    useMixerStore.setState({ view: 'console', inspected: 2, consoleBand: 3 });
+    const html = render();
+    expect(html).toContain('id="mixer-console"');
+    expect(html).toContain('data-bank="inputs-1"');
+    expect(html.match(/data-strip="ch-\d+"/g)).toHaveLength(3);
+    expect(html).toMatch(/mxc-sel" data-strip="ch-2"/);
+    expect(html).toContain('data-strip="main"');
+    expect(html).toMatch(/id="mixer-console-detail"[^>]*data-channel="2"/);
+    expect(html).toContain('mxc-band mxc-b3 mxc-band-sel');
+    expect(html).not.toContain('id="mixer-board"');
+  });
+
   it('shows the All Channels board with the inspector', () => {
     useMixerStore.setState({ view: 'all' });
     const html = render();
