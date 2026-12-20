@@ -1,3 +1,5 @@
 <!-- Edit before each release; contents become the "## What's new" section of the release notes. -->
 
-- Multitrack recording now has a track list. Add a track for each input, name it, and remove the ones you don't need. Add all inputs adds one track per input on the device. Each track records to its own file, named after the track.
+- Multitrack recording moves to its own Record tab with a DAW track list, per-track Mono and Stereo switching, saved rigs, and a Recording folder setting. Recording keeps running when you switch back to Analyze.
+- On Analyze, the Channel picker no longer covers the Room header, and the band labels no longer cover the legend.
+- Hear turns off when you recall a saved rig, so the speakers stay quiet until you turn Hear back on.
