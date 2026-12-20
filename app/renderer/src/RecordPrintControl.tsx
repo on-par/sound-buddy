@@ -5,7 +5,8 @@
 // default. When on, the next take records the tracks through the native live
 // engine and also writes what the mix sounds like: main.wav plus one WAV per
 // chosen bus in <take>/print/. Dry stems are recorded either way. The mix is
-// the default (every track to Main) or a mix.json the user loads; Play out
+// the default (every track to Main) or a recorded session's saved mix
+// (load-session-mix, ADR-0173); Play out
 // sends Main to an output pair of the same interface. While a take records,
 // only Play out can change (hot-swapped); the rest is locked to the take.
 // Rules: record-print.ts; state: stores/recordPrintStore.ts.
@@ -61,7 +62,7 @@ export default function RecordPrintControl(): JSX.Element {
             {setup.mixName ?? DEFAULT_MIX_LABEL}
           </span>
           <button type="button" id="record-print-load" className="btn btn-secondary sm" disabled={locked} onClick={onLoad}>
-            Load mix.json…
+            Use a session's mix…
           </button>
           {setup.mix && (
             <button type="button" id="record-print-default" className="btn btn-ghost sm" disabled={locked} onClick={onDefault}>

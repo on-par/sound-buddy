@@ -27,7 +27,6 @@
 // enter the renderer program. See the TD-011 PR for the full list.
 
 import type { FeatureFlags } from '../feature-flags';
-import type { SessionMix } from '@sound-buddy/shared';
 
 export interface UpdateSettingsPatch {
   idealProfile?: string;
@@ -216,7 +215,7 @@ export interface RecordPrintOpts {
   deviceName: string;
   // Track ids t1…tN in armed order (stream.py's ids). Main is always printed;
   // buses print when `print: true`.
-  mix: SessionMix;
+  mix: SessionMixDto;
   // Send Main and device-routed buses to the interface's outputs.
   playOut: boolean;
 }
@@ -346,7 +345,7 @@ export interface StartPlaybackOpts {
 }
 
 // ─── Session mix DTOs (ADR-0168, ADR-0173) ──────────────────────────────────
-// Mirror @sound-buddy/shared's SessionMix (packages/shared/src/mix-model.ts).
+// Mirror @sound-buddy/shared's SessionMixDto (packages/shared/src/mix-model.ts).
 // Deliberately duplicated rather than imported: this file must stay
 // dependency-free (see the file header). Kept in sync by the bidirectional
 // drift guard in api.contract.test.ts.
@@ -1765,17 +1764,9 @@ export type LivePrintEvent =
       seconds: number; xruns: LivePrintXruns; load: LivePrintLoad; cpuPercent: number;
     };
 
-/** load-record-print-mix: a mix.json the user picked, checked against the tracks. */
-export type LoadRecordPrintMixResult =
-  | { success: true; mix: SessionMix; path: string }
-  | { success: false; error: string };
-
 export interface RecordPrintApi {
-  // Pick a mix.json and check it has one strip per armed track (t1…tN).
-  // Null = the user cancelled the picker. Pro.
-  loadRecordPrintMix(trackCount: number): Promise<LoadRecordPrintMixResult | null>;
   // Hot-swap the running print take's mix (levels in place, routing rebuilt). Pro.
-  setRecordPrintMix(mix: SessionMix): Promise<OperationResult>;
+  setRecordPrintMix(mix: SessionMixDto): Promise<OperationResult>;
   onRecordPrintEvent(cb: (event: LivePrintEvent) => void): void;
 }
 

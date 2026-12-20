@@ -278,7 +278,6 @@ export function createMockSoundBuddy(overrides: Partial<SoundBuddyApi> = {}): Mo
     startBounce: invoke('startBounce', { success: true }),
     cancelBounce: invoke('cancelBounce', { success: true }),
     onBounceEvent: listen<[unknown]>('onBounceEvent'),
-    loadRecordPrintMix: invoke('loadRecordPrintMix', null),
     setRecordPrintMix: invoke('setRecordPrintMix', { success: true }),
     onRecordPrintEvent: listen<[LivePrintEvent]>('onRecordPrintEvent'),
     onLiveEvent: listen<[unknown]>('onLiveEvent'),

@@ -11,17 +11,18 @@ import {
   defaultPrintMix,
   outputPairLabel,
   printBusChoices,
+  printMixFitError,
   printStatusLine,
   resolvePrint,
   type PrintSetup,
 } from './record-print';
 import type { RecordTrack } from './record-tracks';
-import type { SessionMix } from '@sound-buddy/shared';
+import type { SessionMixDto } from '../../electron/ipc/api';
 
 const T = (channels: string, deviceName = 'M32 Card', device = '4'): RecordTrack => ({ device, deviceName, channels, label: channels });
 const ON: PrintSetup = { ...DEFAULT_PRINT_SETUP, enabled: true };
 
-const LOADED: SessionMix = {
+const LOADED: SessionMixDto = {
   version: 1,
   tracks: [
     { trackId: 't1', gainDb: -3, pan: 0, mute: false, solo: false, destination: 'drums', sends: [], inserts: [], directOut: null },
@@ -75,6 +76,18 @@ describe('resolvePrint', () => {
     expect(resolvePrint(ON, [T('0'), T('0', 'MacBook Mic', '1')])).toEqual({ ok: false, error: PRINT_MIXED_DEVICES_ERROR });
     expect(resolvePrint({ ...ON, mix: LOADED, mixName: 'sunday.json' }, [T('0')]))
       .toEqual({ ok: false, error: 'sunday.json has 2 track strips but 1 track is armed. Pick a mix saved for these tracks, or use the default mix.' });
+  });
+});
+
+describe('printMixFitError', () => {
+  it('accepts one strip per armed track in t1…tN order', () => {
+    expect(printMixFitError(LOADED, 'sunday', 2)).toBeNull();
+  });
+
+  it('names the mix and says what to do when it does not fit', () => {
+    expect(printMixFitError(LOADED, 'sunday', 1)).toBe('sunday has 2 track strips but 1 track is armed. Pick a mix saved for these tracks, or use the default mix.');
+    const renamed = { ...LOADED, tracks: [LOADED.tracks[1], LOADED.tracks[0]] };
+    expect(printMixFitError(renamed, null, 2)).toBe('The mix does not list t1, t2 in order. Pick a mix saved for these tracks, or use the default mix.');
   });
 });
 

@@ -2,17 +2,17 @@
 // Licensed under the Sound Buddy Desktop Application License (app/LICENSE).
 
 import { describe, it, expect, vi } from 'vitest';
-import { createRecordPrintStore, PRINT_LOAD_FAILED_ERROR, type RecordPrintDeps } from './recordPrintStore';
+import { createRecordPrintStore, PRINT_LOAD_FAILED_ERROR, PRINT_NO_SAVED_MIX_ERROR, type RecordPrintDeps } from './recordPrintStore';
 import { buildPrintMix, DEFAULT_PRINT_SETUP } from '../record-print';
 import type { LivePrintEvent } from '../../../electron/ipc/api';
 import type { RecordTrack } from '../record-tracks';
-import type { SessionMix } from '@sound-buddy/shared';
+import type { SessionMixDto } from '../../../electron/ipc/api';
 
 const TRACKS: RecordTrack[] = [
   { device: '4', deviceName: 'M32 Card', channels: '0', label: 'Kick' },
   { device: '4', deviceName: 'M32 Card', channels: '2-3', label: 'Keys' },
 ];
-const LOADED: SessionMix = {
+const LOADED: SessionMixDto = {
   version: 1,
   tracks: [
     { trackId: 't1', gainDb: 0, pan: 0, mute: false, solo: false, destination: 'main', sends: [], inserts: [], directOut: null },
@@ -29,7 +29,8 @@ const STARTED: LivePrintEvent = {
 
 function makeDeps(over: Partial<RecordPrintDeps> = {}): RecordPrintDeps {
   return {
-    loadRecordPrintMix: vi.fn().mockResolvedValue({ success: true, mix: LOADED, path: '/mixes/sunday.json' }),
+    pickSessionDir: vi.fn().mockResolvedValue('/Music/Sound Buddy/sunday/inputs-1'),
+    loadSessionMix: vi.fn().mockResolvedValue({ success: true, saved: true, mix: LOADED }),
     setRecordPrintMix: vi.fn().mockResolvedValue({ success: true }),
     onRecordPrintEvent: vi.fn(),
     ...over,
@@ -53,12 +54,12 @@ describe('recordPrintStore setup', () => {
     });
   });
 
-  it('loads a mix.json, keeping the buses it already prints, and toggles buses', async () => {
+  it('loads a session\'s saved mix (load-session-mix), keeping the buses it prints, and toggles buses', async () => {
     const deps = makeDeps();
     const store = createRecordPrintStore(deps);
     await store.getState().loadMix(2);
-    expect(deps.loadRecordPrintMix).toHaveBeenCalledWith(2);
-    expect(store.getState().setup).toMatchObject({ mix: LOADED, mixName: 'sunday.json', printBuses: ['verb'] });
+    expect(deps.loadSessionMix).toHaveBeenCalledWith('/Music/Sound Buddy/sunday/inputs-1');
+    expect(store.getState().setup).toMatchObject({ mix: LOADED, mixName: 'sunday/inputs-1', printBuses: ['verb'] });
     store.getState().toggleBus('verb');
     expect(store.getState().setup.printBuses).toEqual([]);
     store.getState().toggleBus('verb');
@@ -67,16 +68,24 @@ describe('recordPrintStore setup', () => {
     expect(store.getState().setup).toMatchObject({ mix: null, mixName: null, printBuses: [] });
   });
 
-  it('keeps the current mix when the picker is cancelled, and shows a load error', async () => {
-    const store = createRecordPrintStore(makeDeps({ loadRecordPrintMix: vi.fn().mockResolvedValue(null) }));
+  it('keeps the current mix when the picker is cancelled, and shows why a session cannot be used', async () => {
+    const store = createRecordPrintStore(makeDeps({ pickSessionDir: vi.fn().mockResolvedValue(null) }));
     await store.getState().loadMix(2);
     expect(store.getState()).toMatchObject({ setup: { mix: null }, error: null });
 
-    const bad = createRecordPrintStore(makeDeps({ loadRecordPrintMix: vi.fn().mockResolvedValue({ success: false, error: 'Wrong tracks.' }) }));
+    const bad = createRecordPrintStore(makeDeps({ loadSessionMix: vi.fn().mockResolvedValue({ success: false, error: 'No session.json.' }) }));
     await bad.getState().loadMix(2);
-    expect(bad.getState().error).toBe('Wrong tracks.');
+    expect(bad.getState().error).toBe('No session.json.');
 
-    const thrown = createRecordPrintStore(makeDeps({ loadRecordPrintMix: vi.fn().mockRejectedValue(new Error('ipc')) }));
+    const unsaved = createRecordPrintStore(makeDeps({ loadSessionMix: vi.fn().mockResolvedValue({ success: true, saved: false, mix: LOADED }) }));
+    await unsaved.getState().loadMix(2);
+    expect(unsaved.getState()).toMatchObject({ setup: { mix: null }, error: PRINT_NO_SAVED_MIX_ERROR });
+
+    const other = createRecordPrintStore(makeDeps());
+    await other.getState().loadMix(3);
+    expect(other.getState()).toMatchObject({ setup: { mix: null }, error: expect.stringMatching(/2 track strips but 3 tracks are armed/) });
+
+    const thrown = createRecordPrintStore(makeDeps({ loadSessionMix: vi.fn().mockRejectedValue(new Error('ipc')) }));
     await thrown.getState().loadMix(2);
     expect(thrown.getState().error).toBe(PRINT_LOAD_FAILED_ERROR);
   });

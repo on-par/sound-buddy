@@ -12,8 +12,8 @@
 import type {
   LivePrintEvent, LivePrintLatency, LivePrintLevel, LivePrintLoad, LivePrintXruns, RenderedFileDto,
 } from './ipc/api';
-import type { SessionMix } from '@sound-buddy/shared';
 import { createLineSplitter } from './mix-engine';
+import type { SessionMixDto } from './ipc/api';
 
 export const LIVE_PRINT_STOP_SIGNAL: NodeJS.Signals = 'SIGTERM';
 /** Opening the device and loading every Audio Unit; past this the helper is hung. */
@@ -130,7 +130,7 @@ export function parseLivePrintLine(line: string): LivePrintEvent | null {
 }
 
 /**
- * The checks main can make before spawning: a SessionMix-shaped object with
+ * The checks main can make before spawning: a SessionMixDto-shaped object with
  * exactly one strip per armed track, in stream.py's ids (t1…tN). The helper
  * runs the full validateSessionMix port and reports anything else.
  */
@@ -244,7 +244,7 @@ export function createLivePrintRunner(deps: LivePrintRunnerDeps) {
     isRunning: () => current !== null,
     start,
 
-    setMix(mix: SessionMix): { success: true } | { success: false; error: string } {
+    setMix(mix: SessionMixDto): { success: true } | { success: false; error: string } {
       if (!current?.child.stdin) return { success: false, error: NOT_RUNNING };
       current.child.stdin.write(`${JSON.stringify({ cmd: 'set-mix', mix })}\n`);
       return { success: true };

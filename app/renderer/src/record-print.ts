@@ -8,8 +8,8 @@
 // way; the print is an extra WAV per bus in `<take>/print/`.
 
 import type { RecordPrintOpts } from '../../electron/ipc/api';
-import type { SessionMix } from '@sound-buddy/shared';
 import type { RecordTrack } from './record-tracks';
+import type { SessionMixDto } from '../../electron/ipc/api';
 
 /** Output pairs offered for Play out: 1–2 … 31–32 (a 32-out card). */
 export const PRINT_OUTPUT_PAIR_COUNT = 16;
@@ -22,9 +22,9 @@ export const PRINT_MIXED_DEVICES_ERROR =
 
 export interface PrintSetup {
   enabled: boolean;
-  /** A loaded mix.json, or null for the default mix (every track to Main). */
-  mix: SessionMix | null;
-  /** File name of the loaded mix, for messages. */
+  /** A session's saved mix (load-session-mix), or null for the default mix (every track to Main). */
+  mix: SessionMixDto | null;
+  /** Where the loaded mix came from (session folder), for display and messages. */
   mixName: string | null;
   /** Bus ids printed besides Main. */
   printBuses: string[];
@@ -35,7 +35,7 @@ export interface PrintSetup {
 export const DEFAULT_PRINT_SETUP: PrintSetup = { enabled: false, mix: null, mixName: null, printBuses: [], playOutPair: null };
 
 /** mix-model.ts defaultSessionMix for `count` tracks t1…tN (stream.py ids). */
-export function defaultPrintMix(count: number): SessionMix {
+export function defaultPrintMix(count: number): SessionMixDto {
   return {
     version: MIX_VERSION,
     tracks: Array.from({ length: count }, (_, i) => ({
@@ -47,13 +47,30 @@ export function defaultPrintMix(count: number): SessionMix {
 }
 
 /** The mix the take sends: the loaded or default mix with this take's print and play-out choices. */
-export function buildPrintMix(setup: PrintSetup, trackCount: number): SessionMix {
+export function buildPrintMix(setup: PrintSetup, trackCount: number): SessionMixDto {
   const base = setup.mix ?? defaultPrintMix(trackCount);
   return {
     ...base,
     buses: base.buses.map((b) => ({ ...b, print: setup.printBuses.includes(b.id) })),
     main: { ...base.main, output: setup.playOutPair === null ? base.main.output : [setup.playOutPair, setup.playOutPair + 1] },
   };
+}
+
+const FIT_ADVICE = 'Pick a mix saved for these tracks, or use the default mix.';
+
+/** Why `mix` cannot print these tracks (stream.py ids t1…tN, in order), or null. */
+export function printMixFitError(mix: SessionMixDto, name: string | null, trackCount: number): string | null {
+  const n = mix.tracks.length;
+  if (n !== trackCount) {
+    const strips = `${n} track strip${n === 1 ? '' : 's'}`;
+    const armed = `${trackCount} track${trackCount === 1 ? ' is' : 's are'}`;
+    return `${name ?? 'The mix'} has ${strips} but ${armed} armed. ${FIT_ADVICE}`;
+  }
+  const want = Array.from({ length: trackCount }, (_, i) => `t${i + 1}`);
+  if (mix.tracks.some((t, i) => t.trackId !== want[i])) {
+    return `${name ?? 'The mix'} does not list ${want.join(', ')} in order. ${FIT_ADVICE}`;
+  }
+  return null;
 }
 
 export type PrintResolution = { ok: true; print: RecordPrintOpts } | { ok: false; error: string };
@@ -63,12 +80,8 @@ export function resolvePrint(setup: PrintSetup, tracks: readonly RecordTrack[]):
   if (!setup.enabled) return null;
   if (tracks.length === 0) return { ok: false, error: PRINT_NEEDS_TRACKS_ERROR };
   if (new Set(tracks.map((t) => t.device)).size > 1) return { ok: false, error: PRINT_MIXED_DEVICES_ERROR };
-  if (setup.mix && setup.mix.tracks.length !== tracks.length) {
-    const n = setup.mix.tracks.length;
-    const strips = `${n} track strip${n === 1 ? '' : 's'}`;
-    const armed = `${tracks.length} track${tracks.length === 1 ? ' is' : 's are'}`;
-    return { ok: false, error: `${setup.mixName ?? 'The mix'} has ${strips} but ${armed} armed. Pick a mix saved for these tracks, or use the default mix.` };
-  }
+  const misfit = setup.mix ? printMixFitError(setup.mix, setup.mixName, tracks.length) : null;
+  if (misfit) return { ok: false, error: misfit };
   return {
     ok: true,
     print: { deviceName: tracks[0].deviceName, mix: buildPrintMix(setup, tracks.length), playOut: setup.playOutPair !== null },

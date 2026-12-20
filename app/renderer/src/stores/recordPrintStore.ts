@@ -6,16 +6,18 @@
 // recordTakeStore asks printForTake() for the start-record-take `print`
 // option; nothing else in the take changes. A play-out change while printing
 // is hot-swapped through set-record-print-mix. Factory with injected deps,
-// like recordTakeStore. Pure rules: ../record-print.ts.
+// like recordTakeStore. A mix comes from a recorded session's saved mix.json
+// through the Session mixer's load-session-mix (ADR-0173). Pure rules:
+// ../record-print.ts.
 
 import { create } from 'zustand';
 import type { StoreApi, UseBoundStore } from 'zustand';
-import type { LivePrintEvent, LoadRecordPrintMixResult, OperationResult } from '../../../electron/ipc/api';
-import type { SessionMix } from '@sound-buddy/shared';
+import type { LivePrintEvent, LoadSessionMixResult, OperationResult } from '../../../electron/ipc/api';
 import {
   DEFAULT_PRINT_SETUP,
   IDLE_PRINT_STATUS,
   buildPrintMix,
+  printMixFitError,
   resolvePrint,
   type PrintResolution,
   type PrintSetup,
@@ -23,12 +25,17 @@ import {
 } from '../record-print';
 import type { RecordTrack } from '../record-tracks';
 import { getSoundBuddy } from '../useElectron';
+import type { SessionMixDto } from '../../../electron/ipc/api';
 
-export const PRINT_LOAD_FAILED_ERROR = 'Could not open that mix. Pick the mix.json again, or use the default mix.';
+export const PRINT_LOAD_FAILED_ERROR = 'Could not open that session\'s mix. Pick the session folder again, or use the default mix.';
+export const PRINT_NO_SAVED_MIX_ERROR = 'That session has no saved mix. Mix it on the Session tab first, or use the default mix.';
 
 export interface RecordPrintDeps {
-  loadRecordPrintMix(trackCount: number): Promise<LoadRecordPrintMixResult | null>;
-  setRecordPrintMix(mix: SessionMix): Promise<OperationResult>;
+  /** A recorded session folder (holds session.json + mix.json), or null when cancelled. */
+  pickSessionDir(): Promise<string | null>;
+  /** The Session mixer's load-session-mix (ADR-0173). */
+  loadSessionMix(sessionDir: string): Promise<LoadSessionMixResult>;
+  setRecordPrintMix(mix: SessionMixDto): Promise<OperationResult>;
   onRecordPrintEvent(cb: (e: LivePrintEvent) => void): void;
 }
 
@@ -47,7 +54,9 @@ export interface RecordPrintState {
   bindIpcEvents(): void;
 }
 
-const fileName = (p: string) => p.split('/').pop() || p;
+/** "sunday/inputs-1": the last two folders, enough to tell takes apart. */
+const DISPLAY_SEGMENTS = 2;
+const sessionLabel = (p: string) => p.split('/').filter(Boolean).slice(-DISPLAY_SEGMENTS).join('/') || p;
 
 export function createRecordPrintStore(deps: RecordPrintDeps): UseBoundStore<StoreApi<RecordPrintState>> {
   // Track count of the take that is printing, for hot-swapped mixes.
@@ -70,20 +79,32 @@ export function createRecordPrintStore(deps: RecordPrintDeps): UseBoundStore<Sto
     },
 
     async loadMix(trackCount) {
-      let result: LoadRecordPrintMixResult | null;
+      let dir: string | null;
+      let result: LoadSessionMixResult;
       try {
-        result = await deps.loadRecordPrintMix(trackCount);
+        dir = await deps.pickSessionDir();
+        if (!dir) return;
+        result = await deps.loadSessionMix(dir);
       } catch {
         set({ error: PRINT_LOAD_FAILED_ERROR });
         return;
       }
-      if (!result) return;
       if (!result.success) {
         set({ error: result.error });
         return;
       }
+      if (!result.saved) {
+        set({ error: PRINT_NO_SAVED_MIX_ERROR });
+        return;
+      }
+      const name = sessionLabel(dir);
+      const misfit = printMixFitError(result.mix, name, trackCount);
+      if (misfit) {
+        set({ error: misfit });
+        return;
+      }
       const printBuses = result.mix.buses.filter((b) => b.print).map((b) => b.id);
-      set({ setup: { ...get().setup, mix: result.mix, mixName: fileName(result.path), printBuses }, error: null });
+      set({ setup: { ...get().setup, mix: result.mix, mixName: name, printBuses }, error: null });
     },
 
     useDefaultMix() {
@@ -141,7 +162,8 @@ export function createRecordPrintStore(deps: RecordPrintDeps): UseBoundStore<Sto
 /* c8 ignore start -- production wiring onto window.soundBuddy; the store is
    covered through createRecordPrintStore with injected deps. */
 export const useRecordPrintStore = createRecordPrintStore({
-  loadRecordPrintMix: (n) => getSoundBuddy().loadRecordPrintMix(n),
+  pickSessionDir: () => getSoundBuddy().openDirDialog(),
+  loadSessionMix: (dir) => getSoundBuddy().loadSessionMix(dir),
   setRecordPrintMix: (mix) => getSoundBuddy().setRecordPrintMix(mix),
   onRecordPrintEvent: (cb) => getSoundBuddy().onRecordPrintEvent(cb),
 });

@@ -8,12 +8,12 @@ import RecordPrintControl, { DRY_STEMS_NOTE, PRINT_TOGGLE_LABEL } from './Record
 import { useRecordPrintStore } from './stores/recordPrintStore';
 import { useRecordTakeStore } from './stores/recordTakeStore';
 import { DEFAULT_PRINT_SETUP } from './record-print';
-import type { SessionMix } from '@sound-buddy/shared';
+import type { SessionMixDto } from '../../electron/ipc/api';
 
 const INITIAL_PRINT = useRecordPrintStore.getInitialState();
 const INITIAL_TAKE = useRecordTakeStore.getInitialState();
 const KICK = { device: '4', deviceName: 'M32 Card', channels: '0', label: 'Kick' };
-const LOADED: SessionMix = {
+const LOADED: SessionMixDto = {
   version: 1,
   tracks: [{ trackId: 't1', gainDb: 0, pan: 0, mute: false, solo: false, destination: 'main', sends: [], inserts: [], directOut: null }],
   buses: [{ id: 'verb', name: 'Verb', kind: 'aux', gainDb: 0, mute: false, output: 'main', inserts: [], print: true }],

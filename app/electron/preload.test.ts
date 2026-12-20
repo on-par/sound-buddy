@@ -205,7 +205,6 @@ const INVOKE_TABLE: Array<{ method: BridgeKey; channel: string; args: unknown[] 
   { method: 'listMixPlugins', channel: 'list-mix-plugins', args: [] },
   { method: 'renderMixNative', channel: 'render-mix-native', args: [{ sessionDir: '/tmp/session' }] },
   { method: 'cancelRenderMixNative', channel: 'cancel-render-mix-native', args: [] },
-  { method: 'loadRecordPrintMix', channel: 'load-record-print-mix', args: [2] },
   {
     method: 'setRecordPrintMix',
     channel: 'set-record-print-mix',
