@@ -16,6 +16,7 @@ import type { IdealProfileLike } from './spectrum-display';
 import { ElectronContext } from './useElectron';
 import { createMockSoundBuddy } from './mock-sound-buddy';
 import { ACCEPTED_TYPES_SUMMARY } from '../../electron/audio-types';
+import type { AppSettings } from '../../electron/ipc/api';
 
 const ROOM_CH: ChannelWindowData = {
   index: 0, name: 'Room', rms: -30, peak: -12, clipping: false, centroid: 1000, rolloff: 0,
@@ -116,6 +117,22 @@ describe('AnalyzeLiveEqPanel (#1469, lc-06)', () => {
     expect(withRecord).not.toContain('analyze-armed-');
     expect(html).toContain('id="analyze-live-eq-choose-file"');
     expect(html).toContain('Load file');
+  });
+
+  it('mounts the vocal EQ coach under the live arc only while Settings ▸ Labs ▸ Vocal EQ coach is on (#1938)', () => {
+    useAnalyzeEntryStore.setState({ listening: true });
+    useLiveCaptureStore.setState({
+      appMode: 'analyze',
+      secondaryMeasurement: { status: 'active', deviceName: 'MacBook Pro Microphone' },
+      lastMeasurementChannels: [ROOM_CH],
+    });
+    useSettingsStore.setState({ settings: { vocalAutoEqEnabled: false } as unknown as AppSettings });
+    expect(renderMarkup()).not.toContain('class="vocal-coach"');
+    useSettingsStore.setState({ settings: { vocalAutoEqEnabled: true } as unknown as AppSettings });
+    const html = renderMarkup();
+    expect(html).toContain('class="vocal-coach"');
+    expect(html.indexOf('eq-pane-primary')).toBeLessThan(html.indexOf('class="vocal-coach"'));
+    useSettingsStore.setState({ settings: null });
   });
 
   it('renders nothing (including the Load file button) while not listening', () => {

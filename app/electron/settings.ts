@@ -26,6 +26,8 @@ import type {
   InputLevelSetting,
   SoundcheckBus,
   GradingRubricOverrides,
+  VocalProfileRecord,
+  VocalProfileEqBand,
 } from './ipc/api';
 import { GRADING_RUBRIC_KEYS, GRADING_RUBRIC_BOUNDS, MIXER_ATTENTION_CAPS, DEFAULT_MIXER_ATTENTION_CAP, type MixerAttentionCap } from './ipc/api';
 import { MIXER_ASSIST_BINARY_PATH_MAX_LEN, MIXER_ASSIST_ENDPOINT_MAX_LEN, MIXER_ASSIST_MODEL_MAX_LEN } from './ipc/api';
@@ -99,6 +101,16 @@ export const MAX_RECORD_RIG_NAME_LEN = 40;
 // Cap on the number of saved record rigs, same rationale as
 // MAX_CUSTOM_IDEAL_PROFILES.
 export const MAX_RECORD_RIGS = 24;
+// Cap on saved vocalist fingerprints (#1939), same rationale as
+// MAX_CUSTOM_IDEAL_PROFILES: a worship team rarely has more than a few dozen
+// singer + mic pairs, and each entry carries two 48-point arrays.
+export const MAX_VOCAL_PROFILES = 48;
+// Cap on a stored vocal profile name or mic label — mirrors audio-engine's
+// MAX_FINGERPRINT_NAME_LENGTH, guarded by settings-length-caps-drift.test.ts.
+export const MAX_VOCAL_PROFILE_LABEL_LEN = 60;
+// Cap on a stored vocal profile's spectrum grid. The live grid is 48 points;
+// the cap only guards a hand-crafted payload.
+export const MAX_VOCAL_PROFILE_POINTS = 256;
 // Cap on the tracks one record rig or the active track list may hold. A 64
 // input Dante device plus a few interfaces stays well under it; it only guards
 // a hand-crafted settings.json payload.
@@ -394,6 +406,16 @@ export const SETTING_SPECS: { [K in keyof AppSettings]-?: SettingSpec<AppSetting
     default: false,
     sanitizeFile: (v) => ((v ?? SETTING_SPECS.liveAdjustmentsEnabled.default) as boolean),
     sanitizePatch: (v) => (typeof v === 'boolean' ? v : undefined),
+  },
+  vocalAutoEqEnabled: {
+    default: false,
+    sanitizeFile: (v) => (typeof v === 'boolean' ? v : SETTING_SPECS.vocalAutoEqEnabled.default),
+    sanitizePatch: (v) => (typeof v === 'boolean' ? v : undefined),
+  },
+  vocalProfiles: {
+    // Not patchable via IPC — saveVocalProfiles() below is the only writer.
+    default: [],
+    sanitizeFile: (v) => sanitizeVocalProfiles(v),
   },
   advancedFeaturesEnabled: {
     default: false,
@@ -908,6 +930,98 @@ export function saveCustomIdealProfiles(raw: unknown): AppSettings {
     if (profile) kept.push(profile);
   }
   return updateSettings({ customIdealProfiles: kept });
+}
+
+// ── Vocal profiles (dedicated full list replace, #1939) ─────────────────────
+// SETTING_SPECS.vocalProfiles has no sanitizePatch, so saveVocalProfiles is the
+// only main-side path that persists them. Ungated: the vocal EQ coach is a Labs
+// experiment and a fingerprint is only a spectrum plus an EQ.
+
+const VOCAL_EQ_BAND_TYPES: ReadonlySet<string> = new Set(['lowCut', 'lowShelf', 'peq', 'veq', 'highShelf', 'highCut']);
+const VOCAL_HPF_SLOPES: ReadonlySet<number> = new Set([12, 18, 24]);
+const isFiniteNumber = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
+// The console runs at 48 kHz; a band or HPF at or past Nyquist (or at 0 Hz, or
+// with Q ≤ 0) has no defined biquad response and would turn the coach's math
+// into NaN, so main refuses it rather than trusting the renderer.
+const VOCAL_EQ_NYQUIST_HZ = 24000;
+const isAudibleHz = (v: unknown): v is number => isFiniteNumber(v) && v > 0 && v < VOCAL_EQ_NYQUIST_HZ;
+
+function sanitizeVocalEqBand(v: unknown): VocalProfileEqBand | null {
+  if (!isPlainObject(v) || typeof v.type !== 'string' || !VOCAL_EQ_BAND_TYPES.has(v.type)) return null;
+  if (!isAudibleHz(v.freqHz) || !isFiniteNumber(v.gainDb) || !isFiniteNumber(v.q) || v.q <= 0) return null;
+  return { type: v.type as VocalProfileEqBand['type'], freqHz: v.freqHz, gainDb: v.gainDb, q: v.q };
+}
+
+function sanitizeApprovedEq(v: unknown): VocalProfileRecord['approvedEq'] | undefined {
+  if (v === null) return null;
+  if (!isPlainObject(v) || !Array.isArray(v.bands)) return undefined;
+  let hpf: NonNullable<VocalProfileRecord['approvedEq']>['hpf'] = null;
+  if (v.hpf !== null) {
+    if (!isPlainObject(v.hpf) || !isAudibleHz(v.hpf.freqHz) || !VOCAL_HPF_SLOPES.has(v.hpf.slope as number)) return undefined;
+    hpf = { freqHz: v.hpf.freqHz, slope: v.hpf.slope as 12 | 18 | 24 };
+  }
+  const bands: VocalProfileEqBand[] = [];
+  for (const b of v.bands) {
+    const band = sanitizeVocalEqBand(b);
+    if (!band) return undefined;
+    bands.push(band);
+  }
+  return { hpf, bands };
+}
+
+/**
+ * Validate + rebuild one stored vocal profile from an untrusted value. Returns
+ * null for anything that does not structurally satisfy VocalProfileRecord.
+ */
+export function sanitizeVocalProfile(v: unknown): VocalProfileRecord | null {
+  if (!isPlainObject(v) || v.version !== 1) return null;
+  if (typeof v.id !== 'string' || v.id.trim() === '' || typeof v.name !== 'string' || typeof v.mic !== 'string') return null;
+  if (typeof v.createdAt !== 'string' || !isFiniteNumber(v.lowFundamentalHz)) return null;
+  const finiteArray = (a: unknown): a is number[] => Array.isArray(a) && a.every(isFiniteNumber);
+  if (!finiteArray(v.freqs) || !finiteArray(v.rawDb) || v.freqs.length !== v.rawDb.length) return null;
+  if (v.freqs.length === 0 || v.freqs.length > MAX_VOCAL_PROFILE_POINTS) return null;
+  const grid = v.freqs;
+  if (grid[0] <= 0 || grid.some((f, i) => i > 0 && f <= grid[i - 1])) return null;
+  const approvedEq = sanitizeApprovedEq(v.approvedEq);
+  if (approvedEq === undefined || !Array.isArray(v.persistentPeaks)) return null;
+  const persistentPeaks: VocalProfileRecord['persistentPeaks'] = [];
+  for (const p of v.persistentPeaks) {
+    if (!isPlainObject(p) || !isFiniteNumber(p.freqHz) || !isFiniteNumber(p.prominenceDb) || !isFiniteNumber(p.persistence)) return null;
+    persistentPeaks.push({ freqHz: p.freqHz, prominenceDb: p.prominenceDb, persistence: p.persistence });
+  }
+  return {
+    version: 1,
+    id: v.id,
+    name: v.name.slice(0, MAX_VOCAL_PROFILE_LABEL_LEN),
+    mic: v.mic.slice(0, MAX_VOCAL_PROFILE_LABEL_LEN),
+    createdAt: v.createdAt,
+    freqs: v.freqs,
+    rawDb: v.rawDb,
+    approvedEq,
+    lowFundamentalHz: v.lowFundamentalHz,
+    persistentPeaks,
+  };
+}
+
+/** Keeps the valid entries of an untrusted list, capped at MAX_VOCAL_PROFILES. */
+export function sanitizeVocalProfiles(raw: unknown): VocalProfileRecord[] {
+  if (!Array.isArray(raw)) return [];
+  const kept: VocalProfileRecord[] = [];
+  for (const entry of raw) {
+    if (kept.length >= MAX_VOCAL_PROFILES) break;
+    const profile = sanitizeVocalProfile(entry);
+    if (profile) kept.push(profile);
+  }
+  return kept;
+}
+
+/** Thrown by saveVocalProfiles when the payload is not a list. */
+export const VOCAL_PROFILES_NOT_A_LIST_ERROR = 'Could not save vocal profiles. Open the vocal EQ coach and save the profile again.';
+
+/** Replace the full stored list of vocal profiles (validated, capped). */
+export function saveVocalProfiles(raw: unknown): AppSettings {
+  if (!Array.isArray(raw)) throw new Error(VOCAL_PROFILES_NOT_A_LIST_ERROR);
+  return updateSettings({ vocalProfiles: sanitizeVocalProfiles(raw) });
 }
 
 // ── Record rigs (dedicated full list replace) ────────────────────────────────

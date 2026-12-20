@@ -64,12 +64,12 @@ function stubStripe(
   return { getStripe, list };
 }
 
-function makeEnv(kv: KVNamespace): Env {
+function makeEnv(kv: KVNamespace, foundingCap = "300"): Env {
   return {
     LICENSE_KV: kv,
     EVENTS_KV: {} as KVNamespace,
     WAITLIST_KV: {} as KVNamespace,
-    FOUNDING_CAP: "300",
+    FOUNDING_CAP: foundingCap,
     FROM_EMAIL: "hello@example.test",
     SUPPORT_EMAIL: "support@example.test",
     CUSTOMER_PORTAL_URL: "https://portal.example.test",
@@ -290,32 +290,32 @@ describe("charge.refunded — Founding revocation", () => {
     expectNoSignedKeyInKv(store);
   });
 
-  it("a full refund returns the seat: founding-count `sold` drops immediately despite the 60s cache", async () => {
+  it("a full refund returns the seat: founding-count flips sold_out → some_left immediately despite the 60s cache", async () => {
     const { kv, store } = makeKv();
-    const env = makeEnv(kv);
+    const env = makeEnv(kv, "2");
     seedSession(store, "cs_founding", { latestKeyHash: "h1", kind: "lifetime" });
     seedSession(store, "cs_other", { latestKeyHash: "h2", kind: "lifetime" });
     const cache = makeCache();
 
     const before = await handleFoundingCount(foundingCountRequest(), env, ctx, { cache });
-    expect(await before.json()).toMatchObject({ sold: 2, remaining: 298 });
+    expect(await before.json()).toEqual({ status: "sold_out" });
 
     const { getStripe } = stubStripe([FOUNDING_SESSION]);
     await handleChargeRefunded(foundingRefundEvent("evt_seat"), env, ctx, { getStripe, cache });
 
     const after = await handleFoundingCount(foundingCountRequest(), env, ctx, { cache });
-    expect(await after.json()).toMatchObject({ sold: 1, remaining: 299 });
+    expect(await after.json()).toEqual({ status: "some_left" });
   });
 
   it("a partial refund neither revokes nor returns the seat", async () => {
     const { kv, store } = makeKv();
-    const env = makeEnv(kv);
+    const env = makeEnv(kv, "1");
     seedSession(store, "cs_founding", { latestKeyHash: "h1", kind: "lifetime" });
     const cache = makeCache();
     const { getStripe, list } = stubStripe([FOUNDING_SESSION]);
 
     const before = await handleFoundingCount(foundingCountRequest(), env, ctx, { cache });
-    expect(await before.json()).toMatchObject({ sold: 1 });
+    expect(await before.json()).toEqual({ status: "sold_out" });
 
     await handleChargeRefunded(
       foundingRefundEvent("evt_partial", { amountRefunded: 5000, refunded: false }),
@@ -328,7 +328,7 @@ describe("charge.refunded — Founding revocation", () => {
     expect([...store.keys()].some((k) => k.startsWith("revoked:"))).toBe(false);
     cache.store.clear();
     const after = await handleFoundingCount(foundingCountRequest(), env, ctx, { cache });
-    expect(await after.json()).toMatchObject({ sold: 1 });
+    expect(await after.json()).toEqual({ status: "sold_out" });
     // The partial refund is still recorded for manual follow-up.
     expect(JSON.parse(store.get(refundRecordKey("ch_founding"))!)).toMatchObject({
       amountRefunded: 5000,

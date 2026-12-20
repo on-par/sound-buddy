@@ -137,7 +137,7 @@ describe('SettingsPanel markup', () => {
       settings: {
         idealProfile: '', customIdealProfiles: [], storageDir: '/Volumes/Audio', rigs: [], activeRigId: null,
         usageSignalEnabled: false, channelLabels: {}, channelGroups: {}, inputInstrumentProfiles: {},
-        crashReportingEnabled: false, liveAdjustmentsEnabled: false, advancedFeaturesEnabled: true, lineCheckCalibrationEnabled: false, shareChurchName: '', weeklyReminderEnabled: false, weeklyReminderServiceDay: 0,
+        crashReportingEnabled: false, liveAdjustmentsEnabled: false, vocalAutoEqEnabled: false, vocalProfiles: [], advancedFeaturesEnabled: true, lineCheckCalibrationEnabled: false, shareChurchName: '', weeklyReminderEnabled: false, weeklyReminderServiceDay: 0,
         liveEqPaneWidth: 360, measurementDeviceName: '', gradingProfile: 'casual', gradingRubric: {}, consoleNetworkConsentGranted: false,
         soundcheckBuses: [],
         splCalibrationOffsetDb: null, mixerAttentionCap: 3, mixerCloudAssistEnabled: false, mixerLocalAssistEnabled: false, mixerCloudAssistBinaryPath: '', mixerLocalAssistEndpoint: '', mixerLocalAssistModel: '', mixerTabEnabled: true, multitrackRecordEnabled: false, recordRigs: [], recordTracks: { tracks: [], rigId: null }, lastAppMode: '',
@@ -695,6 +695,16 @@ describe('instant-apply Settings controls (#1018)', () => {
     expect(generalPane).toMatch(/id="advanced-features-toggle"[^>]*aria-describedby="advanced-features-note"/);
   });
 
+  it('renders the vocal auto-EQ Labs row, checked only when the setting is on (#1938)', () => {
+    useSettingsStore.setState({ settings: { vocalAutoEqEnabled: true } as unknown as AppSettings });
+    const labs = renderMarkup().match(/id="settings-pane-labs"[\s\S]*$/)?.[0] ?? '';
+    expect(labs).toContain('Vocal EQ coach');
+    expect(labs).toMatch(/id="vocal-auto-eq-toggle"[^>]*checked=""/);
+    expect(labs).toMatch(/id="vocal-auto-eq-toggle"[^>]*aria-describedby="vocal-auto-eq-note"/);
+    useSettingsStore.setState({ settings: { vocalAutoEqEnabled: false } as unknown as AppSettings });
+    expect(renderMarkup()).not.toMatch(/id="vocal-auto-eq-toggle"[^>]*checked=""/);
+  });
+
   it('derives control values from instantSettingValues(settings) in source', () => {
     const src = fs.readFileSync(fileURLToPath(new URL('./SettingsPanel.tsx', import.meta.url)), 'utf8');
     expect(src).toContain('instantSettingValues(settings)');
@@ -712,6 +722,7 @@ describe('instant-apply Settings controls (#1018)', () => {
       'liveAdjustmentsEnabled',
       'lineCheckCalibrationEnabled',
       'mixerTabEnabled',
+      'vocalAutoEqEnabled',
     ]) {
       expect(src).toContain(`commitInstantSetting(useSettingsStore, '${key}'`);
     }
@@ -944,6 +955,7 @@ describe('SettingsSection', () => {
       usageSignal: 'privacy',
       crashReporting: 'privacy',
       liveAdjustments: 'labs',
+      vocalAutoEq: 'labs',
       lineCheckCalibration: 'labs',
       version: 'about',
       license: 'about',

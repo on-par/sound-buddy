@@ -1,0 +1,27 @@
+/* Copyright (c) 2026 Patrick Robinson (on-par). All rights reserved. */
+/* Licensed under the Sound Buddy Desktop Application License (app/LICENSE). */
+
+/* Vocal EQ coach (#1938, #1939) — Analyze live view, under the room arc. */
+.analyze-live-eq .vocal-coach { flex-shrink:0; display:flex; flex-direction:column; gap:10px; padding:12px 14px; background:var(--bg-panel-2); border:1px solid var(--border-subtle); border-radius:10px; }
+.vocal-coach-head { display:flex; flex-direction:column; gap:2px; }
+.vocal-coach-title { font-size:var(--fs-body); font-weight:var(--fw-semibold); color:var(--text-primary); }
+.vocal-coach-sub { font-size:var(--fs-label); color:var(--text-tertiary); }
+.vocal-coach-controls { display:flex; align-items:center; flex-wrap:wrap; gap:10px; }
+.vocal-coach-field { display:flex; align-items:center; gap:6px; font-size:var(--fs-body-sm); color:var(--text-secondary); }
+.vocal-coach-field select,
+.vocal-coach-save input { background:var(--surface-inset); color:var(--text-primary); border:1px solid var(--border-default); border-radius:6px; padding:4px 8px; font:inherit; font-size:var(--fs-body-sm); }
+.vocal-coach-check { display:flex; align-items:center; gap:6px; font-size:var(--fs-body-sm); color:var(--text-secondary); }
+.vocal-coach-progress { height:4px; background:var(--meter-track); border-radius:2px; overflow:hidden; }
+.vocal-coach-progress-fill { height:100%; background:var(--primary); transition:width 0.25s linear; }
+.vocal-coach-notice,
+.vocal-coach-note { margin:0; font-size:var(--fs-body-sm); color:var(--text-secondary); }
+.vocal-coach-drift { margin:0; font-size:var(--fs-body-sm); color:var(--check-text); }
+.vocal-coach-summary { margin:0; font-size:var(--fs-body-sm); color:var(--text-primary); }
+.vocal-coach-error { margin:0; font-size:var(--fs-body-sm); color:var(--issue-text); }
+.vocal-coach-moves { margin:0; padding:0; list-style:none; display:flex; flex-direction:column; gap:6px; }
+.vocal-coach-moves li { display:grid; grid-template-columns:84px minmax(0,auto) 1fr; gap:4px 12px; align-items:baseline; font-size:var(--fs-body-sm); }
+.vocal-coach-move-label { color:var(--text-tertiary); }
+.vocal-coach-move-value { font-family:var(--font-mono); font-size:var(--fs-data-sm); color:var(--gold-text); white-space:nowrap; }
+.vocal-coach-move-why { color:var(--text-secondary); }
+.vocal-coach-save { display:flex; align-items:center; flex-wrap:wrap; gap:8px; }
+.vocal-coach-save input { width:9rem; }

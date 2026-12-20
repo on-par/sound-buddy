@@ -1233,3 +1233,26 @@ describe('save-report-image IPC (#368)', () => {
     expect(recordTelemetryEventMock).not.toHaveBeenCalled();
   });
 });
+
+describe('save-vocal-profiles (#1939)', () => {
+  const profile = {
+    version: 1, id: 'vp-1', name: 'Sarah', mic: 'SM58', createdAt: '2026-12-20T10:00:00.000Z',
+    freqs: [100, 1000], rawDb: [0, 0], approvedEq: null, lowFundamentalHz: 180, persistentPeaks: [],
+  };
+
+  it('saves the validated list without a license check and returns the settings', async () => {
+    const result = (await handlers.get('save-vocal-profiles')!(null, [profile, { id: 'bad' }])) as { vocalProfiles: unknown[] };
+    expect(result.vocalProfiles).toEqual([profile]);
+    expect(readFile().vocalProfiles).toEqual([profile]);
+  });
+
+  it('drops a vocalProfiles patch on the generic update-settings path', async () => {
+    const result = (await handlers.get('update-settings')!(null, { vocalProfiles: [profile] })) as { vocalProfiles: unknown[] };
+    expect(result.vocalProfiles).toEqual([]);
+  });
+
+  it('accepts a vocalAutoEqEnabled patch on update-settings', async () => {
+    const result = (await handlers.get('update-settings')!(null, { vocalAutoEqEnabled: true })) as { vocalAutoEqEnabled: boolean };
+    expect(result.vocalAutoEqEnabled).toBe(true);
+  });
+});

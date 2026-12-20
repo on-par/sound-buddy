@@ -25,6 +25,8 @@ const FULL_SETTINGS: AppSettings = {
   inputInstrumentProfiles: {},
   crashReportingEnabled: true,
   liveAdjustmentsEnabled: true,
+  vocalAutoEqEnabled: true,
+  vocalProfiles: [],
   advancedFeaturesEnabled: true,
   lineCheckCalibrationEnabled: false,
   shareChurchName: '',
@@ -56,6 +58,7 @@ describe('instantSettingValues', () => {
       lineCheckCalibrationEnabled: false,
       mixerTabEnabled: true,
       multitrackRecordEnabled: false,
+      vocalAutoEqEnabled: false,
     });
   });
 
@@ -71,6 +74,7 @@ describe('instantSettingValues', () => {
       lineCheckCalibrationEnabled: false,
       mixerTabEnabled: false,
       multitrackRecordEnabled: false,
+      vocalAutoEqEnabled: true,
     });
   });
 
@@ -105,6 +109,12 @@ describe('instantSettingValues', () => {
     expect(instantSettingValues(null).lineCheckCalibrationEnabled).toBe(false);
   });
 
+  it('treats only an explicit true as vocalAutoEqEnabled (#1938)', () => {
+    expect(instantSettingValues({ ...FULL_SETTINGS, vocalAutoEqEnabled: false }).vocalAutoEqEnabled).toBe(false);
+    const truthy = { ...FULL_SETTINGS, vocalAutoEqEnabled: 'yes' } as unknown as AppSettings;
+    expect(instantSettingValues(truthy).vocalAutoEqEnabled).toBe(false);
+  });
+
   it('mirrors lineCheckCalibrationEnabled true and false', () => {
     expect(instantSettingValues({ ...FULL_SETTINGS, lineCheckCalibrationEnabled: true }).lineCheckCalibrationEnabled).toBe(true);
     expect(instantSettingValues({ ...FULL_SETTINGS, lineCheckCalibrationEnabled: false }).lineCheckCalibrationEnabled).toBe(false);
@@ -122,6 +132,7 @@ describe('commitInstantSetting', () => {
     { key: 'liveAdjustmentsEnabled', value: true },
     { key: 'lineCheckCalibrationEnabled', value: true },
     { key: 'mixerTabEnabled', value: false },
+    { key: 'vocalAutoEqEnabled', value: true },
   ];
 
   for (const { key, value } of CASES) {

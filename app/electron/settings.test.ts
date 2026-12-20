@@ -50,6 +50,13 @@ import {
   MAX_RECORD_RIG_TRACKS,
   MAX_RECORD_DEVICE_NAME_LEN,
   RECORD_RIGS_NOT_A_LIST_ERROR,
+  saveVocalProfiles,
+  sanitizeVocalProfile,
+  sanitizeVocalProfiles,
+  MAX_VOCAL_PROFILES,
+  MAX_VOCAL_PROFILE_LABEL_LEN,
+  MAX_VOCAL_PROFILE_POINTS,
+  VOCAL_PROFILES_NOT_A_LIST_ERROR,
   SETTING_SPECS,
   isMixerAttentionCap,
   sanitizeGradingRubric,
@@ -1622,6 +1629,8 @@ describe('SETTING_SPECS — the single owner of every field invariant (#747)', (
     inputLevels: {},
     crashReportingEnabled: false,
     liveAdjustmentsEnabled: false,
+    vocalAutoEqEnabled: false,
+    vocalProfiles: [],
     advancedFeaturesEnabled: false,
     lineCheckCalibrationEnabled: false,
     shareChurchName: '',
@@ -1805,5 +1814,131 @@ describe('legacy report-first settings retirement (#1426)', () => {
     expect(raw.idealProfile).toBe('concert');
     expect(raw.storageDir).toBe('/tmp/somewhere');
     expect(raw.advancedFeaturesEnabled).toBe(false);
+  });
+});
+
+describe('vocalAutoEqEnabled (#1938 — Labs vocal EQ coach, default off)', () => {
+  it('defaults to false on a fresh install and for a file without the key', () => {
+    expect(getSettings().vocalAutoEqEnabled).toBe(false);
+    writeFile({ idealProfile: '' });
+    expect(getSettings().vocalAutoEqEnabled).toBe(false);
+  });
+
+  it('repairs a non-boolean file value to false', () => {
+    writeFile({ vocalAutoEqEnabled: 'yes' });
+    expect(getSettings().vocalAutoEqEnabled).toBe(false);
+  });
+
+  it('flips on and off through updateSettings, persisting to the raw file', () => {
+    expect(updateSettings({ vocalAutoEqEnabled: true }).vocalAutoEqEnabled).toBe(true);
+    expect(readFile().vocalAutoEqEnabled).toBe(true);
+    expect(updateSettings({ vocalAutoEqEnabled: false }).vocalAutoEqEnabled).toBe(false);
+  });
+
+  it('accepts only booleans through the IPC patch sanitizer', () => {
+    expect(SETTING_SPECS.vocalAutoEqEnabled.sanitizePatch!(true)).toBe(true);
+    expect(SETTING_SPECS.vocalAutoEqEnabled.sanitizePatch!('true')).toBeUndefined();
+  });
+});
+
+function vocalProfile(over: Record<string, unknown> = {}): Record<string, unknown> {
+  return {
+    version: 1,
+    id: 'vp-1',
+    name: 'Sarah',
+    mic: 'SM58',
+    createdAt: '2026-12-20T10:00:00.000Z',
+    freqs: [100, 1000, 10000],
+    rawDb: [-1, 0, 1],
+    approvedEq: { hpf: { freqHz: 90, slope: 18 }, bands: [{ type: 'peq', freqHz: 3000, gainDb: -3, q: 2 }] },
+    lowFundamentalHz: 180,
+    persistentPeaks: [{ freqHz: 3000, prominenceDb: 4, persistence: 0.8 }],
+    ...over,
+  };
+}
+
+describe('sanitizeVocalProfile (#1939)', () => {
+  it('rebuilds a valid profile', () => {
+    expect(sanitizeVocalProfile(vocalProfile())).toEqual(vocalProfile());
+  });
+
+  it('accepts a null approved EQ and a null HPF', () => {
+    expect(sanitizeVocalProfile(vocalProfile({ approvedEq: null }))!.approvedEq).toBeNull();
+    const noHpf = vocalProfile({ approvedEq: { hpf: null, bands: [] } });
+    expect(sanitizeVocalProfile(noHpf)!.approvedEq).toEqual({ hpf: null, bands: [] });
+  });
+
+  it('caps the name and mic labels', () => {
+    const long = 'x'.repeat(MAX_VOCAL_PROFILE_LABEL_LEN + 10);
+    const p = sanitizeVocalProfile(vocalProfile({ name: long, mic: long }))!;
+    expect(p.name).toHaveLength(MAX_VOCAL_PROFILE_LABEL_LEN);
+    expect(p.mic).toHaveLength(MAX_VOCAL_PROFILE_LABEL_LEN);
+  });
+
+  it('drops extra keys instead of persisting them', () => {
+    expect(sanitizeVocalProfile(vocalProfile({ extra: 'nope' }))).not.toHaveProperty('extra');
+  });
+
+  it.each([
+    ['a non-object', 42],
+    ['a wrong version', vocalProfile({ version: 2 })],
+    ['a blank id', vocalProfile({ id: ' ' })],
+    ['a non-string name', vocalProfile({ name: 3 })],
+    ['a non-string mic', vocalProfile({ mic: null })],
+    ['a non-string createdAt', vocalProfile({ createdAt: 5 })],
+    ['a non-finite low fundamental', vocalProfile({ lowFundamentalHz: Number.NaN })],
+    ['mismatched grids', vocalProfile({ rawDb: [0] })],
+    ['a non-finite spectrum', vocalProfile({ rawDb: [0, Number.POSITIVE_INFINITY, 0] })],
+    ['an empty grid', vocalProfile({ freqs: [], rawDb: [] })],
+    ['an over-long grid', vocalProfile({ freqs: Array(MAX_VOCAL_PROFILE_POINTS + 1).fill(1), rawDb: Array(MAX_VOCAL_PROFILE_POINTS + 1).fill(0) })],
+    ['a malformed approved EQ', vocalProfile({ approvedEq: { bands: 'x' } })],
+    ['a bad HPF slope', vocalProfile({ approvedEq: { hpf: { freqHz: 90, slope: 6 }, bands: [] } })],
+    ['a non-object HPF', vocalProfile({ approvedEq: { hpf: 'x', bands: [] } })],
+    ['an unknown band type', vocalProfile({ approvedEq: { hpf: null, bands: [{ type: 'notch', freqHz: 1, gainDb: 0, q: 1 }] } })],
+    ['a non-finite band value', vocalProfile({ approvedEq: { hpf: null, bands: [{ type: 'peq', freqHz: 1, gainDb: 'x', q: 1 }] } })],
+    ['a zero Q', vocalProfile({ approvedEq: { hpf: null, bands: [{ type: 'peq', freqHz: 1000, gainDb: -3, q: 0 }] } })],
+    ['a band at or above Nyquist', vocalProfile({ approvedEq: { hpf: null, bands: [{ type: 'peq', freqHz: 24000, gainDb: -3, q: 1 }] } })],
+    ['a non-positive band frequency', vocalProfile({ approvedEq: { hpf: null, bands: [{ type: 'peq', freqHz: 0, gainDb: -3, q: 1 }] } })],
+    ['a non-positive HPF frequency', vocalProfile({ approvedEq: { hpf: { freqHz: 0, slope: 18 }, bands: [] } })],
+    ['a descending grid', vocalProfile({ freqs: [1000, 100, 10000] })],
+    ['a non-positive grid frequency', vocalProfile({ freqs: [0, 100, 1000] })],
+    ['non-array peaks', vocalProfile({ persistentPeaks: 'x' })],
+    ['a malformed peak', vocalProfile({ persistentPeaks: [{ freqHz: 1 }] })],
+  ])('rejects %s', (_label, raw) => {
+    expect(sanitizeVocalProfile(raw)).toBeNull();
+  });
+});
+
+describe('vocalProfiles setting (#1939)', () => {
+  it('defaults to [] and is not patchable through update-settings', () => {
+    expect(getSettings().vocalProfiles).toEqual([]);
+    expect(SETTING_SPECS.vocalProfiles.sanitizePatch).toBeUndefined();
+  });
+
+  it('repairs a corrupted file value and drops invalid stored entries', () => {
+    writeFile({ vocalProfiles: { nope: true } });
+    expect(getSettings().vocalProfiles).toEqual([]);
+    writeFile({ vocalProfiles: [vocalProfile(), { id: 'x' }] });
+    expect(getSettings().vocalProfiles).toEqual([vocalProfile()]);
+  });
+
+  it('sanitizeVocalProfiles caps the list at MAX_VOCAL_PROFILES', () => {
+    const many = Array.from({ length: MAX_VOCAL_PROFILES + 3 }, (_, i) => vocalProfile({ id: `vp-${i}` }));
+    expect(sanitizeVocalProfiles(many)).toHaveLength(MAX_VOCAL_PROFILES);
+  });
+});
+
+describe('saveVocalProfiles (#1939 — dedicated full list replace)', () => {
+  it('persists and replaces the whole list', () => {
+    saveVocalProfiles([vocalProfile(), vocalProfile({ id: 'vp-2' })]);
+    const result = saveVocalProfiles([vocalProfile({ id: 'vp-2' })]);
+    expect(result.vocalProfiles.map((p) => p.id)).toEqual(['vp-2']);
+    expect(getSettings().vocalProfiles.map((p) => p.id)).toEqual(['vp-2']);
+  });
+
+  it('throws the actionable error for a non-list payload, leaving the file unchanged', () => {
+    saveVocalProfiles([vocalProfile()]);
+    expect(() => saveVocalProfiles('nope')).toThrow(VOCAL_PROFILES_NOT_A_LIST_ERROR);
+    expect(getSettings().vocalProfiles).toEqual([vocalProfile()]);
   });
 });
