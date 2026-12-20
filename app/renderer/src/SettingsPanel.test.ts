@@ -137,7 +137,7 @@ describe('SettingsPanel markup', () => {
       settings: {
         idealProfile: '', customIdealProfiles: [], storageDir: '/Volumes/Audio', rigs: [], activeRigId: null,
         usageSignalEnabled: false, channelLabels: {}, channelGroups: {}, inputInstrumentProfiles: {},
-        crashReportingEnabled: false, liveAdjustmentsEnabled: false, vocalAutoEqEnabled: false, vocalProfiles: [], advancedFeaturesEnabled: true, lineCheckCalibrationEnabled: false, shareChurchName: '', weeklyReminderEnabled: false, weeklyReminderServiceDay: 0,
+        crashReportingEnabled: false, liveAdjustmentsEnabled: false, vocalAutoEqEnabled: false, vocalAutoEqConsoleWriteEnabled: false, vocalProfiles: [], advancedFeaturesEnabled: true, lineCheckCalibrationEnabled: false, shareChurchName: '', weeklyReminderEnabled: false, weeklyReminderServiceDay: 0,
         liveEqPaneWidth: 360, measurementDeviceName: '', gradingProfile: 'casual', gradingRubric: {}, consoleNetworkConsentGranted: false,
         soundcheckBuses: [],
         splCalibrationOffsetDb: null, mixerAttentionCap: 3, mixerCloudAssistEnabled: false, mixerLocalAssistEnabled: false, mixerCloudAssistBinaryPath: '', mixerLocalAssistEndpoint: '', mixerLocalAssistModel: '', mixerTabEnabled: true, multitrackRecordEnabled: false, recordRigs: [], recordTracks: { tracks: [], rigId: null }, lastAppMode: '',
@@ -705,6 +705,18 @@ describe('instant-apply Settings controls (#1018)', () => {
     expect(renderMarkup()).not.toMatch(/id="vocal-auto-eq-toggle"[^>]*checked=""/);
   });
 
+  it('renders the apply-to-console Labs row under the coach row, warning that it changes the live console (#1940)', () => {
+    useSettingsStore.setState({ settings: { vocalAutoEqEnabled: true, vocalAutoEqConsoleWriteEnabled: true } as unknown as AppSettings });
+    const labs = renderMarkup().match(/id="settings-pane-labs"[\s\S]*$/)?.[0] ?? '';
+    expect(labs).toContain('Vocal EQ coach: apply to console');
+    expect(labs.indexOf('id="vocal-auto-eq-toggle"')).toBeLessThan(labs.indexOf('id="vocal-auto-eq-console-write-toggle"'));
+    expect(labs).toMatch(/id="vocal-auto-eq-console-write-toggle"[^>]*checked=""/);
+    expect(labs).toMatch(/id="vocal-auto-eq-console-write-toggle"[^>]*aria-describedby="vocal-auto-eq-console-write-note"/);
+    expect(labs).toContain('changes the EQ on your live console');
+    useSettingsStore.setState({ settings: { vocalAutoEqEnabled: true } as unknown as AppSettings });
+    expect(renderMarkup()).not.toMatch(/id="vocal-auto-eq-console-write-toggle"[^>]*checked=""/);
+  });
+
   it('derives control values from instantSettingValues(settings) in source', () => {
     const src = fs.readFileSync(fileURLToPath(new URL('./SettingsPanel.tsx', import.meta.url)), 'utf8');
     expect(src).toContain('instantSettingValues(settings)');
@@ -723,6 +735,7 @@ describe('instant-apply Settings controls (#1018)', () => {
       'lineCheckCalibrationEnabled',
       'mixerTabEnabled',
       'vocalAutoEqEnabled',
+      'vocalAutoEqConsoleWriteEnabled',
     ]) {
       expect(src).toContain(`commitInstantSetting(useSettingsStore, '${key}'`);
     }
@@ -956,6 +969,7 @@ describe('SettingsSection', () => {
       crashReporting: 'privacy',
       liveAdjustments: 'labs',
       vocalAutoEq: 'labs',
+      vocalAutoEqConsoleWrite: 'labs',
       lineCheckCalibration: 'labs',
       version: 'about',
       license: 'about',

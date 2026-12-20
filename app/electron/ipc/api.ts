@@ -40,6 +40,7 @@ export interface UpdateSettingsPatch {
   crashReportingEnabled?: boolean;
   liveAdjustmentsEnabled?: boolean;
   vocalAutoEqEnabled?: boolean;
+  vocalAutoEqConsoleWriteEnabled?: boolean;
   advancedFeaturesEnabled?: boolean;
   lineCheckCalibrationEnabled?: boolean;
   shareChurchName?: string;
@@ -558,6 +559,13 @@ export interface AppSettings {
    * env layer: turning an experiment on must be an explicit user action.
    */
   vocalAutoEqEnabled: boolean;
+  /**
+   * Opt-in "Apply to console" for the vocal EQ coach (#1940, ADR-0171).
+   * Default false. A separate Labs checkbox from vocalAutoEqEnabled because it
+   * changes the live console: main refuses every channel EQ/HPF write unless
+   * this AND consoleNetworkConsentGranted are both true. No env layer.
+   */
+  vocalAutoEqConsoleWriteEnabled: boolean;
   /**
    * Saved vocalist fingerprints (#1939). Not patchable via update-settings —
    * persisted only through the dedicated save-vocal-profiles IPC, validated

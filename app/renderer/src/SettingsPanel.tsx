@@ -153,6 +153,7 @@ export type SettingsControl =
   | 'crashReporting'
   | 'liveAdjustments'
   | 'vocalAutoEq'
+  | 'vocalAutoEqConsoleWrite'
   | 'lineCheckCalibration'
   | 'version'
   | 'license';
@@ -182,6 +183,7 @@ const SETTING_SECTION_TARGETS: readonly { setting: SettingsControl; section: Set
   { setting: 'crashReporting', section: 'privacy' },
   { setting: 'liveAdjustments', section: 'labs' },
   { setting: 'vocalAutoEq', section: 'labs' },
+  { setting: 'vocalAutoEqConsoleWrite', section: 'labs' },
   { setting: 'lineCheckCalibration', section: 'labs' },
   { setting: 'version', section: 'about' },
   { setting: 'license', section: 'about' },
@@ -669,6 +671,17 @@ export default function SettingsPanel({ booted = false }: { booted?: boolean }) 
               />
             </label>
             <SettingsNote control="vocalAutoEq" />
+            <label className="ai-enable-row" {...helpFor('vocalAutoEqConsoleWrite')}>
+              <span className="settings-row-label">Vocal EQ coach: apply to console</span>
+              <input
+                type="checkbox"
+                id="vocal-auto-eq-console-write-toggle"
+                aria-describedby={settingsHelpNoteId('vocalAutoEqConsoleWrite')}
+                checked={controlValues.vocalAutoEqConsoleWriteEnabled}
+                onChange={(e) => void commitInstantSetting(useSettingsStore, 'vocalAutoEqConsoleWriteEnabled', e.target.checked)}
+              />
+            </label>
+            <SettingsNote control="vocalAutoEqConsoleWrite" />
           </SettingsGroup>
           {controlValues.advancedFeaturesEnabled ? (
             <SettingsGroup title="Line check">
