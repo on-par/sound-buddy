@@ -182,13 +182,28 @@ export interface AddTrackPicker {
 }
 
 /** The Record tab's add picker: a device with inputs and one of its free mono inputs. */
+// The Mac's own mic: "MacBook Pro Microphone" / "MacBook Air Microphone" on
+// current macOS, "Built-in Microphone" on older releases.
+const BUILT_IN_MIC = /^(MacBook\b.*Microphone|Built-in Microphone)$/i;
+
+/** Picker order: the last used device (newest track's), then the built in mic, then the rest as listed. */
+export function orderAddDevices(devices: readonly LiveDevice[], tracks: readonly RecordTrack[]): LiveDevice[] {
+  const lastUsed = tracks.length ? tracks[tracks.length - 1].device : null;
+  const rank = (d: LiveDevice): number => {
+    if (String(d.index) === lastUsed) return 0;
+    return BUILT_IN_MIC.test(d.name) ? 1 : 2;
+  };
+  // Array.prototype.sort is stable, so equal ranks keep the listed order.
+  return [...devices].sort((a, b) => rank(a) - rank(b));
+}
+
 export function addTrackPicker(
   devices: readonly LiveDevice[],
   tracks: readonly RecordTrack[],
   deviceChoice: string,
   channelChoice: string | null,
 ): AddTrackPicker {
-  const deviceOptions = armDeviceOptions([...devices]);
+  const deviceOptions = armDeviceOptions(orderAddDevices(devices, tracks));
   const device = deviceOptions.find((o) => o.value === deviceChoice)?.value ?? deviceOptions[0]?.value ?? '';
   const dev = devices.find((d) => String(d.index) === device);
   if (!dev) return { deviceOptions, device: '', deviceName: '', inputs: 0, channelOptions: [], channels: '' };
