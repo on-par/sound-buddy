@@ -7,7 +7,25 @@ import { renderToString } from 'react-dom/server';
 import type { AppSettings } from '../../../electron/ipc/api';
 import { useSettingsStore } from '../stores/settingsStore';
 import { useVocalCoachStore } from '../stores/vocalCoachStore';
-import VocalEqCoach, { VocalEqCoachView, LEARN_BUTTON_COPY, VOCAL_COACH_TITLE, VOCAL_COACH_SUBTITLE, type VocalEqCoachViewProps } from './VocalEqCoach';
+import { useConsoleStore } from '../stores/consoleStore';
+import { useVocalEqConsoleStore } from '../stores/vocalEqConsoleStore';
+import VocalEqCoach, {
+  VocalEqCoachView,
+  LEARN_BUTTON_COPY,
+  VOCAL_COACH_TITLE,
+  VOCAL_COACH_SUBTITLE,
+  VOCAL_COACH_WRITE_SUBTITLE,
+  type VocalEqCoachViewProps,
+} from './VocalEqCoach';
+import {
+  consoleWriteView,
+  APPLY_BUTTON_COPY,
+  UNDO_BUTTON_COPY,
+  NEEDS_CONNECTION_COPY,
+  NEEDS_CONSENT_COPY,
+  RELATIVE_APPLY_NOTE,
+  type ConsoleWriteViewInput,
+} from './console-write-view';
 import { coachView, GENERIC_TARGET_LABEL, RELATIVE_MODE_NOTE, type CoachViewInput } from './coach-view';
 import { NOT_ENOUGH_VOICE_COPY } from './coach';
 
@@ -20,7 +38,8 @@ const render = (over: Partial<CoachViewInput> = {}, props: Partial<VocalEqCoachV
   renderToString(createElement(VocalEqCoachView, {
     view: coachView({ ...input, ...over }), name: '', mic: '',
     onLearn: noop, onFinish: noop, onCancel: noop, onSelectProfile: noop, onTogglePostEq: noop,
-    onName: noop, onMic: noop, onSave: noop, onDelete: noop, ...props,
+    onName: noop, onMic: noop, onSave: noop, onDelete: noop,
+    consoleWrite: null, onPickConsoleChannel: noop, onApplyToConsole: noop, onUndoOnConsole: noop, ...props,
   }));
 
 const result = {
@@ -88,6 +107,55 @@ describe('VocalEqCoachView', () => {
   });
 });
 
+const writeInput: ConsoleWriteViewInput = {
+  writeEnabled: true, consentGranted: true, connectedIp: '192.168.1.50', suggestionMode: 'absolute', channel: 3,
+  channelNames: [{ index: 3, name: 'Lead Vox' }], status: 'idle', undoTarget: null, message: null, error: null,
+};
+
+describe('VocalEqCoachView — Apply to console (#1940)', () => {
+  const withWrite = (over: Partial<ConsoleWriteViewInput>) =>
+    render({ phase: 'done', outcome: result }, { consoleWrite: consoleWriteView({ ...writeInput, ...over }) });
+
+  it('without the Labs opt-in: no console controls, and the no-console promise stays', () => {
+    const html = render({ phase: 'done', outcome: result });
+    expect(html).not.toContain(APPLY_BUTTON_COPY);
+    expect(html).not.toContain('vocal-coach-console');
+    expect(html).toContain(VOCAL_COACH_SUBTITLE);
+  });
+
+  it('with the opt-in: the subtitle says the console changes only on Apply, plus a channel picker and Apply', () => {
+    const html = withWrite({});
+    expect(html).toContain(VOCAL_COACH_WRITE_SUBTITLE);
+    expect(html).toMatch(/<select id="vocal-coach-console-channel"/);
+    expect(html).toContain('Ch 3 · Lead Vox');
+    expect(html).toMatch(/<option value="3" selected="">/);
+    expect(html).toMatch(/<button type="button" id="vocal-coach-apply"[^>]*>Apply to console<\/button>/);
+    expect(html).not.toMatch(/id="vocal-coach-apply"[^>]*disabled/);
+    expect(html).not.toContain(UNDO_BUTTON_COPY);
+  });
+
+  it('a blocked Apply is disabled and says why', () => {
+    const html = withWrite({ connectedIp: null });
+    expect(html).toMatch(/id="vocal-coach-apply"[^>]*disabled=""/);
+    expect(html).toContain(NEEDS_CONNECTION_COPY);
+    expect(withWrite({ consentGranted: false })).toContain(NEEDS_CONSENT_COPY);
+  });
+
+  it('after an apply: Undo on console, the result message, and an announced error', () => {
+    const html = withWrite({ undoTarget: { ip: '192.168.1.50', channel: 3 }, message: 'Applied to channel 3.', error: 'Channel 3 is muted' });
+    expect(html).toMatch(/<button type="button" id="vocal-coach-undo"[^>]*>Undo on console<\/button>/);
+    expect(html).toContain('Applied to channel 3.');
+    expect(html).toMatch(/role="alert"[^>]*>Channel 3 is muted/);
+  });
+
+  it('a relative result shows how to get a full one instead of Apply', () => {
+    const html = withWrite({ suggestionMode: 'relative' });
+    // renderToString escapes the note's quote marks; match the unescaped lead.
+    expect(html).toContain(RELATIVE_APPLY_NOTE.split(' Connect')[0]);
+    expect(html).not.toContain('id="vocal-coach-apply"');
+  });
+});
+
 describe('VocalEqCoach (settings gate)', () => {
   beforeEach(() => {
     useVocalCoachStore.getState().cancel();
@@ -112,6 +180,27 @@ describe('VocalEqCoach (settings gate)', () => {
     expect(html).toContain('Sarah · SM58');
     useSettingsStore.setState({ settings: { vocalAutoEqEnabled: true } as unknown as AppSettings });
     expect(renderToString(createElement(VocalEqCoach, { source: 'room' }))).toContain(GENERIC_TARGET_LABEL);
+    useSettingsStore.setState({ settings: null });
+  });
+
+  it('wires the console write row from settings, the console connection and the write store (#1940)', () => {
+    useSettingsStore.setState({
+      settings: { vocalAutoEqEnabled: true, vocalAutoEqConsoleWriteEnabled: true, consoleNetworkConsentGranted: true } as unknown as AppSettings,
+    });
+    useConsoleStore.setState({ selectedIp: '192.168.1.50', liveStateStatus: 'watching', liveChannels: [{ index: 3, name: 'Lead Vox' }] as never });
+    useVocalEqConsoleStore.setState({ channel: 3, undoTarget: { ip: '192.168.1.50', channel: 3 } });
+    useVocalCoachStore.setState({ phase: 'done', outcome: result });
+    const html = renderToString(createElement(VocalEqCoach, { source: 'board' }));
+    expect(html).toContain(VOCAL_COACH_WRITE_SUBTITLE);
+    expect(html).toContain('Ch 3 · Lead Vox');
+    expect(html).toContain(UNDO_BUTTON_COPY);
+    expect(html).toMatch(/id="vocal-coach-apply"(?![^>]*disabled)/);
+    useVocalCoachStore.getState().cancel();
+    const undoOnly = renderToString(createElement(VocalEqCoach, { source: 'board' }));
+    expect(undoOnly).toContain(UNDO_BUTTON_COPY);
+    expect(undoOnly).not.toContain('id="vocal-coach-apply"');
+    useVocalEqConsoleStore.setState({ channel: null, undoTarget: null });
+    useConsoleStore.setState({ selectedIp: null, liveStateStatus: 'idle', liveChannels: [] });
     useSettingsStore.setState({ settings: null });
   });
 });

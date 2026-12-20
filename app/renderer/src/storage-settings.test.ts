@@ -32,6 +32,7 @@ const LOADED_SETTINGS: AppSettings = {
   crashReportingEnabled: false,
   liveAdjustmentsEnabled: false,
   vocalAutoEqEnabled: false,
+  vocalAutoEqConsoleWriteEnabled: false,
   vocalProfiles: [],
   advancedFeaturesEnabled: true,
   lineCheckCalibrationEnabled: false,

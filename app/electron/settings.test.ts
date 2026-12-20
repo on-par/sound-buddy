@@ -1630,6 +1630,7 @@ describe('SETTING_SPECS — the single owner of every field invariant (#747)', (
     crashReportingEnabled: false,
     liveAdjustmentsEnabled: false,
     vocalAutoEqEnabled: false,
+    vocalAutoEqConsoleWriteEnabled: false,
     vocalProfiles: [],
     advancedFeaturesEnabled: false,
     lineCheckCalibrationEnabled: false,
@@ -1838,6 +1839,30 @@ describe('vocalAutoEqEnabled (#1938 — Labs vocal EQ coach, default off)', () =
   it('accepts only booleans through the IPC patch sanitizer', () => {
     expect(SETTING_SPECS.vocalAutoEqEnabled.sanitizePatch!(true)).toBe(true);
     expect(SETTING_SPECS.vocalAutoEqEnabled.sanitizePatch!('true')).toBeUndefined();
+  });
+});
+
+describe('vocalAutoEqConsoleWriteEnabled (#1940 — Labs apply-to-console, default off)', () => {
+  it('defaults to false on a fresh install and for a file without the key', () => {
+    expect(getSettings().vocalAutoEqConsoleWriteEnabled).toBe(false);
+    writeFile({ idealProfile: '' });
+    expect(getSettings().vocalAutoEqConsoleWriteEnabled).toBe(false);
+  });
+
+  it('repairs a non-boolean file value to false', () => {
+    writeFile({ vocalAutoEqConsoleWriteEnabled: 'yes' });
+    expect(getSettings().vocalAutoEqConsoleWriteEnabled).toBe(false);
+  });
+
+  it('flips on and off through updateSettings, persisting to the raw file', () => {
+    expect(updateSettings({ vocalAutoEqConsoleWriteEnabled: true }).vocalAutoEqConsoleWriteEnabled).toBe(true);
+    expect(readFile().vocalAutoEqConsoleWriteEnabled).toBe(true);
+    expect(updateSettings({ vocalAutoEqConsoleWriteEnabled: false }).vocalAutoEqConsoleWriteEnabled).toBe(false);
+  });
+
+  it('accepts only booleans through the IPC patch sanitizer', () => {
+    expect(SETTING_SPECS.vocalAutoEqConsoleWriteEnabled.sanitizePatch!(true)).toBe(true);
+    expect(SETTING_SPECS.vocalAutoEqConsoleWriteEnabled.sanitizePatch!(1)).toBeUndefined();
   });
 });
 

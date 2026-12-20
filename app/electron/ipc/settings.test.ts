@@ -1251,6 +1251,11 @@ describe('save-vocal-profiles (#1939)', () => {
     expect(result.vocalProfiles).toEqual([]);
   });
 
+  it('accepts a vocalAutoEqConsoleWriteEnabled patch on update-settings (#1940)', async () => {
+    const result = (await handlers.get('update-settings')!(null, { vocalAutoEqConsoleWriteEnabled: true })) as { vocalAutoEqConsoleWriteEnabled: boolean };
+    expect(result.vocalAutoEqConsoleWriteEnabled).toBe(true);
+  });
+
   it('accepts a vocalAutoEqEnabled patch on update-settings', async () => {
     const result = (await handlers.get('update-settings')!(null, { vocalAutoEqEnabled: true })) as { vocalAutoEqEnabled: boolean };
     expect(result.vocalAutoEqEnabled).toBe(true);

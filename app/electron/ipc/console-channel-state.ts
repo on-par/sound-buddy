@@ -74,7 +74,7 @@ export function channelNodePaths(count: number = CONSOLE_CHANNEL_COUNT): string[
   return paths;
 }
 
-async function readNodeLine(
+export async function readNodeLine(
   deps: ConsoleDiscoveryDeps,
   ip: string,
   path: string,

@@ -92,6 +92,11 @@ export const SETTINGS_HELP_ENTRIES: readonly SettingsHelpEntry[] = [
     text: 'Off unless you turn it on. While Analyze listens to a vocal channel, Sound Buddy measures the singer and suggests up to four EQ moves and a high-pass toward a vocal target, or toward a saved singer profile. The math is plain statistics on your computer: no AI, nothing sent anywhere, and nothing changed on your console.',
   },
   {
+    control: 'vocalAutoEqConsoleWrite',
+    noteId: 'vocal-auto-eq-console-write-note',
+    text: 'Off unless you turn it on. This changes the EQ on your live console. When on, the Vocal EQ coach shows an Apply to console button that sets one channel\'s high-pass and up to four EQ bands, and an Undo on console button that puts back what the channel had. It writes only when you press the button, needs console access granted, and never touches faders, mutes or routing. Use it at soundcheck, not during a service.',
+  },
+  {
     control: 'lineCheckCalibration',
     noteId: 'line-check-calibration-note',
     text: 'Off unless you turn it on. An early, experimental line check that measures each input against its own reference before the mix is graded. Nothing about grading changes while this is off. Shown only while Advanced features is on.',

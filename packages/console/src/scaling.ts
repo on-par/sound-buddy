@@ -248,13 +248,13 @@ export function oscToDynamicsThresholdDb(f: number): number {
 // rather than claiming to replay a captured console reading.
 
 // The displayed cutoff at the bottom of the HPF sweep (f = 0).
-const HPF_MIN_HZ = 20
+export const HPF_MIN_HZ = 20
 
 // The multiplier across the full sweep: 20 Hz * 20 = 400 Hz at f = 1. It is a
 // coincidence, not a shared quantity, that this equals HPF_MIN_HZ -- the two
 // are named separately so a future range correction to one cannot silently
 // move the other.
-const HPF_SPAN_RATIO = 20
+export const HPF_SPAN_RATIO = 20
 
 /**
  * Converts a raw OSC channel HPF float (0..1) to the console's displayed
@@ -292,13 +292,13 @@ export function oscToHpfHz(f: number): number {
 // console reading.
 
 // The displayed centre frequency at the bottom of the EQ sweep (f = 0).
-const EQ_FREQ_MIN_HZ = 20
+export const EQ_FREQ_MIN_HZ = 20
 
 // The multiplier across the full sweep: 20 Hz * 1000 = 20 kHz at f = 1. Named
 // separately from HPF_SPAN_RATIO (and from EQ_FREQ_MIN_HZ) so a future range
 // correction to one control cannot silently move the other -- the two sweeps
 // sharing a 20 Hz floor is a coincidence, not a shared quantity.
-const EQ_FREQ_SPAN_RATIO = 1000
+export const EQ_FREQ_SPAN_RATIO = 1000
 
 /**
  * Converts a raw OSC EQ band frequency float (0..1) to the console's displayed
@@ -337,12 +337,12 @@ export function oscToEqFreqHz(f: number): number {
 // rather than claiming to replay a captured console reading.
 
 // The normalized value the console uses for a flat band (0 dB).
-const OSC_EQ_GAIN_CENTER = 0.5
+export const OSC_EQ_GAIN_CENTER = 0.5
 
 // Full width of the displayed EQ gain range: -15..+15 dB spans 30 dB. Named
 // separately from the pan and trim spans so a future range correction to one
 // control cannot silently move another.
-const EQ_GAIN_RANGE_SPAN_DB = 30
+export const EQ_GAIN_RANGE_SPAN_DB = 30
 
 /**
  * Converts a raw OSC EQ band gain float (0..1, 0.5 = flat) to the console's
@@ -380,12 +380,12 @@ export function oscToEqGainDb(f: number): number {
 // rather than claiming to replay a captured console reading.
 
 // The displayed Q at the wide end of the sweep (f = 0).
-const EQ_Q_MAX = 10
+export const EQ_Q_MAX = 10
 
 // The multiplier across the full sweep: 10 * 0.03 = 0.3 at f = 1. Named
 // separately from EQ_FREQ_SPAN_RATIO and HPF_SPAN_RATIO so a future range
 // correction to one control cannot silently move another.
-const EQ_Q_DECAY_RATIO = 0.03
+export const EQ_Q_DECAY_RATIO = 0.03
 
 /**
  * Converts a raw OSC EQ band Q float (0..1) to the console's displayed band Q

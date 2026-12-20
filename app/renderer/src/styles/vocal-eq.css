@@ -25,3 +25,8 @@
 .vocal-coach-move-why { color:var(--text-secondary); }
 .vocal-coach-save { display:flex; align-items:center; flex-wrap:wrap; gap:8px; }
 .vocal-coach-save input { width:9rem; }
+/* #1940: Apply to console / Undo on console (Labs, explicit buttons only). */
+.vocal-coach-console { display:flex; align-items:center; flex-wrap:wrap; gap:8px; padding-top:8px; border-top:1px solid var(--border-subtle); }
+.vocal-coach-console select { background:var(--surface-inset); color:var(--text-primary); border:1px solid var(--border-default); border-radius:6px; padding:4px 8px; font:inherit; font-size:var(--fs-body-sm); }
+.vocal-coach-console-reason,
+.vocal-coach-console-message { flex-basis:100%; margin:0; font-size:var(--fs-body-sm); color:var(--text-secondary); }

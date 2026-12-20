@@ -29,6 +29,8 @@ import type {
   FeedbackSubmission,
   DiffScenesOpts,
   FilePathResolver,
+  VocalEqApplyRequest,
+  VocalEqUndoRequest,
 } from './ipc/api';
 
 function mockIpc(): IpcRendererLike & {
@@ -130,6 +132,16 @@ const INVOKE_TABLE: Array<{ method: BridgeKey; channel: string; args: unknown[] 
   { method: 'startConsoleSceneCapture', channel: 'start-console-scene-capture', args: ['192.168.1.50'] },
   { method: 'cancelConsoleSceneCapture', channel: 'cancel-console-scene-capture', args: [] },
   { method: 'readConsoleCardMap', channel: 'read-console-card-map', args: ['192.168.1.50'] },
+  {
+    method: 'applyVocalEqToConsole',
+    channel: 'apply-vocal-eq-to-console',
+    args: [{ ip: '192.168.1.50', channel: 3, hpf: { freqHz: 100, slope: 18 }, bands: [] } satisfies VocalEqApplyRequest],
+  },
+  {
+    method: 'undoVocalEqOnConsole',
+    channel: 'undo-vocal-eq-on-console',
+    args: [{ ip: '192.168.1.50', channel: 3 } satisfies VocalEqUndoRequest],
+  },
   { method: 'isOnboardingDisabled', channel: 'onboarding-disabled', args: [] },
   { method: 'areTestHooksEnabled', channel: 'test-hooks-enabled', args: [] },
   { method: 'listDevices', channel: 'list-devices', args: [] },

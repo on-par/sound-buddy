@@ -40,6 +40,7 @@ export interface UpdateSettingsPatch {
   crashReportingEnabled?: boolean;
   liveAdjustmentsEnabled?: boolean;
   vocalAutoEqEnabled?: boolean;
+  vocalAutoEqConsoleWriteEnabled?: boolean;
   advancedFeaturesEnabled?: boolean;
   lineCheckCalibrationEnabled?: boolean;
   shareChurchName?: string;
@@ -641,6 +642,13 @@ export interface AppSettings {
    * env layer: turning an experiment on must be an explicit user action.
    */
   vocalAutoEqEnabled: boolean;
+  /**
+   * Opt-in "Apply to console" for the vocal EQ coach (#1940, ADR-0171).
+   * Default false. A separate Labs checkbox from vocalAutoEqEnabled because it
+   * changes the live console: main refuses every channel EQ/HPF write unless
+   * this AND consoleNetworkConsentGranted are both true. No env layer.
+   */
+  vocalAutoEqConsoleWriteEnabled: boolean;
   /**
    * Saved vocalist fingerprints (#1939). Not patchable via update-settings —
    * persisted only through the dedicated save-vocal-profiles IPC, validated
@@ -1273,6 +1281,48 @@ export interface ConsoleApi {
   readConsoleCardMap(ip: string): Promise<ReadConsoleCardMapResult>;
 }
 
+// Vocal EQ coach "Apply to console" (#1940, ADR-0171). The ONLY console write
+// surface in the desktop app, deliberately outside the read-only ConsoleApi.
+// Main validates every field, refuses unless consent AND
+// vocalAutoEqConsoleWriteEnabled are on, and holds the undo snapshot itself.
+export interface VocalEqConsoleBandDto {
+  type: 'peq';
+  freqHz: number;
+  gainDb: number;
+  q: number;
+}
+
+export interface VocalEqApplyRequest {
+  /** The console's IP (validated in main). */
+  ip: string;
+  /** 1-based console input channel, 1-32. */
+  channel: number;
+  hpf: { freqHz: number; slope: 12 | 18 | 24 };
+  /** Up to four bell bands; unused console bands are flattened. */
+  bands: VocalEqConsoleBandDto[];
+}
+
+/** Undo takes no EQ values: main restores the snapshot it took before applying. */
+export interface VocalEqUndoRequest {
+  ip: string;
+  channel: number;
+}
+
+export type VocalEqConsoleWriteResult =
+  | {
+      success: true;
+      /** Readback differences beyond the console's own step size; empty when verified. */
+      mismatches: string[];
+      /** Whether main still holds a snapshot Undo can restore for this ip + channel. */
+      undoAvailable: boolean;
+    }
+  | { success: false; error: string; undoAvailable: boolean };
+
+export interface VocalEqConsoleApi {
+  applyVocalEqToConsole(request: VocalEqApplyRequest): Promise<VocalEqConsoleWriteResult>;
+  undoVocalEqOnConsole(request: VocalEqUndoRequest): Promise<VocalEqConsoleWriteResult>;
+}
+
 export type MixerAssistSource = 'cloud' | 'local';
 
 export type MixerAssistTrigger = 'question' | 'anomaly';
@@ -1739,6 +1789,7 @@ export interface SoundBuddyApi
     AnalysisApi,
     LiveApi,
     ConsoleApi,
+    VocalEqConsoleApi,
     MixerAssistApi,
     PlaybackApi,
     MixEngineApi,

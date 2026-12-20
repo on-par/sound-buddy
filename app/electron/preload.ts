@@ -30,6 +30,8 @@ import type {
   ConsoleSceneCaptureProgressDto,
   CustomIdealProfile,
   VocalProfileRecord,
+  VocalEqApplyRequest,
+  VocalEqUndoRequest,
   MixerAssistRequest,
   RecordRig,
   RenderMixNativeOpts,
@@ -184,6 +186,12 @@ export function createBridge(ipc: IpcRendererLike, fileUtils: FilePathResolver) 
       ipc.on('console-scene-capture-progress', (_event, d) => cb(d)),
     // Card channel map (#1942) — READ-ONLY: what each recorder channel carries.
     readConsoleCardMap: (ip: string) => ipc.invoke('read-console-card-map', ip),
+
+    // Vocal EQ coach "Apply to console" (#1940, ADR-0171) — the one console
+    // WRITE. Main re-checks consent + the Labs opt-in, validates the payload,
+    // and holds the undo snapshot; undo carries no EQ values.
+    applyVocalEqToConsole: (request: VocalEqApplyRequest) => ipc.invoke('apply-vocal-eq-to-console', request),
+    undoVocalEqOnConsole: (request: VocalEqUndoRequest) => ipc.invoke('undo-vocal-eq-on-console', request),
 
     getMixerAssistStatus: (recheck?: boolean) => ipc.invoke('get-mixer-assist-status', recheck === true),
     setMixerAssistToken: (token: string) => ipc.invoke('set-mixer-assist-token', token),

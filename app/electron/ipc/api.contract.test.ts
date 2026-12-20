@@ -21,6 +21,7 @@ import type {
   AnalysisApi,
   LiveApi,
   ConsoleApi,
+  VocalEqConsoleApi,
   MixerAssistApi,
   PlaybackApi,
   MixEngineApi,
@@ -79,6 +80,7 @@ type SubInterfaceIntersection = AppInfoApi &
   AnalysisApi &
   LiveApi &
   ConsoleApi &
+  VocalEqConsoleApi &
   MixerAssistApi &
   PlaybackApi &
   MixEngineApi &
