@@ -15,6 +15,7 @@ import {
   useVocalCoachStore,
   learnProgress,
   SAVE_NEEDS_RESULT_COPY,
+  SAVE_NEEDS_ABSOLUTE_COPY,
   type VocalCoachDeps,
 } from './vocalCoachStore';
 
@@ -87,6 +88,14 @@ describe('vocalCoachStore learning', () => {
     expect(store.getState().outcome!.kind).toBe('not-enough-voice');
   });
 
+  it('finish is a no-op unless learning, so a late Finish click keeps the result', () => {
+    const { store } = setup();
+    learn(store);
+    const out = store.getState().outcome;
+    store.getState().finish();
+    expect(store.getState().outcome).toBe(out);
+  });
+
   it('cancel drops the buffer and the outcome', () => {
     const { store } = setup();
     learn(store);
@@ -126,6 +135,29 @@ describe('vocalCoachStore profiles', () => {
     expect(profiles()[0]).toMatchObject({ id: 'vp-1', name: 'Sarah', mic: 'SM58' });
     expect(store.getState().selectedProfileId).toBe('vp-1');
     expect(store.getState().saveError).toBeNull();
+  });
+
+  it('refuses to save a relative (post-EQ, console EQ unknown) result', async () => {
+    const { store, deps } = setup();
+    store.getState().setCaptureIsPostEq(true);
+    learn(store);
+    await store.getState().saveProfile('Sarah', 'SM58');
+    expect(store.getState().saveError).toBe(SAVE_NEEDS_ABSOLUTE_COPY);
+    expect(deps.saveProfiles).not.toHaveBeenCalled();
+  });
+
+  it('ignores a second save or delete while one is in flight', async () => {
+    let release: () => void = () => {};
+    const saveProfiles = vi.fn(() => new Promise<VocalProfileRecord[]>((r) => { release = () => r([]); }));
+    const { store } = setup({ saveProfiles });
+    learn(store);
+    const first = store.getState().saveProfile('Sarah', 'SM58');
+    await store.getState().saveProfile('Sarah', 'SM58');
+    await store.getState().deleteProfile('vp-1');
+    expect(saveProfiles).toHaveBeenCalledTimes(1);
+    release();
+    await first;
+    expect(store.getState().saving).toBe(false);
   });
 
   it('refuses to save without a usable result', async () => {
@@ -194,6 +226,17 @@ describe('bindVocalCoach', () => {
     expect(store.getState().frames).toEqual([curve]);
     stop();
     expect(unsubscribe).toHaveBeenCalled();
+    // Unbinding mid-Learn (panel gone, setting off) cancels the pass instead of
+    // leaving a stale startedAt that would finish on the next tick.
+    expect(store.getState().phase).toBe('idle');
+  });
+
+  it('unbinding after a finished Learn keeps the result', () => {
+    const { store } = setup();
+    learn(store);
+    const stop = bindVocalCoach(store, { subscribe: () => () => {}, readCurve: () => null, now: () => 0 });
+    stop();
+    expect(store.getState().phase).toBe('done');
   });
 });
 
@@ -226,7 +269,7 @@ describe('useVocalCoachStore (app singleton wiring)', () => {
     expect(useSettingsStore.getState().settings!.vocalProfiles).toHaveLength(1);
     useSettingsStore.setState({ settings: null });
     expect(store.getState().selectedProfileId).toBe(saved[0][0].id);
-    store.getState().cancel();
+    store.getState().start(0);
     store.getState().finish();
     expect(store.getState().outcome!.kind).toBe('not-enough-voice');
     vi.unstubAllGlobals();

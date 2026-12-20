@@ -6,6 +6,7 @@ import {
   persistentPeaks,
   estimateLowFundamentalHz,
   logInterp,
+  LTAS_FLOOR_DB,
 } from "./ltas.js";
 
 const VOICE_LEVEL_DB = -30;
@@ -69,7 +70,7 @@ describe("accumulateLtas", () => {
     const f = voiceFrame();
     f[5] = Number.NEGATIVE_INFINITY;
     const ltas = accumulateLtas(GRID_FREQS, [f]);
-    expect(ltas.db![5]).toBeLessThan(-300);
+    expect(ltas.db![5]).toBe(LTAS_FLOOR_DB);
     expect(Math.abs(ltas.db![20] - f[20])).toBeLessThan(1e-9);
   });
 

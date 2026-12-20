@@ -24,6 +24,8 @@ export const LOW_FUNDAMENTAL_MIN_HZ = 70;
 export const LOW_FUNDAMENTAL_MAX_HZ = 330;
 /** Voice energy "begins" where the curve rises to within this of the body level. */
 export const LOW_FUNDAMENTAL_BODY_DROP_DB = 10;
+/** A bin with no power in any voiced frame (digital silence) reads as this (dB). */
+export const LTAS_FLOOR_DB = -140;
 const BODY_LOW_HZ = 80;
 const BODY_HIGH_HZ = 4000;
 
@@ -79,9 +81,10 @@ export function accumulateLtas(freqs: readonly number[], frames: readonly (reado
     for (let i = 0; i < frame.length; i++) if (Number.isFinite(frame[i])) sum[i] += toPower(frame[i]);
   }
   if (voiced === 0) return { db: null, voicedFrames: 0, totalFrames: frames.length };
-  // A bin that was −∞ in every voiced frame stays at a very low finite floor.
+  // A bin that was −∞ in every voiced frame sits at LTAS_FLOOR_DB, not at a
+  // −3000 dB value that would swamp the level match.
   return {
-    db: sum.map((p) => toDb(Math.max(p / voiced, Number.MIN_VALUE))),
+    db: sum.map((p) => (p > 0 ? Math.max(LTAS_FLOOR_DB, toDb(p / voiced)) : LTAS_FLOOR_DB)),
     voicedFrames: voiced,
     totalFrames: frames.length,
   };

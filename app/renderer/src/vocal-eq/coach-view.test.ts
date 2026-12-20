@@ -94,6 +94,8 @@ describe('coachView', () => {
     if (out.kind !== 'ok') throw new Error('unreachable');
     const v = coachView({ ...base, phase: 'done', outcome: { ...out, suggestion: { ...out.suggestion, mode: 'relative' } } });
     expect(v.modeNote).toBe(RELATIVE_MODE_NOTE);
+    // A relative result is not the singer's raw sound, so it cannot become a profile.
+    expect(v.canSave).toBe(false);
   });
 
   it('carries the selected profile, the post-EQ choice, the console flag and save errors', () => {

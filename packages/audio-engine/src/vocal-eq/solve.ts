@@ -3,7 +3,7 @@
 // model, no randomness — the same input always gives the same suggestion.
 
 import { GRID_FREQS, getProfile } from "../profiles/index.js";
-import { bandResponseDb, eqCurveDb, type ChannelEq, type EqBand, type HighPass, type HpfSlope } from "./peq.js";
+import { bandResponseDb, eqCurveDb, hpfResponseDb, type ChannelEq, type EqBand, type HighPass, type HpfSlope } from "./peq.js";
 import { estimateLowFundamentalHz, logInterp, type PersistentPeak } from "./ltas.js";
 
 /** The built-in profile the coach targets by default. */
@@ -66,6 +66,8 @@ export const DEFAULT_VOCAL_LIMITS: Readonly<VocalEqLimits> = Object.freeze({
 });
 
 const Q_CANDIDATES = [0.7, 1, 1.4, 2, 2.8, 4];
+/** Bands start half an octave above the HPF corner. */
+const HPF_CLEARANCE_RATIO = Math.SQRT2;
 const GAIN_SCALES = [1, 0.75, 0.5];
 
 export type BandReason = "resonance" | "over-target" | "under-target" | "saved";
@@ -104,18 +106,34 @@ export interface VocalEqSuggestion {
   /** Weighted RMS deviation from the target (dB) before and after the suggestion. */
   errorBeforeDb: number;
   errorAfterDb: number;
-  /** Level-matched deviation (measured − target, dB) before and after, on `freqs`. */
+  /** Level-matched deviation (measured − target, dB) before, and after the bands and HPF, on `freqs`. */
   deviationDb: number[];
   predictedDeviationDb: number[];
 }
 
+function weightedMean(r: readonly number[], w: readonly number[]): number {
+  let sum = 0;
+  let wsum = 0;
+  for (let i = 0; i < r.length; i++) {
+    sum += w[i] * r[i];
+    wsum += w[i];
+  }
+  return sum / wsum;
+}
+
+/**
+ * Level-invariant weighted RMS: the weighted mean is removed first, because an
+ * overall level offset is the fader's job, not the EQ's. Shortfalls (negative
+ * after level matching) count `boostWeight` as much as excesses.
+ */
 function weightedRms(r: readonly number[], w: readonly number[], boostWeight: number): number {
+  const mean = weightedMean(r, w);
   let sum = 0;
   let wsum = 0;
   for (let i = 0; i < r.length; i++) {
     if (w[i] === 0) continue;
-    const k = r[i] < 0 ? boostWeight : 1;
-    sum += w[i] * k * r[i] * r[i];
+    const d = r[i] - mean;
+    sum += w[i] * (d < 0 ? boostWeight : 1) * d * d;
     wsum += w[i];
   }
   return Math.sqrt(sum / wsum);
@@ -147,7 +165,15 @@ export function solveVocalEq(input: VocalEqInput): VocalEqSuggestion {
   const eq = backOut ? eqCurveDb(input.currentEq!, freqs) : freqs.map(() => 0);
   const raw = ltasDb.map((v, i) => v - eq[i]);
 
-  const weights: number[] = freqs.map((f) => (f >= L.fitLowHz && f <= L.fitHighHz ? 1 : 0));
+  const lowFundamentalHz = input.lowFundamentalHz ?? estimateLowFundamentalHz(freqs, raw);
+  const hpf: HighPass = {
+    freqHz: clamp(lowFundamentalHz * L.hpfFraction, L.hpfMinHz, L.hpfMaxHz),
+    slope: L.hpfSlope,
+  };
+  // The HPF owns everything up to half an octave above its corner: fitting
+  // bands there would only boost what the HPF is about to remove.
+  const fitLow = Math.max(L.fitLowHz, hpf.freqHz * HPF_CLEARANCE_RATIO);
+  const weights: number[] = freqs.map((f) => (f >= fitLow && f <= L.fitHighHz ? 1 : 0));
   const tgt = freqs.map((f) => logInterp(input.target.freqs, input.target.dbOffsets, f));
   const diff = raw.map((v, i) => v - tgt[i]);
   const wsum = weights.reduce((a, b) => a + b, 0);
@@ -166,13 +192,15 @@ export function solveVocalEq(input: VocalEqInput): VocalEqSuggestion {
 
   while (bands.length < L.maxBands) {
     const current = weightedRms(residual, weights, L.boostWeight);
+    const level = weightedMean(residual, weights);
+    const centeredResidual = residual.map((v) => v - level);
     const candidates = freqs
-      .map((f, i) => ({ f, i, score: weights[i] * Math.abs(residual[i]) * (residual[i] < 0 ? L.boostWeight : 1) }))
+      .map((f, i) => ({ f, i, score: weights[i] * Math.abs(centeredResidual[i]) * (centeredResidual[i] < 0 ? L.boostWeight : 1) }))
       .filter((c) => c.score > 0 && bands.every((b) => Math.abs(Math.log2(b.freqHz / c.f)) >= L.minBandSpacingOct))
       .sort((a, b) => b.score - a.score);
     let best: { band: EqBand; rms: number; r: number[] } | null = null;
     for (const c of candidates.slice(0, 3)) {
-      const want = clamp(-residual[c.i], L.maxCutDb, L.maxBoostDb);
+      const want = clamp(-centeredResidual[c.i], L.maxCutDb, L.maxBoostDb);
       for (const scale of GAIN_SCALES) {
         const gainDb = want * scale;
         if (Math.abs(gainDb) < L.minGainDb) continue;
@@ -190,12 +218,7 @@ export function solveVocalEq(input: VocalEqInput): VocalEqSuggestion {
     residual = best.r;
   }
 
-  const lowFundamentalHz = input.lowFundamentalHz ?? estimateLowFundamentalHz(freqs, raw);
-  const hpf: HighPass = {
-    freqHz: clamp(lowFundamentalHz * L.hpfFraction, L.hpfMinHz, L.hpfMaxHz),
-    slope: L.hpfSlope,
-  };
-
+  const finalLevel = weightedMean(residual, weights);
   return {
     mode,
     hpf,
@@ -204,7 +227,7 @@ export function solveVocalEq(input: VocalEqInput): VocalEqSuggestion {
     errorBeforeDb: weightedRms(deviation, weights, L.boostWeight),
     errorAfterDb: weightedRms(residual, weights, L.boostWeight),
     deviationDb: deviation,
-    predictedDeviationDb: residual,
+    predictedDeviationDb: residual.map((v, i) => v - finalLevel + hpfResponseDb(hpf.freqHz, hpf.slope, freqs[i])),
   };
 }
 

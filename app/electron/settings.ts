@@ -940,10 +940,15 @@ export function saveCustomIdealProfiles(raw: unknown): AppSettings {
 const VOCAL_EQ_BAND_TYPES: ReadonlySet<string> = new Set(['lowCut', 'lowShelf', 'peq', 'veq', 'highShelf', 'highCut']);
 const VOCAL_HPF_SLOPES: ReadonlySet<number> = new Set([12, 18, 24]);
 const isFiniteNumber = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
+// The console runs at 48 kHz; a band or HPF at or past Nyquist (or at 0 Hz, or
+// with Q ≤ 0) has no defined biquad response and would turn the coach's math
+// into NaN, so main refuses it rather than trusting the renderer.
+const VOCAL_EQ_NYQUIST_HZ = 24000;
+const isAudibleHz = (v: unknown): v is number => isFiniteNumber(v) && v > 0 && v < VOCAL_EQ_NYQUIST_HZ;
 
 function sanitizeVocalEqBand(v: unknown): VocalProfileEqBand | null {
   if (!isPlainObject(v) || typeof v.type !== 'string' || !VOCAL_EQ_BAND_TYPES.has(v.type)) return null;
-  if (!isFiniteNumber(v.freqHz) || !isFiniteNumber(v.gainDb) || !isFiniteNumber(v.q)) return null;
+  if (!isAudibleHz(v.freqHz) || !isFiniteNumber(v.gainDb) || !isFiniteNumber(v.q) || v.q <= 0) return null;
   return { type: v.type as VocalProfileEqBand['type'], freqHz: v.freqHz, gainDb: v.gainDb, q: v.q };
 }
 
@@ -952,7 +957,7 @@ function sanitizeApprovedEq(v: unknown): VocalProfileRecord['approvedEq'] | unde
   if (!isPlainObject(v) || !Array.isArray(v.bands)) return undefined;
   let hpf: NonNullable<VocalProfileRecord['approvedEq']>['hpf'] = null;
   if (v.hpf !== null) {
-    if (!isPlainObject(v.hpf) || !isFiniteNumber(v.hpf.freqHz) || !VOCAL_HPF_SLOPES.has(v.hpf.slope as number)) return undefined;
+    if (!isPlainObject(v.hpf) || !isAudibleHz(v.hpf.freqHz) || !VOCAL_HPF_SLOPES.has(v.hpf.slope as number)) return undefined;
     hpf = { freqHz: v.hpf.freqHz, slope: v.hpf.slope as 12 | 18 | 24 };
   }
   const bands: VocalProfileEqBand[] = [];
@@ -975,6 +980,8 @@ export function sanitizeVocalProfile(v: unknown): VocalProfileRecord | null {
   const finiteArray = (a: unknown): a is number[] => Array.isArray(a) && a.every(isFiniteNumber);
   if (!finiteArray(v.freqs) || !finiteArray(v.rawDb) || v.freqs.length !== v.rawDb.length) return null;
   if (v.freqs.length === 0 || v.freqs.length > MAX_VOCAL_PROFILE_POINTS) return null;
+  const grid = v.freqs;
+  if (grid[0] <= 0 || grid.some((f, i) => i > 0 && f <= grid[i - 1])) return null;
   const approvedEq = sanitizeApprovedEq(v.approvedEq);
   if (approvedEq === undefined || !Array.isArray(v.persistentPeaks)) return null;
   const persistentPeaks: VocalProfileRecord['persistentPeaks'] = [];

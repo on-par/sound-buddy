@@ -122,6 +122,23 @@ describe("solveVocalEq", () => {
     expect(low.hpf.slope).toBe(DEFAULT_VOCAL_LIMITS.hpfSlope);
   });
 
+  it("never boosts under its own high-pass, and predicts the HPF in the residual", () => {
+    // A vocal that rolls off below its ~181 Hz fundamental.
+    const ltasDb = shaped((f) => (f < 181 ? -12 * Math.log2(181 / f) : 0));
+    const s = solveVocalEq({ freqs: GRID_FREQS, ltasDb, target });
+    for (const b of s.bands) expect(b.freqHz).toBeGreaterThanOrEqual(s.hpf.freqHz * Math.SQRT2);
+    const i = GRID_FREQS.findIndex((f) => f >= s.hpf.freqHz / 2);
+    expect(s.predictedDeviationDb[i]).toBeLessThan(s.deviationDb[i]);
+  });
+
+  it("an unchanged recalled sound needs no extra bands even with a high HPF", () => {
+    const seed = [{ type: "peq" as const, freqHz: 3000, gainDb: -4, q: 2 }];
+    const recallTarget = { freqs: GRID_FREQS, dbOffsets: shaped().map((v, i) => v + bandResponseDb(seed[0], GRID_FREQS[i])) };
+    const s = solveVocalEq({ freqs: GRID_FREQS, ltasDb: shaped(), target: recallTarget, seedBands: seed, lowFundamentalHz: 181 });
+    expect(s.bands).toHaveLength(1);
+    expect(s.errorAfterDb).toBeLessThan(0.01);
+  });
+
   it("estimates the lowest note from the spectrum when none is given", () => {
     const s = solveVocalEq({ freqs: GRID_FREQS, ltasDb: shaped(), target });
     expect(s.lowFundamentalHz).toBeGreaterThanOrEqual(70);

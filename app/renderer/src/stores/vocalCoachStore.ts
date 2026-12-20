@@ -26,6 +26,8 @@ import { useAnalyzeEntryStore } from './analyzeEntryStore';
 export type CoachPhase = 'idle' | 'learning' | 'done';
 
 export const SAVE_NEEDS_RESULT_COPY = 'Press Learn and let the vocalist sing first, then save the profile.';
+export const SAVE_NEEDS_ABSOLUTE_COPY =
+  'This result was measured after the channel EQ without reading the console EQ, so it is not the singer\'s own sound. Untick "Capture is after the channel EQ" (or connect the console), Learn again, then save.';
 
 export interface VocalCoachDeps {
   getProfiles(): readonly VocalProfileRecord[];
@@ -45,6 +47,8 @@ export interface VocalCoachState {
   selectedProfileId: string | null;
   captureIsPostEq: boolean;
   saveError: string | null;
+  /** True while a save or delete is writing settings; further writes are ignored. */
+  saving: boolean;
   start(now: number): void;
   tick(curve: readonly number[] | null | undefined, now: number): void;
   finish(): void;
@@ -72,6 +76,7 @@ export function createVocalCoachStore(deps: VocalCoachDeps): VocalCoachStore {
     selectedProfileId: null,
     captureIsPostEq: false,
     saveError: null,
+    saving: false,
 
     start: (now) => set({ phase: 'learning', startedAt: now, frames: [], lastCurve: null, outcome: null, saveError: null }),
 
@@ -85,6 +90,7 @@ export function createVocalCoachStore(deps: VocalCoachDeps): VocalCoachStore {
 
     finish: () => {
       const s = get();
+      if (s.phase !== 'learning') return;
       const profile = deps.getProfiles().find((p) => p.id === s.selectedProfileId) ?? null;
       const outcome = analyzeVocal(s.frames, { profile, currentEq: deps.getCurrentEq(), captureIsPostEq: s.captureIsPostEq });
       set({ phase: 'done', outcome, frames: [], lastCurve: null });
@@ -97,26 +103,38 @@ export function createVocalCoachStore(deps: VocalCoachDeps): VocalCoachStore {
     setCaptureIsPostEq: (on) => set({ captureIsPostEq: on }),
 
     saveProfile: async (name, mic) => {
-      const outcome = get().outcome;
+      const { outcome, saving } = get();
+      if (saving) return;
       if (!outcome || outcome.kind !== 'ok') {
         set({ saveError: SAVE_NEEDS_RESULT_COPY });
         return;
       }
+      if (outcome.suggestion.mode === 'relative') {
+        set({ saveError: SAVE_NEEDS_ABSOLUTE_COPY });
+        return;
+      }
       const record = profileFromOutcome(outcome, { id: deps.newId(), name, mic, now: deps.nowIso() });
+      set({ saving: true });
       try {
         await deps.saveProfiles([...deps.getProfiles(), record]);
         set({ selectedProfileId: record.id, saveError: null });
       } catch (err) {
         set({ saveError: saveErrorCopy(err) });
+      } finally {
+        set({ saving: false });
       }
     },
 
     deleteProfile: async (id) => {
+      if (get().saving) return;
+      set({ saving: true });
       try {
         await deps.saveProfiles(deps.getProfiles().filter((p) => p.id !== id));
         set((s) => ({ selectedProfileId: s.selectedProfileId === id ? null : s.selectedProfileId, saveError: null }));
       } catch (err) {
         set({ saveError: saveErrorCopy(err) });
+      } finally {
+        set({ saving: false });
       }
     },
   }));
@@ -134,9 +152,17 @@ export interface VocalCoachSources {
   now(): number;
 }
 
-/** Feeds every source change (a live meter tick) into the coach. Returns the unsubscribe. */
+/**
+ * Feeds every source change (a live meter tick) into the coach. The returned
+ * unbind also cancels a Learn still in progress, so a pass interrupted by the
+ * panel unmounting never resumes with a stale start time.
+ */
 export function bindVocalCoach(store: VocalCoachStore, sources: VocalCoachSources): () => void {
-  return sources.subscribe(() => store.getState().tick(sources.readCurve(), sources.now()));
+  const unsubscribe = sources.subscribe(() => store.getState().tick(sources.readCurve(), sources.now()));
+  return () => {
+    unsubscribe();
+    if (store.getState().phase === 'learning') store.getState().cancel();
+  };
 }
 
 // ── App singleton ────────────────────────────────────────────────────────────

@@ -92,7 +92,9 @@ export function coachView(input: CoachViewInput): CoachView {
       : `${s.errorBeforeDb.toFixed(1)} dB from the target now, about ${s.errorAfterDb.toFixed(1)} dB after these moves.`,
     modeNote: s.mode === 'relative' ? RELATIVE_MODE_NOTE : null,
     driftNote: driftNote(out.drift),
-    canSave: true,
+    // A relative result is post-EQ with the console EQ unknown: not the
+    // singer's own sound, so it must not become a profile.
+    canSave: s.mode === 'absolute',
   };
 }
 

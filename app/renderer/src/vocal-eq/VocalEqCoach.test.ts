@@ -26,7 +26,7 @@ const render = (over: Partial<CoachViewInput> = {}, props: Partial<VocalEqCoachV
 const result = {
   kind: 'ok' as const,
   suggestion: {
-    mode: 'relative' as const,
+    mode: 'absolute' as const,
     hpf: { freqHz: 95, slope: 18 as const },
     bands: [{ type: 'peq' as const, freqHz: 3140, gainDb: -3.5, q: 2, reason: 'resonance' as const }],
     lowFundamentalHz: 120, errorBeforeDb: 4.2, errorAfterDb: 1.3, deviationDb: [], predictedDeviationDb: [],
@@ -65,13 +65,19 @@ describe('VocalEqCoachView', () => {
     expect(html).toContain('High-pass');
     expect(html).toContain('3.14 kHz · −3.5 dB · Q 2.0');
     expect(html).toContain('about 1.3 dB after these moves');
-    expect(html).toContain(RELATIVE_MODE_NOTE);
     expect(html).toContain('has changed since the profile was saved');
     expect(html).toMatch(/id="vocal-coach-post-eq"[^>]*checked/);
     expect(html).toContain('(console EQ read)');
     expect(html).toMatch(/id="vocal-coach-name"[^>]*value="Sarah"/);
     expect(html).toContain('Save singer profile');
     expect(html).not.toContain('Delete profile');
+  });
+
+  it('a relative result shows the mode note and no save form', () => {
+    const relative = { ...result, suggestion: { ...result.suggestion, mode: 'relative' as const } };
+    const html = render({ phase: 'done', outcome: relative });
+    expect(html).toContain(RELATIVE_MODE_NOTE);
+    expect(html).not.toContain('Save singer profile');
   });
 
   it('a selected profile offers Delete, and save errors are announced', () => {

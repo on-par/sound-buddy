@@ -3,9 +3,9 @@
 // target that approved sound instead of a generic curve, so next week's
 // suggestion is only the difference (a different mic, position or a cold).
 
-import { eqCurveDb, type ChannelEq } from "./peq.js";
+import { eqCurveDb, EQ_SAMPLE_RATE_HZ, type ChannelEq } from "./peq.js";
 import { logInterp, type PersistentPeak } from "./ltas.js";
-import type { VocalTarget } from "./solve.js";
+import { DEFAULT_VOCAL_LIMITS, type VocalTarget } from "./solve.js";
 
 export const FINGERPRINT_VERSION = 1;
 export const MAX_FINGERPRINT_NAME_LENGTH = 60;
@@ -64,9 +64,13 @@ export function buildFingerprint(input: FingerprintInput): VocalFingerprint {
   };
 }
 
-/** The approved sound (raw + approved EQ) as a target for the solver. */
+/**
+ * The approved sound (raw + approved bands) as a target for the solver. The
+ * approved HPF is left out: the solver places its own HPF and never fits bands
+ * under it, so baking the HPF into the target would read as error.
+ */
 export function fingerprintTarget(fp: VocalFingerprint): VocalTarget {
-  const eq = fp.approvedEq ? eqCurveDb(fp.approvedEq, fp.freqs) : fp.freqs.map(() => 0);
+  const eq = fp.approvedEq ? eqCurveDb({ hpf: null, bands: fp.approvedEq.bands }, fp.freqs) : fp.freqs.map(() => 0);
   return { freqs: fp.freqs, dbOffsets: fp.rawDb.map((v, i) => v + eq[i]) };
 }
 
@@ -74,20 +78,35 @@ export interface FingerprintDrift {
   /** RMS of the level-matched difference between today's raw sound and the saved one (dB). */
   rmsDb: number;
   changed: boolean;
-  /** Where today differs most (today − saved, dB), or null on an empty grid. */
+  /** Where today differs most (today − saved, dB), or null when no point is in the fit range. */
   biggest: { freqHz: number; deltaDb: number } | null;
 }
 
-/** How far today's raw (pre-EQ) vocal has moved from the saved fingerprint. */
+/**
+ * How far today's raw (pre-EQ) vocal has moved from the saved fingerprint,
+ * inside the vocal fit range only — rumble and air changes are not the voice.
+ */
 export function fingerprintDrift(fp: VocalFingerprint, freqs: readonly number[], rawDb: readonly number[]): FingerprintDrift {
-  const saved = freqs.map((f) => logInterp(fp.freqs, fp.rawDb, f));
-  const delta = centered(rawDb.map((v, i) => v - saved[i]));
+  const idx = freqs.flatMap((f, i) => (f >= DEFAULT_VOCAL_LIMITS.fitLowHz && f <= DEFAULT_VOCAL_LIMITS.fitHighHz ? [i] : []));
+  if (idx.length === 0) return { rmsDb: 0, changed: false, biggest: null };
+  const delta = centered(idx.map((i) => rawDb[i] - logInterp(fp.freqs, fp.rawDb, freqs[i])));
   const rmsDb = Math.sqrt(delta.reduce((a, d) => a + d * d, 0) / delta.length);
   let biggest: FingerprintDrift["biggest"] = null;
-  delta.forEach((d, i) => {
-    if (!biggest || Math.abs(d) > Math.abs(biggest.deltaDb)) biggest = { freqHz: freqs[i], deltaDb: d };
+  delta.forEach((d, k) => {
+    if (!biggest || Math.abs(d) > Math.abs(biggest.deltaDb)) biggest = { freqHz: freqs[idx[k]], deltaDb: d };
   });
   return { rmsDb, changed: rmsDb > DRIFT_CHANGED_DB, biggest };
+}
+
+const BAND_TYPES: ReadonlySet<string> = new Set(["lowCut", "lowShelf", "peq", "veq", "highShelf", "highCut"]);
+const NYQUIST_HZ = EQ_SAMPLE_RATE_HZ / 2;
+const isNum = (x: unknown): x is number => typeof x === "number" && Number.isFinite(x);
+
+function isEqBand(v: unknown): boolean {
+  if (typeof v !== "object" || v === null) return false;
+  const b = v as Record<string, unknown>;
+  return typeof b.type === "string" && BAND_TYPES.has(b.type) && isNum(b.gainDb)
+    && isNum(b.q) && b.q > 0 && isNum(b.freqHz) && b.freqHz > 0 && b.freqHz < NYQUIST_HZ;
 }
 
 const finiteArray = (v: unknown): v is number[] => Array.isArray(v) && v.every((x) => typeof x === "number" && Number.isFinite(x));
@@ -102,7 +121,7 @@ export function isVocalFingerprint(v: unknown): v is VocalFingerprint {
   if (typeof o.lowFundamentalHz !== "number" || !Array.isArray(o.persistentPeaks)) return false;
   if (o.approvedEq !== null) {
     const eq = o.approvedEq as Record<string, unknown> | undefined;
-    if (typeof eq !== "object" || !Array.isArray(eq.bands)) return false;
+    if (typeof eq !== "object" || !Array.isArray(eq.bands) || !eq.bands.every(isEqBand)) return false;
   }
   return true;
 }

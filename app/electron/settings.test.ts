@@ -1896,6 +1896,12 @@ describe('sanitizeVocalProfile (#1939)', () => {
     ['a non-object HPF', vocalProfile({ approvedEq: { hpf: 'x', bands: [] } })],
     ['an unknown band type', vocalProfile({ approvedEq: { hpf: null, bands: [{ type: 'notch', freqHz: 1, gainDb: 0, q: 1 }] } })],
     ['a non-finite band value', vocalProfile({ approvedEq: { hpf: null, bands: [{ type: 'peq', freqHz: 1, gainDb: 'x', q: 1 }] } })],
+    ['a zero Q', vocalProfile({ approvedEq: { hpf: null, bands: [{ type: 'peq', freqHz: 1000, gainDb: -3, q: 0 }] } })],
+    ['a band at or above Nyquist', vocalProfile({ approvedEq: { hpf: null, bands: [{ type: 'peq', freqHz: 24000, gainDb: -3, q: 1 }] } })],
+    ['a non-positive band frequency', vocalProfile({ approvedEq: { hpf: null, bands: [{ type: 'peq', freqHz: 0, gainDb: -3, q: 1 }] } })],
+    ['a non-positive HPF frequency', vocalProfile({ approvedEq: { hpf: { freqHz: 0, slope: 18 }, bands: [] } })],
+    ['a descending grid', vocalProfile({ freqs: [1000, 100, 10000] })],
+    ['a non-positive grid frequency', vocalProfile({ freqs: [0, 100, 1000] })],
     ['non-array peaks', vocalProfile({ persistentPeaks: 'x' })],
     ['a malformed peak', vocalProfile({ persistentPeaks: [{ freqHz: 1 }] })],
   ])('rejects %s', (_label, raw) => {
