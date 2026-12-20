@@ -189,7 +189,10 @@ describe('ModeTabs', () => {
       const consoleEnd = html.indexOf('</button>', consoleStart);
       expect(html.slice(consoleStart, consoleEnd)).not.toContain('hidden=""');
 
-      for (const mode of ['dir', 'live', 'guide', 'ringout']) {
+      // Session ('live') is default-on since ADR-0173, so it stays visible too.
+      const liveStart = html.indexOf('data-mode="live"');
+      expect(html.slice(liveStart, html.indexOf('</button>', liveStart))).not.toContain('hidden=""');
+      for (const mode of ['dir', 'guide', 'ringout']) {
         const marker = `data-mode="${mode}"`;
         const start = html.indexOf(marker);
         const end = html.indexOf('</button>', start);
