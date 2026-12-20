@@ -29,6 +29,7 @@ describe('rubricDefaults', () => {
     expect(d['clipping.briefMaxRunMs']).toBe(0.25);
     expect(d['clipping.rateFloorSeconds']).toBe(600);
     expect(d['clipping.briefTruePeakLetters']).toBe(0);
+    expect(d['raiseLevel.minSuggestedGainDb']).toBe(1);
   });
 
   it('reflects the broadcast shift and ignores any active overrides', () => {

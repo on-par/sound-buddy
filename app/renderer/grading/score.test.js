@@ -71,10 +71,10 @@ describe('computeScore', () => {
       expect(grading.computeScore(src)).toBe(89);
     });
 
-    it('scores LUFS beyond the hot edge with both tiers — raw 100-9-7=84', () => {
+    it('scores LUFS beyond the hot edge with both tiers — raw 100-9-7=84, clamped into the C band', () => {
       const src = makeSrc({ lufsIntegrated: -8, truePeakDbtp: -5 });
-      expect(grading.computeGrade(src)).toBe('B');
-      expect(grading.computeScore(src)).toBe(84);
+      expect(grading.computeGrade(src)).toBe('C');
+      expect(grading.computeScore(src)).toBe(79);
     });
 
     it('scores a true-peak overage alone — clamped to 89', () => {
