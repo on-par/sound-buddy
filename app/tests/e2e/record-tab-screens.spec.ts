@@ -216,6 +216,25 @@ test.describe('Record tab screens (32 input Dante fixture)', () => {
     await shot('record-flip-after.png');
   });
 
+  test('a stereo row flips back to mono in place: one track, the right input freed, no new row', async () => {
+    const before = (await log()).monitorStarts.length;
+
+    await row('2|8-9').locator('.record-track-flip [data-width="mono"]').click();
+
+    await expect(row('2|8')).toHaveAttribute('data-width', 'mono');
+    await expect(row('2|9')).toHaveCount(0);
+    await expect(rows()).toHaveCount(DANTE_INPUTS - 1);
+    await expect(rows().nth(8)).toHaveAttribute('data-key', '2|8');
+    // Ch 10 left the track and is free to add again.
+    await expect(window.locator('#record-add-input option[value="9"]')).toHaveCount(1);
+    expect((await log()).monitorStarts.length).toBe(before + 1);
+
+    // Back to stereo for the specs below: Ch 10 is free, so nothing merges.
+    await row('2|8').locator('.record-track-flip [data-width="stereo"]').click();
+    await expect(row('2|8-9')).toHaveAttribute('data-width', 'stereo');
+    await expect(rows()).toHaveCount(DANTE_INPUTS - 1);
+  });
+
   test('recording locks the list; the take keeps rolling on Analyze with the Record tab dot', async () => {
     const before = await log();
     await window.locator('#record-transport-toggle').click();

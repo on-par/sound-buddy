@@ -157,7 +157,7 @@ describe('trackRows', () => {
     expect(rows[0].stereo).toEqual({ disabled: true, title: flipStereoBlockedError('3-4') });
   });
 
-  it('a stereo row can always split back to mono', () => {
+  it('a stereo row can always go back to mono', () => {
     const [row] = trackRows({ tracks: [track('30-31')], devices: DEVICES, takePhase: 'idle' });
     expect(row.mono).toEqual({ disabled: false });
     expect(row.stereo.disabled).toBe(false);

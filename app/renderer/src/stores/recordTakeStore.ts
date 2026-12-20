@@ -228,8 +228,8 @@ async function syncMonitor(deps: RecordTakeDeps, set: SetState, get: GetState): 
   set({ monitorError: null, monitorRunning: true });
 }
 
-// Inputs on a track's device when it is gone (unplugged): one, so a split
-// still works and a mono to stereo flip is refused.
+// Inputs on a track's device when it is gone (unplugged): one, so a flip to
+// mono still works and a mono to stereo flip is refused.
 const UNKNOWN_DEVICE_INPUTS = 1;
 
 function findDevice(deps: RecordTakeDeps, device: string): LiveDevice | null {
@@ -339,8 +339,8 @@ export function createRecordTakeStore(deps: RecordTakeDeps): UseBoundStore<Store
       }
       const { takeDir, files } = result;
       const armedFiles = result.armed ?? [];
-      // Against the tracks this take started with (merges and splits happen
-      // only while idle, so this is the count main was asked to record).
+      // Against the tracks this take started with (merges and flips to mono
+      // happen only while idle, so this is the count main was asked to record).
       const missingArmed = takeTrackCount - armedFiles.length;
       let error: string | null = null;
       if (takeDir === null) error = RECORD_TAKE_NO_FILE_ERROR;

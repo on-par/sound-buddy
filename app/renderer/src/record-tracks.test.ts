@@ -116,27 +116,37 @@ describe('flipTrack: mono to stereo', () => {
   });
 });
 
-describe('flipTrack: stereo to mono (split)', () => {
-  it('splits into two mono tracks: left keeps position and name, right goes directly below with its default name', () => {
+describe('flipTrack: stereo to mono (keeps one track, frees the right input)', () => {
+  it('keeps the track on the left input with its position and name, and adds no track', () => {
     const tracks = [track('0'), track('2-3', 'Keys'), track('6')];
     const result = flipTrack(tracks, key(tracks[1]), DANTE.channels);
-    expect(result).toEqual({ ok: true, tracks: [track('0'), track('2', 'Keys'), track('3'), track('6')] });
+    expect(result).toEqual({ ok: true, tracks: [track('0'), track('2', 'Keys'), track('6')] });
+    if (!result.ok) throw new Error('flip refused');
+    expect(result.tracks).toHaveLength(tracks.length);
+  });
+
+  it('frees the right input so the add picker offers it again', () => {
+    const tracks = [track('2-3', 'Keys')];
+    expect(freeMonoInputs(tracks, String(DANTE.index), DANTE.channels)).not.toContain(3);
+    const result = flipTrack(tracks, key(tracks[0]), DANTE.channels);
+    if (!result.ok) throw new Error('flip refused');
+    expect(freeMonoInputs(result.tracks, String(DANTE.index), DANTE.channels)).toContain(3);
   });
 
   it('turns a default stereo name into the left mono default', () => {
     const result = flipTrack([track('1-2')], key(track('1-2')), DANTE.channels);
-    expect(result).toEqual({ ok: true, tracks: [track('1'), track('2')] });
+    expect(result).toEqual({ ok: true, tracks: [track('1')] });
   });
 
-  it('a split then a flip back is the original stereo track', () => {
+  it('a flip to mono then back is the original stereo track', () => {
     const start = [track('4-5')];
-    const split = flipTrack(start, key(start[0]), DANTE.channels);
-    if (!split.ok) throw new Error('split refused');
-    const back = flipTrack(split.tracks, key(split.tracks[0]), DANTE.channels);
+    const mono = flipTrack(start, key(start[0]), DANTE.channels);
+    if (!mono.ok) throw new Error('flip refused');
+    const back = flipTrack(mono.tracks, key(mono.tracks[0]), DANTE.channels);
     expect(back).toEqual({ ok: true, tracks: start });
   });
 
-  it('can always split, and the flip blocker is null when it can flip', () => {
+  it('can always go mono, and the flip blocker is null when it can flip', () => {
     expect(canFlip([track('6-7')], key(track('6-7')), DANTE.channels)).toBe(true);
     expect(flipBlocker([track('0')], key(track('0')), DANTE.channels)).toBeNull();
   });

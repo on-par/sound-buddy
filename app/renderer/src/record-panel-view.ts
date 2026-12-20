@@ -186,7 +186,7 @@ export function trackRows(input: { tracks: readonly RecordTrack[]; devices: read
   return input.tracks.map((t, i) => {
     const key = armedKey(t);
     const width = trackWidth(t.channels);
-    // Only mono to stereo can be refused; a split always succeeds.
+    // Only mono to stereo can be refused; a flip to mono always succeeds.
     const blocked = width === 'mono' ? flipBlocker(input.tracks, key, deviceInputs(input.devices, t.device)) : null;
     return {
       key,

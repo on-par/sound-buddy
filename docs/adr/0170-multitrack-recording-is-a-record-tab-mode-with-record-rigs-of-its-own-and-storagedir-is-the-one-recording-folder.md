@@ -70,9 +70,12 @@ free mono inputs only; stereo is made on the row with the mono/stereo flip, idle
 - mono to stereo pairs N with N+1; blocked on the device's last input;
 - if N+1 is a mono track it is merged into the flipped track, which keeps its row and name;
 - if N+1 is the left side of a stereo track the flip is blocked with a message;
-- stereo to mono splits into two mono tracks, the right one inserted directly below.
+- stereo to mono keeps the same single track, now mono on N, with its row and name; the right
+  input N+1 leaves the track and becomes free in the add picker. No track is added (a split into
+  two tracks would be unexpected).
 
-No input drops out of a recording silently. Tracks remember their device by name. The IPC payload
+A flip only changes what the next take records when the user makes it; nothing is dropped
+without a user action. Tracks remember their device by name. The IPC payload
 is unchanged: `{ device, channels, label }`.
 
 ### 5. Record rigs are separate from capture rigs

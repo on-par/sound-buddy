@@ -755,12 +755,16 @@ describe('recordTakeStore.flipWidth', () => {
     expect(Object.keys(store.getState().levels)).toEqual(['4|5']);
   });
 
-  it('splits a stereo track into two mono tracks', async () => {
+  it('flips a stereo track to mono on its left input, dropping the right input and adding no track', async () => {
     const deps = danteDeps();
     const store = createRecordTakeStore(deps);
     await store.getState().arm('4', '2-3');
+    store.setState({ levels: { '4|2-3': { rms: -20, peak: -10, clipping: false } } });
     await store.getState().flipWidth('4|2-3');
-    expect(store.getState().armed.map((t) => t.channels)).toEqual(['2', '3']);
+    expect(store.getState().armed.map((t) => t.channels)).toEqual(['2']);
+    expect(Object.keys(store.getState().levels)).toEqual([]);
+    const lastPatch = vi.mocked(deps.updateSettings).mock.calls.at(-1)?.[0];
+    expect(lastPatch?.recordTracks?.tracks.map((t) => t.channels)).toEqual(['2']);
   });
 
   it('blocks with a notice when the next input starts a stereo track, changing nothing', async () => {
@@ -811,7 +815,7 @@ describe('recordTakeStore.flipWidth', () => {
 });
 
 describe('recordTakeStore.flipWidth edge cases', () => {
-  it('a track whose device is gone can still split, but not pair', async () => {
+  it('a track whose device is gone can still go mono, but not pair', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const store = createRecordTakeStore(danteDeps());
     store.setState({ armed: [
@@ -819,7 +823,7 @@ describe('recordTakeStore.flipWidth edge cases', () => {
       { device: '42', deviceName: 'Gone', channels: '4', label: 'Vox' },
     ] });
     await store.getState().flipWidth('42|0-1');
-    expect(store.getState().armed.map((t) => t.channels)).toEqual(['0', '1', '4']);
+    expect(store.getState().armed.map((t) => t.channels)).toEqual(['0', '4']);
     await store.getState().flipWidth('42|4');
     expect(store.getState().notice).toBe(FLIP_LAST_INPUT_ERROR);
     warn.mockRestore();

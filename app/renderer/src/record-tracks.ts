@@ -80,20 +80,13 @@ export function flipTrack(tracks: readonly RecordTrack[], key: string, deviceInp
   const index = tracks.findIndex((t) => armedKey(t) === key);
   if (index < 0) return { ok: false, error: FLIP_TRACK_GONE_ERROR };
   const t = tracks[index];
-  const [left, right] = tokenChannels(t.channels);
+  const [left] = tokenChannels(t.channels);
 
   if (trackWidth(t.channels) === 'stereo') {
-    // Split: left keeps the row and the name, right goes directly below.
+    // To mono: the same track keeps its row and name on the left input; the
+    // right input is dropped from it and becomes free. No track is added.
     const leftToken = String(left);
-    const rightToken = String(right);
-    const next = [...tracks];
-    next.splice(
-      index,
-      1,
-      { ...t, channels: leftToken, label: carriedName(t, leftToken) },
-      { ...t, channels: rightToken, label: defaultTrackName(rightToken) },
-    );
-    return { ok: true, tracks: next };
+    return { ok: true, tracks: tracks.map((o) => (o === t ? { ...t, channels: leftToken, label: carriedName(t, leftToken) } : o)) };
   }
 
   const pair = `${left}-${left + 1}`;
