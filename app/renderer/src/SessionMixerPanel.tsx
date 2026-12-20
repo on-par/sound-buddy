@@ -6,13 +6,15 @@
 // direct out), group/aux buses (rename, fader, mute, output, print), the main
 // strip, and Bounce. Every control carries data-* attributes and routes
 // through session-mixer-actions.ts, so the behaviour is unit-tested there and
-// this file is markup plus three lines of event glue. The Inserts area per
-// strip is deliberately empty: Audio Unit inserts arrive with the native mix
-// engine (ADR-0168), and nothing here pretends otherwise.
+// this file is markup plus a few lines of event glue. Each strip's Inserts
+// slot holds its Audio Unit chain (#1951): bypass, reorder, remove, and
+// + Insert, which opens one add-insert picker fed by the native helper's
+// plugin list. Inserts are rendered by Bounce (native engine); live playback
+// cannot run them yet, and the panel says so rather than pretending.
 
 import type { ChangeEvent, FocusEvent, KeyboardEvent, MouseEvent, ReactElement } from 'react';
 import { useStoreShallow } from './stores/useStoreShallow';
-import { useSessionMixStore, type BounceState, type BusLevel } from './stores/sessionMixStore';
+import { useSessionMixStore, type BounceState, type BusLevel, type InsertPickerState } from './stores/sessionMixStore';
 import { useSoundcheckStore } from './stores/soundcheckStore';
 import { dispatchMixerEvent } from './session-mixer-actions';
 import {
@@ -31,13 +33,21 @@ import {
   type MixerOption,
   type MixerStripView,
 } from './session-mixer-state';
-import type { MixBusDto, MixMainDto, SessionMixDto } from '../../electron/ipc/api';
+import {
+  MAIN_OWNER,
+  busOwner,
+  groupPlugins,
+  mixHasInserts,
+  parseInsertOwner,
+  trackOwner,
+} from './session-mixer-inserts';
+import type { MixBusDto, MixInsertDto, MixMainDto, MixPluginDto, SessionMixDto } from '../../electron/ipc/api';
 
 const FADER_STEP_DB = 0.5;
 const PAN_MIN = -100;
 const PAN_MAX = 100;
 const PAN_SCALE = 100;
-const INSERTS_NOTE = 'Audio Unit inserts arrive with the native mix engine.';
+const INSERTS_NOTE = 'Inserts are heard in Bounce. Live playback plays this mix without them for now.';
 
 /* c8 ignore start -- React event glue (no jsdom in this harness: renderToString
    dispatches no events). Each handler only reads the control's data-* and value
@@ -55,6 +65,10 @@ function onNameCommit(e: FocusEvent<HTMLInputElement>): void {
 
 function onNameKey(e: KeyboardEvent<HTMLInputElement>): void {
   if (e.key === 'Enter') e.currentTarget.blur();
+}
+
+function onPickerKey(e: KeyboardEvent<HTMLElement>): void {
+  if (e.key === 'Escape') useSessionMixStore.getState().closeInsertPicker();
 }
 /* c8 ignore stop */
 
@@ -100,8 +114,111 @@ function Meter({ level, playing }: { level: BusLevel | undefined; playing: boole
   );
 }
 
-function Inserts(): ReactElement {
-  return <div className="session-mixer-inserts" title={INSERTS_NOTE} aria-label={`Inserts. ${INSERTS_NOTE}`}>Inserts</div>;
+function InsertSlot({ insert, index, count, owner, label }: {
+  insert: MixInsertDto; index: number; count: number; owner: string; label: string;
+}): ReactElement {
+  const data = { 'data-owner': owner, 'data-index': String(index) };
+  return (
+    <div
+      className={`session-mixer-insert${insert.bypass ? ' session-mixer-insert-bypassed' : ''}`}
+      title={insert.bypass ? `${insert.name} (bypassed)` : insert.name}
+    >
+      <button
+        type="button" className="session-mixer-insert-bypass" data-action="insert-bypass" {...data}
+        aria-label={`Bypass ${insert.name} on ${label}`} aria-pressed={insert.bypass} onClick={onControl}
+      >⏻</button>
+      <span className="session-mixer-insert-name">{insert.name}</span>
+      <span className="session-mixer-insert-tools">
+        <button
+          type="button" className="session-mixer-x" data-action="insert-up" {...data} disabled={index === 0}
+          aria-label={`Move ${insert.name} earlier on ${label}`} onClick={onControl}
+        >↑</button>
+        <button
+          type="button" className="session-mixer-x" data-action="insert-down" {...data} disabled={index === count - 1}
+          aria-label={`Move ${insert.name} later on ${label}`} onClick={onControl}
+        >↓</button>
+        <button
+          type="button" className="session-mixer-x" data-action="insert-remove" {...data}
+          aria-label={`Remove ${insert.name} from ${label}`} onClick={onControl}
+        >×</button>
+      </span>
+    </div>
+  );
+}
+
+function Inserts({ inserts, owner, label }: { inserts: MixInsertDto[]; owner: string; label: string }): ReactElement {
+  return (
+    <div className="session-mixer-inserts" role="group" aria-label={`${label} inserts`}>
+      {inserts.map((ins, i) => (
+        <InsertSlot key={`${i}:${ins.componentId}`} insert={ins} index={i} count={inserts.length} owner={owner} label={label} />
+      ))}
+      <button
+        type="button" className="session-mixer-insert-add" data-command="insert-picker-open" data-owner={owner}
+        aria-label={`Add an insert to ${label}`} onClick={onControl}
+      >+ Insert</button>
+    </div>
+  );
+}
+
+function PluginList({ plugins, query, owner }: { plugins: MixPluginDto[]; query: string; owner: string }): ReactElement {
+  if (plugins.length === 0) return <p className="session-mixer-picker-msg">No Audio Unit effects are installed.</p>;
+  const groups = groupPlugins(plugins, query);
+  if (groups.length === 0) return <p className="session-mixer-picker-msg">{`No Audio Units match “${query.trim()}”.`}</p>;
+  return (
+    <div className="session-mixer-picker-list">
+      {groups.map((g) => (
+        <div className="session-mixer-picker-group" key={g.manufacturer} role="group" aria-label={g.manufacturer}>
+          <div className="session-mixer-picker-maker">{g.manufacturer}</div>
+          {g.plugins.map((p) => (
+            <button
+              type="button" key={p.componentId} className="session-mixer-picker-item"
+              data-action="insert-add" data-owner={owner} data-component={p.componentId} data-name={p.name} onClick={onControl}
+            >{p.name}</button>
+          ))}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function InsertPicker({ picker, label, plugins, loading, error }: {
+  picker: InsertPickerState; label: string; plugins: MixPluginDto[] | null; loading: boolean; error: string | null;
+}): ReactElement {
+  let body: ReactElement;
+  if (error) {
+    body = (
+      <p className="session-mixer-picker-msg session-mixer-status-error">
+        {error}{' '}
+        <button type="button" className="session-mixer-link" data-command="insert-plugins-retry" onClick={onControl}>Try again</button>
+      </p>
+    );
+  } else if (loading || plugins === null) {
+    body = <p className="session-mixer-picker-msg">Finding Audio Units…</p>;
+  } else {
+    body = <PluginList plugins={plugins} query={picker.query} owner={picker.owner} />;
+  }
+  return (
+    <div className="session-mixer-picker" role="dialog" aria-label={`Add an Audio Unit to ${label}`} onKeyDown={onPickerKey}>
+      <div className="session-mixer-picker-head">
+        <span className="session-mixer-picker-title">{`Add an insert to ${label}`}</span>
+        <input
+          type="search" className="session-mixer-picker-search" data-command="insert-search" aria-label="Search Audio Units"
+          placeholder="Search" value={picker.query} onChange={onControl} autoFocus
+        />
+        <button type="button" className="session-mixer-btn" data-command="insert-picker-close" onClick={onControl}>Close</button>
+      </div>
+      {body}
+    </div>
+  );
+}
+
+/** Who an owner string names, as the engineer sees it; null when gone. */
+function ownerLabel(owner: string, mix: SessionMixDto, views: MixerStripView[]): string | null {
+  const o = parseInsertOwner(owner);
+  if (!o) return null;
+  if (o.kind === 'main') return 'Main';
+  if (o.kind === 'track') return views.find((v) => v.strip.trackId === o.id)?.label ?? null;
+  return mix.buses.find((b) => b.id === o.id)?.name ?? null;
 }
 
 function TrackStrip({ view, mix, deviceChannels, soloActive }: {
@@ -115,7 +232,7 @@ function TrackStrip({ view, mix, deviceChannels, soloActive }: {
   return (
     <div className={`session-mixer-strip session-mixer-track${soloMuted ? ' session-mixer-solo-muted' : ''}`} data-strip={id} aria-label={`${label} strip`}>
       <div className="session-mixer-name" title={label}>{label}{stereo ? <span className="session-mixer-badge">ST</span> : null}</div>
-      <Inserts />
+      <Inserts inserts={strip.inserts} owner={trackOwner(id)} label={label} />
       <div className="session-mixer-sends">
         {strip.sends.map((send) => (
           <div className="session-mixer-send" key={send.busId}>
@@ -175,7 +292,7 @@ function BusStrip({ bus, deviceChannels, level, playing }: { bus: MixBusDto; dev
         <button type="button" className="session-mixer-x" data-action="bus-remove" data-bus={bus.id} aria-label={`Remove ${bus.name}`} onClick={onControl}>×</button>
       </div>
       <span className="session-mixer-kind">{bus.kind === 'group' ? 'Group' : 'Aux'}</span>
-      <Inserts />
+      <Inserts inserts={bus.inserts} owner={busOwner(bus.id)} label={bus.name} />
       <div className="session-mixer-fader-row">
         <Fader label={`${bus.name} fader`} action="bus-gain" bus={bus.id} gainDb={bus.gainDb} />
         <Meter level={level} playing={playing} />
@@ -196,7 +313,7 @@ function MainStrip({ main, deviceChannels, level, playing }: { main: MixMainDto;
   return (
     <div className="session-mixer-strip session-mixer-main" data-strip="main" aria-label="Main">
       <div className="session-mixer-name">Main</div>
-      <Inserts />
+      <Inserts inserts={main.inserts} owner={MAIN_OWNER} label="Main" />
       <div className="session-mixer-fader-row">
         <Fader label="Main fader" action="main-gain" gainDb={main.gainDb} />
         <Meter level={level} playing={playing} />
@@ -240,10 +357,13 @@ export default function SessionMixerPanel(): ReactElement | null {
   const sc = useStoreShallow(useSoundcheckStore, (s) => ({ manifest: s.manifest, playing: s.playing, deviceChannels: s.deviceChannels }));
   const m = useStoreShallow(useSessionMixStore, (s) => ({
     mix: s.mix, enabled: s.enabled, error: s.error, warning: s.warning, bounceState: s.bounceState, busLevels: s.busLevels, collapsed: s.collapsed,
+    insertPicker: s.insertPicker, plugins: s.plugins, pluginsLoading: s.pluginsLoading, pluginsError: s.pluginsError,
   }));
   if (!sc.manifest) return null;
   const mix = m.mix;
   const showStrips = mix !== null && m.enabled && !m.collapsed;
+  const views = mix ? stripViews(mix, sc.manifest) : [];
+  const pickerLabel = showStrips && m.insertPicker ? ownerLabel(m.insertPicker.owner, mix, views) : null;
 
   return (
     <section className="session-mixer" aria-label="Session mixer">
@@ -275,9 +395,13 @@ export default function SessionMixerPanel(): ReactElement | null {
       </header>
       {m.error ? <p className="session-mixer-error" role="alert">{m.error}</p> : null}
       {m.warning ? <p className="session-mixer-warning">{m.warning}</p> : null}
+      {showStrips && mixHasInserts(mix) ? <p className="session-mixer-inserts-note">{INSERTS_NOTE}</p> : null}
+      {m.insertPicker && pickerLabel !== null ? (
+        <InsertPicker picker={m.insertPicker} label={pickerLabel} plugins={m.plugins} loading={m.pluginsLoading} error={m.pluginsError} />
+      ) : null}
       {showStrips ? (
         <div className="session-mixer-strips">
-          {stripViews(mix, sc.manifest).map((view) => (
+          {views.map((view) => (
             <TrackStrip key={view.strip.trackId} view={view} mix={mix} deviceChannels={sc.deviceChannels} soloActive={anySolo(mix)} />
           ))}
           <div className="session-mixer-divider" aria-hidden="true" />

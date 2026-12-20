@@ -66,10 +66,12 @@ pinned in tests both engines can be checked against. The validator is not duplic
 are heard on the next block and survive a relaunch. The Session tab is reachable without an env
 var.
 
-Negative: the Python engine cannot run inserts. A mix with inserts plays and bounces without them,
-with a warning. The native engine's `render-mix-native` IPC (ADR-0171) can render inserts, but this
-UI cannot add them yet. The slice that adds the insert UI routes Bounce to `render-mix-native`
-for a mix with inserts (a TODO marks the spot in `sessionMixStore.bounce`). A device-size fold is fixed at stream open, so a
+Negative: the Python engine cannot run inserts. A mix with inserts plays live without them. Since
+#1951 the panel adds Audio Unit inserts, and Bounce sends any mix with an insert (bypassed or not,
+on a track, bus or Main) to the native engine's `render-mix-native` IPC (ADR-0171), which writes to
+the same `<session>/bounces/<UTC stamp>/` folder layout. A mix without inserts keeps the Python
+bounce. The panel replaces playback.py's `inserts-need-native-engine` warning with its own note:
+inserts are heard in Bounce, not yet in live playback (live native playback is a later slice). A device-size fold is fixed at stream open, so a
 live edit that needs a wider device takes effect only on the next Play. Every live edit is
 validated in the main process, which re-reads `session.json` each time. This is cheap, but it is
 per edit.

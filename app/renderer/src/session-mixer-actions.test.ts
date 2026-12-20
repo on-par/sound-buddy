@@ -134,16 +134,17 @@ describe('applyMixerAction — buses and main', () => {
   });
 });
 
+function target(): MixerCommandTarget & Record<string, ReturnType<typeof vi.fn>> {
+  return {
+    enable: vi.fn(async () => {}),
+    disable: vi.fn(async () => {}),
+    bounce: vi.fn(async () => {}),
+    cancelBounce: vi.fn(async () => {}),
+    revealBounce: vi.fn(async () => {}),
+  };
+}
+
 describe('runMixerCommand', () => {
-  function target(): MixerCommandTarget & Record<string, ReturnType<typeof vi.fn>> {
-    return {
-      enable: vi.fn(async () => {}),
-      disable: vi.fn(async () => {}),
-      bounce: vi.fn(async () => {}),
-      cancelBounce: vi.fn(async () => {}),
-      revealBounce: vi.fn(async () => {}),
-    };
-  }
 
   it('dispatches each command to the store', () => {
     const t = target();
@@ -197,5 +198,87 @@ describe('dispatchMixerEvent', () => {
     const s = store(mix());
     expect(dispatchMixerEvent({}, '', s)).toBe(false);
     expect(dispatchMixerEvent({ action: 'track-gain' }, '-9', s)).toBe(false);
+  });
+});
+
+describe('insert actions (#1951)', () => {
+  it('adds, bypasses, reorders and removes inserts on a track, a bus and Main', () => {
+    let m = addBus(mix(), 'aux');
+    m = act(m, { action: 'insert-add', owner: 'track:t1', component: 'aufx:dcmp:appl', name: 'AUDynamicsProcessor' });
+    m = act(m, { action: 'insert-add', owner: 'track:t1', component: 'aufx:dely:appl', name: 'AUDelay' });
+    m = act(m, { action: 'insert-add', owner: 'bus:aux-1', component: 'aufx:rvb2:appl', name: 'AUReverb2' });
+    m = act(m, { action: 'insert-add', owner: 'main', component: 'aufx:mcmp:appl', name: 'AUMultibandCompressor' });
+    expect(m.tracks[0].inserts.map((i) => i.name)).toEqual(['AUDynamicsProcessor', 'AUDelay']);
+    expect(m.buses[0].inserts.map((i) => i.componentId)).toEqual(['aufx:rvb2:appl']);
+    expect(m.main.inserts).toEqual([{ kind: 'au', componentId: 'aufx:mcmp:appl', name: 'AUMultibandCompressor', bypass: false }]);
+
+    m = act(m, { action: 'insert-bypass', owner: 'track:t1', index: '1' });
+    expect(m.tracks[0].inserts[1].bypass).toBe(true);
+    m = act(m, { action: 'insert-up', owner: 'track:t1', index: '1' });
+    expect(m.tracks[0].inserts.map((i) => i.name)).toEqual(['AUDelay', 'AUDynamicsProcessor']);
+    m = act(m, { action: 'insert-down', owner: 'track:t1', index: '0' });
+    expect(m.tracks[0].inserts.map((i) => i.name)).toEqual(['AUDynamicsProcessor', 'AUDelay']);
+    m = act(m, { action: 'insert-remove', owner: 'main', index: '0' });
+    expect(m.main.inserts).toEqual([]);
+  });
+
+  it('needs an owner, a plugin id and a whole-number slot', () => {
+    expect(parseMixerAction({ action: 'insert-add', component: 'aufx:dcmp:appl', name: 'x' }, '')).toBeNull();
+    expect(parseMixerAction({ action: 'insert-add', owner: 'strip:t1', component: 'aufx:dcmp:appl' }, '')).toBeNull();
+    expect(parseMixerAction({ action: 'insert-add', owner: 'main' }, '')).toBeNull();
+    expect(parseMixerAction({ action: 'insert-bypass', owner: 'main' }, '')).toBeNull();
+    expect(parseMixerAction({ action: 'insert-remove', owner: 'main', index: '1.5' }, '')).toBeNull();
+    expect(parseMixerAction({ action: 'insert-up', owner: 'main', index: 'x' }, '')).toBeNull();
+    expect(parseMixerAction({ action: 'insert-sideways', owner: 'main', index: '0' }, '')).toBeNull();
+    expect(parseMixerAction({ action: 'insert-add', owner: 'main', component: 'aufx:dcmp:appl' }, '')).toEqual({
+      kind: 'insert-add', owner: 'main', componentId: 'aufx:dcmp:appl', name: '',
+    });
+  });
+});
+
+describe('insert picker commands (#1951)', () => {
+  function pickerTarget() {
+    return {
+      ...target(),
+      openInsertPicker: vi.fn(),
+      closeInsertPicker: vi.fn(),
+      setInsertQuery: vi.fn(),
+      retryPlugins: vi.fn(async () => {}),
+    };
+  }
+
+  it('opens the picker for an owner, searches, retries the list and closes it', () => {
+    const t = pickerTarget();
+    expect(runMixerCommand('insert-picker-open', t, { owner: 'bus:aux-1' })).toBe(true);
+    expect(t.openInsertPicker).toHaveBeenCalledWith('bus:aux-1');
+    expect(runMixerCommand('insert-search', t, {}, 'verb')).toBe(true);
+    expect(t.setInsertQuery).toHaveBeenCalledWith('verb');
+    expect(runMixerCommand('insert-plugins-retry', t)).toBe(true);
+    expect(t.retryPlugins).toHaveBeenCalledTimes(1);
+    expect(runMixerCommand('insert-picker-close', t)).toBe(true);
+    expect(t.closeInsertPicker).toHaveBeenCalledTimes(1);
+  });
+
+  it('will not open the picker without a valid owner', () => {
+    const t = pickerTarget();
+    expect(runMixerCommand('insert-picker-open', t, { owner: 'nowhere' })).toBe(false);
+    expect(runMixerCommand('insert-picker-open', t)).toBe(false);
+    expect(t.openInsertPicker).not.toHaveBeenCalled();
+  });
+
+  it('a target without picker support ignores picker commands', () => {
+    expect(runMixerCommand('insert-picker-open', target(), { owner: 'main' })).toBe(true);
+    expect(runMixerCommand('insert-picker-close', target())).toBe(true);
+    expect(runMixerCommand('insert-search', target(), {}, 'x')).toBe(true);
+    expect(runMixerCommand('insert-plugins-retry', target())).toBe(true);
+  });
+
+  it('adding an insert through dispatch closes the picker', () => {
+    const t = { ...pickerTarget(), current: mix(), edit(fn: (x: SessionMixDto) => SessionMixDto) { this.current = fn(this.current); } };
+    expect(dispatchMixerEvent({ action: 'insert-add', owner: 'main', component: 'aufx:dcmp:appl', name: 'AUDynamicsProcessor' }, '', t)).toBe(true);
+    expect(t.current.main.inserts).toHaveLength(1);
+    expect(t.closeInsertPicker).toHaveBeenCalledTimes(1);
+    expect(dispatchMixerEvent({ command: 'insert-search' }, 'dyn', t)).toBe(true);
+    expect(t.setInsertQuery).toHaveBeenCalledWith('dyn');
   });
 });

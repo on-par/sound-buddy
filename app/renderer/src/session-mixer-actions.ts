@@ -21,6 +21,7 @@ import {
   updateTrack,
   valueToChannels,
 } from './session-mixer-state';
+import { addInsert, moveInsert, parseInsertOwner, removeInsert, toggleInsertBypass } from './session-mixer-inserts';
 
 const PAN_SCALE = 100; // the pan slider runs -100…100
 
@@ -29,6 +30,12 @@ export interface MixerActionData {
   track?: string;
   bus?: string;
   kind?: string;
+  // Insert controls (#1951): the chain's owner ("track:<id>", "bus:<id>",
+  // "main"), the slot index, and for insert-add the picked plugin.
+  owner?: string;
+  index?: string;
+  component?: string;
+  name?: string;
 }
 
 export type MixerAction =
@@ -46,7 +53,9 @@ export type MixerAction =
   | { kind: 'bus-output'; busId: string; value: string }
   | { kind: 'main-gain'; value: number }
   | { kind: 'main-mute' }
-  | { kind: 'main-output'; channels: number[] | null };
+  | { kind: 'main-output'; channels: number[] | null }
+  | { kind: 'insert-add'; owner: string; componentId: string; name: string }
+  | { kind: 'insert-bypass' | 'insert-remove' | 'insert-up' | 'insert-down'; owner: string; index: number };
 
 function num(value: string): number | null {
   if (value.trim() === '') return null;
@@ -103,9 +112,29 @@ function busAction(action: string, busId: string, value: string): MixerAction | 
   }
 }
 
+function insertAction(action: string, data: MixerActionData): MixerAction | null {
+  const owner = data.owner;
+  if (!owner || !parseInsertOwner(owner)) return null;
+  if (action === 'insert-add') {
+    return data.component ? { kind: 'insert-add', owner, componentId: data.component, name: data.name ?? '' } : null;
+  }
+  const index = num(data.index ?? '');
+  if (index === null || !Number.isInteger(index)) return null;
+  switch (action) {
+    case 'insert-bypass':
+    case 'insert-remove':
+    case 'insert-up':
+    case 'insert-down':
+      return { kind: action, owner, index };
+    default:
+      return null;
+  }
+}
+
 export function parseMixerAction(data: MixerActionData, value: string): MixerAction | null {
   const { action, track, bus } = data;
   if (!action) return null;
+  if (action.startsWith('insert-')) return insertAction(action, data);
   if (action === 'bus-add') {
     return data.kind === 'group' || data.kind === 'aux' ? { kind: 'bus-add', busKind: data.kind } : null;
   }
@@ -166,6 +195,11 @@ export function applyMixerAction(mix: SessionMixDto, a: MixerAction): SessionMix
     case 'main-gain': return updateMain(mix, { gainDb: a.value });
     case 'main-mute': return updateMain(mix, { mute: !mix.main.mute });
     case 'main-output': return a.channels ? updateMain(mix, { output: a.channels }) : mix;
+    case 'insert-add': return addInsert(mix, a.owner, { componentId: a.componentId, name: a.name });
+    case 'insert-bypass': return toggleInsertBypass(mix, a.owner, a.index);
+    case 'insert-remove': return removeInsert(mix, a.owner, a.index);
+    case 'insert-up': return moveInsert(mix, a.owner, a.index, -1);
+    case 'insert-down': return moveInsert(mix, a.owner, a.index, 1);
   }
 }
 
@@ -176,9 +210,19 @@ export interface MixerCommandTarget {
   cancelBounce(): Promise<void>;
   revealBounce(): Promise<void>;
   toggleCollapsed?(): void;
+  // The add-insert picker (#1951): one open at a time, for one owner.
+  openInsertPicker?(owner: string): void;
+  closeInsertPicker?(): void;
+  setInsertQuery?(query: string): void;
+  retryPlugins?(): Promise<void>;
 }
 
-export function runMixerCommand(command: string, target: MixerCommandTarget): boolean {
+export function runMixerCommand(command: string, target: MixerCommandTarget, data: MixerActionData = {}, value = ''): boolean {
+  if (command === 'insert-picker-open') {
+    if (!data.owner || !parseInsertOwner(data.owner)) return false;
+    target.openInsertPicker?.(data.owner);
+    return true;
+  }
   const run: Record<string, () => Promise<void>> = {
     enable: () => target.enable(),
     disable: () => target.disable(),
@@ -186,6 +230,9 @@ export function runMixerCommand(command: string, target: MixerCommandTarget): bo
     'cancel-bounce': () => target.cancelBounce(),
     'reveal-bounce': () => target.revealBounce(),
     'toggle-collapse': async () => target.toggleCollapsed?.(),
+    'insert-picker-close': async () => target.closeInsertPicker?.(),
+    'insert-search': async () => target.setInsertQuery?.(value),
+    'insert-plugins-retry': async () => { await target.retryPlugins?.(); },
   };
   const fn = run[command];
   if (!fn) return false;
@@ -204,9 +251,10 @@ export function dispatchMixerEvent(
   value: string,
   target: MixerDispatchTarget,
 ): boolean {
-  if (data.command) return runMixerCommand(data.command, target);
+  if (data.command) return runMixerCommand(data.command, target, data, value);
   const action = parseMixerAction(data, value);
   if (!action) return false;
   target.edit((mix) => applyMixerAction(mix, action));
+  if (action.kind === 'insert-add') target.closeInsertPicker?.();
   return true;
 }
