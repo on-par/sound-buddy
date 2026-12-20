@@ -87,6 +87,11 @@ export const SETTINGS_HELP_ENTRIES: readonly SettingsHelpEntry[] = [
     text: 'Off unless you turn it on. An early, experimental area for mix suggestions while you monitor or record in Live Capture. Nothing is analyzed or sent anywhere — turn this off anytime to hide it.',
   },
   {
+    control: 'vocalAutoEq',
+    noteId: 'vocal-auto-eq-note',
+    text: 'Off unless you turn it on. While Analyze listens to a vocal channel, Sound Buddy measures the singer and suggests up to four EQ moves and a high-pass toward a vocal target, or toward a saved singer profile. The math is plain statistics on your computer: no AI, nothing sent anywhere, and nothing changed on your console.',
+  },
+  {
     control: 'lineCheckCalibration',
     noteId: 'line-check-calibration-note',
     text: 'Off unless you turn it on. An early, experimental line check that measures each input against its own reference before the mix is graded. Nothing about grading changes while this is off. Shown only while Advanced features is on.',

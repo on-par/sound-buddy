@@ -152,6 +152,7 @@ export type SettingsControl =
   | 'usageSignal'
   | 'crashReporting'
   | 'liveAdjustments'
+  | 'vocalAutoEq'
   | 'lineCheckCalibration'
   | 'version'
   | 'license';
@@ -180,6 +181,7 @@ const SETTING_SECTION_TARGETS: readonly { setting: SettingsControl; section: Set
   { setting: 'usageSignal', section: 'privacy' },
   { setting: 'crashReporting', section: 'privacy' },
   { setting: 'liveAdjustments', section: 'labs' },
+  { setting: 'vocalAutoEq', section: 'labs' },
   { setting: 'lineCheckCalibration', section: 'labs' },
   { setting: 'version', section: 'about' },
   { setting: 'license', section: 'about' },
@@ -656,6 +658,17 @@ export default function SettingsPanel({ booted = false }: { booted?: boolean }) 
               />
             </label>
             <SettingsNote control="liveAdjustments" />
+            <label className="ai-enable-row" {...helpFor('vocalAutoEq')}>
+              <span className="settings-row-label">Vocal EQ coach</span>
+              <input
+                type="checkbox"
+                id="vocal-auto-eq-toggle"
+                aria-describedby={settingsHelpNoteId('vocalAutoEq')}
+                checked={controlValues.vocalAutoEqEnabled}
+                onChange={(e) => void commitInstantSetting(useSettingsStore, 'vocalAutoEqEnabled', e.target.checked)}
+              />
+            </label>
+            <SettingsNote control="vocalAutoEq" />
           </SettingsGroup>
           {controlValues.advancedFeaturesEnabled ? (
             <SettingsGroup title="Line check">
