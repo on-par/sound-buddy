@@ -255,13 +255,6 @@ export function armDeviceOptions(devices: LiveDevice[]): ChannelOption[] {
   return devices.filter((d) => d.channels > 0).map((d) => ({ value: String(d.index), label: d.name }));
 }
 
-const UNKNOWN_DEVICE_NAME = 'Input';
-
-// The device a track records from, for its row ("X32 USB").
-export function armedDeviceName(devices: LiveDevice[], device: string | undefined): string {
-  return devices.find((d) => String(d.index) === (device ?? ''))?.name ?? UNKNOWN_DEVICE_NAME;
-}
-
 // Joins a stereo pair in a default name: "Ch 1+2" (stream.py's own CH01+CH02
 // naming; slugified to ch-1-2 for the stem file).
 const STEREO_NAME_JOIN = '+';
@@ -323,23 +316,6 @@ export function armInput<T extends ArmedRecordInput>(
   if (armed.some((a) => inputsOverlap(a, input))) return { ok: false, error: ARM_OVERLAP_ERROR };
   if (tracksOnDevice(armed, input.device) >= deviceInputs) return { ok: false, error: ARM_LIMIT_ERROR };
   return { ok: true, armed: [...armed, input] };
-}
-
-// "Add all inputs": one mono track per device input no track (mono or
-// stereo) already records, while the device has room.
-export function armAllInputs(armed: readonly ArmedRecordInput[], device: string, deviceInputs: number): ArmedRecordInput[] {
-  const covered = new Set(
-    armed.filter((a) => (a.device ?? '') === device).flatMap((a) => a.channels.split('-').map(Number)),
-  );
-  let next = [...armed];
-  for (let i = 0; i < deviceInputs; i++) {
-    if (covered.has(i)) continue;
-    const channels = String(i);
-    const result = armInput(next, { device, channels, label: defaultTrackName(channels) }, deviceInputs);
-    if (!result.ok) break;
-    next = result.armed;
-  }
-  return next;
 }
 
 export function renameArmed<T extends ArmedRecordInput>(armed: readonly T[], key: string, raw: string): T[] {
@@ -421,30 +397,6 @@ export function takePlaybackView(input: {
   };
 }
 
-// Analyze's legacy Arm row (AnalyzeRecordInputs.tsx, removed with the Record
-// tab). The Record tab's add picker is record-tracks.ts addTrackPicker: free
-// mono inputs only.
-export interface ArmPicker {
-  deviceOptions: ChannelOption[];
-  device: string;
-  channelOptions: ChannelOption[];
-  channels: string;
-}
-
-const FIRST_CHANNEL = '0';
-
-// The Arm row's two pickers: a device with inputs (the first one by default)
-// and one of its mono channels / stereo pairs (mono channel 1 by default).
-export function armPicker(devices: LiveDevice[], deviceChoice: string, channelChoice: string | null): ArmPicker {
-  const deviceOptions = armDeviceOptions(devices);
-  const device = deviceOptions.find((o) => o.value === deviceChoice)?.value ?? deviceOptions[0]?.value ?? '';
-  const dev = devices.find((d) => String(d.index) === device);
-  if (!dev) return { deviceOptions, device: '', channelOptions: [], channels: '' };
-  const options = channelOptions(dev.channels);
-  const channels = options.some((o) => o.value === channelChoice) ? (channelChoice as string) : FIRST_CHANNEL;
-  return { deviceOptions, device, channelOptions: options, channels };
-}
-
 export const RECORD_INPUTS_IDLE_STATUS = 'Add a track to monitor and record it with Main + Measurement.';
 export const RECORD_SURFACE_RECORDING_STATUS = 'Recording. Analyze keeps listening.';
 export const RECORD_SURFACE_PLAYBACK_STATUS = 'Playing the take';
@@ -462,23 +414,4 @@ export function recordSurfaceStatus(phase: RecordSurfacePhase, armedCount: numbe
     default:
       return RECORD_INPUTS_IDLE_STATUS;
   }
-}
-
-/**
- * The header Record button shows while the `record` flag is on, and also
- * while a take is running: the flag can turn off mid-take (Settings ▸
- * General ▸ Multitrack recording), and Stop must stay reachable.
- */
-export function showRecordButton(input: { enabled: boolean; takePhase: RecordTakePhase }): boolean {
-  return input.enabled || input.takePhase !== 'idle';
-}
-
-/**
- * `enabled` is the `record` flag (default off). Armed inputs keep the panel
- * up even with the flag off: the flag can turn off mid-session, and the open
- * monitor must stay reachable to disarm.
- */
-export function showRecordInputs(input: { enabled: boolean; live: boolean; armedCount: number; hasTake: boolean }): boolean {
-  if (input.armedCount > 0) return true;
-  return input.enabled && (input.live || input.hasTake);
 }

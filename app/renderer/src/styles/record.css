@@ -1,5 +1,423 @@
 /* Copyright (c) 2026 Patrick Robinson (on-par). All rights reserved. */
 /* Licensed under the Sound Buddy Desktop Application License (app/LICENSE). */
 
-/* Record tab styles. Owned by lane LD; created empty by lane LB so the
-   main.tsx import builds before LD lands. */
+/* Record tab (RecordPanel.tsx and its transport, rig bar and track list).
+   Ableton style density: flat dark rows, 1px hairlines, monospace numbers,
+   colour only as signal (red for record, meter states for level, gold for
+   focus and the pressed state). The top bar, notes and toolbar stay put; only
+   the track list scrolls inside the tab. Tokens: tokens.css. */
+
+.record-panel {
+  --record-row-h: 34px;
+  --record-gutter: 16px;
+  --record-meter-h: 8px;
+  --record-dot: 8px;
+  --record-flip-h: 22px;
+  --record-cols: 14px 28px minmax(120px, 1.5fr) minmax(96px, 1fr) 64px 108px minmax(80px, 1.2fr) 24px;
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  background: var(--bg-app);
+  color: var(--text-primary);
+  font: var(--fw-regular) var(--fs-body-sm)/1.2 var(--font-sans);
+}
+
+/* Compact controls everywhere on the tab. */
+.record-panel .select-wrap select {
+  height: var(--control-h-sm);
+  padding: 0 28px 0 10px;
+  font: var(--fw-medium) var(--fs-label)/1 var(--font-sans);
+}
+.record-panel .select-wrap select { text-overflow: ellipsis; white-space: nowrap; }
+.record-panel .select-caret { right: 8px; }
+.record-panel .btn.sm { padding: 0 10px; }
+.record-panel .btn.sm svg { display: block; }
+
+/* ── Top bar: transport left, rigs right ───────────────────────────────── */
+.record-topbar {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 24px;
+  padding: 12px var(--record-gutter);
+  background: var(--bg-panel);
+  border-bottom: 1px solid var(--border-default);
+}
+
+.record-transport {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  min-width: 0;
+}
+
+.record-transport-toggle {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  height: var(--control-h-lg);
+  padding: 0 16px 0 14px;
+  background: var(--surface-raised);
+  color: var(--text-primary);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-md);
+  box-shadow: var(--highlight-top);
+  font: var(--fw-semibold) var(--fs-body-sm)/1 var(--font-sans);
+  letter-spacing: var(--tracking-label);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: var(--transition-control);
+}
+.record-transport-toggle:hover:not(:disabled) { background: var(--surface-hover); border-color: var(--border-strong); }
+.record-transport-toggle:active:not(:disabled) { transform: scale(0.975); }
+.record-transport-toggle:disabled { opacity: 0.45; cursor: not-allowed; }
+.record-transport-toggle[aria-pressed="true"] {
+  background: var(--issue-tint);
+  border-color: var(--issue-border);
+  color: var(--issue-text);
+}
+
+.record-transport-glyph {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--issue-500);
+  box-shadow: 0 0 0 2px rgba(229, 72, 77, 0.22);
+}
+.record-transport-toggle[data-glyph="square"] .record-transport-glyph {
+  width: 14px;
+  height: 14px;
+  border-radius: 2px;
+  box-shadow: none;
+}
+.record-transport[data-phase="recording"] .record-transport-glyph {
+  animation: sbrecglyph var(--dur-pulse) var(--ease-in-out) infinite;
+}
+@keyframes sbrecglyph { 0%, 100% { opacity: 1; } 50% { opacity: 0.55; } }
+
+.record-transport-readout {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.record-elapsed {
+  font: var(--fw-medium) var(--fs-data-lg)/1 var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  color: var(--text-primary);
+  min-width: 5ch;
+}
+.record-transport[data-phase="recording"] .record-elapsed { color: var(--issue-text); }
+.record-transport-subject {
+  font: var(--fw-medium) var(--fs-micro)/1.2 var(--font-sans);
+  color: var(--text-tertiary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.record-transport-status {
+  font: var(--fw-medium) var(--fs-label)/1.3 var(--font-sans);
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+.record-rig-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.record-rig-select-wrap { width: 180px; min-width: 120px; }
+
+/* ── Notes, errors, the last take ──────────────────────────────────────── */
+.record-messages {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px var(--record-gutter);
+  background: var(--bg-panel);
+  border-bottom: 1px solid var(--border-subtle);
+}
+.record-note,
+.record-error,
+.record-notice {
+  font: var(--fw-medium) var(--fs-label)/1.4 var(--font-sans);
+  padding: 6px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid transparent;
+}
+.record-note { color: var(--check-text); background: var(--check-tint); border-color: var(--check-border); }
+.record-error { color: var(--issue-text); background: var(--issue-tint); border-color: var(--issue-border); }
+
+.record-take-strip {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  padding: 8px var(--record-gutter);
+  background: var(--bg-panel-2);
+  border-bottom: 1px solid var(--border-subtle);
+}
+.record-take-name {
+  font: var(--fw-medium) var(--fs-label)/1.2 var(--font-mono);
+  color: var(--text-primary);
+  white-space: nowrap;
+}
+.record-take-files {
+  flex: 1;
+  min-width: 0;
+  font: var(--fw-regular) var(--fs-micro)/1.2 var(--font-mono);
+  color: var(--text-tertiary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.record-take-actions { display: flex; gap: 6px; flex: none; }
+.record-take-note { flex-basis: 100%; font: var(--fw-medium) var(--fs-micro)/1.3 var(--font-sans); color: var(--text-tertiary); }
+
+/* ── Track list ────────────────────────────────────────────────────────── */
+.record-tracks {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+}
+
+.record-tracks-toolbar {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 8px var(--record-gutter);
+  border-bottom: 1px solid var(--border-subtle);
+}
+.record-add-bar { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.record-add-device-wrap { width: 210px; min-width: 120px; }
+.record-add-input-wrap { width: 92px; flex: none; }
+.record-tracks-spacer { flex: 1; }
+.record-tracks-hint,
+.record-tracks-status {
+  font: var(--fw-medium) var(--fs-label)/1.2 var(--font-sans);
+  color: var(--text-tertiary);
+  white-space: nowrap;
+}
+.record-hear.active,
+.record-hear[aria-pressed="true"] {
+  background: var(--gold-tint);
+  border-color: var(--gold-600);
+  color: var(--gold-text);
+}
+
+.record-notice {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 8px var(--record-gutter) 0;
+  color: var(--info-text);
+  background: var(--info-tint);
+  border-color: var(--info-border);
+}
+.record-notice-text { flex: 1; min-width: 0; }
+.record-notice-dismiss,
+.record-track-remove {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  background: transparent;
+  color: var(--text-tertiary);
+  border: 1px solid transparent;
+  border-radius: var(--radius-xs);
+  cursor: pointer;
+  transition: var(--transition-control);
+}
+.record-notice-dismiss { color: inherit; }
+.record-notice-dismiss:hover,
+.record-track-remove:hover:not(:disabled) { color: var(--text-primary); background: var(--surface-hover); border-color: var(--border-default); }
+.record-track-remove:disabled { opacity: 0.3; cursor: not-allowed; }
+.record-monitor-error { flex: none; margin: 8px var(--record-gutter) 0; }
+
+.record-track-head,
+.record-track-row {
+  display: grid;
+  grid-template-columns: var(--record-cols);
+  align-items: center;
+  column-gap: 10px;
+  padding: 0 var(--record-gutter);
+}
+.record-track-head {
+  flex: none;
+  height: 26px;
+  margin-top: 8px;
+  border-bottom: 1px solid var(--border-default);
+  font: var(--fw-semibold) var(--fs-micro)/1 var(--font-sans);
+  letter-spacing: var(--tracking-caps);
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+.record-track-head > span { white-space: nowrap; overflow: hidden; }
+/* The head sits outside the scrolling list: both reserve the scrollbar's
+   gutter so the head's columns line up with the rows'. */
+.record-track-head,
+.record-track-list { scrollbar-gutter: stable; }
+.record-track-head { overflow: hidden; }
+
+.record-track-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  margin: 0;
+  padding: 0 0 12px;
+  list-style: none;
+}
+.record-track-empty {
+  padding: 24px var(--record-gutter);
+  font: var(--fw-medium) var(--fs-label)/1.4 var(--font-sans);
+  color: var(--text-tertiary);
+}
+
+.record-track-row {
+  height: var(--record-row-h);
+  background: var(--bg-panel);
+  border-bottom: 1px solid var(--border-subtle);
+  transition: background-color var(--dur-fast) var(--ease-out);
+}
+.record-track-row:nth-child(even) { background: var(--bg-panel-2); }
+.record-track-row:hover,
+.record-track-row:focus-within { background: var(--surface); }
+
+.record-track-status {
+  justify-self: center;
+  width: var(--record-dot);
+  height: var(--record-dot);
+  border-radius: 50%;
+  border: 1.5px solid var(--issue-500);
+  opacity: 0.8;
+}
+.record-track-status[data-status="recording"] {
+  background: var(--issue-500);
+  opacity: 1;
+  box-shadow: 0 0 6px rgba(229, 72, 77, 0.6);
+  animation: sbrecglyph var(--dur-pulse) var(--ease-in-out) infinite;
+}
+
+.record-track-num {
+  font: var(--fw-medium) var(--fs-label)/1 var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  color: var(--text-muted);
+  text-align: right;
+}
+
+.record-track-name {
+  min-width: 0;
+  width: 100%;
+  height: 24px;
+  padding: 0 6px;
+  margin-left: -6px;
+  background: transparent;
+  color: var(--text-primary);
+  border: 1px solid transparent;
+  border-radius: var(--radius-xs);
+  font: var(--fw-medium) var(--fs-body-sm)/1 var(--font-sans);
+  text-overflow: ellipsis;
+  outline: none;
+  transition: var(--transition-control);
+}
+.record-track-name:hover:not(:disabled) { border-color: var(--border-default); }
+.record-track-name:focus { background: var(--surface-inset); border-color: var(--gold-500); box-shadow: var(--glow-focus); }
+.record-track-name:disabled { color: var(--text-secondary); cursor: default; }
+
+.record-track-device {
+  min-width: 0;
+  font: var(--fw-regular) var(--fs-label)/1 var(--font-sans);
+  color: var(--text-tertiary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.record-track-input {
+  font: var(--fw-medium) var(--fs-label)/1 var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+.record-track-flip {
+  display: inline-flex;
+  height: var(--record-flip-h);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+  background: var(--surface-inset);
+}
+.record-track-flip button {
+  flex: 1;
+  min-width: 0;
+  padding: 0 6px;
+  background: transparent;
+  color: var(--text-tertiary);
+  border: none;
+  font: var(--fw-medium) var(--fs-micro)/1 var(--font-sans);
+  letter-spacing: var(--tracking-label);
+  cursor: pointer;
+  transition: var(--transition-control);
+}
+.record-track-flip button + button { border-left: 1px solid var(--border-default); }
+.record-track-flip button:hover:not(:disabled):not([aria-pressed="true"]) { color: var(--text-primary); background: var(--surface-hover); }
+.record-track-flip button[aria-pressed="true"] { background: var(--surface-active); color: var(--text-primary); font-weight: var(--fw-semibold); cursor: default; }
+/* Stereo is the exception worth seeing down a long list. */
+.record-track-row[data-width="stereo"] .record-track-flip button[aria-pressed="true"] { color: var(--azure-text); }
+.record-track-flip button:disabled { opacity: 0.4; cursor: not-allowed; }
+.record-track-flip button[aria-pressed="true"]:disabled { opacity: 0.7; }
+
+.record-track-meter {
+  position: relative;
+  height: var(--record-meter-h);
+  min-width: 0;
+  background: var(--meter-track);
+  border: 1px solid var(--border-subtle);
+  border-radius: 2px;
+  overflow: hidden;
+}
+.record-track-meter-fill {
+  display: block;
+  height: 100%;
+  width: 0%;
+  background: var(--meter-idle);
+  transition: width var(--dur-instant) linear, background-color var(--dur-fast) var(--ease-out);
+}
+.record-track-row[data-level="good"] .record-track-meter-fill { background: var(--meter-good); }
+.record-track-row[data-level="hot"] .record-track-meter-fill { background: var(--meter-hot); }
+.record-track-row[data-level="clip"] .record-track-meter-fill { background: var(--meter-clip); }
+
+.record-track-remove { justify-self: end; }
+
+/* Narrow windows: tighter gutters, the device column gives way first. */
+@media (max-width: 1000px) {
+  .record-panel {
+    --record-gutter: 12px;
+    --record-cols: 12px 24px minmax(110px, 1.5fr) minmax(72px, 0.8fr) 58px 104px minmax(64px, 1fr) 22px;
+  }
+  .record-add-device-wrap { width: 190px; }
+  .record-rig-select-wrap { width: 150px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .record-transport[data-phase="recording"] .record-transport-glyph,
+  .record-track-status[data-status="recording"] { animation: none; }
+  .record-track-meter-fill { transition: none; }
+}

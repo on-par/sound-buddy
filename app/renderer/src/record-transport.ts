@@ -8,6 +8,7 @@
 // flags or derives capture eligibility itself.
 
 import type { CapturePhase } from './LiveControls';
+import { RECORD_START_LABEL, RECORD_STARTING_LABEL, RECORD_STOP_LABEL, RECORD_STOPPING_LABEL } from './record-take';
 
 export type RecordButtonPhase = CapturePhase;
 export type RecordButtonAction = 'record' | 'stop' | null;
@@ -20,10 +21,11 @@ export interface RecordButtonViewModel {
   ariaLabel: string;
 }
 
-export const RECORD_START_ARIA_LABEL = 'Start recording';
-export const RECORD_STOP_ARIA_LABEL = 'Stop recording';
-export const RECORD_STARTING_ARIA_LABEL = 'Starting recording';
-export const RECORD_STOPPING_ARIA_LABEL = 'Stopping recording';
+// The same words as the Record tab transport (record-take.ts).
+export const RECORD_START_ARIA_LABEL = RECORD_START_LABEL;
+export const RECORD_STOP_ARIA_LABEL = RECORD_STOP_LABEL;
+export const RECORD_STARTING_ARIA_LABEL = RECORD_STARTING_LABEL;
+export const RECORD_STOPPING_ARIA_LABEL = RECORD_STOPPING_LABEL;
 
 export function recordButtonView(phase: CapturePhase): RecordButtonViewModel {
   if (phase === 'starting-record') {
@@ -42,8 +44,9 @@ export function recordButtonView(phase: CapturePhase): RecordButtonViewModel {
   };
 }
 
-// #1650: the control's inner glyph — the record circle, swapped for a square
+// #1650: the control's inner glyph: the record circle, swapped for a square
 // (the standard stop glyph) while pressed, so the same button reads as Stop.
+// The Record tab transport draws it (record-panel-view.ts transportView).
 export type RecordButtonGlyph = 'circle' | 'square';
 
 export function recordButtonGlyph(phase: RecordButtonPhase): RecordButtonGlyph {

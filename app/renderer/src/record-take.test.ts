@@ -13,10 +13,8 @@ import {
   savedFilePaths,
   takeName,
   armDeviceOptions,
-  armedDeviceName,
   defaultTrackName,
   trackName,
-  armAllInputs,
   renameArmed,
   armInput,
   disarmInput,
@@ -24,10 +22,7 @@ import {
   recordSurfacePhase,
   meterPercent,
   takePlaybackView,
-  armPicker,
   recordSurfaceStatus,
-  showRecordInputs,
-  showRecordButton,
   ARM_LIMIT_ERROR,
   DEFAULT_TRACK_NAME_PREFIX,
   MAX_TRACK_NAME_LENGTH,
@@ -288,13 +283,7 @@ describe('armDeviceOptions (#1844)', () => {
   });
 });
 
-describe('armedDeviceName / defaultTrackName (#1844)', () => {
-  it('names the device a track records from, generic when unknown', () => {
-    expect(armedDeviceName(DEVICES, '3')).toBe(BOARD.name);
-    expect(armedDeviceName(DEVICES, '99')).not.toBe(BOARD.name);
-    expect(armedDeviceName(DEVICES, undefined)).toBe(armedDeviceName(DEVICES, '99'));
-  });
-
+describe('defaultTrackName (#1844)', () => {
   it('defaults a track name to its 1-based channel(s), a pair joined with + like stream.py', () => {
     expect(defaultTrackName('16')).toBe(`${DEFAULT_TRACK_NAME_PREFIX}17`);
     expect(defaultTrackName('16-17')).toBe(`${DEFAULT_TRACK_NAME_PREFIX}17+18`);
@@ -386,40 +375,6 @@ describe('armInput / disarmInput / renameArmed (#1844)', () => {
   it('renames one track, falling back to its default name when cleared', () => {
     expect(renameArmed([kick, keys], armedKey(kick), ' Kick ')).toEqual([{ ...kick, label: 'Kick' }, keys]);
     expect(renameArmed([{ ...kick, label: 'Kick' }], armedKey(kick), '')).toEqual([kick]);
-  });
-});
-
-describe('armAllInputs (#1844)', () => {
-  it('handles a 32-input Dante device: 32 mono tracks with unique default names', () => {
-    const DANTE = { index: 4, name: 'Dante Virtual Soundcard', channels: 32, default_sr: 48000 };
-    const armed = armAllInputs([], String(DANTE.index), DANTE.channels);
-    expect(armed).toHaveLength(DANTE.channels);
-    expect(new Set(armed.map((a) => a.label)).size).toBe(DANTE.channels);
-    expect(armed.map((a) => a.label)).toEqual(Array.from({ length: DANTE.channels }, (_, i) => defaultTrackName(String(i))));
-    expect(armPicker([DANTE], '', null).channelOptions).toHaveLength(DANTE.channels + DANTE.channels / 2);
-  });
-
-  it('has no fixed cap below a 64-input device', () => {
-    const inputs = 64;
-    expect(armAllInputs([], '7', inputs)).toHaveLength(inputs);
-  });
-
-  it('adds one mono track per device input', () => {
-    const armed = armAllInputs([], '3', BOARD.channels);
-    expect(armed).toHaveLength(BOARD.channels);
-    expect(armed[BOARD.channels - 1]).toEqual({ device: '3', channels: String(BOARD.channels - 1), label: defaultTrackName(String(BOARD.channels - 1)) });
-  });
-
-  it('keeps existing tracks and adds none when every input already has one', () => {
-    const pair = { device: '6', channels: '0-1', label: 'Stereo' };
-    expect(armAllInputs([pair], '6', STEREO_MIC.channels)).toEqual([pair]);
-  });
-
-  it('skips inputs a stereo track already records, so the last inputs still get a track', () => {
-    const inputs = 8;
-    const pair = { device: '3', channels: '4-5', label: 'Keys' };
-    const armed = armAllInputs([pair], '3', inputs);
-    expect(armed.map((a) => a.channels)).toEqual(['4-5', '0', '1', '2', '3', '6', '7']);
   });
 });
 
@@ -520,28 +475,6 @@ describe('recordTakeView / saved files with armed inputs (#1844)', () => {
   });
 });
 
-describe('armPicker (#1844)', () => {
-  it('defaults to the first device with inputs and its mono channel 1', () => {
-    expect(armPicker(DEVICES, '', null)).toMatchObject({ device: '3', channels: '0' });
-  });
-
-  it('keeps a valid choice and offers that device\'s channels', () => {
-    const picker = armPicker(DEVICES, '6', '0-1');
-    expect(picker).toMatchObject({ device: '6', channels: '0-1' });
-    expect(picker.channelOptions.map((o) => o.value)).toEqual(['0', '1', '0-1']);
-    expect(picker.deviceOptions).toHaveLength(3);
-  });
-
-  it('falls back when the chosen device or channel is gone', () => {
-    expect(armPicker(DEVICES, '99', '40')).toMatchObject({ device: '3', channels: '0' });
-    expect(armPicker(DEVICES, '5', '0-1')).toMatchObject({ device: '5', channels: '0' });
-  });
-
-  it('has nothing to arm without input devices', () => {
-    expect(armPicker([], '', null)).toEqual({ deviceOptions: [], device: '', channelOptions: [], channels: '' });
-  });
-});
-
 describe('recordSurfaceStatus (#1844)', () => {
   it('describes each phase', () => {
     expect(recordSurfaceStatus('idle', 0, false)).toBe(RECORD_INPUTS_IDLE_STATUS);
@@ -557,33 +490,3 @@ describe('recordSurfaceStatus (#1844)', () => {
   });
 });
 
-describe('showRecordInputs (#1844)', () => {
-  it('shows in Live mode, or whenever something is armed or a take is waiting', () => {
-    expect(showRecordInputs({ enabled: true, live: true, armedCount: 0, hasTake: false })).toBe(true);
-    expect(showRecordInputs({ enabled: true, live: false, armedCount: 1, hasTake: false })).toBe(true);
-    expect(showRecordInputs({ enabled: true, live: false, armedCount: 0, hasTake: true })).toBe(true);
-    expect(showRecordInputs({ enabled: true, live: false, armedCount: 0, hasTake: false })).toBe(false);
-  });
-
-  it('hides with the record flag off (the default build) when nothing is armed', () => {
-    expect(showRecordInputs({ enabled: false, live: true, armedCount: 0, hasTake: false })).toBe(false);
-    expect(showRecordInputs({ enabled: false, live: true, armedCount: 0, hasTake: true })).toBe(false);
-  });
-
-  it('stays shown while inputs are armed after the flag turns off, so the open monitor can be disarmed', () => {
-    expect(showRecordInputs({ enabled: false, live: false, armedCount: 2, hasTake: false })).toBe(true);
-  });
-});
-
-describe('showRecordButton — the record flag can turn off mid-take (Settings toggle)', () => {
-  it('shows with the flag on, hides with it off while idle', () => {
-    expect(showRecordButton({ enabled: true, takePhase: 'idle' })).toBe(true);
-    expect(showRecordButton({ enabled: false, takePhase: 'idle' })).toBe(false);
-  });
-
-  it('keeps Stop reachable while a take is running even with the flag off', () => {
-    expect(showRecordButton({ enabled: false, takePhase: 'starting' })).toBe(true);
-    expect(showRecordButton({ enabled: false, takePhase: 'recording' })).toBe(true);
-    expect(showRecordButton({ enabled: false, takePhase: 'stopping' })).toBe(true);
-  });
-});
