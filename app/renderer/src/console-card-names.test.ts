@@ -9,7 +9,6 @@ import {
   consoleNameFills,
   isConsoleCardDevice,
   consoleNameMarkTitle,
-  armedLabelWithConsoleName,
   consoleNamingView,
   cardMapToLoad,
   nameFromConsole,
@@ -108,15 +107,6 @@ describe('consoleNameMarkTitle', () => {
   it('says how the name was found', () => {
     expect(consoleNameMarkTitle('routed')).toMatch(/console's routing/);
     expect(consoleNameMarkTitle('assumed')).toMatch(/assumed/i);
-  });
-});
-
-describe('armedLabelWithConsoleName', () => {
-  it('prefixes the console name to the device label', () => {
-    expect(armedLabelWithConsoleName('X32 USB Ch 31–32', { label: 'Main L/R', resolution: 'routed' })).toBe('Main L/R (X32 USB Ch 31–32)');
-  });
-  it('keeps the device label when there is no console name', () => {
-    expect(armedLabelWithConsoleName('X32 USB Ch 3', null)).toBe('X32 USB Ch 3');
   });
 });
 

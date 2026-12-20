@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Patrick Robinson (on-par). All rights reserved.
 // Licensed under the Sound Buddy Desktop Application License (app/LICENSE).
 
-// Track/strip names from the console's card channel map (#1942, ADR-0169).
+// Track/strip names from the console's card channel map (#1942, ADR-0171).
 // Pure: the map comes from the read-console-card-map IPC, which resolves the
 // console's routing in @sound-buddy/console. A recorder device channel N
 // (0-based) is card channel N+1. Hand-typed labels are never overwritten by
@@ -82,11 +82,6 @@ export function consoleNameMarkTitle(resolution: ConsoleNameResolution): string 
   return resolution === 'routed'
     ? "Named from the console's routing"
     : "Named from the console, assumed: its routing couldn't be read, so card channel N is taken as strip N";
-}
-
-/** An armed Record input's label (also its stem file name) with the console name. */
-export function armedLabelWithConsoleName(deviceLabel: string, name: ConsoleTrackName | null): string {
-  return name ? `${name.label} (${deviceLabel})` : deviceLabel;
 }
 
 // ---- when to offer / read the map ------------------------------------------

@@ -2,7 +2,7 @@
 // Licensed under the Sound Buddy Desktop Application License (app/LICENSE).
 
 // One-shot read of what each recorder (card/USB) channel carries (#1942,
-// ADR-0169). Reads exactly the node lines @sound-buddy/console's
+// ADR-0171). Reads exactly the node lines @sound-buddy/console's
 // resolveCardChannelMap needs over `/node` — the only address it sends — then
 // hands them to that pure resolver. Consent is asserted before any socket is
 // opened (ADR-0006/ADR-0013); socket lifecycle is console-connection.ts's

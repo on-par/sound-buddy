@@ -525,6 +525,19 @@
   text-align: right;
 }
 
+/* #1942: console-named track mark. Solid = followed the console's routing,
+   hollow = assumed card N = strip N. Rides in the number cell so the fixed
+   header grid gains no column. */
+.record-track-console-mark {
+  margin-left: 2px;
+  color: var(--gold-text);
+  cursor: help;
+}
+
+.record-track-console-mark.assumed {
+  color: var(--rec-text-4);
+}
+
 .record-track-name {
   min-width: 0;
   width: calc(100% + 6px);

@@ -3,13 +3,13 @@
 - Status: Accepted
 - Date: 2026-12-20
 - Issue: #1942 (part of epic #1933)
-- Related: [ADR-0168](0168-session-regains-a-scoped-mixer-groups-sends-routing-and-plugins-for-virtual-soundcheck-and-recording-supersedes-adr-0160s-no-daw-scope.md) (session mixer scope), [ADR-0075](0075-the-console-ipc-surface-is-read-only-by-construction-two-read-channels-guarded-by-a-source-scan-gate.md) (read-only console IPC), ADR-0006 / ADR-0013 (console network consent), ADR-0060 (read-only OSC guard)
+- Related: [ADR-0168](0168-session-regains-a-scoped-mixer-groups-sends-routing-and-plugins-for-virtual-soundcheck-and-recording-supersedes-adr-0160s-no-daw-scope.md) (session mixer scope), [ADR-0075](0075-the-console-ipc-surface-is-read-only-by-construction-two-read-channels-guarded-by-a-source-scan-gate.md) (read-only console IPC), ADR-0006 / ADR-0013 (console network consent), ADR-0060 (read-only OSC guard), [ADR-0170](0170-multitrack-recording-is-a-record-tab-mode-with-record-rigs-of-its-own-and-storagedir-is-the-one-recording-folder.md) (Record tab)
 
 ## Context
 
 Church engineers record the board's multitrack over the M32/X32 card (X-USB, X-LIVE, DN32). The
 console already knows what each card channel carries, but Sound Buddy showed console names only in
-the Console and Mixer panels. Live strips, Session tracks and Record inputs stayed "Ch 17" or needed
+the Console and Mixer panels. Live strips, Session tracks and Record tab tracks stayed "Ch 17" or needed
 typing by hand.
 
 Card channel N is not always channel strip N. The console patches the card in blocks of 8
@@ -58,9 +58,10 @@ card 31/32 carry Main L/R.
    DN32). A typed label is left alone. A label the app wrote itself (`StripConfig.labelFrom`) is
    refreshed when the routing changes, and a hand edit clears that mark. The explicit **Name from
    console** action re-reads the routing and names every strip it can. Live strips and Session tracks
-   share `channelConfig`, so one action covers both. Record inputs get the console name at arm time
-   and from their own **Name from console** button. A Main L/R pair shows as one stereo label,
-   `Main L/R`.
+   share `channelConfig`, so one action covers both. The Record tab's tracks (ADR-0170) follow the
+   same rule: a default "Ch N" name is filled automatically, a typed name only by that tab's own
+   **Name from console** button, and a track keeps its mark only while it still carries the name the
+   app wrote. A Main L/R pair shows as one stereo label, `Main L/R`.
 
 ## Consequences
 

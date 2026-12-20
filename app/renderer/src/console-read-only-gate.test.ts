@@ -7,7 +7,7 @@
 // capture: the console walk is still read-only (/node), and the only write is
 // a completed `.local.scn` file under app-managed storage. #1942 adds one more
 // read, read-console-card-map: a one-shot /node walk resolved to what each
-// card channel carries (ADR-0169). A future slice that
+// card channel carries (ADR-0171). A future slice that
 // needs a console write path must delete/rewrite this gate in the same PR — a
 // visible, reviewable decision instead of a silent one.
 

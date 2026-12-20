@@ -21,6 +21,7 @@ import {
   missingSourceError,
   missingArmedError,
   hearFailedError,
+  consoleMarkFor,
   type RecordTakeDeps,
 } from './recordTakeStore';
 import { RECORD_MEASUREMENT_NOT_FOUND_ERROR, ARM_INPUT_MISSING_ERROR, ARM_OVERLAP_ERROR, defaultTrackName } from '../record-take';
@@ -263,64 +264,76 @@ function stopResult(overrides: Record<string, unknown> = {}) {
 
 describe('recordTakeStore console names (#1942)', () => {
   const MAIN_LR = { label: 'Main L/R', resolution: 'routed' as const };
+  const byChannels = (names: Record<string, { label: string; resolution: 'routed' | 'assumed' }>) =>
+    (_device: string, channels: string) => names[channels] ?? null;
 
-  it('arms an input with the console name in its label when the console names it', async () => {
-    const consoleName = vi.fn(() => MAIN_LR);
-    const store = createRecordTakeStore(makeDeps({ consoleName }));
-
-    await store.getState().arm('3', '30-31');
-
-    expect(consoleName).toHaveBeenCalledWith('3', '30-31');
-    expect(store.getState().armed[0].label).toBe('Main L/R (X32 USB Ch 31–32)');
-    expect(store.getState().armedConsoleNamed).toEqual({ '3|30-31': 'routed' });
-  });
-
-  it('keeps the plain device label when the console has no name for it', async () => {
-    const store = createRecordTakeStore(makeDeps({ consoleName: () => null }));
-
-    await store.getState().arm('3', '0');
-
-    expect(store.getState().armed).toEqual([KICK]);
-    expect(store.getState().armedConsoleNamed).toEqual({});
-  });
-
-  it('Name from console relabels the armed inputs it can name and re-syncs the monitor', async () => {
-    let name: { label: string; resolution: 'routed' | 'assumed' } | null = null;
-    const deps = makeDeps({ consoleName: (_device, channels) => (channels === '0' ? name : null) });
+  it('fills default-named tracks from the console, marks them, and persists the list', async () => {
+    const deps = makeDeps({ consoleName: byChannels({ '0': { label: 'Kick', resolution: 'routed' }, '30-31': MAIN_LR }) });
     const store = createRecordTakeStore(deps);
     await store.getState().arm('3', '0');
-    await store.getState().arm('3', '4-5');
-    name = { label: 'Kick In', resolution: 'assumed' };
+    await store.getState().arm('3', '30-31');
+    vi.mocked(deps.updateSettings).mockClear();
 
-    expect(await store.getState().nameArmedFromConsole()).toBe(1);
+    expect(store.getState().applyConsoleNames({ onlyBlank: true })).toBe(2);
 
-    expect(store.getState().armed.map((a) => a.label)).toEqual(['Kick In (X32 USB Ch 1)', KEYS.label]);
-    expect(store.getState().armedConsoleNamed).toEqual({ '3|0': 'assumed' });
-    expect(vi.mocked(deps.startRecordMonitor).mock.calls.at(-1)?.[0].inputs[0].label).toBe('Kick In (X32 USB Ch 1)');
+    expect(store.getState().armed.map((t) => t.label)).toEqual(['Kick', 'Main L/R']);
+    expect(store.getState().armed.map((t) => consoleMarkFor(store.getState(), t))).toEqual(['routed', 'routed']);
+    expect(deps.updateSettings).toHaveBeenCalledTimes(1);
   });
 
-  it('Name from console changes nothing while a take runs or without a console', async () => {
+  it('never overwrites a typed track name automatically, but the explicit action does', async () => {
+    const store = createRecordTakeStore(makeDeps({ consoleName: byChannels({ '0': { label: 'Kick', resolution: 'assumed' } }) }));
+    await store.getState().arm('3', '0');
+    store.getState().renameTrack('3|0', 'Kick In');
+
+    expect(store.getState().applyConsoleNames({ onlyBlank: true })).toBe(0);
+    expect(store.getState().armed[0].label).toBe('Kick In');
+
+    expect(store.getState().applyConsoleNames({ onlyBlank: false })).toBe(1);
+    expect(store.getState().armed[0].label).toBe('Kick');
+    expect(consoleMarkFor(store.getState(), store.getState().armed[0])).toBe('assumed');
+  });
+
+  it('refreshes a name it wrote itself, and a rename clears the mark', async () => {
+    let names: Record<string, { label: string; resolution: 'routed' | 'assumed' }> = { '0': { label: 'Kick', resolution: 'routed' } };
+    const store = createRecordTakeStore(makeDeps({ consoleName: (_d, c) => names[c] ?? null }));
+    await store.getState().arm('3', '0');
+    store.getState().applyConsoleNames({ onlyBlank: true });
+    names = { '0': { label: 'Kick Out', resolution: 'routed' } };
+
+    expect(store.getState().applyConsoleNames({ onlyBlank: true })).toBe(1);
+    expect(store.getState().applyConsoleNames({ onlyBlank: true })).toBe(0);
+    expect(store.getState().armed[0].label).toBe('Kick Out');
+
+    store.getState().renameTrack('3|0', 'Mine');
+    expect(consoleMarkFor(store.getState(), store.getState().armed[0])).toBeNull();
+  });
+
+  it('changes nothing without a console, while a take runs, or for tracks it cannot name', async () => {
     const noConsole = createRecordTakeStore(makeDeps());
     await noConsole.getState().arm('3', '0');
-    expect(await noConsole.getState().nameArmedFromConsole()).toBe(0);
-    expect(noConsole.getState().armed).toEqual([KICK]);
+    expect(noConsole.getState().applyConsoleNames({ onlyBlank: false })).toBe(0);
 
-    let name: { label: string; resolution: 'routed' } | null = null;
-    const recording = createRecordTakeStore(makeDeps({ consoleName: () => name }));
-    await recording.getState().arm('3', '0');
-    recording.setState({ phase: 'recording' });
-    name = MAIN_LR;
-    expect(await recording.getState().nameArmedFromConsole()).toBe(0);
-    expect(recording.getState().armed).toEqual([KICK]);
+    const store = createRecordTakeStore(makeDeps({ consoleName: byChannels({ '0': MAIN_LR }) }));
+    await store.getState().arm('3', '0');
+    await store.getState().arm('3', '1');
+    store.setState({ phase: 'recording' });
+    expect(store.getState().applyConsoleNames({ onlyBlank: false })).toBe(0);
+    store.setState({ phase: 'idle' });
+    expect(store.getState().applyConsoleNames({ onlyBlank: false })).toBe(1);
+    expect(store.getState().armed[1].label).toBe(defaultTrackName('1'));
   });
 
-  it('forgets the console mark when the input is disarmed', async () => {
-    const store = createRecordTakeStore(makeDeps({ consoleName: () => MAIN_LR }));
+  it('forgets the mark of a removed track, so a re-added one is not marked', async () => {
+    const store = createRecordTakeStore(makeDeps({ consoleName: byChannels({ '30-31': MAIN_LR }) }));
     await store.getState().arm('3', '30-31');
+    store.getState().applyConsoleNames({ onlyBlank: true });
 
     await store.getState().disarm('3|30-31');
+    await store.getState().arm('3', '30-31');
 
     expect(store.getState().armedConsoleNamed).toEqual({});
+    expect(consoleMarkFor(store.getState(), store.getState().armed[0])).toBeNull();
   });
 });
 

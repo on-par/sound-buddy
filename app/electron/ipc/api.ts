@@ -1112,7 +1112,7 @@ export type StartConsoleSceneCaptureResult =
   | { success: false; cancelled?: boolean; error: string };
 
 /** What one recorder (card/USB) output channel carries, resolved from the
- *  console's routing (#1942, ADR-0169). Mirrors @sound-buddy/console's
+ *  console's routing (#1942, ADR-0171). Mirrors @sound-buddy/console's
  *  CardChannelSource. `resolution: 'assumed'` = the routing could not be
  *  followed, so card N is taken to carry strip N. */
 export interface ConsoleCardChannelDto {
