@@ -36,6 +36,10 @@ import {
 } from '../soundcheck-panel';
 import { useSettingsStore } from './settingsStore';
 
+export const STOP_BEFORE_LOAD_MESSAGE = 'Stop playback before loading a different session.';
+export const READ_SESSION_FAILED_MESSAGE = 'Could not read that session.';
+export const START_PLAYBACK_FAILED_MESSAGE = 'Could not start playback.';
+
 export type SoundcheckApi = Pick<
   PlaybackApi,
   | 'listOutputDevices'
@@ -165,12 +169,12 @@ export function createSoundcheckStore(getApi: () => SoundcheckApi) {
 
     async loadSession(dir) {
       if (get().playing) {
-        set({ statusMessage: 'Stop playback before loading a different session.' });
+        set({ statusMessage: STOP_BEFORE_LOAD_MESSAGE });
         return false;
       }
       const result = (await getApi().readSession(dir)) as { success?: boolean; error?: string; manifest?: SessionManifest } | null;
       if (!result || !result.success) {
-        set({ statusMessage: (result && result.error) || 'Could not read that session.' });
+        set({ statusMessage: (result && result.error) || READ_SESSION_FAILED_MESSAGE });
         return false;
       }
       const manifest = result.manifest ?? null;
@@ -258,7 +262,7 @@ export function createSoundcheckStore(getApi: () => SoundcheckApi) {
         ...(startOffsetSecs > 0 ? { startOffsetSecs } : {}),
       })) as { success?: boolean; error?: string } | undefined;
       if (result?.success === false) {
-        set({ statusMessage: result.error || 'Could not start playback.' });
+        set({ statusMessage: result.error || START_PLAYBACK_FAILED_MESSAGE });
         return;
       }
       set({ playing: true, elapsedText: '0:00 / 0:00', lastElapsedTick: state.lastElapsedTick ?? { elapsed: 0, duration: 0 } });
@@ -299,7 +303,7 @@ export function createSoundcheckStore(getApi: () => SoundcheckApi) {
         startOffsetSecs,
       })) as { success?: boolean; error?: string } | undefined;
       if (result?.success === false) {
-        set({ statusMessage: result.error || 'Could not start playback.' });
+        set({ statusMessage: result.error || START_PLAYBACK_FAILED_MESSAGE });
         return;
       }
       set({ playing: true, elapsedText: '0:00 / 0:00', lastElapsedTick: { elapsed: startOffsetSecs, duration: 0 } });

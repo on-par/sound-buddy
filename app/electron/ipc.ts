@@ -12,6 +12,7 @@
 //   ipc/licensing.ts     — license get/activate/remove
 //   ipc/settings.ts      — app settings, capture rigs, native dialogs
 //   ipc/console.ts        — console scan + identity reads (#884)
+//   ipc/mix-engine.ts     — native mix helper: AU list + offline render (#1936)
 //
 // Re-exports below preserve the surface other modules import from './ipc':
 // main.ts (registerIpcHandlers), the parser drift-guard test (runSox/
@@ -29,6 +30,7 @@ import { registerLicensingHandlers } from './ipc/licensing';
 import { registerSettingsHandlers } from './ipc/settings';
 import { registerConsoleHandlers } from './ipc/console';
 import { registerMixerAssistHandlers } from './ipc/mixer-assist';
+import { registerMixEngineHandlers } from './ipc/mix-engine';
 
 export { runSox, runFfprobe, runSpectrum, runEbur128 } from './ipc/analysis';
 export { enumerateDevices, type DeviceListResult } from './ipc/live-capture';
@@ -45,4 +47,5 @@ export function registerIpcHandlers(): void {
   registerSettingsHandlers();
   registerConsoleHandlers();
   registerMixerAssistHandlers();
+  registerMixEngineHandlers();
 }

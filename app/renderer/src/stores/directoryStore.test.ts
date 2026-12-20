@@ -13,6 +13,7 @@ const batchAnalysis = require('../../batch-analysis.js') as {
   progressText(done: number, total: number): string;
   summaryText(results: BatchRow[]): string;
   dirEmptyMessage(res: unknown): string;
+  DEFAULT_EMPTY_FOLDER_MESSAGE: string;
 };
 const grading = require('../../grading.js');
 
@@ -69,7 +70,7 @@ describe('createDirectoryStore (TD-001 slice 6h, #711)', () => {
       });
       await store.getState().chooseFolder();
       expect(store.getState().files).toEqual([]);
-      expect(store.getState().emptyMessage).toBe('No audio files in that folder — pick a folder containing your service recordings.');
+      expect(store.getState().emptyMessage).toBe(batchAnalysis.DEFAULT_EMPTY_FOLDER_MESSAGE);
     });
 
     it('surfaces a failed scan as the empty message with no files', async () => {
@@ -89,7 +90,7 @@ describe('createDirectoryStore (TD-001 slice 6h, #711)', () => {
       });
       await store.getState().chooseFolder();
       expect(store.getState().files).toEqual([]);
-      expect(store.getState().emptyMessage).toContain('No audio files in that folder');
+      expect(store.getState().emptyMessage).toBe(batchAnalysis.DEFAULT_EMPTY_FOLDER_MESSAGE);
     });
 
     it('guards against re-choosing while a batch is running', async () => {

@@ -7,10 +7,17 @@ import {
   peakCachePathFor,
   isPeakCacheFresh,
   runWaveformPeaks,
+  SESSION_READ_ERROR_PREFIX,
+  PEAKS_READ_ERROR_PREFIX,
   type WaveformPeaksRunOptions,
 } from './waveform-peaks';
 import type { PythonStreamExitInfo, PythonStreamSlot } from './python-stream';
 import type { SessionPeaksDto } from './api';
+
+/** The leading slice of a failed result's error, the same length as the expected prefix. */
+function errorPrefix(result: unknown, prefix: string): string {
+  return (result as { error: string }).error.slice(0, prefix.length);
+}
 
 // The module imports ../logger and ./engine-loader for its module-level
 // peaksSlot (ADR-0010); stub them so this pure-module suite runs without
@@ -147,7 +154,7 @@ describe('runWaveformPeaks', () => {
     const { opts, started } = makeOpts();
     const result = await runWaveformPeaks('/sess', opts);
     expect(result.success).toBe(false);
-    expect((result as { error: string }).error).toContain('Could not read session.json');
+    expect(errorPrefix(result, SESSION_READ_ERROR_PREFIX)).toBe(SESSION_READ_ERROR_PREFIX);
     expect(started).toHaveLength(0);
   });
 
@@ -156,7 +163,7 @@ describe('runWaveformPeaks', () => {
     fs.write('/sess/session.json', JSON.stringify({ sampleRate: 48000 }));
     const result = await runWaveformPeaks('/sess', opts);
     expect(result.success).toBe(false);
-    expect((result as { error: string }).error).toContain('Could not read session.json');
+    expect(errorPrefix(result, SESSION_READ_ERROR_PREFIX)).toBe(SESSION_READ_ERROR_PREFIX);
     expect(started).toHaveLength(0);
   });
 
@@ -165,7 +172,7 @@ describe('runWaveformPeaks', () => {
     fs.write('/sess/session.json', JSON.stringify({ sampleRate: 48000, tracks: [] }));
     const result = await runWaveformPeaks('/sess', opts);
     expect(result.success).toBe(false);
-    expect((result as { error: string }).error).toContain('Could not read session.json');
+    expect(errorPrefix(result, SESSION_READ_ERROR_PREFIX)).toBe(SESSION_READ_ERROR_PREFIX);
     expect(started).toHaveLength(0);
   });
 
@@ -235,7 +242,7 @@ describe('runWaveformPeaks', () => {
     started[0].onExit({ code: 0, signal: null, expected: false });
     const result = await p;
     expect(result.success).toBe(false);
-    expect((result as { error: string }).error).toContain('Could not read generated peaks');
+    expect(errorPrefix(result, PEAKS_READ_ERROR_PREFIX)).toBe(PEAKS_READ_ERROR_PREFIX);
   });
 
   it('forwards progress lines to onProgress', async () => {

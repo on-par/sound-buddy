@@ -17,6 +17,18 @@ export const GRACE_DAYS = 7;
 
 export const DAY_MS = 24 * 60 * 60 * 1000;
 
+/**
+ * The `typ` claim on an admin-issued tester key (TL-9). A tester key is a
+ * `subscription` key that stops granting Pro at `expiresAt`: no grace window.
+ */
+export const TESTER_TYP = 'tester';
+
+/** {@link decodeSb1Key} / {@link parsePayload} structural-parse errors. */
+export const EMPTY_KEY_ERROR = 'Empty license key';
+export const NOT_SB1_KEY_ERROR = 'Not a Sound Buddy license key';
+export const CORRUPT_ENCODING_ERROR = 'Corrupt license encoding';
+export const CORRUPT_PAYLOAD_ERROR = 'Corrupt license payload';
+
 export type LicenseKind = 'subscription' | 'lifetime';
 
 /** Signed payload. v2 claims (kid/jti/iss/sub/sid) are informational — never
@@ -34,9 +46,9 @@ export interface LicensePayload {
   sub?: string;
   sid?: string;
   /**
-   * Informational grant type, e.g. `"tester"` (TL-9). Not read by
-   * {@link resolvePolicyState} yet: a tester key resolves like any
-   * subscription key until the app slice changes the policy.
+   * Grant type, e.g. `"tester"` (TL-9). A `subscription` key with
+   * `typ: "tester"` gets no grace window in {@link resolvePolicyState}; any
+   * other value is informational only.
    */
   typ?: string;
 }
@@ -52,6 +64,8 @@ export interface PolicyState {
   graceEndsAt?: string;
   /** Human-readable reason when status === 'invalid'. */
   error?: string;
+  /** Present (as `"tester"`) only for a subscription key with `typ: "tester"`. */
+  typ?: typeof TESTER_TYP;
 }
 
 export interface DecodedKey {
@@ -129,17 +143,17 @@ export function decodeSb1Key(key: string): DecodedKey | PolicyError {
   // always TS — the non-string branch is unreachable from any test here.
   /* c8 ignore next */
   const trimmed = typeof key === 'string' ? key.trim() : '';
-  if (!trimmed) return { error: 'Empty license key' };
+  if (!trimmed) return { error: EMPTY_KEY_ERROR };
 
   const parts = trimmed.split('.');
   if (parts.length !== 3 || parts[0] !== KEY_PREFIX) {
-    return { error: 'Not a Sound Buddy license key' };
+    return { error: NOT_SB1_KEY_ERROR };
   }
 
   try {
     return { payloadBytes: base64UrlToBytes(parts[1]), sigBytes: base64UrlToBytes(parts[2]) };
   } catch {
-    return { error: 'Corrupt license encoding' };
+    return { error: CORRUPT_ENCODING_ERROR };
   }
 }
 
@@ -149,10 +163,10 @@ export function parsePayload(payloadBytes: Uint8Array): LicensePayload | PolicyE
   try {
     payload = JSON.parse(new TextDecoder().decode(payloadBytes));
   } catch {
-    return { error: 'Corrupt license payload' };
+    return { error: CORRUPT_PAYLOAD_ERROR };
   }
   if (payload === null || typeof payload !== 'object' || Array.isArray(payload)) {
-    return { error: 'Corrupt license payload' };
+    return { error: CORRUPT_PAYLOAD_ERROR };
   }
   return payload as LicensePayload;
 }
@@ -182,6 +196,13 @@ export function resolvePolicyState(payload: LicensePayload, now: Date): PolicySt
   const expiresMs = Date.parse(base.expiresAt ?? '');
   if (Number.isNaN(expiresMs)) {
     return { tier: 'free', status: 'invalid', error: 'License has no valid expiry' };
+  }
+
+  if (payload.typ === TESTER_TYP) {
+    // TL-9: tester access is a hard stop at expiresAt, with no grace window.
+    const tester = { ...base, typ: TESTER_TYP } as const;
+    if (now.getTime() < expiresMs) return { tier: 'pro', status: 'valid', ...tester };
+    return { tier: 'free', status: 'expired', ...tester };
   }
 
   if (now.getTime() < expiresMs) return { tier: 'pro', status: 'valid', ...base };

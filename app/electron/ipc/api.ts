@@ -59,6 +59,8 @@ export interface UpdateSettingsPatch {
   mixerLocalAssistEndpoint?: string;
   mixerLocalAssistModel?: string;
   mixerTabEnabled?: boolean;
+  multitrackRecordEnabled?: boolean;
+  recordTracks?: RecordTrackSet;
 }
 
 export const MIXER_ASSIST_BINARY_PATH_MAX_LEN = 1024;
@@ -241,6 +243,44 @@ export interface StartRecordTakeResult {
   success: boolean;
   error?: string;
   micAccess?: string;
+  // start-record-take only: the parent folder the take is being written to,
+  // and whether the configured recording folder (storageDir) could not be
+  // created so the take fell back to the platform default.
+  recordDir?: string;
+  usedDefaultDir?: boolean;
+}
+
+/**
+ * One track of a record rig or of the persisted Record tab track list. The
+ * device is matched by NAME (device indexes shift on replug, same rationale as
+ * CaptureRig.deviceName); `channels` is one stream.py token ("N" mono or
+ * "N-M" stereo, 0-based); `label` is the track name its stem is named after.
+ */
+export interface RecordRigTrack {
+  deviceName: string;
+  channels: string;
+  label: string;
+}
+
+/**
+ * A saved Record tab rig: a named, ordered track list plus the Hear choice.
+ * Separate from CaptureRig (Session capture rigs): different shape and
+ * consumer. Saved through the Pro-gated save-record-rigs IPC.
+ */
+export interface RecordRig {
+  id: string;
+  name: string;
+  tracks: RecordRigTrack[];
+  hear: boolean;
+  /** ISO 8601 save time. */
+  savedAt: string;
+}
+
+/** The Record tab's active track list, restored at launch (Hear always off). */
+export interface RecordTrackSet {
+  tracks: RecordRigTrack[];
+  /** The rig the list was last recalled from or saved as, or null. */
+  rigId: string | null;
 }
 
 /** Absolute stem WAV paths of a finalized take; null = that source wrote nothing. */
@@ -595,6 +635,12 @@ export interface AppSettings {
    * stay behind SOUND_BUDDY_FEATURES. No env layer.
    */
   mixerTabEnabled: boolean;
+  /** Turns the `record` feature flag on, alongside SOUND_BUDDY_FEATURES. Default false. */
+  multitrackRecordEnabled: boolean;
+  /** Saved Record tab rigs. Default []. Written only through save-record-rigs. */
+  recordRigs: RecordRig[];
+  /** The Record tab's active track list. Default { tracks: [], rigId: null }. */
+  recordTracks: RecordTrackSet;
 }
 
 // ─── Analysis / storage DTOs (AnalysisSummary moved from electron/storage.ts) ─
@@ -884,6 +930,8 @@ export interface LicenseState {
   trialEndsAt?: string;
   /** Human-readable reason when status === 'invalid'. */
   error?: string;
+  /** `'tester'` for an admin-issued tester key (TL-9), active, ended or revoked. */
+  typ?: 'tester';
 }
 
 // ─── Misc new mirrored DTOs ──────────────────────────────────────────────────
@@ -1244,6 +1292,9 @@ export interface SettingsApi {
   // #1523: dedicated Pro-gated CRUD for custom ideal EQ curves — the generic
   // update-settings patch path always drops customIdealProfiles.
   saveCustomIdealProfiles(profiles: CustomIdealProfile[]): Promise<AppSettings>;
+  // Record rigs: dedicated Pro-gated full-list replace (validated in main);
+  // the generic update-settings patch path always drops recordRigs.
+  saveRecordRigs(rigs: RecordRig[]): Promise<AppSettings>;
 }
 
 export interface StorageApi {
@@ -1396,6 +1447,65 @@ export interface PlaybackApi {
   revealPath(targetPath: string): Promise<OperationResult>;
 }
 
+// ─── Native mix engine (new — #1936, ADR-0171) ───────────────────────────────
+// DTOs for sb-mix-engine, the signed Swift helper that hosts Audio Units and
+// renders a session's mix.json offline. Produced by electron/mix-engine.ts
+// (which imports them back from here). No renderer UI consumes them yet.
+
+/** One installed Audio Unit effect. `componentId` is "type:subtype:manufacturer". */
+export interface MixPluginDto {
+  componentId: string;
+  name: string;
+  manufacturer: string;
+  hasCustomView: boolean;
+}
+
+export interface RenderedFileDto {
+  /** "main" or the printed bus id. */
+  id: string;
+  path: string;
+}
+
+/** Events forwarded on the `mix-render-event` channel while a render runs. */
+export type MixEngineEvent =
+  | { type: 'plugins'; plugins: MixPluginDto[] }
+  | { type: 'start'; durationSeconds: number; sampleRate: number; outputs: string[] }
+  | { type: 'progress'; fraction: number; renderedSeconds: number }
+  | { type: 'warning'; message: string }
+  | { type: 'done'; outputs: RenderedFileDto[]; seconds: number }
+  | { type: 'cancelled' }
+  | { type: 'error'; code: string; message: string };
+
+export interface RenderMixNativeOpts {
+  sessionDir: string;
+  /** Defaults to <sessionDir>/mix.json. */
+  mixPath?: string;
+  /** Defaults to <sessionDir>/mixdown. */
+  outDir?: string;
+  /** Extra seconds rendered after the longest stem (reverb/delay tails). */
+  tailSeconds?: number;
+}
+
+export type ListMixPluginsResult =
+  | { success: true; plugins: MixPluginDto[] }
+  | { success: false; error: string };
+
+export type RenderMixNativeResult =
+  | { success: true; outputs: RenderedFileDto[]; seconds: number }
+  | { success: false; error: string; code?: string; cancelled?: true };
+
+export type CancelRenderMixNativeResult = { success: true } | { success: false; error: string };
+
+export interface MixEngineApi {
+  // Installed AU effects (aufx + aumf). Free: discovery is local data.
+  listMixPlugins(): Promise<ListMixPluginsResult>;
+  // Offline render of mix.json -> main.wav + one WAV per printed bus. Pro,
+  // like virtual-soundcheck playback. One render at a time.
+  renderMixNative(opts: RenderMixNativeOpts): Promise<RenderMixNativeResult>;
+  cancelRenderMixNative(): Promise<CancelRenderMixNativeResult>;
+  onMixRenderEvent(cb: (event: MixEngineEvent) => void): void;
+}
+
 export interface DialogApi {
   openFileDialog(): Promise<string | null>;
   openDirDialog(): Promise<string | null>;
@@ -1475,6 +1585,7 @@ export interface SoundBuddyApi
     ConsoleApi,
     MixerAssistApi,
     PlaybackApi,
+    MixEngineApi,
     DialogApi,
     UpdateApi,
     FeedbackApi,

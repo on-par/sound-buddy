@@ -38,6 +38,9 @@ const FULL_SETTINGS: AppSettings = {
   soundcheckBuses: [],
   splCalibrationOffsetDb: null, mixerAttentionCap: 3, mixerCloudAssistEnabled: false, mixerLocalAssistEnabled: false, mixerCloudAssistBinaryPath: '', mixerLocalAssistEndpoint: '', mixerLocalAssistModel: '', lastAppMode: '',
   mixerTabEnabled: false,
+  multitrackRecordEnabled: false,
+  recordRigs: [],
+  recordTracks: { tracks: [], rigId: null },
 };
 
 describe('instantSettingValues', () => {
@@ -52,6 +55,7 @@ describe('instantSettingValues', () => {
       liveAdjustmentsEnabled: false,
       lineCheckCalibrationEnabled: false,
       mixerTabEnabled: true,
+      multitrackRecordEnabled: false,
     });
   });
 
@@ -66,6 +70,7 @@ describe('instantSettingValues', () => {
       liveAdjustmentsEnabled: true,
       lineCheckCalibrationEnabled: false,
       mixerTabEnabled: false,
+      multitrackRecordEnabled: false,
     });
   });
 

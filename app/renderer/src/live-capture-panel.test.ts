@@ -1421,6 +1421,30 @@ describe('eqPaneRoomSectionHTML (#1469, lc-06)', () => {
     expect(html).toContain('veq-labels');
   });
 
+  // Analyze collision fix: the plot and its band labels share one .veq-fit
+  // box so app.css can size them together (keeping the arc's aspect ratio and
+  // the labels' alignment) while the header stays outside it.
+  it('wraps the .veq plot and its .veq-labels in one .veq-fit box, after the header', () => {
+    const html = eqPaneRoomSectionHTML(override);
+    const fit = html.match(/<div class="veq-fit">([\s\S]*)<\/div>\s*$/);
+    expect(fit).not.toBeNull();
+    const inner = fit![1];
+    expect(inner.trimStart().startsWith('<div class="veq">')).toBe(true);
+    expect(inner).toMatch(/<div class="veq-labels"[^>]*>[\s\S]*<\/div>\s*$/);
+    expect(inner).not.toContain('eq-pane-header');
+    expect(html.indexOf('class="eq-pane-header"')).toBeLessThan(html.indexOf('class="veq-fit"'));
+    expect((html.match(/class="veq-fit"/g) ?? []).length).toBe(1);
+  });
+
+  it('gives each Session pane section its own .veq-fit box too (shared markup)', () => {
+    const config: StripConfig[] = [
+      { kind: 'mono', a: 0, b: 1, label: 'Kick' },
+      { kind: 'mono', a: 1, b: 2, label: 'Vocals' },
+    ];
+    const html = eqPaneHTML(eqPaneView(LIVE_CHANNELS, config, 0, 1));
+    expect((html.match(/class="veq-fit"/g) ?? []).length).toBe(2);
+  });
+
   it('escapes the device-name label', () => {
     const html = eqPaneRoomSectionHTML({ ch: LIVE_CHANNELS[0], label: '<Evil> & "Mic"' });
     expect(html).toContain('Room — &lt;Evil&gt; &amp; &quot;Mic&quot;');

@@ -10,6 +10,7 @@ vi.mock('dgram', () => ({ createSocket: (...args: unknown[]) => createSocketMock
 import {
   captureSceneFromConsole,
   captureSceneToFile,
+  SCENE_CAPTURE_CANCELLED_ERROR,
   type SceneCaptureDeps,
   type SceneCaptureWalkDeps,
 } from './console-scene-capture';
@@ -114,7 +115,7 @@ describe('captureSceneFromConsole', () => {
         note: 'note',
         signal: controller.signal,
       })
-    ).rejects.toThrow('Scene capture cancelled. Nothing was saved.');
+    ).rejects.toThrow(SCENE_CAPTURE_CANCELLED_ERROR);
 
     expect(sendCount).toBeLessThan(SCENE_NODE_PATH_COUNT);
   });

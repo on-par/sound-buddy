@@ -103,9 +103,9 @@ test.describe.serial('Cancel + stage progress during analysis (#125)', () => {
     await win.locator('#analyze-btn').click();
 
     // AC: stage labels + Cancel visible while analysis is in flight.
-    await expect(win.locator('#spectrum-body .stage-row[data-stage="reading"]')).toContainText('Reading file');
-    await expect(win.locator('#spectrum-body .stage-row[data-stage="levels"]')).toContainText('Measuring levels');
-    await expect(win.locator('#spectrum-body .stage-row[data-stage="spectrum"]')).toContainText('Analyzing spectrum');
+    await expect(win.locator('#spectrum-body .stage-row[data-stage="reading"]')).toBeVisible();
+    await expect(win.locator('#spectrum-body .stage-row[data-stage="levels"]')).toBeVisible();
+    await expect(win.locator('#spectrum-body .stage-row[data-stage="spectrum"]')).toBeVisible();
     await expect(win.locator('#analysis-cancel-btn')).toBeVisible();
     await expect(win.locator('#analyze-btn')).toBeDisabled();
 

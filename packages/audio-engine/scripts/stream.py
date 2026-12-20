@@ -328,9 +328,15 @@ def resolve_armed_strips(groups: list[dict], arm_arg: str | None,
     return armed
 
 
+# Longest slug in a stem file name. Keeps "NN-<slug>-N.wav" well under the
+# 255-byte file-name limit whatever label a caller passes.
+MAX_SLUG_LEN = 64
+
+
 def slugify(label: str) -> str:
-    """Filename-safe slug of a strip label (e.g. "CH02+CH03" → "ch02-ch03")."""
+    """Filename-safe slug of a strip label (e.g. "CH02+CH03" → "ch02-ch03"), capped at MAX_SLUG_LEN."""
     slug = re.sub(r"[^a-zA-Z0-9]+", "-", label).strip("-").lower()
+    slug = slug[:MAX_SLUG_LEN].rstrip("-")
     return slug or "strip"
 
 

@@ -43,9 +43,10 @@ export { GRACE_DAYS, type LicenseKind, type LicensePayload };
 export const LICENSE_ISSUER = "soundbuddy.online";
 
 /**
- * Informational grant-type claim (TL-9). Today's offline policy ignores it —
- * a `typ: "tester"` key is a plain `subscription` key to current apps — but it
- * marks the grant for analytics, Settings copy, and refresh in later slices.
+ * Grant-type claim (TL-9). Under the shared policy a `subscription` key with
+ * `typ: "tester"` hard stops at `expiresAt` with no grace window; it also marks
+ * the grant for analytics, Settings copy, and refresh. Apps released before
+ * slice 3 ignore the claim and still give such a key the 7-day grace.
  */
 export type LicenseTyp = "tester";
 

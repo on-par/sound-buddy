@@ -209,7 +209,7 @@ describe('start-record-monitor (#1844)', () => {
     expect(sender.send).toHaveBeenCalledWith('record-monitor-event', {
       type: 'error',
       device: '9',
-      error: 'Monitoring stopped for an armed input — check the interface is connected, then disarm and arm it again.',
+      error: mod.DIED_ERROR,
     });
   });
 
@@ -232,7 +232,7 @@ describe('start-record-monitor (#1844)', () => {
 
   it('requires Pro, without spawning', async () => {
     isEntitledMock.mockReturnValue(false);
-    expect(await startMonitor()).toEqual({ success: false, error: 'Live monitoring requires a Pro license.' });
+    expect(await startMonitor()).toEqual({ success: false, error: mod.NOT_ENTITLED_ERROR });
     expect(isEntitledMock).toHaveBeenCalledWith('live-monitoring');
     expect(spawnMock).not.toHaveBeenCalled();
   });
@@ -301,5 +301,13 @@ describe('stop-record-monitor (#1844)', () => {
 
   it('is a no-op success when nothing is monitoring', async () => {
     expect(await stopMonitor()).toEqual({ success: true });
+  });
+});
+
+describe('user facing errors', () => {
+  it('every exported error constant is dash free (copy rule)', () => {
+    const errors = Object.entries(mod).filter(([k, v]) => k.endsWith('_ERROR') && typeof v === 'string');
+    expect(errors.length).toBeGreaterThan(0);
+    for (const [, text] of errors) expect(text).not.toMatch(/[-–—]/);
   });
 });

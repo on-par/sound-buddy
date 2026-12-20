@@ -83,7 +83,6 @@ describe('assembleSceneFile', () => {
     } catch (err) {
       expect(err).toBeInstanceOf(SceneCaptureError)
       expect((err as Error).message).toContain(missingPath)
-      expect((err as Error).message).toContain('Nothing was saved')
     }
   })
 

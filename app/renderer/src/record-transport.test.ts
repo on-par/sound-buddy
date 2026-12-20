@@ -2,7 +2,18 @@
 // Licensed under the Sound Buddy Desktop Application License (app/LICENSE).
 
 import { describe, it, expect } from 'vitest';
-import { recordButtonView, recordButtonAction, recordButtonGlyph, sessionTabCaptureHTML } from './record-transport';
+import {
+  recordButtonView,
+  recordButtonAction,
+  recordButtonGlyph,
+  sessionTabCaptureHTML,
+  RECORD_START_ARIA_LABEL,
+  RECORD_STOP_ARIA_LABEL,
+  RECORD_STARTING_ARIA_LABEL,
+  RECORD_STOPPING_ARIA_LABEL,
+} from './record-transport';
+
+const ARIA_LABELS = [RECORD_START_ARIA_LABEL, RECORD_STOP_ARIA_LABEL, RECORD_STARTING_ARIA_LABEL, RECORD_STOPPING_ARIA_LABEL];
 
 describe('recordButtonView', () => {
   it('maps idle and monitoring to enabled Record controls', () => {
@@ -12,12 +23,12 @@ describe('recordButtonView', () => {
     expect(view).toEqual({
       phase: 'idle',
       disabled: false,
-      ariaLabel: 'Record — press to start recording',
+      ariaLabel: RECORD_START_ARIA_LABEL,
     });
     expect(recordButtonView('monitoring')).toEqual({
       phase: 'monitoring',
       disabled: false,
-      ariaLabel: 'Record — press to start recording',
+      ariaLabel: RECORD_START_ARIA_LABEL,
     });
   });
 
@@ -26,7 +37,7 @@ describe('recordButtonView', () => {
     expect(view).toEqual({
       phase: 'starting-record',
       disabled: true,
-      ariaLabel: 'Starting recording',
+      ariaLabel: RECORD_STARTING_ARIA_LABEL,
     });
   });
 
@@ -35,7 +46,7 @@ describe('recordButtonView', () => {
     expect(view).toEqual({
       phase: 'recording',
       disabled: false,
-      ariaLabel: 'Recording — press to stop',
+      ariaLabel: RECORD_STOP_ARIA_LABEL,
     });
   });
 
@@ -44,7 +55,7 @@ describe('recordButtonView', () => {
     expect(view).toEqual({
       phase: 'stopping',
       disabled: true,
-      ariaLabel: 'Stopping recording',
+      ariaLabel: RECORD_STOPPING_ARIA_LABEL,
     });
   });
 });
@@ -84,7 +95,7 @@ describe('recordButtonGlyph', () => {
 describe('sessionTabCaptureHTML', () => {
   it('renders the shared Record view with stable, accessible markup', () => {
     expect(sessionTabCaptureHTML(recordButtonView('monitoring'))).toContain('id="daw-session-record"');
-    expect(sessionTabCaptureHTML(recordButtonView('monitoring'))).toContain('aria-label="Record — press to start recording"');
+    expect(sessionTabCaptureHTML(recordButtonView('monitoring'))).toContain(`aria-label="${RECORD_START_ARIA_LABEL}"`);
     expect(sessionTabCaptureHTML(recordButtonView('monitoring'))).toContain('aria-pressed="false"');
   });
 
@@ -93,14 +104,28 @@ describe('sessionTabCaptureHTML', () => {
     expect(sessionTabCaptureHTML(recordButtonView('recording'))).toContain('>Stop<');
     const stopping = sessionTabCaptureHTML(recordButtonView('stopping'));
     expect(stopping).toContain('daw-session-record--stopping');
-    expect(stopping).toContain('aria-label="Stopping recording"');
+    expect(stopping).toContain(`aria-label="${RECORD_STOPPING_ARIA_LABEL}"`);
     expect(stopping).toContain('aria-pressed="true"');
     expect(stopping).toContain(' disabled');
 
     const starting = sessionTabCaptureHTML(recordButtonView('starting-record'));
     expect(starting).toContain('daw-session-record--starting-record');
-    expect(starting).toContain('aria-label="Starting recording"');
+    expect(starting).toContain(`aria-label="${RECORD_STARTING_ARIA_LABEL}"`);
     expect(starting).toContain('aria-pressed="false"');
     expect(starting).toContain(' disabled');
+  });
+});
+
+describe('Record control accessible names', () => {
+  it('gives every phase its own name', () => {
+    expect(new Set(ARIA_LABELS).size).toBe(ARIA_LABELS.length);
+  });
+
+  it('uses no dash in any name (copy rule)', () => {
+    for (const label of ARIA_LABELS) expect(label).not.toMatch(/[-\u2013\u2014]/);
+  });
+
+  it('names the recording phase by what a press does, for the Session toolbar too', () => {
+    expect(sessionTabCaptureHTML(recordButtonView('recording'))).toContain(`aria-label="${RECORD_STOP_ARIA_LABEL}"`);
   });
 });
