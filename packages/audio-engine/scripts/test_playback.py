@@ -387,6 +387,41 @@ class LoadManifest(unittest.TestCase):
         with self.assertRaises(ValueError):
             playback.load_manifest(self.dir)
 
+    def test_keeps_track_ids_for_mix_matching(self):
+        self._write_manifest({"sampleRate": 48000, "tracks": [
+            {"id": "kick", "label": "K", "kind": "mono", "file": "k.wav"},
+            {"label": "S", "kind": "mono", "file": "s.wav"},
+        ]})
+        m = playback.load_manifest(self.dir)
+        # A pre-#42 manifest without ids gets stream.py's t<N> convention.
+        self.assertEqual([t["id"] for t in m["tracks"]], ["kick", "t2"])
+
+    def test_resolve_mix_path_prefers_the_flag(self):
+        self.assertEqual(playback.resolve_mix_path(self.dir, "/x/mix.json"), "/x/mix.json")
+
+    def test_resolve_mix_path_defaults_to_the_session_mix(self):
+        self.assertIsNone(playback.resolve_mix_path(self.dir, ""))
+        with open(os.path.join(self.dir, "mix.json"), "w") as f:
+            f.write("{}")
+        self.assertEqual(playback.resolve_mix_path(self.dir, ""), os.path.join(self.dir, "mix.json"))
+
+
+class CommandFromLine(unittest.TestCase):
+    def test_set_mix_returns_the_mix_object(self):
+        cmd = playback.command_from_line('{"type":"set-mix","mix":{"version":1}}')
+        self.assertEqual(cmd, {"type": "set-mix", "mix": {"version": 1}})
+
+    def test_set_mix_without_an_object_raises(self):
+        with self.assertRaises(ValueError):
+            playback.command_from_line('{"type":"set-mix","mix":[]}')
+
+    def test_set_routes_passes_through(self):
+        self.assertEqual(playback.command_from_line('{"type":"set-routes","spec":"0:0"}')["type"], "set-routes")
+
+    def test_unknown_type_raises(self):
+        with self.assertRaises(ValueError):
+            playback.command_from_line('{"type":"nope"}')
+
 
 def _make_session(session_dir, sample_rate=48000, frames=4096, ramp_kick=False):
     """A two-track session on disk: mono Kick (const 0.5, or a 0→1 ramp when
@@ -957,6 +992,164 @@ class LiveStdinReroute(unittest.TestCase):
             self.assertAlmostEqual(float(np.max(np.abs(captured[:, 1]))), 0.0, delta=0.01)
         finally:
             self._teardown(proc, work)
+
+
+def _mix_json(strips, buses=(), **main):
+    m = {"gainDb": 0, "mute": False, "output": [0, 1], "inserts": []}
+    m.update(main)
+    return {"version": 1, "tracks": list(strips), "buses": list(buses), "main": m}
+
+
+def _mix_strip(track_id, **kw):
+    s = {"trackId": track_id, "gainDb": 0, "pan": 0, "mute": False, "solo": False,
+         "destination": "main", "sends": [], "inserts": [], "directOut": None}
+    s.update(kw)
+    return s
+
+
+# Kick hard left on main, OH (stereo) on a group out to device 4-5.
+_GROUPED_MIX = _mix_json(
+    [_mix_strip("t1", pan=-1), _mix_strip("t2", destination="g")],
+    [{"id": "g", "name": "Drums", "kind": "group", "gainDb": 0, "mute": False,
+      "output": [4, 5], "inserts": [], "print": False}],
+)
+
+
+@unittest.skipUnless(HAVE_SOUNDFILE, "soundfile not installed")
+class MixPlayback(unittest.TestCase):
+    """playback.py rendering a SessionMix (ADR-0173) instead of a route map."""
+
+    def _run(self, args, mix=None, mix_in_session=None, device_channels=8):
+        work = tempfile.mkdtemp()
+        session_dir = os.path.join(work, "session")
+        _make_session(session_dir, frames=4096)
+        if mix_in_session is not None:
+            with open(os.path.join(session_dir, "mix.json"), "w") as f:
+                json.dump(mix_in_session, f)
+        if mix is not None:
+            mix_path = os.path.join(work, "custom-mix.json")
+            with open(mix_path, "w") as f:
+                json.dump(mix, f)
+            args = [*args, "--mix", mix_path]
+        fake_dir = os.path.join(work, "fake")
+        os.makedirs(fake_dir)
+        with open(os.path.join(fake_dir, "sounddevice.py"), "w") as f:
+            f.write(_FAKE_SOUNDDEVICE)
+        capture = os.path.join(work, "capture.npy")
+        env = dict(os.environ)
+        env["PYTHONPATH"] = fake_dir + os.pathsep + env.get("PYTHONPATH", "")
+        env["PLAYBACK_CAPTURE"] = capture
+        env["FAKE_DEVICE_CHANNELS"] = str(device_channels)
+        proc = subprocess.run(
+            [sys.executable, os.path.join(_HERE, "playback.py"), session_dir, "--device", "0",
+             "--interval", "0.02", *args],
+            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env, timeout=15,
+        )
+        lines = [json.loads(l) for l in proc.stdout.decode().splitlines() if l.strip()]
+        captured = np.load(capture) if os.path.exists(capture) else None
+        shutil.rmtree(work, ignore_errors=True)
+        return proc, lines, captured
+
+    def test_mix_flag_renders_main_and_group_outputs(self):
+        proc, lines, out = self._run([], mix=_GROUPED_MIX)
+        self.assertEqual(proc.returncode, 0, proc.stderr.decode())
+        mixdown = next(l for l in lines if l.get("type") == "mixdown")
+        self.assertFalse(mixdown["active"])
+        self.assertEqual(mixdown["requiredChannels"], 6)
+        self.assertAlmostEqual(float(np.max(out[:, 0])), 0.5, delta=0.01)  # Kick hard left
+        self.assertAlmostEqual(float(np.max(np.abs(out[:, 1]))), 0.0, delta=0.01)
+        # OH (stereo, centred: -3 dB per side) via the group.
+        self.assertAlmostEqual(float(np.max(out[:, 4])), 0.3 * np.sqrt(0.5), delta=0.01)
+        self.assertAlmostEqual(float(np.max(out[:, 5])), 0.7 * np.sqrt(0.5), delta=0.01)
+
+    def test_session_mix_json_is_the_default_over_a_route(self):
+        proc, _lines, out = self._run(["--route", "0:0,1:2-3"], mix_in_session=_GROUPED_MIX)
+        self.assertEqual(proc.returncode, 0, proc.stderr.decode())
+        self.assertAlmostEqual(float(np.max(np.abs(out[:, 2]))), 0.0, delta=0.01)
+        self.assertAlmostEqual(float(np.max(out[:, 4])), 0.3 * np.sqrt(0.5), delta=0.01)
+
+    def test_level_events_carry_bus_levels(self):
+        _proc, lines, _out = self._run([], mix=_GROUPED_MIX)
+        level = [l for l in lines if l.get("type") == "level"]
+        self.assertTrue(level)
+        self.assertEqual([b["id"] for b in level[-1]["buses"]], ["main", "g"])
+        self.assertEqual({t["label"] for t in level[-1]["tracks"]}, {"Kick", "OH"})
+
+    def test_folds_the_mix_to_stereo_when_the_device_is_too_small(self):
+        proc, lines, out = self._run([], mix=_GROUPED_MIX, device_channels=2)
+        self.assertEqual(proc.returncode, 0, proc.stderr.decode())
+        mixdown = next(l for l in lines if l.get("type") == "mixdown")
+        self.assertTrue(mixdown["active"])
+        self.assertEqual(out.shape[1], 2)
+        # The group returns to main: OH lands on 0-1 alongside the Kick.
+        self.assertAlmostEqual(float(np.max(out[:, 1])), 0.7 * np.sqrt(0.5), delta=0.01)
+
+    def test_inserts_warn_once_and_still_play(self):
+        ins = [{"kind": "au", "componentId": "aufx:dcmp:appl", "name": "Comp", "bypass": False}]
+        mix = _mix_json([_mix_strip("t1", inserts=ins), _mix_strip("t2", inserts=ins)])
+        proc, lines, _out = self._run([], mix=mix)
+        self.assertEqual(proc.returncode, 0, proc.stderr.decode())
+        warnings = [l for l in lines if l.get("type") == "warning"]
+        self.assertEqual(len(warnings), 1)
+        self.assertEqual(warnings[0]["code"], "inserts-need-native-engine")
+
+    def test_invalid_mix_errors_cleanly(self):
+        proc, lines, _out = self._run([], mix={"version": 1, "tracks": [], "buses": [], "main": {}})
+        self.assertEqual(proc.returncode, 1)
+        self.assertTrue(any("error" in l for l in lines))
+
+
+@unittest.skipUnless(HAVE_SOUNDFILE, "soundfile not installed")
+class LiveStdinSetMix(unittest.TestCase):
+    """A running mix playback swaps the whole SessionMix between blocks."""
+
+    def test_set_mix_moves_the_kick_live(self):
+        work = tempfile.mkdtemp()
+        session_dir = os.path.join(work, "session")
+        _make_session(session_dir, frames=48000 * 10)
+        with open(os.path.join(session_dir, "mix.json"), "w") as f:
+            json.dump(_mix_json([_mix_strip("t1", pan=-1), _mix_strip("t2", mute=True)]), f)
+        fake_dir = os.path.join(work, "fake")
+        os.makedirs(fake_dir)
+        with open(os.path.join(fake_dir, "sounddevice.py"), "w") as f:
+            f.write(_FAKE_SOUNDDEVICE)
+        env = dict(os.environ)
+        env["PYTHONPATH"] = fake_dir + os.pathsep + env.get("PYTHONPATH", "")
+        env["PLAYBACK_CAPTURE"] = os.path.join(work, "capture.npy")
+        env["FAKE_DEVICE_CHANNELS"] = "8"
+        proc = subprocess.Popen(
+            [sys.executable, os.path.join(_HERE, "playback.py"), session_dir, "--device", "0", "--interval", "0.05"],
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env,
+        )
+        out_reader = _LineReader(proc.stdout)
+        err_reader = _LineReader(proc.stderr)
+        try:
+            mark = out_reader.wait_for(lambda e: e.get("type") == "progress")["elapsed"]
+            # Centre pan: a mono direct out is the equal-power sum, so the
+            # centred Kick arrives on ch6 at unity.
+            moved = _mix_json([_mix_strip("t1", directOut=[6]), _mix_strip("t2", mute=True)], mute=True)
+            proc.stdin.write((json.dumps({"type": "set-mix", "mix": moved}) + "\n").encode())
+            proc.stdin.write(b'{"type":"set-mix","mix":{"version":9}}\n')
+            proc.stdin.flush()
+            err_reader.wait_for_text("mix update rejected", timeout=5.0)
+            drain = (playback.QUEUE_BLOCKS + 4) * playback.BLOCKSIZE / 48000.0
+            out_reader.wait_for(
+                lambda e: e.get("type") == "progress" and e["elapsed"] >= mark + drain, timeout=15.0)
+            proc.send_signal(signal.SIGTERM)
+            self.assertEqual(proc.wait(timeout=5), 0)
+            captured = np.load(env["PLAYBACK_CAPTURE"])
+            # Before the swap the Kick played on main L; after it, main is muted
+            # and the Kick's direct out carries it on ch6. The bad second mix
+            # was rejected and left the good one in place.
+            self.assertAlmostEqual(float(np.max(captured[:, 0])), 0.5, delta=0.01)
+            self.assertAlmostEqual(float(np.max(captured[:, 6])), 0.5, delta=0.01)
+            self.assertAlmostEqual(float(np.abs(captured[-1, 0])), 0.0, delta=0.01)
+        finally:
+            for stream in (proc.stdin, proc.stdout, proc.stderr):
+                stream.close()
+            if proc.poll() is None:
+                proc.kill()
+            shutil.rmtree(work, ignore_errors=True)
 
 
 if __name__ == "__main__":

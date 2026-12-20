@@ -2,22 +2,25 @@
 // Licensed under the Sound Buddy Desktop Application License (app/LICENSE).
 
 import { describe, it, expect } from 'vitest';
-import { ALL_FEATURE_FLAGS_OFF, FEATURE_FLAG_IDS, FEATURE_FLAGS_ENV, resolveAppFeatureFlags, resolveFeatureFlags } from './feature-flags';
+import { ALL_FEATURE_FLAGS_OFF, DEFAULT_FEATURE_FLAGS, FEATURE_FLAG_IDS, FEATURE_FLAGS_ENV, resolveAppFeatureFlags, resolveFeatureFlags } from './feature-flags';
+
+// ADR-0173: `session` is the one default-on flag; every other flag defaults off.
+const DEFAULT_ON = new Set(['session']);
 
 describe('resolveFeatureFlags', () => {
-  it('resolves every flag to false when the env var is absent', () => {
+  it('resolves the defaults (only session on) when the env var is absent', () => {
     const flags = resolveFeatureFlags({});
-    for (const id of FEATURE_FLAG_IDS) expect(flags[id]).toBe(false);
+    for (const id of FEATURE_FLAG_IDS) expect(flags[id]).toBe(DEFAULT_ON.has(id));
   });
 
-  it('resolves every flag to false for an empty value', () => {
+  it('resolves the defaults (only session on) for an empty value', () => {
     const flags = resolveFeatureFlags({ [FEATURE_FLAGS_ENV]: '' });
-    for (const id of FEATURE_FLAG_IDS) expect(flags[id]).toBe(false);
+    for (const id of FEATURE_FLAG_IDS) expect(flags[id]).toBe(DEFAULT_ON.has(id));
   });
 
-  it('resolves every flag to false for a whitespace-only value', () => {
+  it('resolves the defaults (only session on) for a whitespace-only value', () => {
     const flags = resolveFeatureFlags({ [FEATURE_FLAGS_ENV]: '   ' });
-    for (const id of FEATURE_FLAG_IDS) expect(flags[id]).toBe(false);
+    for (const id of FEATURE_FLAG_IDS) expect(flags[id]).toBe(DEFAULT_ON.has(id));
   });
 
   it("'all' turns every flag on", () => {
@@ -30,15 +33,15 @@ describe('resolveFeatureFlags', () => {
     for (const id of FEATURE_FLAG_IDS) expect(flags[id]).toBe(true);
   });
 
-  it("a comma-separated list turns on exactly the named ids", () => {
+  it("a comma-separated list turns on the named ids on top of the defaults", () => {
     const flags = resolveFeatureFlags({ [FEATURE_FLAGS_ENV]: 'console, ringOut' });
     expect(flags).toEqual({
-      reportCard: false, directory: false, session: false,
+      reportCard: false, directory: false, session: true,
       console: true, buildGuide: false, ringOut: true, mixer: false, mixerCloudAssistLogin: false, mixerListen: false, mixerDynamics: false, mixerAssistFeatures: false, record: false,
     });
   });
 
-  it('a whitespace-separated, lowercase list turns on exactly the named ids', () => {
+  it('a whitespace-separated, lowercase list turns on the named ids', () => {
     const flags = resolveFeatureFlags({ [FEATURE_FLAGS_ENV]: 'session buildguide' });
     expect(flags).toEqual({
       reportCard: false, directory: false, session: true,
@@ -50,14 +53,22 @@ describe('resolveFeatureFlags', () => {
     const flags = resolveFeatureFlags({ [FEATURE_FLAGS_ENV]: 'console,mixer' });
     expect(flags.mixer).toBe(true);
     expect(flags.console).toBe(true);
-    expect(flags.session).toBe(false);
+    expect(flags.session).toBe(true);
+  });
+
+  it("a '-id' token turns a default-on flag off (case-insensitive)", () => {
+    expect(resolveFeatureFlags({ [FEATURE_FLAGS_ENV]: '-session' }).session).toBe(false);
+    expect(resolveFeatureFlags({ [FEATURE_FLAGS_ENV]: 'record, -SESSION' })).toMatchObject({ record: true, session: false });
+    // An explicit off wins over 'all' and over the same id turned on.
+    expect(resolveFeatureFlags({ [FEATURE_FLAGS_ENV]: 'all -session' })).toMatchObject({ console: true, session: false });
+    expect(resolveFeatureFlags({ [FEATURE_FLAGS_ENV]: 'session,-session' }).session).toBe(false);
   });
 
   it("'record' turns on only the Analyze record flag (case-insensitive), off by default", () => {
     const flags = resolveFeatureFlags({ [FEATURE_FLAGS_ENV]: 'RECORD' });
     expect(flags.record).toBe(true);
     expect(flags.mixer).toBe(false);
-    expect(flags.session).toBe(false);
+    expect(flags.session).toBe(true);
     expect(resolveFeatureFlags({}).record).toBe(false);
     expect(resolveFeatureFlags({ [FEATURE_FLAGS_ENV]: 'session,mixer' }).record).toBe(false);
     expect(ALL_FEATURE_FLAGS_OFF.record).toBe(false);
@@ -111,8 +122,8 @@ describe('resolveFeatureFlags', () => {
   });
 
   it('ignores unknown tokens', () => {
-    const flags = resolveFeatureFlags({ [FEATURE_FLAGS_ENV]: 'bogus' });
-    for (const id of FEATURE_FLAG_IDS) expect(flags[id]).toBe(false);
+    const flags = resolveFeatureFlags({ [FEATURE_FLAGS_ENV]: 'bogus -nope -' });
+    for (const id of FEATURE_FLAG_IDS) expect(flags[id]).toBe(DEFAULT_ON.has(id));
   });
 
   it('returns a frozen object', () => {
@@ -141,14 +152,22 @@ describe('resolveAppFeatureFlags — record from env OR the multitrackRecordEnab
     expect(resolveAppFeatureFlags({ [FEATURE_FLAGS_ENV]: 'record' }, { multitrackRecordEnabled: false }).record).toBe(true);
   });
 
-  it('turns record on from the setting with the env var unset, leaving every other flag off', () => {
+  it('turns record on from the setting with the env var unset, leaving every other flag at its default', () => {
     const flags = resolveAppFeatureFlags({}, { multitrackRecordEnabled: true });
-    expect(flags).toEqual({ ...ALL_FEATURE_FLAGS_OFF, record: true });
+    expect(flags).toEqual({ ...DEFAULT_FEATURE_FLAGS, record: true });
     expect(Object.isFrozen(flags)).toBe(true);
   });
 
   it('leaves record off when both the env var and the setting are off', () => {
     expect(resolveAppFeatureFlags({}, { multitrackRecordEnabled: false }).record).toBe(false);
     expect(resolveAppFeatureFlags({ [FEATURE_FLAGS_ENV]: 'console' }, {}).record).toBe(false);
+  });
+});
+
+describe('DEFAULT_FEATURE_FLAGS', () => {
+  it('turns on only session (promoted by ADR-0173) and is frozen', () => {
+    expect(Object.keys(DEFAULT_FEATURE_FLAGS).sort()).toEqual([...FEATURE_FLAG_IDS].sort());
+    for (const id of FEATURE_FLAG_IDS) expect(DEFAULT_FEATURE_FLAGS[id]).toBe(DEFAULT_ON.has(id));
+    expect(Object.isFrozen(DEFAULT_FEATURE_FLAGS)).toBe(true);
   });
 });

@@ -26,6 +26,7 @@ vi.mock('./shared', () => ({
   pythonBin: () => 'python3',
   childEnv: () => ({}),
   PLAYBACK_SCRIPT: '/fake/playback.py',
+  BOUNCE_SCRIPT: '/fake/bounce.py',
   WAVEFORM_PEAKS_SCRIPT: '/fake/waveform-peaks.py',
   defaultRecordDir: () => defaultRecordDirMock(),
 }));
@@ -40,16 +41,25 @@ vi.mock('child_process', () => ({ spawn: (...args: unknown[]) => spawnMock(...ar
 // pattern), so this mock can't drift from the source of truth in
 // packages/audio-engine/src/playback/index.ts.
 vi.mock('./engine-loader', async () => {
-  const { buildPlaybackArgs } = await vi.importActual<
+  const { buildPlaybackArgs, buildBounceArgs } = await vi.importActual<
     typeof import('@sound-buddy/audio-engine/dist/playback/index.js')
   >('@sound-buddy/audio-engine/dist/playback/index.js');
   const { readNdjsonLines } = await vi.importActual<typeof import('@sound-buddy/audio-engine/dist/ndjson.js')>(
     '@sound-buddy/audio-engine/dist/ndjson.js',
   );
   return {
-    loadEngineParsers: () => ({ buildPlaybackArgs }),
+    loadEngineParsers: () => ({ buildPlaybackArgs, buildBounceArgs }),
     loadEngineUtils: () => ({ readNdjsonLines }),
   };
+});
+
+// The runtime mix model normally loads from packages/shared/dist-cjs; use
+// the TS source directly so these tests don't depend on build order.
+vi.mock('../mix-model-loader', async () => {
+  const mm = await vi.importActual<typeof import('../../../packages/shared/src/mix-model')>(
+    '../../../packages/shared/src/mix-model',
+  );
+  return { loadMixModel: () => mm };
 });
 
 import {
@@ -495,5 +505,130 @@ describe('set-playback-routes', () => {
     const result = await handler(null, { route: '0:0' });
     expect(result).toEqual({ success: true });
     expect(spawnMock).not.toHaveBeenCalled();
+  });
+});
+
+// ─── Session mixer (ADR-0173) ───────────────────────────────────────────────
+
+function mixSession(): string {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sb-mix-session-'));
+  fs.writeFileSync(path.join(dir, 'session.json'), JSON.stringify({
+    sampleRate: 48000,
+    tracks: [{ id: 't1', label: 'Kick', kind: 'mono', file: '01.wav' }],
+  }));
+  return dir;
+}
+
+function validMix(gainDb = 0) {
+  return {
+    version: 1,
+    tracks: [{ trackId: 't1', gainDb, pan: 0, mute: false, solo: false, destination: 'main', sends: [], inserts: [], directOut: null }],
+    buses: [],
+    main: { gainDb: 0, mute: false, output: [0, 1], inserts: [] },
+  };
+}
+
+describe('load-session-mix / save-session-mix', () => {
+  let dir: string;
+  beforeEach(() => { dir = mixSession(); });
+  afterEach(() => { fs.rmSync(dir, { recursive: true, force: true }); });
+
+  it('loads the default mix, then the saved one after a save', async () => {
+    const load = handlers.get('load-session-mix') as Handler;
+    const save = handlers.get('save-session-mix') as Handler;
+    expect(await load(null, dir)).toEqual({ success: true, saved: false, mix: validMix() });
+    expect(await save(null, { sessionDir: dir, mix: validMix(-6) })).toEqual({ success: true });
+    expect(await load(null, dir)).toEqual({ success: true, saved: true, mix: validMix(-6) });
+    expect(await save(null, { sessionDir: dir, mix: null })).toEqual({ success: true });
+    expect(fs.existsSync(path.join(dir, 'mix.json'))).toBe(false);
+  });
+
+  it('refuses a missing session directory', async () => {
+    expect(await (handlers.get('load-session-mix') as Handler)(null, '')).toEqual({ success: false, error: 'No session directory provided.' });
+    expect(await (handlers.get('save-session-mix') as Handler)(null, {})).toEqual({ success: false, error: 'No session directory provided.' });
+  });
+});
+
+describe('start-playback with a mix', () => {
+  let dir: string;
+  beforeEach(() => { dir = mixSession(); });
+  afterEach(() => { fs.rmSync(dir, { recursive: true, force: true }); });
+
+  it('saves the mix and starts playback.py with --mix on it', async () => {
+    spawnMock.mockReturnValueOnce(fakeProc());
+    const handler = handlers.get('start-playback') as Handler;
+    const result = await handler({ sender: fakeSender() }, { sessionDir: dir, mix: validMix(-3) });
+    expect(result).toEqual({ success: true });
+    const args = spawnMock.mock.calls[0][1] as string[];
+    expect(args.slice(-2)).toEqual(['--mix', path.join(dir, 'mix.json')]);
+    expect(JSON.parse(fs.readFileSync(path.join(dir, 'mix.json'), 'utf8'))).toEqual(validMix(-3));
+  });
+
+  it('refuses an invalid mix without spawning', async () => {
+    const handler = handlers.get('start-playback') as Handler;
+    const result = (await handler({ sender: fakeSender() }, { sessionDir: dir, mix: { ...validMix(), tracks: [] } })) as { success: boolean; error: string };
+    expect(result.success).toBe(false);
+    expect(result.error).toMatch(/Track "t1" has no mixer strip/);
+    expect(spawnMock).not.toHaveBeenCalled();
+  });
+});
+
+describe('set-playback-mix', () => {
+  let dir: string;
+  beforeEach(() => { dir = mixSession(); });
+  afterEach(() => { fs.rmSync(dir, { recursive: true, force: true }); });
+
+  it('writes a validated set-mix command to the running child', async () => {
+    const proc = fakeProc();
+    spawnMock.mockReturnValueOnce(proc);
+    await (handlers.get('start-playback') as Handler)({ sender: fakeSender() }, { sessionDir: dir, mix: validMix() });
+    const result = await (handlers.get('set-playback-mix') as Handler)(null, { sessionDir: dir, mix: validMix(-6) });
+    expect(result).toEqual({ success: true });
+    expect(proc.stdin.write).toHaveBeenCalledWith(JSON.stringify({ type: 'set-mix', mix: validMix(-6) }) + '\n');
+  });
+
+  it('refuses an invalid mix and a missing session', async () => {
+    const handler = handlers.get('set-playback-mix') as Handler;
+    expect(((await handler(null, { sessionDir: dir, mix: { version: 9 } })) as { success: boolean }).success).toBe(false);
+    expect(await handler(null, undefined)).toEqual({ success: false, error: 'No session directory provided.' });
+  });
+});
+
+describe('start-bounce / cancel-bounce', () => {
+  let dir: string;
+  beforeEach(() => { dir = mixSession(); });
+  afterEach(() => { fs.rmSync(dir, { recursive: true, force: true }); });
+
+  it('requires a Pro license like playback', async () => {
+    isEntitledMock.mockReturnValue(false);
+    const result = await (handlers.get('start-bounce') as Handler)({ sender: fakeSender() }, { sessionDir: dir, mix: validMix() });
+    expect(result).toEqual({ success: false, error: 'Bouncing a mix requires a Pro license.' });
+    expect(spawnMock).not.toHaveBeenCalled();
+  });
+
+  it('spawns bounce.py, forwards its events, and cancels with SIGTERM', async () => {
+    const proc = fakeProc();
+    spawnMock.mockReturnValueOnce(proc);
+    const sender = fakeSender();
+    const result = await (handlers.get('start-bounce') as Handler)({ sender }, { sessionDir: dir, mix: validMix() });
+    expect(result).toEqual({ success: true });
+    expect(spawnMock.mock.calls[0][1]).toEqual(['/fake/bounce.py', dir, '--mix', path.join(dir, 'mix.json')]);
+    proc.stdout.emit('data', Buffer.from('{"type":"progress","fraction":0.25}\n'));
+    expect(sender.sent).toContainEqual({ channel: 'bounce-event', payload: { type: 'progress', fraction: 0.25 } });
+
+    const cancel = (handlers.get('cancel-bounce') as Handler)(null);
+    expect(proc.kill).toHaveBeenCalledWith();
+    proc.emit('close', 0, null);
+    expect(await cancel).toEqual({ success: true });
+  });
+
+  it('drops events once the window is gone', async () => {
+    const proc = fakeProc();
+    spawnMock.mockReturnValueOnce(proc);
+    const sender = { ...fakeSender(), isDestroyed: () => true };
+    await (handlers.get('start-bounce') as Handler)({ sender }, { sessionDir: dir, mix: validMix() });
+    proc.stdout.emit('data', Buffer.from('{"type":"done"}\n'));
+    expect(sender.sent).toEqual([]);
+    proc.emit('close', 0, null);
   });
 });

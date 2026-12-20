@@ -77,11 +77,13 @@ describe('isModeFlagEnabled (#1520)', () => {
   it('gates only the named flag, leaving the rest off', () => {
     const flags = resolveFeatureFlags({ SOUND_BUDDY_FEATURES: 'console' });
     expect(isModeFlagEnabled('console', flags)).toBe(true);
-    expect(isModeFlagEnabled('live', flags)).toBe(false);
     expect(isModeFlagEnabled('dir', flags)).toBe(false);
+    // Session is default-on (ADR-0173); '-session' still turns it off.
+    expect(isModeFlagEnabled('live', flags)).toBe(true);
+    expect(isModeFlagEnabled('live', resolveFeatureFlags({ SOUND_BUDDY_FEATURES: 'console,-session' }))).toBe(false);
   });
 
-  it.each(GATED_MODES)('mixerListen alone opens no tab (%s stays disabled)', (mode) => {
+  it.each(GATED_MODES.filter((m) => m !== 'live'))('mixerListen alone opens no tab (%s stays disabled)', (mode) => {
     expect(isModeFlagEnabled(mode, resolveFeatureFlags({ SOUND_BUDDY_FEATURES: 'mixerListen' }))).toBe(false);
   });
 

@@ -7,5 +7,6 @@
   "console":          { "resourcesSubdir": "console",          "devDir": "packages/console/dist-cjs",         "devDirBase": "repoRoot", "extraResourceFrom": "../packages/console/dist-cjs" },
   "license-policy":   { "resourcesSubdir": "license-policy",   "devDir": "packages/license-policy/dist-cjs",  "devDirBase": "repoRoot", "extraResourceFrom": "../packages/license-policy/dist-cjs" },
   "scene-inspector":  { "resourcesSubdir": "scene-inspector",  "devDir": "packages/scene-inspector/dist-cjs", "devDirBase": "repoRoot", "extraResourceFrom": "../packages/scene-inspector/dist-cjs" },
+  "shared":           { "resourcesSubdir": "shared",           "devDir": "packages/shared/dist-cjs",          "devDirBase": "repoRoot", "extraResourceFrom": "../packages/shared/dist-cjs" },
   "assets":           { "resourcesSubdir": "assets",           "devDir": "assets",                            "devDirBase": "appRoot",  "extraResourceFrom": "assets" }
 }

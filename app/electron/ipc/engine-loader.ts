@@ -39,6 +39,7 @@ export interface EngineParsers {
   analyzeAudio: EngineOrchestrate['analyzeAudio'];
   buildStreamArgs: EngineStream['buildStreamArgs'];
   buildPlaybackArgs: EnginePlayback['buildPlaybackArgs'];
+  buildBounceArgs: EnginePlayback['buildBounceArgs'];
 }
 
 let cachedParsers: EngineParsers | undefined;
@@ -65,6 +66,7 @@ export function loadEngineParsers(): EngineParsers {
     analyzeAudio: orchestrate.analyzeAudio,
     buildStreamArgs: stream.buildStreamArgs,
     buildPlaybackArgs: playback.buildPlaybackArgs,
+    buildBounceArgs: playback.buildBounceArgs,
   };
   return cachedParsers;
 }

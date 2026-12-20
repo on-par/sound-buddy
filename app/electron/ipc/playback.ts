@@ -10,11 +10,28 @@ import * as path from 'path';
 import * as fs from 'fs';
 import { log, logWarn, logError } from '../logger';
 import { isEntitled } from '../license';
-import { pythonBin, childEnv, PLAYBACK_SCRIPT, WAVEFORM_PEAKS_SCRIPT, defaultRecordDir } from './shared';
+import { pythonBin, childEnv, PLAYBACK_SCRIPT, WAVEFORM_PEAKS_SCRIPT, BOUNCE_SCRIPT, defaultRecordDir } from './shared';
 import { loadEngineParsers, loadEngineUtils } from './engine-loader';
 import { createPythonStreamSlot } from './python-stream';
 import { runWaveformPeaks, peaksSlot, SESSION_READ_ERROR_PREFIX } from './waveform-peaks';
-import type { RecordedSessionSummary, StartPlaybackOpts, SetPlaybackRoutesOpts } from './api';
+import { loadMixModel } from '../mix-model-loader';
+import {
+  checkMixForSession,
+  loadSessionMix,
+  mixFilePath,
+  saveSessionMix,
+  startBounce,
+  type SessionMixDeps,
+} from './session-mix';
+import type {
+  RecordedSessionSummary,
+  StartPlaybackOpts,
+  SetPlaybackRoutesOpts,
+  SaveSessionMixOpts,
+  SetPlaybackMixOpts,
+  StartBounceOpts,
+  SessionMixDto,
+} from './api';
 
 export const NO_SESSION_DIR_ERROR = 'No session directory provided.';
 export const SESSION_NO_TRACKS_ERROR = 'session.json has no tracks.';
@@ -74,9 +91,35 @@ const playbackSlot = createPythonStreamSlot({
   readNdjsonLines: (source, onLine) => loadEngineUtils().readNdjsonLines(source, onLine),
 });
 
+// The current offline bounce child (bounce.py, ADR-0173), one at a time.
+const bounceSlot = createPythonStreamSlot({
+  log,
+  logWarn,
+  logError,
+  readNdjsonLines: (source, onLine) => loadEngineUtils().readNdjsonLines(source, onLine),
+});
+
 export async function stopPlayback(): Promise<void> {
   await playbackSlot.stop();
 }
+
+// The session-mix module's real filesystem + shared validator. Loaded per
+// call (cached by loadBundledCjs) so importing this module never needs the
+// shared dist-cjs build.
+function mixDeps(): SessionMixDeps {
+  const mm = loadMixModel();
+  return {
+    readFile: (p) => fs.readFileSync(p, 'utf8'),
+    writeFile: (p, data) => fs.writeFileSync(p, data),
+    rename: (from, to) => fs.renameSync(from, to),
+    removeFile: (p) => fs.rmSync(p, { force: true }),
+    exists: (p) => fs.existsSync(p),
+    validate: (raw, tracks) => mm.validateSessionMix(raw, tracks),
+    defaultMix: (tracks) => mm.defaultSessionMix(tracks) as SessionMixDto,
+  };
+}
+
+const NO_SESSION = { success: false, error: NO_SESSION_DIR_ERROR } as const;
 
 export function registerPlaybackHandlers(): void {
   // reveal-path — open a captured session folder in the OS file manager (#43).
@@ -122,6 +165,11 @@ export function registerPlaybackHandlers(): void {
     if (!opts.sessionDir) {
       return { success: false, error: NO_SESSION_DIR_ERROR };
     }
+    // Mixer on (ADR-0173): validate + save the mix, then play exactly that file.
+    if (opts.mix) {
+      const saved = saveSessionMix(opts.sessionDir, opts.mix, mixDeps());
+      if (!saved.success) return saved;
+    }
 
     const args = loadEngineParsers().buildPlaybackArgs({
       sessionDir: opts.sessionDir,
@@ -130,6 +178,7 @@ export function registerPlaybackHandlers(): void {
       intervalSecs: opts.intervalSecs,
       startOffsetSecs: opts.startOffsetSecs,
       master: opts.master,
+      ...(opts.mix ? { mix: mixFilePath(opts.sessionDir) } : {}),
     });
     log(`start-playback: spawned playback.py (session="${opts.sessionDir}" device="${opts.device ?? ''}" route="${opts.route ?? ''}" start=${opts.startOffsetSecs ?? 0} master=${opts.master ?? false})`);
 
@@ -213,6 +262,56 @@ export function registerPlaybackHandlers(): void {
       return { success: false, error: 'A routing spec is required.' };
     }
     playbackSlot.send(JSON.stringify({ type: 'set-routes', spec: opts.route }) + '\n');
+    return { success: true };
+  });
+
+  // load-session-mix / save-session-mix — the session's mix.json (ADR-0173),
+  // validated against session.json's tracks. Saving null turns the mixer off.
+  // No Pro gate: mix data is the user's own local data ("data never locks").
+  ipcMain.handle('load-session-mix', async (_event, sessionDir: string) => {
+    if (!sessionDir || typeof sessionDir !== 'string') return NO_SESSION;
+    return loadSessionMix(sessionDir, mixDeps());
+  });
+
+  ipcMain.handle('save-session-mix', async (_event, opts: SaveSessionMixOpts) => {
+    if (!opts?.sessionDir) return NO_SESSION;
+    return saveSessionMix(opts.sessionDir, opts.mix, mixDeps());
+  });
+
+  // set-playback-mix — live mix hot-swap (ADR-0173): validated here so the
+  // renderer gets an actionable error, then pushed whole to playback.py's
+  // stdin, which swaps it between blocks. A no-op when nothing is playing.
+  ipcMain.handle('set-playback-mix', async (_event, opts: SetPlaybackMixOpts) => {
+    if (!opts?.sessionDir) return NO_SESSION;
+    const check = checkMixForSession(opts.sessionDir, opts.mix, mixDeps());
+    if (!check.ok) return { success: false, error: check.error };
+    playbackSlot.send(JSON.stringify({ type: 'set-mix', mix: opts.mix }) + '\n');
+    return { success: true };
+  });
+
+  // start-bounce / cancel-bounce — offline render of main + printed buses.
+  // Pro, like the playback it renders.
+  ipcMain.handle('start-bounce', async (event, opts: StartBounceOpts) => {
+    if (!isEntitled('virtual-soundcheck')) {
+      return { success: false, error: 'Bouncing a mix requires a Pro license.' };
+    }
+    const wc = event.sender;
+    return startBounce(opts, {
+      ...mixDeps(),
+      slot: bounceSlot,
+      python: pythonBin(),
+      script: BOUNCE_SCRIPT,
+      env: childEnv(),
+      buildArgs: (o) => loadEngineParsers().buildBounceArgs(o),
+      send: (channel, data) => {
+        if (!wc.isDestroyed()) wc.send(channel, data);
+      },
+      logError,
+    });
+  });
+
+  ipcMain.handle('cancel-bounce', async () => {
+    await bounceSlot.stop();
     return { success: true };
   });
 }

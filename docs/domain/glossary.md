@@ -148,7 +148,10 @@ Three user-facing names below are already approved. The table records whether th
 | Preferred term | Definition | Other names in code | Notes |
 |---|---|---|---|
 | **Workspace mode** | Which top-level tab is showing. | `WorkspaceMode` (`app/renderer/src/mode-switch.ts:30`), `appMode`, `lastAppMode` (settings key). | Mode ids do not always match labels: `live` is "Session", `history` redirects to `recent`. |
-| **Feature flag** | A launch-time switch, off by default, turned on only by `SOUND_BUDDY_FEATURES`. | `FEATURE_FLAG_IDS` (`app/electron/feature-flags.ts:27`). | Never saved to settings. |
+| **Feature flag** | A launch-time switch, off by default except `session` (default-on, ADR-0173). `SOUND_BUDDY_FEATURES` turns a flag on (`id`, `all`) or off (`-id`). | `FEATURE_FLAG_IDS` (`app/electron/feature-flags.ts:27`). | Never saved to settings. |
+| **Session mix** | A captured session's mixer state: per-track fader, pan, mute, solo, destination, sends and direct out; group and aux buses; Main. Saved as `mix.json` beside `session.json`. When it exists, playback uses it instead of Routing. | `SessionMix` (`packages/shared/src/mix-model.ts`), `mix_engine.py`. | ADR-0168, ADR-0173. |
+| **Bounce** | An offline render of a session mix to WAV files: Main plus every print bus, in `<session>/bounces/<UTC stamp>/`. | `bounce.py`, `start-bounce` IPC. | Never leaves a half-written file that looks finished. |
+| **Print bus** | A group or aux bus marked `print: true`, so a bounce writes it as its own WAV. | `MixBus.print`. | |
 | **Simple mode and Advanced mode** | Two levels of UI detail. | `simple-mode.ts`, `advancedFeaturesEnabled` (settings key). | |
 | **Usage signal** | One anonymous usage count event from an allow list. | `record-usage-signal`, `usageSignalEnabled` (settings key), `worker/src/usage-signals.ts`. | Event names are a wire contract with the worker. |
 | **Feedback** | A user report sent from the app (bug, idea, question). | `FeedbackSubmission`, `submit-feedback`. | Not acoustic feedback. |
