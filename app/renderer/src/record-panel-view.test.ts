@@ -34,7 +34,7 @@ import {
   type RecordTake,
 } from './record-take';
 import { formatRecordElapsed as formatElapsedForTest } from './analyze-record';
-import { flipStereoBlockedError, FLIP_LAST_INPUT_ERROR, type RecordTrack } from './record-tracks';
+import { flipStereoBlockedError, FLIP_DEVICE_GONE_ERROR, FLIP_LAST_INPUT_ERROR, type RecordTrack } from './record-tracks';
 import { RIG_NAME_REQUIRED_NOTICE, RIG_NO_TRACKS_NOTICE } from './stores/recordTakeStore';
 import type { RecordRig } from '../../electron/ipc/api';
 
@@ -163,10 +163,10 @@ describe('trackRows', () => {
     expect(row.stereo.disabled).toBe(false);
   });
 
-  it('a track whose device is gone counts one input, so it cannot go stereo', () => {
+  it('a track whose device is gone cannot go stereo, and the title says to reconnect it', () => {
     const gone = { device: '9', deviceName: 'Old Interface', channels: '0', label: 'Vox' };
     const [row] = trackRows({ tracks: [gone], devices: DEVICES, takePhase: 'idle' });
-    expect(row.stereo.disabled).toBe(true);
+    expect(row.stereo).toEqual({ disabled: true, title: FLIP_DEVICE_GONE_ERROR });
     expect(row.deviceName).toBe('Old Interface');
   });
 

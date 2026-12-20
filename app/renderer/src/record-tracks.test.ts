@@ -18,7 +18,10 @@ import {
   addTrackPicker,
   FLIP_LAST_INPUT_ERROR,
   FLIP_TRACK_GONE_ERROR,
+  FLIP_DEVICE_GONE_ERROR,
+  DEVICE_GONE_INPUTS,
   flipStereoBlockedError,
+  trackDeviceInputs,
   type RecordTrack,
 } from './record-tracks';
 import { secondaryDeviceLabel } from './measurement-device-state';
@@ -88,6 +91,17 @@ describe('flipTrack: mono to stereo', () => {
     expect(flipTrack(tracks, key(tracks[0]), DANTE.channels)).toEqual({ ok: false, error: FLIP_LAST_INPUT_ERROR });
     expect(canFlip(tracks, key(tracks[0]), DANTE.channels)).toBe(false);
     expect(flipBlocker(tracks, key(tracks[0]), DANTE.channels)).toBe(FLIP_LAST_INPUT_ERROR);
+  });
+
+  it('refuses mono to stereo on an unplugged device with the reconnect step, not the last input reason', () => {
+    const tracks = [track('2')];
+    expect(flipTrack(tracks, key(tracks[0]), DEVICE_GONE_INPUTS)).toEqual({ ok: false, error: FLIP_DEVICE_GONE_ERROR });
+  });
+
+  it('still flips stereo to mono on an unplugged device, keeping one track on the left input', () => {
+    const tracks = [track('2-3')];
+    const result = flipTrack(tracks, key(tracks[0]), DEVICE_GONE_INPUTS);
+    expect(result.ok && result.tracks.map((t) => t.channels)).toEqual(['2']);
   });
 
   it('merges a mono track on the next input into the flipped track', () => {
@@ -324,5 +338,20 @@ describe('addTrackPicker', () => {
     const full = addAllTracks([], '4', DANTE.name, DANTE.channels);
     expect(addTrackPicker([DANTE], full, '4', null)).toMatchObject({ channelOptions: [], channels: '' });
     expect(addTrackPicker([], [], '', null)).toEqual({ deviceOptions: [], device: '', deviceName: '', inputs: 0, channelOptions: [], channels: '' });
+  });
+});
+
+describe('trackDeviceInputs', () => {
+  it('counts the inputs of the connected device the track names by index', () => {
+    expect(trackDeviceInputs([DANTE, X32], String(X32.index))).toBe(X32.channels);
+  });
+
+  it('counts one input for the system default input, which records mono', () => {
+    expect(trackDeviceInputs([DANTE], '')).toBe(1);
+    expect(trackDeviceInputs([DANTE], undefined)).toBe(1);
+  });
+
+  it('counts no inputs for a device that is gone', () => {
+    expect(trackDeviceInputs([DANTE], '42')).toBe(DEVICE_GONE_INPUTS);
   });
 });

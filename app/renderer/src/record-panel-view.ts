@@ -31,7 +31,7 @@ import {
 import {
   addTrackPicker,
   flipBlocker,
-  FLIP_LAST_INPUT_ERROR,
+  trackDeviceInputs,
   trackWidth,
   type AddTrackPicker,
   type RecordTrack,
@@ -50,7 +50,7 @@ export const HEAR_TITLE = 'Play the tracks on the speakers. Use headphones near 
 export const MONO_LABEL = 'Mono';
 export const STEREO_LABEL = 'Stereo';
 // The stereo option's hint (the same sentence explains a last input block).
-export const STEREO_HINT = FLIP_LAST_INPUT_ERROR;
+export const STEREO_HINT = 'Stereo uses this input and the next one.';
 export const ADD_DEVICE_LABEL = 'Device for the new track';
 export const ADD_INPUT_LABEL = 'Input for the new track';
 export const DISMISS_LABEL = 'Dismiss';
@@ -173,13 +173,6 @@ export interface TrackRowView {
   stereo: FlipButtonView & { title: string };
 }
 
-// Inputs on a track's device when it is gone (unplugged): one, matching
-// recordTakeStore.flipWidth, so the row never offers a flip the store refuses.
-const UNKNOWN_DEVICE_INPUTS = 1;
-
-function deviceInputs(devices: readonly LiveDevice[], device: string | undefined): number {
-  return devices.find((d) => String(d.index) === (device ?? ''))?.channels ?? UNKNOWN_DEVICE_INPUTS;
-}
 
 export function trackRows(input: { tracks: readonly RecordTrack[]; devices: readonly LiveDevice[]; takePhase: RecordTakePhase }): TrackRowView[] {
   const locked = input.takePhase !== 'idle';
@@ -187,7 +180,7 @@ export function trackRows(input: { tracks: readonly RecordTrack[]; devices: read
     const key = armedKey(t);
     const width = trackWidth(t.channels);
     // Only mono to stereo can be refused; a flip to mono always succeeds.
-    const blocked = width === 'mono' ? flipBlocker(input.tracks, key, deviceInputs(input.devices, t.device)) : null;
+    const blocked = width === 'mono' ? flipBlocker(input.tracks, key, trackDeviceInputs(input.devices, t.device)) : null;
     return {
       key,
       number: i + 1,

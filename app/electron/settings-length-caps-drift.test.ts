@@ -21,6 +21,7 @@ import {
   MAX_PROFILE_ID_LEN,
   MAX_SHARE_CHURCH_NAME_LEN,
   MAX_RECORD_TRACK_LABEL_LEN,
+  MAX_RECORD_RIGS,
 } from './settings';
 
 describe('main ↔ renderer length-cap drift guard (#747)', () => {
@@ -37,6 +38,9 @@ describe('main ↔ renderer length-cap drift guard (#747)', () => {
     // Record tab track names: a stored label must fit what the renderer lets
     // the engineer type, or a saved name would be cut on the next launch.
     { main: MAX_RECORD_TRACK_LABEL_LEN, source: '../renderer/src/record-take.ts', name: 'MAX_TRACK_NAME_LENGTH' },
+    // Saved record rigs: the Record tab refuses a new rig at this count, so a
+    // larger main cap would never be reached and a smaller one would drop rigs.
+    { main: MAX_RECORD_RIGS, source: '../renderer/src/stores/recordTakeStore.ts', name: 'MAX_RECORD_RIGS' },
   ] as const;
 
   it.each(caps)('$name ($source) equals settings.ts $main', ({ main, source, name }) => {

@@ -57,6 +57,8 @@ import {
   restoreNotice,
   toArmedInputs,
   toRigTracks,
+  trackDeviceInputs,
+  DEVICE_GONE_INPUTS,
   type RecordTrack,
   type RestoreKind,
 } from '../record-tracks';
@@ -205,33 +207,6 @@ function captureOpts(deps: RecordTakeDeps): { windowSecs: number; intervalSecs?:
   return captureOptsFromCadence(cadence.windowSecs, cadence.meterIntervalMs);
 }
 
-// #1844: point the monitor at the current armed inputs + Hear choice: meters
-// for every armed input, speaker output only when hearing. Nothing armed = no
-// monitor.
-async function syncMonitor(deps: RecordTakeDeps, set: SetState, get: GetState): Promise<void> {
-  const { armed, hear } = get();
-  if (armed.length === 0) {
-    set({ levels: {}, monitorRunning: false });
-    await deps.stopRecordMonitor();
-    return;
-  }
-  let result: StartRecordTakeResult | undefined;
-  try {
-    result = await deps.startRecordMonitor({ inputs: toArmedInputs(armed), hear, ...captureOpts(deps) });
-  } catch {
-    result = undefined;
-  }
-  if (!result?.success) {
-    set({ hear: false, monitorRunning: false, monitorError: result?.error ?? RECORD_MONITOR_FAILED_ERROR });
-    return;
-  }
-  set({ monitorError: null, monitorRunning: true });
-}
-
-// Inputs on a track's device when it is gone (unplugged): one, so a flip to
-// mono still works and a mono to stereo flip is refused.
-const UNKNOWN_DEVICE_INPUTS = 1;
-
 function findDevice(deps: RecordTakeDeps, device: string): LiveDevice | null {
   const dev = deps.getSources().devices.find((d) => String(d.index) === device);
   if (dev) return dev;
@@ -239,8 +214,12 @@ function findDevice(deps: RecordTakeDeps, device: string): LiveDevice | null {
   return null;
 }
 
-function deviceInputs(deps: RecordTakeDeps, device: string): number {
-  return findDevice(deps, device)?.channels ?? UNKNOWN_DEVICE_INPUTS;
+// The track's device inputs (record-tracks.ts trackDeviceInputs), with one
+// log line when the device is gone.
+function deviceInputs(deps: RecordTakeDeps, device: string | undefined): number {
+  const inputs = trackDeviceInputs(deps.getSources().devices, device);
+  if (inputs === DEVICE_GONE_INPUTS) console.warn('record-track', { device, code: 'device-not-found' });
+  return inputs;
 }
 
 // Meter levels for the tracks still in the list (a flip, merge or removal
@@ -309,7 +288,8 @@ export function createRecordTakeStore(deps: RecordTakeDeps): UseBoundStore<Store
           intervalSecs,
           ...(armed.length > 0 ? { armed } : {}),
         });
-      } catch {
+      } catch (err) {
+        console.warn('record-take', { action: 'start', code: errorCode(err) });
         result = undefined;
       }
       if (!result?.success) {
@@ -330,7 +310,8 @@ export function createRecordTakeStore(deps: RecordTakeDeps): UseBoundStore<Store
       let result: StopRecordTakeResult | undefined;
       try {
         result = await deps.stopRecordTake();
-      } catch {
+      } catch (err) {
+        console.warn('record-take', { action: 'stop', code: errorCode(err) });
         result = undefined;
       }
       if (!result?.success) {
@@ -420,7 +401,7 @@ export function createRecordTakeStore(deps: RecordTakeDeps): UseBoundStore<Store
       // The speakers carry the armed inputs or the take, never both.
       if (on) await haltPlayback(deps, set, get);
       set({ hear: on });
-      if (get().armed.length > 0) await syncMonitor(deps, set, get);
+      if (get().armed.length > 0) await syncMonitor();
     },
 
     async playTake() {
@@ -431,7 +412,8 @@ export function createRecordTakeStore(deps: RecordTakeDeps): UseBoundStore<Store
       let result: OperationResult | undefined;
       try {
         result = await deps.startTakePlayback(take.dir);
-      } catch {
+      } catch (err) {
+        console.warn('take-playback', { action: 'start', code: errorCode(err) });
         result = undefined;
       }
       if (!result?.success) {
@@ -470,7 +452,7 @@ export function createRecordTakeStore(deps: RecordTakeDeps): UseBoundStore<Store
     async flipWidth(key) {
       if (get().phase !== 'idle') return;
       const track = get().armed.find((t) => armedKey(t) === key);
-      const result = flipTrack(get().armed, key, track ? deviceInputs(deps, track.device ?? '') : UNKNOWN_DEVICE_INPUTS);
+      const result = flipTrack(get().armed, key, track ? deviceInputs(deps, track.device) : DEVICE_GONE_INPUTS);
       if (!result.ok) {
         set({ notice: result.error });
         return;
@@ -525,7 +507,7 @@ export function createRecordTakeStore(deps: RecordTakeDeps): UseBoundStore<Store
       // (a device not connected yet) never shrinks what is restored next launch.
       await Promise.all([
         writeTrackSet({ tracks: rig.tracks, rigId: rig.id }),
-        syncMonitor(deps, set, get),
+        syncMonitor(),
       ]);
     },
 
@@ -560,18 +542,17 @@ export function createRecordTakeStore(deps: RecordTakeDeps): UseBoundStore<Store
       monitorWanted = true;
       await resolvePending();
       if (get().monitorRunning || get().armed.length === 0) return;
-      await syncMonitor(deps, set, get);
+      await syncMonitor();
     },
 
     async suspendMonitor() {
       monitorWanted = false;
-      if (!get().monitorRunning) return;
+      // A start still awaiting main (mic prompt, spawn) is stopped too: main's
+      // stop overtakes it, and its late result is ignored (monitorGeneration).
+      if (!get().monitorRunning && monitorStarts === 0) return;
+      monitorGeneration++;
       set({ monitorRunning: false, hear: false, levels: {} });
-      try {
-        await deps.stopRecordMonitor();
-      } catch (err) {
-        console.warn('record-monitor', { action: 'suspend', code: errorCode(err) });
-      }
+      await stopMonitor('suspend');
     },
 
     async onDevicesChanged() {
@@ -592,6 +573,48 @@ export function createRecordTakeStore(deps: RecordTakeDeps): UseBoundStore<Store
   let hydrated = false;
   let pendingRestore: RecordTrackSet | null = null;
   let monitorWanted = false;
+  // Bumped by every monitor sync and suspend, so a start that main finishes
+  // after a newer sync or a suspend never writes its stale outcome; and the
+  // starts still awaiting main.
+  let monitorGeneration = 0;
+  let monitorStarts = 0;
+
+  async function stopMonitor(action: 'stop' | 'suspend'): Promise<void> {
+    try {
+      await deps.stopRecordMonitor();
+    } catch (err) {
+      console.warn('record-monitor', { action, code: errorCode(err) });
+    }
+  }
+
+  // #1844: point the monitor at the current armed inputs + Hear choice: meters
+  // for every armed input, speaker output only when hearing. Nothing armed = no
+  // monitor.
+  async function syncMonitor(): Promise<void> {
+    const generation = ++monitorGeneration;
+    const { armed, hear } = store.getState();
+    if (armed.length === 0) {
+      store.setState({ levels: {}, monitorRunning: false });
+      await stopMonitor('stop');
+      return;
+    }
+    let result: StartRecordTakeResult | undefined;
+    monitorStarts++;
+    try {
+      result = await deps.startRecordMonitor({ inputs: toArmedInputs(armed), hear, ...captureOpts(deps) });
+    } catch (err) {
+      console.warn('record-monitor', { action: 'start', code: errorCode(err) });
+      result = undefined;
+    } finally {
+      monitorStarts--;
+    }
+    if (generation !== monitorGeneration) return;
+    if (!result?.success) {
+      store.setState({ hear: false, monitorRunning: false, monitorError: result?.error ?? RECORD_MONITOR_FAILED_ERROR });
+      return;
+    }
+    store.setState({ monitorError: null, monitorRunning: true });
+  }
 
   function userEdited(): void {
     // A user edit replaces any launch restore still waiting for devices.
@@ -615,7 +638,7 @@ export function createRecordTakeStore(deps: RecordTakeDeps): UseBoundStore<Store
   async function applyEdit(tracks: RecordTrack[]): Promise<void> {
     userEdited();
     store.setState({ armed: tracks, levels: keptLevels(store.getState().levels, tracks) });
-    await Promise.all([persistTracks(), syncMonitor(deps, store.setState, store.getState)]);
+    await Promise.all([persistTracks(), syncMonitor()]);
   }
 
   async function writeRigs(rigs: RecordRig[], action: 'save' | 'delete'): Promise<RecordRig[] | null> {
@@ -648,7 +671,7 @@ export function createRecordTakeStore(deps: RecordTakeDeps): UseBoundStore<Store
     const saved = pendingRestore;
     pendingRestore = null;
     applyRestore(saved.tracks, saved.rigId, 'restore');
-    if (monitorWanted && store.getState().armed.length > 0) await syncMonitor(deps, store.setState, store.getState);
+    if (monitorWanted && store.getState().armed.length > 0) await syncMonitor();
   }
 
   return store;

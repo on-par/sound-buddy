@@ -24,7 +24,7 @@ import {
   type RecordTakeDeps,
 } from './recordTakeStore';
 import { RECORD_MEASUREMENT_NOT_FOUND_ERROR, ARM_INPUT_MISSING_ERROR, ARM_OVERLAP_ERROR, defaultTrackName } from '../record-take';
-import { restoreNotice, flipStereoBlockedError, FLIP_LAST_INPUT_ERROR, FLIP_TRACK_GONE_ERROR } from '../record-tracks';
+import { restoreNotice, flipStereoBlockedError, FLIP_DEVICE_GONE_ERROR, FLIP_LAST_INPUT_ERROR, FLIP_TRACK_GONE_ERROR } from '../record-tracks';
 import type { RecordMonitorEvent, RecordRig, RecordTrackSet, TakePlaybackEvent } from '../../../electron/ipc/api';
 
 const BOARD = { index: 3, name: 'X32 USB', channels: 32, default_sr: 48000 };
@@ -825,7 +825,8 @@ describe('recordTakeStore.flipWidth edge cases', () => {
     await store.getState().flipWidth('42|0-1');
     expect(store.getState().armed.map((t) => t.channels)).toEqual(['0', '4']);
     await store.getState().flipWidth('42|4');
-    expect(store.getState().notice).toBe(FLIP_LAST_INPUT_ERROR);
+    expect(store.getState().notice).toBe(FLIP_DEVICE_GONE_ERROR);
+    expect(warn).toHaveBeenCalledWith('record-track', { device: '42', code: 'device-not-found' });
     warn.mockRestore();
   });
 
@@ -1223,6 +1224,85 @@ describe('recordTakeStore.ensureMonitor / suspendMonitor', () => {
     await store.getState().arm('5', '0');
     await store.getState().disarm('5|0');
     expect(store.getState().monitorRunning).toBe(false);
+  });
+
+  it('a suspend while a monitor start is in flight stops it, and the late start never marks it running', async () => {
+    let finishStart: (r: { success: boolean }) => void = () => {};
+    const deps = danteDeps({
+      startRecordMonitor: vi.fn()
+        .mockImplementationOnce(() => new Promise((resolve) => { finishStart = resolve; }))
+        .mockResolvedValue({ success: true }),
+    });
+    const store = createRecordTakeStore(deps);
+    const arming = store.getState().arm('5', '0');
+
+    await store.getState().suspendMonitor();
+    expect(deps.stopRecordMonitor).toHaveBeenCalledTimes(1);
+
+    finishStart({ success: true });
+    await arming;
+    expect(store.getState().monitorRunning).toBe(false);
+
+    await store.getState().ensureMonitor();
+    expect(deps.startRecordMonitor).toHaveBeenCalledTimes(2);
+    expect(store.getState().monitorRunning).toBe(true);
+  });
+
+  it('a newer monitor sync wins over an older one that resolves later', async () => {
+    let finishFirst: (r: { success: boolean; error?: string }) => void = () => {};
+    const deps = danteDeps({
+      startRecordMonitor: vi.fn()
+        .mockImplementationOnce(() => new Promise((resolve) => { finishFirst = resolve; }))
+        .mockResolvedValue({ success: true }),
+    });
+    const store = createRecordTakeStore(deps);
+    const arming = store.getState().arm('5', '0');
+    await store.getState().setHear(true);
+    expect(store.getState()).toMatchObject({ hear: true, monitorRunning: true });
+
+    finishFirst({ success: false, error: 'stale' });
+    await arming;
+    expect(store.getState()).toMatchObject({ hear: true, monitorRunning: true, monitorError: null });
+  });
+
+  it('logs a monitor start that throws', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const store = createRecordTakeStore(danteDeps({ startRecordMonitor: vi.fn().mockRejectedValue(new TypeError('ipc')) }));
+    await store.getState().arm('5', '0');
+    expect(store.getState().monitorError).toBe(RECORD_MONITOR_FAILED_ERROR);
+    expect(warn).toHaveBeenCalledWith('record-monitor', { action: 'start', code: 'TypeError' });
+    warn.mockRestore();
+  });
+
+  it('logs a stop that throws when the last track is removed, without rejecting', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const store = createRecordTakeStore(danteDeps({ stopRecordMonitor: vi.fn().mockRejectedValue(new Error('ipc')) }));
+    await store.getState().arm('5', '0');
+    await expect(store.getState().disarm('5|0')).resolves.toBeUndefined();
+    expect(store.getState().monitorRunning).toBe(false);
+    expect(warn).toHaveBeenCalledWith('record-monitor', { action: 'stop', code: 'Error' });
+    warn.mockRestore();
+  });
+});
+
+describe('recordTakeStore: take and playback IPC failures are logged', () => {
+  it('logs a start, stop or playback call that throws, with the action and error class only', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const startThrows = createRecordTakeStore(makeDeps({ startRecordTake: vi.fn().mockRejectedValue(new Error('ipc')) }));
+    await startThrows.getState().start();
+    expect(warn).toHaveBeenCalledWith('record-take', { action: 'start', code: 'Error' });
+
+    const stopThrows = createRecordTakeStore(makeDeps({ stopRecordTake: vi.fn().mockRejectedValue(new RangeError('ipc')) }));
+    await stopThrows.getState().start();
+    await stopThrows.getState().stop();
+    expect(warn).toHaveBeenCalledWith('record-take', { action: 'stop', code: 'RangeError' });
+
+    const playThrows = createRecordTakeStore(makeDeps({ startTakePlayback: vi.fn().mockRejectedValue(new TypeError('ipc')) }));
+    playThrows.setState({ lastTake: { dir: TAKE, files: { main: MAIN_WAV, measurement: ROOM_WAV }, armed: [], playable: true, playbackSkipped: [] } });
+    await playThrows.getState().playTake();
+    expect(playThrows.getState().playbackError).toBe(TAKE_PLAYBACK_FAILED_ERROR);
+    expect(warn).toHaveBeenCalledWith('take-playback', { action: 'start', code: 'TypeError' });
+    warn.mockRestore();
   });
 });
 

@@ -42,8 +42,13 @@ export interface ResolvedRigTracks {
 }
 
 // Flip refusals. The stereo block names the blocking track's first channel.
-export const FLIP_LAST_INPUT_ERROR = 'Stereo uses this input and the next one.';
+export const FLIP_LAST_INPUT_ERROR = 'Stereo pairs this input with the next one, and this is the last input. Use a lower input for stereo.';
 export const FLIP_TRACK_GONE_ERROR = 'Pick a track in the list, then try again.';
+export const FLIP_DEVICE_GONE_ERROR = 'Reconnect the interface, then set this track to stereo.';
+
+// Inputs on a track's device when it is gone (unplugged): none, so a flip to
+// stereo is refused with the reconnect step while a flip to mono still works.
+export const DEVICE_GONE_INPUTS = 0;
 
 export function flipStereoBlockedError(blockingChannels: string): string {
   return `${defaultTrackName(String(tokenChannels(blockingChannels)[0]))} is part of a stereo track. Set that track to mono first.`;
@@ -89,6 +94,7 @@ export function flipTrack(tracks: readonly RecordTrack[], key: string, deviceInp
     return { ok: true, tracks: tracks.map((o) => (o === t ? { ...t, channels: leftToken, label: carriedName(t, leftToken) } : o)) };
   }
 
+  if (deviceInputs === DEVICE_GONE_INPUTS) return { ok: false, error: FLIP_DEVICE_GONE_ERROR };
   const pair = `${left}-${left + 1}`;
   if (!isTrackToken(pair, deviceInputs)) return { ok: false, error: FLIP_LAST_INPUT_ERROR };
   const owner = tracks.find((o) => o !== t && onDevice(o, t.device) && tokenChannels(o.channels).includes(left + 1));
@@ -109,6 +115,18 @@ export function flipBlocker(tracks: readonly RecordTrack[], key: string, deviceI
 /** Whether the flip control for track `key` is enabled (idle only is the caller's job). */
 export function canFlip(tracks: readonly RecordTrack[], key: string, deviceInputs: number): boolean {
   return flipBlocker(tracks, key, deviceInputs) === null;
+}
+
+/**
+ * The inputs a track's device has now (`device` is its index as a string):
+ * the system default input ('') records mono; a device that is gone has
+ * DEVICE_GONE_INPUTS. The row and the store read the same count, so the row
+ * never offers a flip the store refuses.
+ */
+export function trackDeviceInputs(devices: readonly LiveDevice[], device: string | undefined): number {
+  const id = device ?? '';
+  if (id === '') return SYSTEM_DEFAULT_INPUTS;
+  return devices.find((d) => String(d.index) === id)?.channels ?? DEVICE_GONE_INPUTS;
 }
 
 /** The persisted / rig shape: device by name, no index. */
