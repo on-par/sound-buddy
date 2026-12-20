@@ -28,6 +28,15 @@ describe('parseChannelStrips', () => {
     expect(strips[0].name).toBe('Vox 1')
   })
 
+  it('parses the input source slot from the /ch/NN/config trailing token', () => {
+    expect(parseChannelStrips('/ch/02/config "Vox 1" 1 MG 33')[0].source).toBe(33)
+  })
+
+  it('leaves source null when the /ch/NN/config line has no numeric source token', () => {
+    expect(parseChannelStrips('/ch/01/config "Vox" 1 MG')[0].source).toBeNull()
+    expect(parseChannelStrips('/ch/01/config "Vox" 1 MG x')[0].source).toBeNull()
+  })
+
   it('parses on and fader from a /ch/01/mix line', () => {
     const strips = parseChannelStrips('/ch/01/mix ON -7.4 ON +0 OFF -oo')
     expect(strips[0].on).toBe(true)

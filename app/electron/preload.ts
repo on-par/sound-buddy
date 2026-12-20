@@ -175,6 +175,8 @@ export function createBridge(ipc: IpcRendererLike, fileUtils: FilePathResolver) 
     cancelConsoleSceneCapture: () => ipc.invoke('cancel-console-scene-capture'),
     onConsoleSceneCaptureProgress: (cb: (data: ConsoleSceneCaptureProgressDto) => void) =>
       ipc.on('console-scene-capture-progress', (_event, d) => cb(d)),
+    // Card channel map (#1942) — READ-ONLY: what each recorder channel carries.
+    readConsoleCardMap: (ip: string) => ipc.invoke('read-console-card-map', ip),
 
     getMixerAssistStatus: (recheck?: boolean) => ipc.invoke('get-mixer-assist-status', recheck === true),
     setMixerAssistToken: (token: string) => ipc.invoke('set-mixer-assist-token', token),

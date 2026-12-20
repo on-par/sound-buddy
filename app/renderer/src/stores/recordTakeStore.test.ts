@@ -21,6 +21,7 @@ import {
   missingSourceError,
   missingArmedError,
   hearFailedError,
+  consoleMarkFor,
   type RecordTakeDeps,
 } from './recordTakeStore';
 import { RECORD_MEASUREMENT_NOT_FOUND_ERROR, ARM_INPUT_MISSING_ERROR, ARM_OVERLAP_ERROR, defaultTrackName } from '../record-take';
@@ -260,6 +261,81 @@ function stopResult(overrides: Record<string, unknown> = {}) {
     ...overrides,
   };
 }
+
+describe('recordTakeStore console names (#1942)', () => {
+  const MAIN_LR = { label: 'Main L/R', resolution: 'routed' as const };
+  const byChannels = (names: Record<string, { label: string; resolution: 'routed' | 'assumed' }>) =>
+    (_device: string, channels: string) => names[channels] ?? null;
+
+  it('fills default-named tracks from the console, marks them, and persists the list', async () => {
+    const deps = makeDeps({ consoleName: byChannels({ '0': { label: 'Kick', resolution: 'routed' }, '30-31': MAIN_LR }) });
+    const store = createRecordTakeStore(deps);
+    await store.getState().arm('3', '0');
+    await store.getState().arm('3', '30-31');
+    vi.mocked(deps.updateSettings).mockClear();
+
+    expect(store.getState().applyConsoleNames({ onlyBlank: true })).toBe(2);
+
+    expect(store.getState().armed.map((t) => t.label)).toEqual(['Kick', 'Main L/R']);
+    expect(store.getState().armed.map((t) => consoleMarkFor(store.getState(), t))).toEqual(['routed', 'routed']);
+    expect(deps.updateSettings).toHaveBeenCalledTimes(1);
+  });
+
+  it('never overwrites a typed track name automatically, but the explicit action does', async () => {
+    const store = createRecordTakeStore(makeDeps({ consoleName: byChannels({ '0': { label: 'Kick', resolution: 'assumed' } }) }));
+    await store.getState().arm('3', '0');
+    store.getState().renameTrack('3|0', 'Kick In');
+
+    expect(store.getState().applyConsoleNames({ onlyBlank: true })).toBe(0);
+    expect(store.getState().armed[0].label).toBe('Kick In');
+
+    expect(store.getState().applyConsoleNames({ onlyBlank: false })).toBe(1);
+    expect(store.getState().armed[0].label).toBe('Kick');
+    expect(consoleMarkFor(store.getState(), store.getState().armed[0])).toBe('assumed');
+  });
+
+  it('refreshes a name it wrote itself, and a rename clears the mark', async () => {
+    let names: Record<string, { label: string; resolution: 'routed' | 'assumed' }> = { '0': { label: 'Kick', resolution: 'routed' } };
+    const store = createRecordTakeStore(makeDeps({ consoleName: (_d, c) => names[c] ?? null }));
+    await store.getState().arm('3', '0');
+    store.getState().applyConsoleNames({ onlyBlank: true });
+    names = { '0': { label: 'Kick Out', resolution: 'routed' } };
+
+    expect(store.getState().applyConsoleNames({ onlyBlank: true })).toBe(1);
+    expect(store.getState().applyConsoleNames({ onlyBlank: true })).toBe(0);
+    expect(store.getState().armed[0].label).toBe('Kick Out');
+
+    store.getState().renameTrack('3|0', 'Mine');
+    expect(consoleMarkFor(store.getState(), store.getState().armed[0])).toBeNull();
+  });
+
+  it('changes nothing without a console, while a take runs, or for tracks it cannot name', async () => {
+    const noConsole = createRecordTakeStore(makeDeps());
+    await noConsole.getState().arm('3', '0');
+    expect(noConsole.getState().applyConsoleNames({ onlyBlank: false })).toBe(0);
+
+    const store = createRecordTakeStore(makeDeps({ consoleName: byChannels({ '0': MAIN_LR }) }));
+    await store.getState().arm('3', '0');
+    await store.getState().arm('3', '1');
+    store.setState({ phase: 'recording' });
+    expect(store.getState().applyConsoleNames({ onlyBlank: false })).toBe(0);
+    store.setState({ phase: 'idle' });
+    expect(store.getState().applyConsoleNames({ onlyBlank: false })).toBe(1);
+    expect(store.getState().armed[1].label).toBe(defaultTrackName('1'));
+  });
+
+  it('forgets the mark of a removed track, so a re-added one is not marked', async () => {
+    const store = createRecordTakeStore(makeDeps({ consoleName: byChannels({ '30-31': MAIN_LR }) }));
+    await store.getState().arm('3', '30-31');
+    store.getState().applyConsoleNames({ onlyBlank: true });
+
+    await store.getState().disarm('3|30-31');
+    await store.getState().arm('3', '30-31');
+
+    expect(store.getState().armedConsoleNamed).toEqual({});
+    expect(consoleMarkFor(store.getState(), store.getState().armed[0])).toBeNull();
+  });
+});
 
 describe('recordTakeStore.arm / disarm (#1844)', () => {
   it('arms an input with a device + channel label and starts monitoring it (meters only)', async () => {

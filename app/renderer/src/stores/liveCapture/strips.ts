@@ -14,6 +14,8 @@ import {
   type ChannelGroup,
 } from '../../live-capture-panel';
 import { getArmState, getChannelLabels, getGroupState, getRigKind, getTrackWorkspace } from './windowHelpers';
+import { consoleNameFills } from '../../console-card-names';
+import type { ConsoleCardChannelDto } from '../../../../electron/ipc/api';
 import type { LiveCaptureGet, LiveCaptureSet, LiveCaptureState } from './types';
 
 // Shared label-entry cap (config row + inline live header), same as the
@@ -29,6 +31,10 @@ export interface StripsSlice {
   setStripKind(idx: number, kind: string): void;
   setStripSource(idx: number, field: 'a' | 'b', channel: number): void;
   setStripLabel(idx: number, label: string): void;
+  /** #1942: name strips from the console's card map. `onlyBlank` (the
+   *  automatic fill) never touches a hand-typed label. Returns how many
+   *  labels were written. */
+  applyConsoleNames(map: readonly ConsoleCardChannelDto[], opts: { onlyBlank: boolean }): number;
   assignGroup(idx: number, group: number): void;
   addGroup(name: string): void;
   renameGroup(group: number, name: string): void;
@@ -55,6 +61,35 @@ export function persistGroups(state: LiveCaptureState) {
     [deviceName]: state.channelGroups.map((g) => ({ name: g.name, members: g.members.slice(), collapsed: !!g.collapsed })),
   };
   void useSettingsStore.getState().updateSettings({ channelGroups: next });
+}
+
+// One label write: trims/caps, records where the label came from (a hand
+// edit clears the console mark), and persists it (#482) keyed by device +
+// strip token (mono "0" / stereo "2-3") so it survives across sessions.
+function writeStripLabel(
+  set: LiveCaptureSet,
+  get: LiveCaptureGet,
+  idx: number,
+  label: string,
+  labelFrom: StripConfig['labelFrom'],
+): void {
+  const state = get();
+  const strip = state.channelConfig[idx];
+  if (!strip) return;
+  const trimmed = label.trim().slice(0, MAX_LABEL_LEN);
+  set({
+    channelConfig: state.channelConfig.map((s, i) => {
+      if (i !== idx) return s;
+      const next: StripConfig = { ...s, label: trimmed, labelFrom };
+      if (!labelFrom) delete next.labelFrom;
+      return next;
+    }),
+  });
+  const all = (useSettingsStore.getState().settings || {}).channelLabels || {};
+  const deviceName = deviceNameFor(state.selectedDevice, state.devices);
+  const token = getArmState().stripToken(strip);
+  const next = getChannelLabels().recordLabel(all, deviceName, token, trimmed);
+  void useSettingsStore.getState().updateSettings({ channelLabels: next });
 }
 
 export function createStripsSlice(set: LiveCaptureSet, get: LiveCaptureGet): StripsSlice {
@@ -115,20 +150,13 @@ export function createStripsSlice(set: LiveCaptureSet, get: LiveCaptureGet): Str
     },
 
     setStripLabel(idx, label) {
-      const state = get();
-      const strip = state.channelConfig[idx];
-      if (!strip) return;
-      const trimmed = label.trim().slice(0, MAX_LABEL_LEN);
-      set({
-        channelConfig: state.channelConfig.map((s, i) => (i === idx ? { ...s, label: trimmed } : s)),
-      });
-      // Persist the label (#482) so it survives across monitor/live sessions,
-      // keyed by device + strip token (mono "0" / stereo "2-3").
-      const all = (useSettingsStore.getState().settings || {}).channelLabels || {};
-      const deviceName = deviceNameFor(state.selectedDevice, state.devices);
-      const token = getArmState().stripToken(strip);
-      const next = getChannelLabels().recordLabel(all, deviceName, token, trimmed);
-      void useSettingsStore.getState().updateSettings({ channelLabels: next });
+      writeStripLabel(set, get, idx, label, undefined);
+    },
+
+    applyConsoleNames(map, opts) {
+      const fills = consoleNameFills(get().channelConfig, map, opts);
+      for (const fill of fills) writeStripLabel(set, get, fill.index, fill.label, `console-${fill.resolution}`);
+      return fills.length;
     },
 
     assignGroup(idx, group) {
