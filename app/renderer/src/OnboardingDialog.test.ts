@@ -136,4 +136,29 @@ describe('OnboardingDialog', () => {
 
     expect(html).not.toContain('data-icon="waveform"');
   });
+
+  describe('usage-signal disclosure (v0.9.18, default-on)', () => {
+    it('shows the disclosure and its turn-off control while usage signals are on', () => {
+      useOnboardingStore.setState({ ...DEFAULT_STATE, dialogOpen: true });
+      useSettingsStore.setState({ settings: settings({ usageSignalEnabled: true }) });
+
+      const html = renderMarkup();
+
+      expect(html).toContain('id="onboarding-usage-disclosure"');
+      expect(html).toContain('id="onboarding-usage-off"');
+    });
+
+    it('omits the disclosure once the user has turned usage signals off', () => {
+      useOnboardingStore.setState({ ...DEFAULT_STATE, dialogOpen: true });
+      useSettingsStore.setState({ settings: settings({ usageSignalEnabled: false }) });
+
+      expect(renderMarkup()).not.toContain('id="onboarding-usage-disclosure"');
+    });
+
+    it('omits the disclosure while settings are still loading (never claims a state it has not read)', () => {
+      useOnboardingStore.setState({ ...DEFAULT_STATE, dialogOpen: true });
+
+      expect(renderMarkup()).not.toContain('id="onboarding-usage-disclosure"');
+    });
+  });
 });

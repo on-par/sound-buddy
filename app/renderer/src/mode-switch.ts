@@ -19,18 +19,24 @@ import { useSettingsStore } from './stores/settingsStore';
 import { useSpectrumStore } from './stores/spectrumStore';
 import { useAnalysisStore } from './stores/analysisStore';
 import { useAnalyzeEntryStore } from './stores/analyzeEntryStore';
+import { useRecordTakeStore } from './stores/recordTakeStore';
+import { useLicensingStore } from './stores/licensingStore';
+import { useAnalyzeRecordStore } from './stores/analyzeRecordStore';
+import { useSoundcheckStore } from './stores/soundcheckStore';
+import { isProLicensed } from './stores/idealProfilesStore';
+import { audioSessionInFlight, proUiGated } from './pro-gate-hold';
 import { SPECTRUM_TITLE } from './spectrum-chrome';
 import { decideLiveAutoStart } from './live-auto-start';
 import { startLiveCapture, runtime } from './LiveControls';
 import { captureOptsFromCadence } from './measurement-device-state';
-import { clampBootMode, isMixerTabEnabled, isModeFlagEnabled, isSimpleMode } from './simple-mode';
+import { clampBootMode, isMixerTabEnabled, isModeFlagEnabled, isRecordTabReachable, isSimpleMode } from './simple-mode';
 import { decideAnalyzeHomeAutoListen } from './analyze-entry';
 import type { AppSettings } from '../../electron/ipc/api';
 
-export type WorkspaceMode = 'dir' | 'live' | 'console' | 'mixer' | 'recent' | 'guide' | 'ringout' | 'reportcard';
+export type WorkspaceMode = 'dir' | 'live' | 'console' | 'mixer' | 'record' | 'recent' | 'guide' | 'ringout' | 'reportcard';
 export type ModeSwitchRequest = WorkspaceMode | 'analyze' | 'history';
 
-const WORKSPACE_MODES: readonly WorkspaceMode[] = ['dir', 'live', 'console', 'mixer', 'recent', 'guide', 'ringout', 'reportcard'];
+const WORKSPACE_MODES: readonly WorkspaceMode[] = ['dir', 'live', 'console', 'mixer', 'record', 'recent', 'guide', 'ringout', 'reportcard'];
 const WORKSPACE_MODE_SET = new Set<string>(WORKSPACE_MODES);
 
 export function isWorkspaceMode(mode: string): mode is WorkspaceMode {
@@ -158,9 +164,11 @@ export function maybeAutoStartLive(): void {
 export function maybeAutoListenAnalyzeHome(): void {
   const live = useLiveCaptureStore.getState();
   const entry = useAnalyzeEntryStore.getState();
+  const analysis = useAnalysisStore.getState();
   const decision = decideAnalyzeHomeAutoListen({
     currentMode: live.appMode,
     listening: entry.listening,
+    fileResult: analysis.isAnalyzing || analysis.currentAnalysis !== null || analysis.historySummary !== null,
   });
   console.log('analyze-auto-listen', { decision });
   if (decision !== 'startListening') return;
@@ -179,6 +187,7 @@ function landAnalyzeWorkspace(opts?: { boot?: boolean }): void {
   document.body.classList.remove('live-active');
   document.body.classList.remove('rc-active');
   document.body.classList.remove('mixer-active');
+  document.body.classList.remove('record-active');
   document.getElementById('reportcard-view')?.classList.remove('active');
   document.querySelectorAll('.tab-content').forEach((tc) => tc.classList.remove('active'));
 
@@ -252,6 +261,14 @@ export function switchMode(mode: WorkspaceMode, opts?: { boot?: boolean }): void
     return;
   }
 
+  // Record: available while the record flag is on or a take is running
+  // (isRecordTabAvailable), and not for a Free user, whose tab button is
+  // hidden by body.not-pro (app.css). Same redirect as a flagged-off mode.
+  if (mode === 'record' && !recordTabReachable()) {
+    showAnalyzeStage(opts);
+    return;
+  }
+
   const sb = getSoundBuddy();
   // Opt-in crash reporting (#473): the current screen is a safe breadcrumb
   // (a name, never content) a crash payload includes as `route`.
@@ -261,7 +278,7 @@ export function switchMode(mode: WorkspaceMode, opts?: { boot?: boolean }): void
   // 'analyzeEntry' branch short-circuits before this into enterAnalyzeFromTab()),
   // so every real call here is a navigation away from it. Never touches
   // `listening` (see analyzeEntryStore's analyzeStage doc comment).
-  useAnalyzeEntryStore.getState().exitAnalyze();
+  useAnalyzeEntryStore.getState().exitAnalyze(mode);
   // Live replaces the spectrum area with unrelated content — don't leave the
   // analyzed file playing silently in the background with no visible control.
   if (mode === 'live') spectrumTransport.pauseIfPlaying();
@@ -275,8 +292,13 @@ export function switchMode(mode: WorkspaceMode, opts?: { boot?: boolean }): void
   // does for the Report Card tab.
   document.body.classList.toggle('live-active', mode === 'live');
   document.body.classList.toggle('mixer-active', mode === 'mixer');
+  document.body.classList.toggle('record-active', mode === 'record');
 
   if (mode === 'live' && !opts?.boot) maybeAutoStartLive();
+  // Decision K: the track monitor starts lazily on Record tab entry
+  // (idempotent). Leaving the tab never stops it, and a tab switch makes no
+  // other record IPC: no stop, no disarm, no stopRecordMonitor.
+  if (mode === 'record' && !opts?.boot) void useRecordTakeStore.getState().ensureMonitor();
 
   if (mode === 'reportcard') {
     document.body.classList.add('rc-active');
@@ -299,6 +321,102 @@ export function installMixerTabGuard(): () => void {
   return useSettingsStore.subscribe((state) => {
     if (useLiveCaptureStore.getState().appMode === 'mixer' && !isMixerTabEnabled(state.settings)) showAnalyzeStage();
   });
+}
+
+// Whether the Record tab can be shown right now. The Pro half mirrors
+// LicenseChrome's body.not-pro rule exactly (proUiGated over the same session
+// signals), read from the stores rather than the body class so it is current
+// inside a store subscription, before LicenseChrome's effect toggles the class.
+function recordTabReachable(): boolean {
+  const live = useLiveCaptureStore.getState();
+  const take = useRecordTakeStore.getState();
+  const licenseStatus = useLicensingStore.getState().licenseStatus;
+  const inFlight = audioSessionInFlight({
+    liveCapturing: live.isCapturing,
+    liveStopping: live.stopping,
+    liveMode: live.liveMode,
+    recordTakePhase: take.phase,
+    analyzeRecordPhase: useAnalyzeRecordStore.getState().phase,
+    takePlayback: take.playback,
+    hear: take.hear,
+    armedInputs: take.armed.length,
+    soundcheckPlaying: useSoundcheckStore.getState().playing,
+  });
+  return isRecordTabReachable({
+    flags: useSettingsStore.getState().featureFlags,
+    takePhase: take.phase,
+    licenseKnown: licenseStatus !== null,
+    proGated: proUiGated(isProLicensed(licenseStatus), inFlight),
+  });
+}
+
+// Decision C: the Record tab can become unavailable under the user (the
+// Multitrack recording setting turned off with no take running, or the
+// license check reporting Free). On that transition the track monitor is
+// suspended (its restart would be refused with the flag off, and nothing
+// could reach its Hear control), and if Record is the active workspace the
+// user lands on the Analyze stage instead of a hidden tab. Subscribes to
+// every store the availability reads; the check is cheap, so meter-rate
+// notifications are fine. Returns the unsubscribe.
+export function installRecordTabGuard(): () => void {
+  let reachable = recordTabReachable();
+  const check = () => {
+    const now = recordTabReachable();
+    const lost = reachable && !now;
+    reachable = now;
+    if (lost) void useRecordTakeStore.getState().suspendMonitor();
+    if (!now && useLiveCaptureStore.getState().appMode === 'record') showAnalyzeStage();
+  };
+  const unsubscribes = [
+    useSettingsStore.subscribe(check),
+    useRecordTakeStore.subscribe(check),
+    useLicensingStore.subscribe(check),
+    useLiveCaptureStore.subscribe(check),
+    useAnalyzeRecordStore.subscribe(check),
+    useSoundcheckStore.subscribe(check),
+  ];
+  return () => unsubscribes.forEach((unsubscribe) => unsubscribe());
+}
+
+export interface RecordHydration {
+  // Settles after the first attempt (hydrate, and the monitor if on Record).
+  ready: Promise<void>;
+  stop(): void;
+}
+
+// Decision K: restore saved record rigs and the active track list once,
+// after window.rendererHydration settles and while the record flag is on. If
+// the flag is off then, it hydrates the first time the flag turns on (the
+// Settings toggle). If the user is already on the Record tab (a restored
+// lastAppMode), the monitor starts once the tracks are back.
+export function installRecordHydration(hydration: Promise<unknown>): RecordHydration {
+  let done = false;
+  let stopped = false;
+  let unsubscribe: (() => void) | null = null;
+  const run = async (): Promise<void> => {
+    if (done || stopped || !useSettingsStore.getState().featureFlags.record) return;
+    done = true;
+    unsubscribe?.();
+    try {
+      await useRecordTakeStore.getState().hydrate();
+    } catch (err) {
+      console.warn('record-hydrate', { code: (err as { code?: unknown })?.code ?? (err as Error)?.name });
+      return;
+    }
+    if (useLiveCaptureStore.getState().appMode === 'record') void useRecordTakeStore.getState().ensureMonitor();
+  };
+  const ready = hydration.then(async () => {
+    if (stopped) return;
+    unsubscribe = useSettingsStore.subscribe(() => { void run(); });
+    await run();
+  });
+  return {
+    ready,
+    stop: () => {
+      stopped = true;
+      unsubscribe?.();
+    },
+  };
 }
 
 // #1508: the one programmatic path to Report Card that does not click the

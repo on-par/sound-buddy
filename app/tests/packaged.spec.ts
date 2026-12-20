@@ -1,6 +1,7 @@
 import { test, expect, type ElectronApplication, type Page } from '@playwright/test';
 import { launchElectron } from './launch-electron';
 import { loadAndAnalyze } from './e2e/e2e-helpers';
+import { writeToneWav } from './tone-wav';
 import { execSync } from 'child_process';
 import * as path from 'path';
 import * as fs from 'fs';
@@ -51,7 +52,7 @@ test('packaged app analyzes a file with no external tools on PATH', async () => 
   // the canonical e2e path instead: loadFile + runFileAnalysis, the same calls
   // File > Open File makes. runFileAnalysis resolves when the real bundled
   // sox/ffprobe/python analysis finishes. Await boot hydration first.
-  const fixture = path.join(__dirname, 'fixtures', 'silence.wav');
+  const fixture = writeToneWav(path.join(workdir, 'tone.wav'));
   await win.evaluate(() => (window as unknown as { rendererHydration: Promise<unknown> }).rendererHydration);
   await loadAndAnalyze(win, fixture);
   await win.waitForTimeout(1000);

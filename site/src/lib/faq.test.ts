@@ -104,12 +104,12 @@ describe('requirements entry', () => {
 });
 
 describe('offline entry', () => {
-  it('scopes "never expires" to Founding and says subscription keys renew online', () => {
+  it('says Founding licenses work offline and subscription keys renew online', () => {
     const text = FAQ_ENTRIES.find((e) => e.id === 'offline')!.answer.join(' ');
     expect(text).toContain("The Mac app doesn't need an account.");
-    expect(text).toContain('Founding licenses work offline and never expire.');
+    expect(text).toContain('Founding licenses work offline.');
     expect(text).toContain('Monthly and annual keys renew over the internet and lapse if you stop paying.');
-    expect(text).not.toContain('a paid license key is checked offline and never expires');
+    expect(text).not.toMatch(/never expire/i);
   });
 });
 

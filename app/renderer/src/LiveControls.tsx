@@ -4,8 +4,8 @@
 // The Live-capture runtime bridge + capture orchestration helpers (TD-001
 // slice 6c, #701, narrowed by #727, #729). The #tab-live Mode toggle
 // (LiveControls) and the Start/Stop transport (LiveTransportControls) are
-// GONE (#757): the Live tab is permanently monitor-mode, and RecordButton.tsx
-// plus the Session toolbar are paired capture affordances over these same
+// GONE (#757): the Live tab is permanently monitor-mode, and the Session
+// toolbar's #daw-session-record is the capture affordance over these same
 // lifecycle commands; the old in-tab control components no longer exist.
 // What remains is the window.liveCaptureRuntime bridge type + accessor
 // (runtime()), the extracted startLiveCapture/stopLiveCapture ordering
@@ -112,11 +112,10 @@ export async function startLiveCapture(
   rt?.onCaptureStarted(result, Math.round(1 / intervalSecs));
 }
 
-// #1383: exactly one stop ceremony at a time. Both Stop affordances — the
-// top-bar RecordButton (#record-button) and the Session toolbar's
-// #daw-session-record, and stopCaptureIfRunning's automation path — call in
-// here, and none of them can disable itself until React commits the `stopping`
-// flag. Two presses inside one frame previously ran the whole ceremony twice:
+// #1383: exactly one stop ceremony at a time. The Session toolbar's
+// #daw-session-record Stop and stopCaptureIfRunning's automation path both
+// call in here, and neither can disable itself until React commits the
+// `stopping` flag. Two presses inside one frame previously ran the whole ceremony twice:
 // two stop-live IPCs, two onCaptureStopped hooks (duplicate session offers +
 // a duplicate report-card persist), and two resume-to-monitoring tails whose
 // second startLiveCapture hits startCapture()'s already-capturing no-op,

@@ -619,3 +619,182 @@ describe("POST /api/license/refresh — lifetime revocation status", () => {
     expect(res.status).toBe(403);
   });
 });
+
+describe("POST /api/license/refresh — tester keys (TL-9 slice 2)", () => {
+  const TESTER_JTI = "tester-jti-1";
+  const TESTER_EXPIRES = "2026-08-08T12:00:00.000Z"; // 30 days after issue, after NOW
+
+  /** A tester grant exactly as tester-grants.ts mints it: subscription kind,
+   * typ tester, a jti, an expiry, and no sub/sid. */
+  async function mintTesterKey(
+    o: { jti?: string; expiresAt?: string; signingPem?: string } = {},
+  ): Promise<string> {
+    const signingKey = await importSigningKey(o.signingPem ?? PKCS8_PEM);
+    return mintLicenseKey(signingKey, {
+      kind: "subscription",
+      kid: "test-kid",
+      email: "tester@example.test",
+      issuedAt: "2026-07-09T12:00:00.000Z",
+      expiresAt: o.expiresAt ?? TESTER_EXPIRES,
+      jti: o.jti ?? TESTER_JTI,
+      typ: "tester",
+    });
+  }
+
+  /** KV double that also spies on put, so tests can assert no writes. */
+  function spyKv() {
+    const base = makeKv();
+    const putSpy = vi.fn(async (key: string, value: string) => {
+      base.store.set(key, value);
+    });
+    (base.kv as unknown as { put: typeof putSpy }).put = putSpy;
+    return { ...base, putSpy };
+  }
+
+  const noStripe = () =>
+    vi.fn(() => {
+      throw new Error("tester refresh must never build a Stripe client");
+    });
+
+  async function refresh(
+    kv: KVNamespace,
+    key: string,
+    now: Date = NOW,
+    getStripe = noStripe(),
+  ): Promise<{ res: Response; getStripe: ReturnType<typeof noStripe> }> {
+    const res = await handleRefreshLicense(request({ key }), makeEnv(kv), ctx, {
+      getStripe: getStripe as unknown as RefreshDeps["getStripe"],
+      now: () => now,
+    });
+    return { res, getStripe };
+  }
+
+  it("entitled tester key → 200 { status: 'tester' }: no Stripe client, no KV writes, no sub: read, no key", async () => {
+    const { kv, store, getSpy, putSpy } = spyKv();
+    const fetchSpy = vi.spyOn(globalThis, "fetch");
+    try {
+      const { res, getStripe } = await refresh(kv, await mintTesterKey());
+
+      expect(res.status).toBe(200);
+      expect(await res.json()).toEqual({ status: "tester" });
+      expect(getStripe).not.toHaveBeenCalled();
+      expect(fetchSpy).not.toHaveBeenCalled();
+      expect(putSpy).not.toHaveBeenCalled();
+      expect(store.size).toBe(0);
+      expect(getSpy.mock.calls.map(([k]) => k)).toEqual([`tester:revoked:${TESTER_JTI}`]);
+    } finally {
+      fetchSpy.mockRestore();
+    }
+  });
+
+  it("revoked tester key → 403 revoked, no Stripe, no writes", async () => {
+    const { kv, store, putSpy } = spyKv();
+    store.set(`tester:revoked:${TESTER_JTI}`, JSON.stringify({ jti: TESTER_JTI }));
+
+    const { res, getStripe } = await refresh(kv, await mintTesterKey());
+
+    expect(res.status).toBe(403);
+    expect(await res.json()).toEqual({ error: "revoked" });
+    expect(getStripe).not.toHaveBeenCalled();
+    expect(putSpy).not.toHaveBeenCalled();
+  });
+
+  it("replaced key: the old jti (revoked by Replace) → 403 revoked while the new jti → 200", async () => {
+    const { kv, store } = spyKv();
+    store.set("tester:revoked:old-jti", JSON.stringify({ jti: "old-jti" }));
+
+    const old = await refresh(kv, await mintTesterKey({ jti: "old-jti" }));
+    const fresh = await refresh(kv, await mintTesterKey({ jti: "new-jti" }));
+
+    expect(old.res.status).toBe(403);
+    expect(await old.res.json()).toEqual({ error: "revoked" });
+    expect(fresh.res.status).toBe(200);
+    expect(await fresh.res.json()).toEqual({ status: "tester" });
+  });
+
+  it("day-30 hard stop: entitled at expiresAt minus 1 ms, 403 expired at expiresAt with no key minted", async () => {
+    const { kv, putSpy } = spyKv();
+    const key = await mintTesterKey();
+    const expiresMs = Date.parse(TESTER_EXPIRES);
+
+    const before = await refresh(kv, key, new Date(expiresMs - 1));
+    const at = await refresh(kv, key, new Date(expiresMs));
+
+    expect(before.res.status).toBe(200);
+    expect(at.res.status).toBe(403);
+    const body = await at.res.json();
+    expect(body).toEqual({ error: "expired" });
+    expect(body).not.toHaveProperty("key");
+    expect(at.getStripe).not.toHaveBeenCalled();
+    expect(putSpy).not.toHaveBeenCalled();
+  });
+
+  it("well past expiry (inside the subscription grace and stale windows) is still expired, never renewed", async () => {
+    const { kv, putSpy } = spyKv();
+    const key = await mintTesterKey({ expiresAt: "2026-07-05T00:00:00.000Z" }); // 4 days before NOW
+
+    const { res, getStripe } = await refresh(kv, key);
+
+    expect(res.status).toBe(403);
+    expect(await res.json()).toEqual({ error: "expired" });
+    expect(getStripe).not.toHaveBeenCalled();
+    expect(putSpy).not.toHaveBeenCalled();
+  });
+
+  it("revocation wins over expiry so the app can still record the revoked hash", async () => {
+    const { kv, store } = spyKv();
+    store.set(`tester:revoked:${TESTER_JTI}`, "{}");
+    const key = await mintTesterKey({ expiresAt: "2026-07-05T00:00:00.000Z" });
+
+    const { res } = await refresh(kv, key);
+
+    expect(res.status).toBe(403);
+    expect(await res.json()).toEqual({ error: "revoked" });
+  });
+
+  it("a tester key with no jti is refused as invalid_grant without any KV read or Stripe call", async () => {
+    const { kv, getSpy } = spyKv();
+
+    const noJtiKey = await signPayloadDirectly(await importSigningKey(PKCS8_PEM), {
+      kind: "subscription",
+      kid: "test-kid",
+      issuedAt: "2026-07-09T12:00:00.000Z",
+      expiresAt: TESTER_EXPIRES,
+      typ: "tester",
+    });
+    const { res, getStripe } = await refresh(kv, noJtiKey);
+
+    expect(res.status).toBe(403);
+    expect(await res.json()).toEqual({ error: "invalid_grant" });
+    expect(getSpy).not.toHaveBeenCalled();
+    expect(getStripe).not.toHaveBeenCalled();
+  });
+
+  it("forged tester key → 401 before any KV read", async () => {
+    const { kv, getSpy, putSpy } = spyKv();
+
+    const { res, getStripe } = await refresh(kv, await mintTesterKey({ signingPem: OTHER_PKCS8_PEM }));
+
+    expect(res.status).toBe(401);
+    expect(await res.json()).toEqual({ error: "invalid_signature" });
+    expect(getSpy).not.toHaveBeenCalled();
+    expect(putSpy).not.toHaveBeenCalled();
+    expect(getStripe).not.toHaveBeenCalled();
+  });
+
+  it("never mints: no tester outcome returns a key, and responses never echo the key or email", async () => {
+    const { kv, store } = spyKv();
+    const key = await mintTesterKey();
+    const outcomes: string[] = [];
+    outcomes.push(await (await refresh(kv, key)).res.text());
+    outcomes.push(await (await refresh(kv, key, new Date(Date.parse(TESTER_EXPIRES)))).res.text());
+    store.set(`tester:revoked:${TESTER_JTI}`, "{}");
+    outcomes.push(await (await refresh(kv, key)).res.text());
+
+    for (const text of outcomes) {
+      expect(JSON.parse(text)).not.toHaveProperty("key");
+      expect(text).not.toContain("SB1.");
+      expect(text).not.toContain("tester@example.test");
+    }
+  });
+});

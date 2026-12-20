@@ -57,7 +57,7 @@ export const FAQ_ENTRIES: FaqEntry[] = [
     id: 'offline',
     question: 'Do I need an account or an internet connection?',
     answer: [
-      "The Mac app doesn't need an account. Founding licenses work offline and never expire. Monthly and annual keys renew over the internet and lapse if you stop paying.",
+      "The Mac app doesn't need an account. Founding licenses work offline. Monthly and annual keys renew over the internet and lapse if you stop paying.",
       'Once the app is downloaded you can analyze a whole Sunday on a disconnected machine.',
     ],
   },
@@ -65,7 +65,7 @@ export const FAQ_ENTRIES: FaqEntry[] = [
     id: 'trial',
     question: 'How do I try Pro?',
     answer: [
-      "Every download starts a 14-day Pro trial on first launch — no card needed. When the trial ends, your recordings and report cards stay on your Mac, and the app keeps opening.",
+      "Every download starts a 14-day Pro trial on first launch. When the trial ends, your recordings and report cards stay on your Mac, and the app keeps opening.",
     ],
     link: { href: '#pricing', label: 'See pricing →' },
   },

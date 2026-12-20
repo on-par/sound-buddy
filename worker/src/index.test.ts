@@ -112,6 +112,19 @@ describe("worker router", () => {
     expect(res.status).toBe(401);
   });
 
+  it("GET /api/usage/funnel is wired (behaviour covered in usage-rollup.test.ts)", async () => {
+    // The stub Env has no USAGE_ADMIN_TOKEN, so a 401 (not 404/405) proves
+    // the route reaches handleUsageFunnel.
+    const res = await call("GET", "/api/usage/funnel");
+    expect(res.status).toBe(401);
+  });
+
+  it("POST /api/usage/funnel is 405 with an Allow header", async () => {
+    const res = await call("POST", "/api/usage/funnel");
+    expect(res.status).toBe(405);
+    expect(res.headers.get("allow")).toBe("GET");
+  });
+
   it("GET /api/waitlist/invite is 405 with an Allow header", async () => {
     const res = await call("GET", "/api/waitlist/invite");
     expect(res.status).toBe(405);

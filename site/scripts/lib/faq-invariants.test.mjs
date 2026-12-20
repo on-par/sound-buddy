@@ -122,8 +122,8 @@ describe('checkFaqInvariants', () => {
     }
   });
 
-  it('flags a "14-day money-back" string anywhere in the built HTML', () => {
-    const problems = checkFaqInvariants(buildHtml({ extraTail: '<p>14-day money-back guarantee</p>' }));
+  it('flags a "30-day money-back" string anywhere in the built HTML', () => {
+    const problems = checkFaqInvariants(buildHtml({ extraTail: '<p>30-day money-back guarantee</p>' }));
     expect(problems.some((p) => /GUARANTEE_WINDOW_DAYS/.test(p))).toBe(true);
   });
 

@@ -1,10 +1,10 @@
 // Copyright (c) 2026 Patrick Robinson (on-par). All rights reserved.
 // Licensed under the Sound Buddy Desktop Application License (app/LICENSE).
 
-// Settings ▸ Audio ▸ Record (#1648): the two sources the header Record takes
-// — Main (the Input Device above, the board's mix out) and Measurement (the
-// secondary measurement device, the room mic) — each with a mono/stereo
-// channel picker. Devices are chosen in the Input and Measurement groups;
+// Settings ▸ Audio ▸ Record (#1648): the two sources every Record take
+// records, Main (the Input Device above, the board's mix out) and Measurement
+// (the secondary measurement device, the room mic), each with a mono/stereo
+// channel picker (record-take.ts channelOptions: "Ch 1+2 (stereo)"). Devices are chosen in the Input and Measurement groups;
 // this only picks channels. Choices live in recordTakeStore for the session.
 // Rendered directly as JSX inside SettingsPanel.tsx, like LiveSourceSettings.
 

@@ -6,7 +6,7 @@ import { GUARANTEE_SENTENCE, GUARANTEE_WINDOW_DAYS } from '../lib/guarantee';
 <LegalLayout
   title="Refund Policy"
   description={`Sound Buddy's refund policy — a ${GUARANTEE_WINDOW_DAYS}-day full refund, no questions asked. Clear terms for monthly and annual subscribers.`}
-  updated="July 20, 2026"
+  updated="December 1, 2026"
 >
   <p>
     We want Sound Buddy to earn its place at your desk. If it doesn't, we'll refund you.
@@ -28,7 +28,7 @@ import { GUARANTEE_SENTENCE, GUARANTEE_WINDOW_DAYS } from '../lib/guarantee';
 
   <h2>Annual subscriptions</h2>
   <ul>
-    <li><strong>Within 30 days</strong> of your first payment — full refund, no questions asked.</li>
+    <li><strong>Within {GUARANTEE_WINDOW_DAYS} days</strong> of your first payment — full refund, no questions asked.</li>
     <li><strong>Within 60 days</strong> — a prorated refund for the unused remainder of your year.</li>
     <li>After 60 days — the subscription runs to the end of your paid year and does not auto-refund,
       but you can cancel anytime to stop the next renewal.</li>
@@ -39,7 +39,7 @@ import { GUARANTEE_SENTENCE, GUARANTEE_WINDOW_DAYS } from '../lib/guarantee';
     <li>Cancel anytime — you won't be charged again after you cancel.</li>
     <li>The current month is non-refundable, but your Pro access continues until the end of the
       period you've already paid for.</li>
-    <li>Inside the first 30 days, the money-back guarantee above still applies.</li>
+    <li>Inside the first {GUARANTEE_WINDOW_DAYS} days, the money-back guarantee above still applies.</li>
   </ul>
 
   <h2>How to request a refund</h2>
@@ -53,8 +53,8 @@ import { GUARANTEE_SENTENCE, GUARANTEE_WINDOW_DAYS } from '../lib/guarantee';
 
   <h2>Cancelling</h2>
   <p>
-    Cancelling stops future charges and is separate from a refund. When your paid period ends, your
-    license reverts to the free tier — your app, your recordings, and your report cards stay on your
+    Cancelling stops future charges and is separate from a refund. When your paid period ends, the
+    app keeps working without Pro features. Your app, your recordings, and your report cards stay on your
     Mac. Nothing is deleted.
   </p>
 </LegalLayout>

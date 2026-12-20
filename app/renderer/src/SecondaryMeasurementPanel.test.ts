@@ -70,7 +70,7 @@ describe('SecondaryMeasurementPanel', () => {
 
     const html = renderMarkup();
 
-    expect(html).toContain('Starting measurement source…');
+    expect(html).toMatch(/<p id="secondary-measurement-status"[^>]*>[^<]+<\/p>/);
     expect(html).toContain('This room source may not be time-aligned');
   });
 

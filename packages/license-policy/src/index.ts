@@ -17,6 +17,12 @@ export const GRACE_DAYS = 7;
 
 export const DAY_MS = 24 * 60 * 60 * 1000;
 
+/** {@link decodeSb1Key} / {@link parsePayload} structural-parse errors. */
+export const EMPTY_KEY_ERROR = 'Empty license key';
+export const NOT_SB1_KEY_ERROR = 'Not a Sound Buddy license key';
+export const CORRUPT_ENCODING_ERROR = 'Corrupt license encoding';
+export const CORRUPT_PAYLOAD_ERROR = 'Corrupt license payload';
+
 export type LicenseKind = 'subscription' | 'lifetime';
 
 /** Signed payload. v2 claims (kid/jti/iss/sub/sid) are informational — never
@@ -33,6 +39,12 @@ export interface LicensePayload {
   iss?: string;
   sub?: string;
   sid?: string;
+  /**
+   * Informational grant type, e.g. `"tester"` (TL-9). Not read by
+   * {@link resolvePolicyState} yet: a tester key resolves like any
+   * subscription key until the app slice changes the policy.
+   */
+  typ?: string;
 }
 
 /** Policy result — the interop subset shared by app LicenseState & worker VerifyResult. */
@@ -123,17 +135,17 @@ export function decodeSb1Key(key: string): DecodedKey | PolicyError {
   // always TS — the non-string branch is unreachable from any test here.
   /* c8 ignore next */
   const trimmed = typeof key === 'string' ? key.trim() : '';
-  if (!trimmed) return { error: 'Empty license key' };
+  if (!trimmed) return { error: EMPTY_KEY_ERROR };
 
   const parts = trimmed.split('.');
   if (parts.length !== 3 || parts[0] !== KEY_PREFIX) {
-    return { error: 'Not a Sound Buddy license key' };
+    return { error: NOT_SB1_KEY_ERROR };
   }
 
   try {
     return { payloadBytes: base64UrlToBytes(parts[1]), sigBytes: base64UrlToBytes(parts[2]) };
   } catch {
-    return { error: 'Corrupt license encoding' };
+    return { error: CORRUPT_ENCODING_ERROR };
   }
 }
 
@@ -143,10 +155,10 @@ export function parsePayload(payloadBytes: Uint8Array): LicensePayload | PolicyE
   try {
     payload = JSON.parse(new TextDecoder().decode(payloadBytes));
   } catch {
-    return { error: 'Corrupt license payload' };
+    return { error: CORRUPT_PAYLOAD_ERROR };
   }
   if (payload === null || typeof payload !== 'object' || Array.isArray(payload)) {
-    return { error: 'Corrupt license payload' };
+    return { error: CORRUPT_PAYLOAD_ERROR };
   }
   return payload as LicensePayload;
 }

@@ -116,7 +116,7 @@ public enum SmartMixingCopy {
     public static let title = "Smart Mixing"
     public static let subtitle = "Suggest & Approve · nothing changes until you tap Apply"
     public static let badge = "On-device rules"
-    public static let badgeDetail = "No AI model · no cloud"
+    public static let badgeDetail = "Suggestions come from rules on this device."
     public static let diagnosisSource = "Phone mic estimate"
     public static let mainLRTag = "MAIN LR"
     public static let proposed = "Proposed"

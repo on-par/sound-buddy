@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Patrick Robinson (on-par). All rights reserved.
 // Licensed under the Sound Buddy Desktop Application License (app/LICENSE).
 
-import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi, type Mock } from 'vitest';
 // #1579: call-through spy so the silent-redirect tests can assert the
 // auto-listen decision helper is never consulted outside restoreBootMode's
 // post-hydration tail. Every other export (and the helper's real behavior)
@@ -24,7 +24,11 @@ import {
   maybeAutoListenAnalyzeHome,
   restoreBootMode,
   installMixerTabGuard,
+  installRecordTabGuard,
+  installRecordHydration,
 } from './mode-switch';
+import { useRecordTakeStore } from './stores/recordTakeStore';
+import { useLicensingStore } from './stores/licensingStore';
 import { analyzeLiveEqView } from './analyze-live-eq';
 import { decideAnalyzeHomeAutoListen, analyzeModeOf } from './analyze-entry';
 import { useLiveCaptureStore } from './stores/liveCaptureStore';
@@ -105,6 +109,7 @@ beforeEach(() => {
     'tab-live': makeFakeElement(),
     'tab-console': makeFakeElement(),
     'tab-mixer': makeFakeElement(),
+    'tab-record': makeFakeElement(),
     'tab-recent': makeFakeElement(),
   };
   tabContentEls = [makeFakeElement(), makeFakeElement()];
@@ -147,7 +152,7 @@ afterEach(() => {
   useRigStore.setState({ activeRigId: null });
   useSettingsStore.setState({ settings: null, settingsError: null, featureFlags: ALL_FEATURE_FLAGS_OFF });
   useAnalysisStore.setState({
-    currentAnalysis: null, startAnalysis: REAL_START_ANALYSIS, historySummary: null,
+    currentAnalysis: null, isAnalyzing: false, startAnalysis: REAL_START_ANALYSIS, historySummary: null,
     selectedFilePath: null, prevSummary: null,
   });
   useAnalyzeEntryStore.setState({ analyzeStage: false, listening: false });
@@ -163,13 +168,16 @@ function settings(overrides: Partial<AppSettings> = {}): AppSettings {
     soundcheckBuses: [],
     splCalibrationOffsetDb: null, mixerAttentionCap: 3, mixerCloudAssistEnabled: false, mixerLocalAssistEnabled: false, mixerCloudAssistBinaryPath: '', mixerLocalAssistEndpoint: '', mixerLocalAssistModel: '',
     mixerTabEnabled: true,
+    multitrackRecordEnabled: false,
+    recordRigs: [],
+    recordTracks: { tracks: [], rigId: null },
     lastAppMode: '',
     ...overrides,
   };
 }
 
 describe('resolveModeSwitch', () => {
-  it.each(['dir', 'live', 'console', 'mixer', 'recent', 'guide', 'ringout', 'reportcard'])('%s is a supported workspace mode', (mode) => {
+  it.each(['dir', 'live', 'console', 'mixer', 'record', 'recent', 'guide', 'ringout', 'reportcard'])('%s is a supported workspace mode', (mode) => {
     expect(isWorkspaceMode(mode)).toBe(true);
   });
 
@@ -506,6 +514,17 @@ describe('switchMode', () => {
     switchMode('recent');
 
     expect(useAnalyzeEntryStore.getState().analyzeStage).toBe(false);
+  });
+
+  // A board channel listen is handed to Session only when Session is where
+  // the user is going, so exitAnalyze needs the destination.
+  it('tells exitAnalyze which workspace it is leaving for', () => {
+    const exitSpy = vi.spyOn(useAnalyzeEntryStore.getState(), 'exitAnalyze');
+
+    switchMode('recent');
+
+    expect(exitSpy).toHaveBeenCalledWith('recent');
+    exitSpy.mockRestore();
   });
 
   it('clears the Analyze stage flag even on a boot switch', () => {
@@ -1321,6 +1340,21 @@ describe('maybeAutoListenAnalyzeHome (#1577, #1578)', () => {
     expect(logSpy).toHaveBeenCalledWith('analyze-auto-listen', { decision: 'skip' });
   });
 
+  it.each([
+    ['a file analysis is in flight', { isAnalyzing: true }],
+    ['a file result is on the stage', { currentAnalysis: { sox: {}, spectrum: {}, ffprobe: { format: {} } } as never }],
+    ['a history entry is on the stage', { historySummary: { file: 'x' } as never }],
+  ])('does not start when %s', (_label, analysis) => {
+    useLiveCaptureStore.setState({ appMode: 'analyze', secondaryMeasurement: { status: 'off', deviceName: 'UMIK-1' } });
+    useAnalysisStore.setState(analysis);
+    vi.spyOn(useLiveCaptureStore.getState(), 'startSecondaryMeasurement').mockResolvedValue(undefined);
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+
+    maybeAutoListenAnalyzeHome();
+
+    expect(useAnalyzeEntryStore.getState().listening).toBe(false);
+  });
+
   it('does nothing when the current mode is not analyze', () => {
     useLiveCaptureStore.setState({ appMode: 'live', secondaryMeasurement: { status: 'off', deviceName: 'UMIK-1' } });
     const startSecondaryMeasurement = vi.spyOn(useLiveCaptureStore.getState(), 'startSecondaryMeasurement')
@@ -1796,5 +1830,371 @@ describe('cold Analyze home auto-listen with a configured device (#1620)', () =>
     await coldBoot(undefined, 'UMIK-1', 'UMIK-1');
 
     expect(startSecondaryMeasurement).toHaveBeenCalledTimes(1);
+  });
+});
+
+// Record tab (decisions B, C, D, K): a full stage workspace. Entering it starts
+// the track monitor lazily; leaving it never stops the monitor or the take.
+describe('Record tab', () => {
+  const RECORD_ON = resolveFeatureFlags({ SOUND_BUDDY_FEATURES: 'record' });
+  const FREE = { tier: 'free', status: 'none' } as const;
+  const PRO = { tier: 'pro', status: 'valid' } as const;
+  const REAL = (() => {
+    const s = useRecordTakeStore.getState();
+    return { ensureMonitor: s.ensureMonitor, suspendMonitor: s.suspendMonitor, hydrate: s.hydrate };
+  })();
+  let calls: string[];
+  let ensureMonitor: Mock<() => Promise<void>>;
+  let suspendMonitor: Mock<() => Promise<void>>;
+  let hydrate: Mock<() => Promise<void>>;
+
+  beforeEach(() => {
+    calls = [];
+    ensureMonitor = vi.fn(async () => { calls.push('ensureMonitor'); });
+    suspendMonitor = vi.fn(async () => { calls.push('suspendMonitor'); });
+    hydrate = vi.fn(async () => { calls.push('hydrate'); });
+    useRecordTakeStore.setState({ phase: 'idle', ensureMonitor, suspendMonitor, hydrate });
+    useSettingsStore.setState({ settings: settings(), featureFlags: RECORD_ON });
+    useLicensingStore.setState({ licenseStatus: null });
+  });
+
+  afterEach(() => {
+    useRecordTakeStore.setState({ phase: 'idle', ...REAL });
+    useLicensingStore.setState({ licenseStatus: null });
+  });
+
+  function recordIpcSpies() {
+    return [
+      vi.spyOn(mock.api, 'startRecordTake'),
+      vi.spyOn(mock.api, 'stopRecordTake'),
+      vi.spyOn(mock.api, 'startRecordMonitor'),
+      vi.spyOn(mock.api, 'stopRecordMonitor'),
+    ];
+  }
+
+  describe('switchMode', () => {
+    it('lands on #tab-record with body.record-active and starts the monitor once', () => {
+      switchMode('record');
+
+      expect(useLiveCaptureStore.getState().appMode).toBe('record');
+      expect(bodyClassList.contains('record-active')).toBe(true);
+      expect(elements['tab-record'].classList.contains('active')).toBe(true);
+      expect(ensureMonitor).toHaveBeenCalledTimes(1);
+    });
+
+    it('persists record as the last mode and leaves a screen breadcrumb', () => {
+      const update = vi.spyOn(mock.api, 'updateSettings');
+      const event = vi.spyOn(mock.api, 'recordAppEvent');
+
+      switchMode('record');
+
+      expect(update).toHaveBeenCalledWith({ lastAppMode: 'record' });
+      expect(event).toHaveBeenCalledWith('screen.record');
+    });
+
+    it('does not start the monitor on the synchronous boot paint', () => {
+      switchMode('record', { boot: true });
+      expect(useLiveCaptureStore.getState().appMode).toBe('record');
+      expect(ensureMonitor).not.toHaveBeenCalled();
+    });
+
+    it('leaving for another workspace or Analyze drops record-active and never stops the monitor or the take', () => {
+      const spies = recordIpcSpies();
+      switchMode('record');
+      switchMode('recent');
+      expect(bodyClassList.contains('record-active')).toBe(false);
+      switchMode('record');
+      showAnalyzeStage();
+      expect(bodyClassList.contains('record-active')).toBe(false);
+      switchMode('record');
+      void enterAnalyzeFromTab();
+      expect(bodyClassList.contains('record-active')).toBe(false);
+
+      expect(suspendMonitor).not.toHaveBeenCalled();
+      for (const spy of spies) expect(spy).not.toHaveBeenCalled();
+    });
+
+    it('keeps a running take untouched across Record to Analyze to Record', () => {
+      useRecordTakeStore.setState({ phase: 'recording', startedAt: 1234 });
+      const spies = recordIpcSpies();
+
+      for (let i = 0; i < 3; i += 1) {
+        switchMode('record');
+        showAnalyzeStage();
+      }
+      switchMode('record');
+
+      expect(useRecordTakeStore.getState().phase).toBe('recording');
+      expect(useRecordTakeStore.getState().startedAt).toBe(1234);
+      for (const spy of spies) expect(spy).not.toHaveBeenCalled();
+      expect(suspendMonitor).not.toHaveBeenCalled();
+    });
+
+    it('redirects to the Analyze stage with the record flag off and no take running', () => {
+      useSettingsStore.setState({ featureFlags: ALL_FEATURE_FLAGS_OFF });
+
+      switchMode('record');
+
+      expect(useLiveCaptureStore.getState().appMode).toBe('analyze');
+      expect(bodyClassList.contains('record-active')).toBe(false);
+      expect(ensureMonitor).not.toHaveBeenCalled();
+    });
+
+    it('still lands on Record with the flag off while a take is running, so Stop stays reachable', () => {
+      useSettingsStore.setState({ featureFlags: ALL_FEATURE_FLAGS_OFF });
+      useRecordTakeStore.setState({ phase: 'recording' });
+
+      switchMode('record');
+
+      expect(useLiveCaptureStore.getState().appMode).toBe('record');
+    });
+
+    it('lands a known Free user on the Analyze stage instead of the hidden tab', () => {
+      useLicensingStore.setState({ licenseStatus: FREE });
+
+      switchMode('record');
+
+      expect(useLiveCaptureStore.getState().appMode).toBe('analyze');
+      expect(ensureMonitor).not.toHaveBeenCalled();
+    });
+
+    it('lets a Pro user, or one whose license is still loading, onto the tab', () => {
+      useLicensingStore.setState({ licenseStatus: PRO });
+      switchMode('record');
+      expect(useLiveCaptureStore.getState().appMode).toBe('record');
+
+      showAnalyzeStage();
+      useLicensingStore.setState({ licenseStatus: null });
+      switchMode('record');
+      expect(useLiveCaptureStore.getState().appMode).toBe('record');
+    });
+
+    it('keeps a lapsed user on the tab while their take is still running (the Pro gate holds)', () => {
+      useLicensingStore.setState({ licenseStatus: FREE });
+      useRecordTakeStore.setState({ phase: 'recording' });
+
+      switchMode('record');
+
+      expect(useLiveCaptureStore.getState().appMode).toBe('record');
+    });
+  });
+
+  describe('restoreBootMode', () => {
+    it('restores a saved record tab for a Simple mode user', async () => {
+      useSettingsStore.setState({ settings: settings({ advancedFeaturesEnabled: false, lastAppMode: 'record' }) });
+
+      await restoreBootMode({
+        hydration: Promise.resolve(),
+        getLastAppMode: () => useSettingsStore.getState().settings?.lastAppMode,
+        getCurrentMode: () => useLiveCaptureStore.getState().appMode,
+        getSettings: () => useSettingsStore.getState().settings,
+      });
+
+      expect(useLiveCaptureStore.getState().appMode).toBe('record');
+    });
+
+    it('lands a known Free user whose last tab was Record on the Analyze stage', async () => {
+      useLicensingStore.setState({ licenseStatus: FREE });
+      useLiveCaptureStore.setState({ appMode: 'reportcard' });
+      useSettingsStore.setState({ settings: settings({ lastAppMode: 'record' }) });
+
+      await restoreBootMode({
+        hydration: Promise.resolve(),
+        getLastAppMode: () => useSettingsStore.getState().settings?.lastAppMode,
+        getCurrentMode: () => useLiveCaptureStore.getState().appMode,
+        getSettings: () => useSettingsStore.getState().settings,
+      });
+
+      expect(useLiveCaptureStore.getState().appMode).toBe('analyze');
+    });
+  });
+
+  describe('installRecordTabGuard', () => {
+    it('turning the record setting off on the Record tab suspends the monitor, then lands on Analyze', () => {
+      switchMode('record');
+      const stop = installRecordTabGuard();
+      try {
+        useSettingsStore.setState({ featureFlags: ALL_FEATURE_FLAGS_OFF });
+        expect(calls).toEqual(['ensureMonitor', 'suspendMonitor']);
+        expect(useLiveCaptureStore.getState().appMode).toBe('analyze');
+        expect(bodyClassList.contains('record-active')).toBe(false);
+      } finally {
+        stop();
+      }
+    });
+
+    it('keeps the tab while a take runs with the setting off, and leaves once the take ends', () => {
+      useRecordTakeStore.setState({ phase: 'recording' });
+      switchMode('record');
+      const stop = installRecordTabGuard();
+      try {
+        useSettingsStore.setState({ featureFlags: ALL_FEATURE_FLAGS_OFF });
+        expect(useLiveCaptureStore.getState().appMode).toBe('record');
+        expect(suspendMonitor).not.toHaveBeenCalled();
+
+        useRecordTakeStore.setState({ phase: 'stopping' });
+        expect(useLiveCaptureStore.getState().appMode).toBe('record');
+
+        useRecordTakeStore.setState({ phase: 'idle' });
+        expect(useLiveCaptureStore.getState().appMode).toBe('analyze');
+        expect(suspendMonitor).toHaveBeenCalledTimes(1);
+      } finally {
+        stop();
+      }
+    });
+
+    it('suspends the monitor but leaves the current tab alone when the flag goes off elsewhere', () => {
+      switchMode('recent');
+      const stop = installRecordTabGuard();
+      try {
+        useSettingsStore.setState({ featureFlags: ALL_FEATURE_FLAGS_OFF });
+        expect(suspendMonitor).toHaveBeenCalledTimes(1);
+        expect(useLiveCaptureStore.getState().appMode).toBe('recent');
+        // Further notifications while still unavailable do not suspend again.
+        useSettingsStore.setState({ settings: settings({ mixerTabEnabled: false }) });
+        expect(suspendMonitor).toHaveBeenCalledTimes(1);
+      } finally {
+        stop();
+      }
+    });
+
+    it('leaves the Record tab once the first license check reports Free', () => {
+      switchMode('record');
+      const stop = installRecordTabGuard();
+      try {
+        useLicensingStore.setState({ licenseStatus: FREE });
+        expect(useLiveCaptureStore.getState().appMode).toBe('analyze');
+        expect(suspendMonitor).toHaveBeenCalledTimes(1);
+      } finally {
+        stop();
+      }
+    });
+
+    it('stays on the Record tab when the license check reports Pro', () => {
+      switchMode('record');
+      const stop = installRecordTabGuard();
+      try {
+        useLicensingStore.setState({ licenseStatus: PRO });
+        expect(useLiveCaptureStore.getState().appMode).toBe('record');
+        expect(suspendMonitor).not.toHaveBeenCalled();
+      } finally {
+        stop();
+      }
+    });
+
+    it('stops reacting after unsubscribe', () => {
+      switchMode('record');
+      const stop = installRecordTabGuard();
+      stop();
+      useSettingsStore.setState({ featureFlags: ALL_FEATURE_FLAGS_OFF });
+      expect(useLiveCaptureStore.getState().appMode).toBe('record');
+      expect(suspendMonitor).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('installRecordHydration', () => {
+    function deferred() {
+      let resolve!: () => void;
+      const promise = new Promise<void>((r) => { resolve = r; });
+      return { promise, resolve };
+    }
+
+    it('hydrates once renderer hydration settles with the record flag on', async () => {
+      const gate = deferred();
+      const done = installRecordHydration(gate.promise);
+      expect(hydrate).not.toHaveBeenCalled();
+      gate.resolve();
+      await done.ready;
+      expect(hydrate).toHaveBeenCalledTimes(1);
+      done.stop();
+    });
+
+    it('waits for the flag when it is off, then hydrates exactly once', async () => {
+      useSettingsStore.setState({ featureFlags: ALL_FEATURE_FLAGS_OFF });
+      const done = installRecordHydration(Promise.resolve());
+      await done.ready;
+      expect(hydrate).not.toHaveBeenCalled();
+
+      useSettingsStore.setState({ featureFlags: RECORD_ON });
+      useSettingsStore.setState({ featureFlags: ALL_FEATURE_FLAGS_OFF });
+      useSettingsStore.setState({ featureFlags: RECORD_ON });
+      await Promise.resolve();
+      expect(hydrate).toHaveBeenCalledTimes(1);
+      done.stop();
+    });
+
+    it('never hydrates before renderer hydration settles, even if the flag turns on first', async () => {
+      useSettingsStore.setState({ featureFlags: ALL_FEATURE_FLAGS_OFF });
+      const gate = deferred();
+      const done = installRecordHydration(gate.promise);
+      useSettingsStore.setState({ featureFlags: RECORD_ON });
+      await Promise.resolve();
+      expect(hydrate).not.toHaveBeenCalled();
+      gate.resolve();
+      await done.ready;
+      expect(hydrate).toHaveBeenCalledTimes(1);
+      done.stop();
+    });
+
+    it('starts the monitor after hydrating when the user is already on the Record tab', async () => {
+      switchMode('record');
+      calls = [];
+      const done = installRecordHydration(Promise.resolve());
+      await done.ready;
+      await Promise.resolve();
+      expect(calls).toEqual(['hydrate', 'ensureMonitor']);
+      done.stop();
+    });
+
+    it('does not start the monitor after hydrating on another tab', async () => {
+      switchMode('recent');
+      const done = installRecordHydration(Promise.resolve());
+      await done.ready;
+      await Promise.resolve();
+      expect(hydrate).toHaveBeenCalledTimes(1);
+      expect(ensureMonitor).not.toHaveBeenCalled();
+      done.stop();
+    });
+
+    it('logs and carries on when hydrate fails', async () => {
+      hydrate.mockRejectedValueOnce(Object.assign(new Error('boom'), { code: 'E_TEST' }));
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      const done = installRecordHydration(Promise.resolve());
+      await done.ready;
+      await Promise.resolve();
+      expect(warn).toHaveBeenCalledWith('record-hydrate', expect.objectContaining({ code: 'E_TEST' }));
+      done.stop();
+    });
+
+    it('logs the error name when a failed hydrate carries no code', async () => {
+      hydrate.mockRejectedValueOnce(new TypeError('boom'));
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      const done = installRecordHydration(Promise.resolve());
+      await done.ready;
+      expect(warn).toHaveBeenCalledWith('record-hydrate', { code: 'TypeError' });
+      expect(ensureMonitor).not.toHaveBeenCalled();
+      done.stop();
+    });
+
+    it('stop() before renderer hydration settles never hydrates or subscribes', async () => {
+      const gate = deferred();
+      const done = installRecordHydration(gate.promise);
+      done.stop();
+      gate.resolve();
+      await done.ready;
+      useSettingsStore.setState({ featureFlags: RECORD_ON });
+      await Promise.resolve();
+      expect(hydrate).not.toHaveBeenCalled();
+    });
+
+    it('stop() before the flag turns on cancels the pending hydrate', async () => {
+      useSettingsStore.setState({ featureFlags: ALL_FEATURE_FLAGS_OFF });
+      const done = installRecordHydration(Promise.resolve());
+      await done.ready;
+      done.stop();
+      useSettingsStore.setState({ featureFlags: RECORD_ON });
+      await Promise.resolve();
+      expect(hydrate).not.toHaveBeenCalled();
+    });
   });
 });

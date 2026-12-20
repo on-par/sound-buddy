@@ -66,22 +66,24 @@
     .live-mix-alert-action { color:var(--text-primary); font:var(--fw-regular) var(--fs-label)/1.35 var(--font-sans); }
 
     /* Header */
-    /* #1650: left / center / right columns. The two 1fr sides keep the center
-       slot (Record) at the middle of the header. The control is the circle or
-       the square only — no status text beside it. */
+    /* Two columns: the logo and tabs take the free width, the right-hand
+       chrome its own. Record moved from the old center slot into the Record
+       tab, so there is no center column any more. minmax(0,1fr) lets the left
+       column shrink below the tab bar's width, so a crowded tab bar (every
+       tab on, narrow window) scrolls (#mode-tabs) instead of pushing Settings
+       and the license badge off the window. */
     #header {
-      display:grid; grid-template-columns:1fr auto 1fr; align-items:center; column-gap:18px; height:var(--header-h); padding:0 16px;
+      display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; column-gap:18px; height:var(--header-h); padding:0 16px;
       background:var(--bg-panel); border-bottom:1px solid var(--border-subtle);
       flex-shrink:0; -webkit-app-region:drag;
     }
     /* Clear the macOS traffic-light cluster (hiddenInset) so the logo isn't
        squashed underneath the close/minimize/maximize buttons. On #header-left
-       rather than #header so the header's own padding stays symmetric and the
-       center slot is the true middle of the window (#1650). */
-    #header-left { display:flex; align-items:center; gap:18px; padding-left:calc(var(--titlebar-safe-left) - 16px); }
+       rather than #header so the header's own padding stays symmetric (#1650). */
+    #header-left { display:flex; align-items:center; gap:18px; min-width:0; padding-left:calc(var(--titlebar-safe-left) - 16px); }
     /* #1650: #logo puts only the 22px mark into #header-left's min-content (the
        1fr track's floor), so a wider tab bar (the Advanced Mixer tab) does not
-       grow the left track and push Record off center. It grows back to its
+       grow the left track into the right-hand chrome. It grows back to its
        natural width when there is room; when there is not, the wordmark wraps
        onto a second line that row-gap pushes past the clip margin (kept for
        the mark's 14px glow): shown whole or not at all, never truncated. */
@@ -94,7 +96,8 @@
 
     /* Tab bar */
     #mode-tabs { display:inline-flex; gap:2px; padding:3px; background:var(--surface-inset);
-      border-radius:var(--radius-md); border:1px solid var(--border-subtle); -webkit-app-region:no-drag; }
+      border-radius:var(--radius-md); border:1px solid var(--border-subtle); -webkit-app-region:no-drag;
+      min-width:0; overflow-x:auto; scrollbar-width:none; }
     .mode-tab {
       display:inline-flex; align-items:center; gap:6px; height:30px; padding:0 12px;
       background:transparent; color:var(--text-tertiary); border:none; border-radius:var(--radius-sm);
@@ -105,29 +108,16 @@
     .mode-tab.active { background:var(--surface-raised); color:var(--gold-text);
       font-weight:var(--fw-semibold); box-shadow:var(--highlight-top),var(--shadow-sm); }
     .mode-tab svg { flex-shrink:0; }
+    /* Rolling indicator: while a take runs, ModeTabs.tsx marks the Record tab
+       data-recording="true" and puts this dot in it, so the take reads as
+       live from every tab and Stop is one click away. */
+    .tab-rec-dot { display:none; }
+    .mode-tab[data-recording="true"] .tab-rec-dot { display:inline-block; flex-shrink:0; width:8px; height:8px; border-radius:50%;
+      background:var(--issue-500); box-shadow:0 0 6px rgba(229,72,77,0.6); animation:sbrecdot var(--dur-pulse) var(--ease-in-out) infinite; }
+    @keyframes sbrecdot { 0%,100%{opacity:1} 50%{opacity:.35} }
+    @media (prefers-reduced-motion: reduce) { .mode-tab[data-recording="true"] .tab-rec-dot { animation:none; } }
 
-    #header-center { display:flex; align-items:center; justify-content:center; -webkit-app-region:no-drag; }
     #header-right { justify-self:end; display:flex; align-items:center; gap:14px; -webkit-app-region:no-drag; }
-    /* #1650: the island is exactly the record/stop button. */
-    #record-button-island { position:relative; display:flex; align-items:center; }
-    /* #777: the Record control is a no-text red-circle toggle — idle/monitoring
-       is a red ring (transparent fill); recording is the solid-red
-       pressed/highlighted state (record-btn--recording), which STAYS while
-       recording; the transient disabled starting/stopping phases are dimmed
-       (.record-btn:disabled / .record-btn--stopping tint). */
-    .record-btn {
-      display:flex; align-items:center; justify-content:center; width:30px; height:30px; padding:0;
-      border:1px solid var(--issue-500); border-radius:50%;
-      background:transparent; color:var(--issue-500); cursor:pointer;
-    }
-    .record-btn:hover:not(:disabled) { background:var(--surface); }
-    .record-btn:disabled { opacity:0.45; cursor:default; }
-    .record-btn--recording { background:var(--issue-500); border-color:var(--issue-500); color:#fff; }
-    .record-btn--recording:hover:not(:disabled) { background:var(--issue-text); }
-    .record-btn--recording svg { animation:sbpulse var(--dur-pulse) var(--ease-in-out) infinite; }
-    /* #1650: pressed = the standard stop glyph, a filled square. */
-    .record-btn[aria-pressed="true"] svg path { fill:currentColor; }
-    .record-btn--stopping { background:var(--issue-tint); border-color:var(--issue-border); color:var(--issue-text); }
     #live-indicator { display:none; align-items:center; gap:8px; font:var(--fw-semibold) 11px/1 var(--font-sans); letter-spacing:0.06em; color:var(--text-secondary); }
     #live-indicator .pulse { width:8px; height:8px; border-radius:50%; background:var(--issue-500); box-shadow:0 0 8px rgba(229,72,77,0.6); }
     #live-indicator .live-txt { color:var(--issue-text); }
@@ -188,18 +178,12 @@
     body.not-pro #settings-pane-audio > :not(.pro-gate) { display:none !important; }
     body.not-pro #tab-live .pro-gate,
     body.not-pro #settings-pane-audio .pro-gate { display:flex; }
-    /* #record-button-island (#729) lives in #header-center, outside all three
-       gated containers above — needs its own rule or a free-tier user gets a
-       working Record button in the header with no Pro gate (the exact class
-       of bug the #727 follow-up fixed for #settings-pane-audio). The Session
-       workspace owns the active in-tab Record control, so the header copy is
-       hidden while Live/Session is active. */
-    body.not-pro #record-button-island { display:none !important; }
-    /* #1844: Analyze's record inputs (arm / monitor / take playback) are Pro,
-       like the header Record they feed. */
-    body.not-pro .analyze-record-inputs { display:none !important; }
     body.not-pro #live-mix-alert-island { display:none !important; }
-    body.live-active #record-button-island { display:none !important; }
+    /* The Record tab is Pro: a free-tier body hides the tab button, its stage
+       and the island RecordPanel portals onto (no upgrade card). */
+    body.not-pro .mode-tab[data-mode="record"],
+    body.not-pro #tab-record,
+    body.not-pro #record-island { display:none !important; }
 
     /* #live-island (the Session/DAW workspace) and #live-eq-pane both live
        outside #tab-live — #live-island inside #spectrum-body (the deliberate
@@ -207,7 +191,7 @@
        direct-child gate above cannot reach either (#1245). Without these,
        switching to Session as a free user sets body.live-active and the
        force-show rule below renders the entire arrangement view next to the
-       lock card. Same bug class as #record-button-island above. */
+       lock card. Same bug class as #settings-pane-audio above. */
     body.not-pro #live-island,
     body.not-pro #live-eq-pane { display:none !important; }
 
@@ -290,6 +274,58 @@
        16px default down to 8px — the remaining status/offer rows read as one
        compact header above the DAW-ish meter board. */
     #tab-live { gap:8px; }
+    /* Input level control (InputLevelControl.tsx): a compact cluster on
+       Analyze's Live/File row (.il-row), right of the toggle. The slider is a
+       fixed width (never flex) so the control stays small; at the narrow
+       window only widths and gaps tighten, never the shape. The blue fill and
+       light unfilled track are this control's own colours, so it does not
+       read as a gold feature. */
+    .il-row { display:flex; align-items:center; gap:16px; min-height:30px; flex-shrink:0; min-width:0; }
+    .il-control { --il-fill:#006FF9; --il-unfilled:#EDEDED; --il-slider-w:180px; --il-readout-w:68px;
+      position:relative; display:flex; flex-direction:column; gap:4px; min-width:0; }
+    .il-control[aria-disabled="true"] { opacity:.45; }
+    .il-control[aria-disabled="true"] #input-level-slider { pointer-events:none; }
+    /* Positioned so the trim note anchors to this line, not below an error line. */
+    .il-main { position:relative; display:flex; align-items:center; gap:10px; min-width:0; }
+    .il-ident { flex:0 1 auto; min-width:0; display:flex; flex-direction:column; gap:3px; }
+    .il-label { font:var(--fw-medium) var(--fs-micro)/1.2 var(--font-sans); letter-spacing:var(--tracking-label); color:var(--text-tertiary); white-space:nowrap; }
+    .il-device { position:relative; font:var(--fw-medium) var(--fs-label)/1.2 var(--font-sans); color:var(--text-secondary); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; outline:none; }
+    /* Keyboard focus shows the full name (the title covers hover). */
+    .il-device:focus-visible { overflow:visible; z-index:2; width:max-content; padding:0 4px; margin:0 -4px; border-radius:var(--radius-xs); background:var(--neutral-850); box-shadow:var(--glow-focus); }
+    .il-slider { flex:0 0 var(--il-slider-w); width:var(--il-slider-w); height:22px; display:flex; flex-direction:column; justify-content:center; }
+    #input-level-slider { -webkit-appearance:none; appearance:none; display:block; width:100%; height:14px; margin:0; background:transparent; cursor:pointer; }
+    #input-level-slider:focus { outline:none; }
+    #input-level-slider::-webkit-slider-runnable-track { height:6px; border-radius:var(--radius-pill); background:linear-gradient(to right, var(--il-fill) var(--il-pos), var(--il-unfilled) var(--il-pos)); }
+    #input-level-slider:focus-visible::-webkit-slider-runnable-track { box-shadow:var(--glow-focus); }
+    #input-level-slider::-webkit-slider-thumb { -webkit-appearance:none; appearance:none; width:14px; height:14px; margin-top:-4px; border-radius:var(--radius-full); background:var(--il-fill); box-shadow:0 0 0 1px rgba(0,0,0,0.35), 0 1px 2px rgba(0,0,0,0.4); }
+    /* 5px under the 6px track (the 14px input box centres it). */
+    .il-meter { position:relative; height:3px; margin-top:1px; border-radius:var(--radius-pill); background:rgba(255,255,255,0.08); }
+    .il-meter-fill { height:100%; border-radius:inherit; background:var(--gold-500); }
+    .il-meter-hold { position:absolute; top:0; bottom:0; width:2px; margin-left:-1px; background:var(--gold-300); }
+    .il-meter.is-clip .il-meter-fill { background:var(--issue-500); }
+    .il-meter.is-clip .il-meter-hold { background:var(--issue-text); }
+    .il-readout { flex:0 0 auto; min-width:var(--il-readout-w); display:flex; flex-direction:column; gap:3px; font-family:var(--font-mono); font-variant-numeric:tabular-nums lining-nums; white-space:nowrap; }
+    .il-value { font-size:var(--fs-label); line-height:1.2; color:var(--text-primary); }
+    .il-peak { font-size:var(--fs-micro); line-height:1.2; color:var(--text-tertiary); }
+    .il-peak.is-clip { color:var(--issue-text); }
+    /* Visually hidden live region (the canonical recipe, as .settings-note-hidden). */
+    .il-sr { position:absolute; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden; clip:rect(0 0 0 0); clip-path:inset(50%); white-space:nowrap; border:0; }
+    .il-badge { flex-shrink:0; display:inline-flex; align-items:center; height:18px; padding:0 7px; border-radius:var(--radius-xs); background:var(--gold-500); color:var(--text-on-accent); font:var(--fw-semibold) 10px/1 var(--font-sans); white-space:nowrap; }
+    .il-info { flex-shrink:0; display:inline-flex; align-items:center; justify-content:center; width:16px; height:16px; padding:0; border:1px solid var(--border-strong); border-radius:var(--radius-full); background:transparent; color:var(--text-tertiary); font:var(--fw-semibold) 10px/1 var(--font-sans); cursor:pointer; }
+    .il-info:hover, .il-info[data-open] { border-color:var(--gold-500); color:var(--gold-text); }
+    .il-info:focus-visible { outline:none; box-shadow:var(--glow-focus); }
+    /* The trim note: a tooltip overlaying the graph, opening down and left
+       from the info button so it stays in the left column. */
+    .il-popover { position:absolute; top:calc(100% + 10px); right:0; z-index:20; width:280px; padding:10px 12px; background:var(--neutral-850); border:1px solid var(--border-default); border-radius:var(--radius-md); box-shadow:var(--elevation-popover); font:var(--fw-regular) var(--fs-label)/1.45 var(--font-sans); color:var(--text-secondary); }
+    .il-popover[hidden] { display:none; }
+    .il-popover::before { content:''; position:absolute; top:-5px; right:4px; width:8px; height:8px; background:inherit; border-left:1px solid var(--border-default); border-top:1px solid var(--border-default); transform:rotate(45deg); }
+    @media (max-width:1000px) {
+      .il-row { gap:8px; }
+      .il-control { --il-slider-w:160px; --il-readout-w:58px; }
+      .il-main { gap:6px; }
+      .il-ident { max-width:80px; }
+      .il-popover { width:260px; }
+    }
 
     /* #884: Console panel — scan/found list/identity read. */
     #console-panel-island { display:flex; flex-direction:column; gap:8px; }
@@ -340,6 +376,11 @@
     .dz-title { font:var(--fw-semibold) var(--fs-body-sm)/1.3 var(--font-sans); color:var(--text-secondary); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; max-width:100%; }
     .dropzone.loaded .dz-title { color:var(--text-primary); }
     .dz-hint { font:var(--fw-regular) var(--fs-label)/1.3 var(--font-sans); color:var(--text-muted); }
+    .dz-working, .dz-working [role="status"] { display:flex; flex-direction:column; align-items:center; gap:10px; }
+    .dz-working { padding-top:6px; color:var(--text-muted); }
+    .dz-working:has(> [role="status"]:empty) { position:absolute; }
+    .dz-working p { margin:0; font:var(--fw-regular) var(--fs-body-sm)/1.3 var(--font-sans); color:var(--text-secondary); }
+    .dz-notice { margin:0; text-align:center; font:var(--fw-regular) var(--fs-label)/1.4 var(--font-sans); color:var(--issue-text); }
     .dz-meta { font:var(--fw-regular) var(--fs-micro)/1.3 var(--font-mono); color:var(--text-muted); }
     .dz-body { display:flex; flex-direction:column; gap:3px; align-items:center; min-width:0; width:100%; }
 
@@ -529,6 +570,8 @@
     .onboarding-title { font:var(--fw-semibold) var(--fs-h2)/1.2 var(--font-sans); color:var(--text-primary); margin:0; }
     .onboarding-copy { font:var(--fw-regular) var(--fs-body)/1.55 var(--font-sans); color:var(--text-secondary); margin:0; }
     .onboarding-actions { display:flex; gap:10px; width:100%; margin-top:4px; }
+    .onboarding-usage-disclosure { font:var(--fw-regular) var(--fs-body-sm)/1.5 var(--font-sans); color:var(--text-tertiary); margin:0; }
+    .onboarding-usage-disclosure .btn-link { background:none; border:none; padding:0; color:var(--gold-500); font:inherit; text-decoration:underline; cursor:pointer; }
     .onboarding-actions .btn { flex:1; justify-content:center; }
     .onboarding-progress { display:flex; align-items:center; justify-content:center; gap:10px; min-height:var(--control-h); color:var(--text-secondary); font:var(--fw-regular) var(--fs-body-sm)/1 var(--font-sans); }
     .onboarding-progress .spin { width:18px; height:18px; border-radius:50%; border:2px solid var(--surface-raised); border-top-color:var(--gold-500); animation:sbspin 0.8s linear infinite; }
@@ -587,9 +630,12 @@
     .settings-pane .select-row { min-width:0; }
     .settings-pane .record-row .ghost-btn { order:2; }
     .settings-pane .record-path { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-    .settings-pane .rig-actions { width:var(--settings-control-w); margin-left:auto; }
+    .settings-pane .rig-actions { width:var(--settings-control-w); margin-left:auto; flex-wrap:wrap; }
     .settings-pane .storage-path-row { min-width:0; margin-top:0; }
     .settings-pane .storage-path { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; word-break:normal; }
+    /* Settings > General > Recording folder: the path gets its own line above Change / Use default. */
+    .settings-pane #general-recording-folder .storage-path-row { flex-wrap:wrap; }
+    .settings-pane #general-recording-folder .storage-path { flex-basis:100%; }
     /* Compact controls inside the dialog only (#1009): --control-h-sm, not
        --control-h. Heights, fonts and radii all come from tokens. */
     .settings-pane .select-wrap select { height:var(--control-h-sm); padding:0 28px 0 10px; font:var(--fw-medium) var(--fs-label)/1 var(--font-sans); }
@@ -856,7 +902,16 @@
        reserved exactly this split-view case for a follow-up issue with an ADR
        update — ADR-0145 is that update. */
     .analyze-stage { display:flex; flex-direction:row; gap:16px; flex:1; min-height:0; }
-    .analyze-live-eq { display:flex; flex-direction:column; gap:14px; flex:1; min-height:0; }
+    /* The column scrolls vertically once the room card is at its floor, so a
+       short window scrolls instead of squeezing the card (see below).
+       --veq-vb-w/--veq-vb-h are the arc's viewBox (CURVE_VB.w x VEQ_VB_H in
+       spectrum-display.ts / live-capture-panel.ts; analyze-layout-gate.test.ts
+       pins them). --eq-head-h is the one-line header (.eq-pane-header's
+       line-height 1 plus its 6px margin), --veq-labels-h the band labels
+       (.veq-labels' 12px height plus its 2px margin). */
+    .analyze-live-eq { --analyze-eq-card-min-h:220px; --veq-vb-w:900; --veq-vb-h:280;
+      --eq-head-h:calc(var(--fs-micro) + 6px); --veq-labels-h:14px;
+      display:flex; flex-direction:column; gap:14px; flex:1; min-height:0; overflow-y:auto; }
     /* #1522: the Live/File segmented toggle — an inline-flex pair of pill
        buttons sharing .mode-tab.active's gold-on-raised active treatment. */
     .analyze-live-eq .analyze-mode-toggle { display:inline-flex; align-self:flex-start; flex-shrink:0; border:1px solid var(--border-default); border-radius:var(--radius-md); overflow:hidden; }
@@ -865,18 +920,30 @@
     /* #1524: the single-select channel picker, shown only while listening on
        a multi-input room-mic device. */
     .analyze-live-eq .analyze-listen-channel { display:flex; align-items:center; gap:8px; flex-shrink:0; font-size:13px; color:var(--text-secondary); }
+    .analyze-live-eq .analyze-listen-channel .select-wrap { flex:none; min-width:7.5rem; }
     /* #1496: the EQ card fills the freed stage. .spectrum-chart's inset-card
        chrome, so the live view reads like the analysis curve it replaces.
        The arc keeps width:100%/height:auto — veqArcSVG's 900x280 viewBox uses
        the default xMidYMid meet while .veq-bars/.veq-db-scale are positioned by
        VEQ_INSET percentages off CURVE_VB, so a forced height or
        preserveAspectRatio="none" would letterbox the plot area and misalign the
-       bars from the curve. Growing with the container is the whole mechanism. */
-    .analyze-live-eq .eq-pane-primary { flex:1; min-height:0; display:flex; flex-direction:column; justify-content:center; background:var(--surface-inset); border:1px solid var(--border-subtle); border-radius:var(--radius-xl); box-shadow:var(--elevation-canvas); padding:18px 24px; }
+       bars from the curve.
+       Collision fix: the card used to shrink below its own content (min-height
+       0, centered, no overflow handling), and the content spilled out of both
+       ends: the Room header onto the Channel row, the band labels onto the
+       legend. Now the card never shrinks (flex:1 0 auto) below a floor, the
+       room card is a size container, and .veq-fit (the plot plus its labels)
+       takes the width that fits the card's height at the viewBox aspect
+       ratio, so it shrinks as one box and the bars stay under the curve.
+       safe center falls back to the top edge instead of spilling upward. */
+    .analyze-live-eq .eq-pane-primary { flex:1 0 auto; min-height:var(--analyze-eq-card-min-h); display:flex; flex-direction:column; justify-content:safe center; background:var(--surface-inset); border:1px solid var(--border-subtle); border-radius:var(--radius-xl); box-shadow:var(--elevation-canvas); padding:18px 24px; }
+    .analyze-live-eq .eq-pane-primary:has(> .veq-fit) { container-type:size; }
+    .analyze-live-eq .eq-pane-primary > .eq-pane-header { flex-shrink:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+    .analyze-live-eq .veq-fit { flex-shrink:0; width:min(100%, calc((100cqh - var(--eq-head-h) - var(--veq-labels-h)) * var(--veq-vb-w) / var(--veq-vb-h))); margin-inline:auto; }
     .analyze-live-eq .eq-pane-empty { align-items:center; justify-content:center; }
     .analyze-live-eq-actions { display:flex; gap:8px; align-self:flex-start; flex-shrink:0; }
     /* #1636: Analyze's record-to-file control — a pulsing red accent on the
-       button while recording, mirroring RecordButton's record-btn--recording
+       button while recording, mirroring the old header Record button's pulsing
        treatment, plus a status/saved-path/error row using the same
        issue/muted text tokens as the rest of this stylesheet. */
     .analyze-record { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
@@ -886,18 +953,10 @@
     .analyze-record-status { font:var(--fw-medium) var(--fs-label)/1 var(--font-mono); color:var(--issue-text); }
     .analyze-record-saved { font:var(--fw-regular) var(--fs-micro)/1 var(--font-mono); color:var(--text-muted); }
     .analyze-record-error { font:var(--fw-regular) var(--fs-label)/1.3 var(--font-sans); color:var(--issue-text); }
-    /* #1844: Analyze record inputs — an Arm row, one meter row per armed input,
-       and Play/Stop for the finished take. No timeline, no clips. */
-    .analyze-record-inputs { display:flex; flex-direction:column; gap:6px; margin-top:8px; padding-top:8px; border-top:1px solid var(--border-subtle); flex-shrink:0; }
-    .analyze-record-inputs-header { display:flex; align-items:baseline; gap:8px; flex-wrap:wrap; }
-    .analyze-record-inputs[data-phase="recording"] #analyze-record-inputs-status { color:var(--issue-text); }
-    .analyze-armed-list { list-style:none; margin:0; padding:0; display:flex; flex-direction:column; gap:4px; }
-    .analyze-armed-row { display:grid; grid-template-columns:minmax(0, 12rem) 1fr auto; align-items:center; gap:8px; }
-    .analyze-armed-label { font:var(--fw-regular) var(--fs-label)/1.2 var(--font-mono); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-    .analyze-armed-meter { height:6px; border-radius:3px; background:var(--surface-inset); overflow:hidden; }
-    .analyze-armed-meter-fill { display:block; height:100%; background:var(--good-500); }
-    .analyze-armed-row.clipping .analyze-armed-meter-fill { background:var(--issue-500); }
     .analyze-live-eq .spectrum-legend { margin-top:8px; flex-shrink:0; }
+    /* The legend's wrapper (AnalyzeLiveEqPanel.tsx) is the column's flex
+       item, so it is the box that must not shrink onto the band labels. */
+    .analyze-live-eq .analyze-live-legend { flex-shrink:0; }
     /* #1487: the results rail — grade ring/pill/handoff-note/recommendations
        folded into Analyze chrome. Fixed width (not flex:1) so the room EQ
        stays the dominant column exactly as #1496 intends; overflow:auto so a
@@ -1489,6 +1548,8 @@
     .rcu-trust { margin:0; font:var(--fw-regular) var(--fs-label)/1.45 var(--font-sans); color:var(--text-muted); text-align:center; }
     .rcu-later { align-self:center; background:none; border:none; padding:2px 4px; cursor:pointer; color:var(--text-muted); font:var(--fw-medium) var(--fs-label)/1.3 var(--font-sans); -webkit-app-region:no-drag; }
     .rcu-later:hover { color:var(--text-secondary); }
+    .rc-no-signal-title { font:var(--fw-semibold) var(--fs-h2)/1.2 var(--font-sans); color:var(--text-primary); }
+    .rc-no-signal-note { margin:0; max-width:360px; font:var(--fw-regular) var(--fs-body)/1.4 var(--font-sans); }
     .rc-empty { flex:1; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:16px; color:var(--text-muted); text-align:center; padding:80px 20px; }
     /* File input moved onto the Report Card empty state (#203) — was the
        standalone File tab. Constrained to a form-like column instead of the
@@ -1510,6 +1571,7 @@
     .rc-rectype .txt { font:var(--fw-medium) var(--fs-body-sm)/1.35 var(--font-sans); min-width:0; }
     .rc-rectype > svg { flex-shrink:0; }
     .rc-delta { font:var(--fw-medium) var(--fs-body-sm)/1.35 var(--font-sans); }
+    .rc-channel-note { font:var(--fw-medium) var(--fs-body-sm)/1.35 var(--font-sans); color:var(--text-muted); max-width:min(420px, 100%); text-align:center; }
     /* Handoff note (#267) — add-at-save-time field on the freshly-rendered card,
        plus its read-only rendering on a saved/printed card. */
     .rc-note { width:100%; max-width:420px; margin:0 auto 30px; text-align:center; }
@@ -1801,6 +1863,12 @@
     body.mixer-active #workspace { display:none; }
     #tab-mixer { gap:0; }
     #tab-mixer.active { display:flex; flex:1; min-width:0; min-height:0; overflow:hidden; background:var(--bg-app); }
+    /* The Record tab is a full-stage sibling of #tab-mixer: body.record-active
+       (mode-switch.ts) folds the workspace away and the tab fills the stage. */
+    body.record-active #workspace { display:none; }
+    #tab-record.active { display:flex; flex:1; min-width:0; min-height:0; overflow:hidden; background:var(--bg-app); }
+    #tab-record { gap:0; }
+    #record-island { display:flex; flex-direction:column; flex:1; min-width:0; min-height:0; }
     .mixer-empty { margin:auto; max-width:420px; display:flex; flex-direction:column; align-items:center; gap:10px; text-align:center; padding:32px; }
     .mixer-empty h2 { font:var(--fw-semibold) 17px/1.2 var(--font-sans); color:var(--text-primary); }
     .mixer-empty p { font:var(--fw-regular) 12.5px/1.5 var(--font-sans); color:var(--text-tertiary); }

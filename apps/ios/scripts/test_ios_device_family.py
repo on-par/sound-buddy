@@ -119,7 +119,7 @@ class IosDeviceFamilyTest(unittest.TestCase):
         self.assertNotIn("iPhone", usage)
         self.assertNotIn("iPad", usage)
         self.assertIn("on this device", usage)
-        self.assertIn("never leaves", usage)
+        self.assertIn("The audio Sound Buddy analyzes stays on this device", usage)
 
     def test_does_not_opt_out_of_multitasking(self) -> None:
         self.assertNotIn("UIRequiresFullScreen", self.project_yml)

@@ -9,6 +9,10 @@ import {
   parsePayload,
   resolvePolicyState,
   isPolicyError,
+  EMPTY_KEY_ERROR,
+  NOT_SB1_KEY_ERROR,
+  CORRUPT_ENCODING_ERROR,
+  CORRUPT_PAYLOAD_ERROR,
 } from './index.js';
 import { GOLDEN_VECTORS } from './golden-vectors.js';
 
@@ -67,19 +71,19 @@ describe('decodeSb1Key', () => {
   });
 
   it('rejects an empty key', () => {
-    expect(decodeSb1Key('')).toEqual({ error: 'Empty license key' });
-    expect(decodeSb1Key('   ')).toEqual({ error: 'Empty license key' });
+    expect(decodeSb1Key('')).toEqual({ error: EMPTY_KEY_ERROR });
+    expect(decodeSb1Key('   ')).toEqual({ error: EMPTY_KEY_ERROR });
   });
 
   it.each(['garbage', 'SB1.only-two', 'XX9.a.b', 'SB1.a.b.c'])(
     'rejects wrong arity/prefix for %j',
     (key) => {
-      expect(decodeSb1Key(key)).toEqual({ error: 'Not a Sound Buddy license key' });
+      expect(decodeSb1Key(key)).toEqual({ error: NOT_SB1_KEY_ERROR });
     },
   );
 
   it('rejects an unparseable base64url segment as a corrupt encoding', () => {
-    expect(decodeSb1Key('SB1.not base64!!.also bad!!')).toEqual({ error: 'Corrupt license encoding' });
+    expect(decodeSb1Key('SB1.not base64!!.also bad!!')).toEqual({ error: CORRUPT_ENCODING_ERROR });
   });
 });
 
@@ -97,7 +101,7 @@ describe('parsePayload', () => {
     ['an array', '[1,2,3]'],
   ])('rejects %s as a corrupt payload', (_label, json) => {
     const bytes = new TextEncoder().encode(json);
-    expect(parsePayload(bytes)).toEqual({ error: 'Corrupt license payload' });
+    expect(parsePayload(bytes)).toEqual({ error: CORRUPT_PAYLOAD_ERROR });
   });
 });
 

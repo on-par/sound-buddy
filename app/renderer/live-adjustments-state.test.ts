@@ -1411,7 +1411,7 @@ describe('Engineer control over live coaching (#613)', () => {
       const state = activeState(active);
       const next = markTriedCoaching(state, 1000);
       expect(next.observing).toEqual({
-        id: 'x', title: 'x', category: 'tonal', scope: 'mix',
+        id: 'x', title: 'x', category: 'tonal', scope: 'mix', band: null,
         metric: null, source: null, samples: [], invalidCount: 0, sourceChanged: false,
         before: { severityDb: 3, confidence: 0.9 },
         startedAt: 1000,
@@ -2091,5 +2091,68 @@ describe('Outcome evaluation (#614)', () => {
       const html = panelHTML({ liveAdjustmentsEnabled: true }, 'live', windows, null, undefined, coaching);
       expect(html).not.toContain('data-lap-action');
     });
+  });
+});
+
+describe('usage-signal band on coaching cards (v0.9.18)', () => {
+  function windowsOf(bands: Record<string, number>) {
+    return [mkWindow(bands), mkWindow(bands), mkWindow(bands)];
+  }
+  function inputWindows(bands: Record<string, number>) {
+    const win = mkWindow(undefined as unknown as Record<string, number>, [{ bands }, { bands }]);
+    return [win, win, win];
+  }
+  type Banded = { id: string; band?: string };
+
+  it('a mix low-end card names whichever of sub_bass/bass is hotter', () => {
+    const bassHot = mixCandidates(windowsOf({ ...FLAT, bass: FLAT.bass + 20 })) as Banded[];
+    expect(bassHot.find((c) => c.id === 'low-end')!.band).toBe('bass');
+    const subHot = mixCandidates(windowsOf({ ...FLAT, sub_bass: FLAT.sub_bass + 20 })) as Banded[];
+    expect(subHot.find((c) => c.id === 'low-end')!.band).toBe('sub_bass');
+  });
+
+  it('a mix harshness card names whichever of high_mid/presence is hotter', () => {
+    const presence = mixCandidates(windowsOf({ ...FLAT, presence: FLAT.presence + 20 })) as Banded[];
+    expect(presence.find((c) => c.id === 'harshness')!.band).toBe('presence');
+    const highMid = mixCandidates(windowsOf({ ...FLAT, high_mid: FLAT.high_mid + 20 })) as Banded[];
+    expect(highMid.find((c) => c.id === 'harshness')!.band).toBe('high_mid');
+  });
+
+  it('the vocal-range card is the mid band', () => {
+    const quietMid = mixCandidates(windowsOf({ ...FLAT, mid: FLAT.mid - 20 })) as Banded[];
+    expect(quietMid.find((c) => c.id === 'vocal-clarity')!.band).toBe('mid');
+  });
+
+  it('input cards carry a band: cleanup the hotter low band, support bass, upper cards the more off-target upper band', () => {
+    const subHeavy = inputCandidates(inputWindows({ ...FLAT, sub_bass: -15, bass: -22 }), 1, egProfile) as Banded[];
+    expect(subHeavy.find((c) => c.id === 'input-low-cleanup')!.band).toBe('sub_bass');
+    const thin = inputCandidates(inputWindows({ ...FLAT, sub_bass: -45, bass: -45 }), 0, bassProfile) as Banded[];
+    expect(thin.find((c) => c.id === 'input-low-support')!.band).toBe('bass');
+    const presenceHot = inputCandidates(inputWindows({ ...FLAT, presence: FLAT.presence + 20 }), 0, genericProfile) as Banded[];
+    expect(presenceHot.find((c) => c.id === 'input-high-buildup')!.band).toBe('presence');
+    const highMidQuiet = inputCandidates(inputWindows({ ...FLAT, high_mid: -70, presence: -60 }), 0, genericProfile) as Banded[];
+    expect(highMidQuiet.find((c) => c.id === 'input-high-support')!.band).toBe('high_mid');
+    const presenceQuiet = inputCandidates(inputWindows({ ...FLAT, high_mid: -60, presence: -70 }), 0, genericProfile) as Banded[];
+    expect(presenceQuiet.find((c) => c.id === 'input-high-support')!.band).toBe('presence');
+  });
+
+  it('the clip-risk card is broadband', () => {
+    const peaking = [1, 2, 3].map(() => ({ type: 'window', window: 1, channels: [{ peak: 0, clipping: true }] }));
+    expect((clipCandidates(peaking)[0] as Banded).band).toBe('broadband');
+  });
+
+  it('"I tried this" carries the card band into the observation and its outcome', () => {
+    const state = { ...createCoachingState(), active: { id: 'low-end', title: 't', category: 'tonal', scope: 'mix', band: 'bass', severityDb: 4, confidence: 0.9 } };
+    const tried = markTriedCoaching(state as CoachingState, 1000) as CoachingState & { observing: { band: string | null } };
+    expect(tried.observing.band).toBe('bass');
+    const outcome = evaluateOutcome({ ...tried.observing, samples: [1, 1] }) as Outcome & { band: string | null };
+    expect(outcome.band).toBe('bass');
+  });
+
+  it('a card without a band observes and evaluates with band null', () => {
+    const state = { ...createCoachingState(), active: { id: 'x', title: 't', category: 'tonal', scope: 'mix', severityDb: 4, confidence: 0.9 } };
+    const tried = markTriedCoaching(state as CoachingState, 1000) as CoachingState & { observing: { band: string | null } };
+    expect(tried.observing.band).toBeNull();
+    expect((evaluateOutcome(tried.observing) as Outcome & { band: string | null }).band).toBeNull();
   });
 });

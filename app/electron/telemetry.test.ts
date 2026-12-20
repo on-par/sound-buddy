@@ -14,6 +14,9 @@ import {
   resetTelemetryForTest,
   MAX_QUEUE,
   FLUSH_INTERVAL_MS,
+  sanitizeTelemetryProps,
+  usageSignalsAllowed,
+  TELEMETRY_EVENT_PROPS,
 } from './telemetry';
 import { getSettings } from './settings';
 
@@ -59,7 +62,11 @@ describe('telemetry', () => {
   beforeEach(() => {
     resetTelemetryForTest();
     (process as unknown as { getSystemVersion: () => string }).getSystemVersion = () => '14.5.0';
-    electronState.isPackaged = false;
+    // Packaged by default so recording isn't blocked by the unpackaged-build
+    // guard (usageSignalsAllowed); the guard has its own tests below.
+    electronState.isPackaged = true;
+    vi.stubEnv('SOUND_BUDDY_DISABLE_USAGE_SIGNALS', '');
+    vi.stubEnv('SOUND_BUDDY_INGEST_API_URL', '');
     vi.mocked(logWarn).mockClear();
     vi.mocked(fs.writeFileSync).mockReset();
     vi.mocked(fs.existsSync).mockReset().mockReturnValue(false);
@@ -72,6 +79,7 @@ describe('telemetry', () => {
     delete (process as unknown as { getSystemVersion?: () => string }).getSystemVersion;
     vi.useRealTimers();
     vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
   });
 
   describe('coarseTimestamp', () => {
@@ -99,6 +107,87 @@ describe('telemetry', () => {
 
     it('rejects a pattern-valid but unapproved name', () => {
       expect(isApprovedTelemetryEvent('app.opened')).toBe(false);
+    });
+  });
+
+  describe('sanitizeTelemetryProps', () => {
+    it('returns undefined for an event that carries no props, stripping anything passed', () => {
+      expect(sanitizeTelemetryProps('app_opened', undefined)).toBeUndefined();
+      expect(sanitizeTelemetryProps('app_opened', { filePath: '/Users/x/a.wav' })).toBeUndefined();
+    });
+
+    it('keeps exactly the allowlisted props and strips unknown keys', () => {
+      const input = { band: 'mid', source: 'coaching', channel: 3, churchName: 'x' };
+      const result = sanitizeTelemetryProps('eq_change', input);
+      expect(result).toEqual({ band: 'mid', source: 'coaching' });
+      expect(result).not.toBe(input);
+    });
+
+    it('accepts coaching_shown with a broadband clipping card', () => {
+      expect(sanitizeTelemetryProps('coaching_shown', { category: 'clipping', band: 'broadband' })).toEqual({
+        category: 'clipping',
+        band: 'broadband',
+      });
+    });
+
+    it('returns null (drop) when a required prop is missing', () => {
+      expect(sanitizeTelemetryProps('eq_change', { band: 'mid' })).toBeNull();
+    });
+
+    it('returns null (drop) for an out-of-enum value', () => {
+      expect(sanitizeTelemetryProps('eq_change', { band: 'broadband', source: 'manual' })).toBeNull();
+      expect(sanitizeTelemetryProps('coaching_shown', { category: 'loudness', band: 'mid' })).toBeNull();
+    });
+
+    it('requires a real boolean for eq_moved_toward_target.value', () => {
+      expect(sanitizeTelemetryProps('eq_moved_toward_target', { band: 'bass', value: false })).toEqual({
+        band: 'bass',
+        value: false,
+      });
+      expect(sanitizeTelemetryProps('eq_moved_toward_target', { band: 'bass', value: 'true' })).toBeNull();
+    });
+
+    it('returns null for non-object props on an event that needs props', () => {
+      expect(sanitizeTelemetryProps('eq_change', undefined)).toBeNull();
+      expect(sanitizeTelemetryProps('eq_change', null)).toBeNull();
+      expect(sanitizeTelemetryProps('eq_change', ['mid', 'manual'])).toBeNull();
+      expect(sanitizeTelemetryProps('eq_change', 'mid')).toBeNull();
+    });
+
+    it('ignores inherited keys: a prototype value never satisfies a required prop', () => {
+      const proto = { band: 'mid', source: 'manual' };
+      expect(sanitizeTelemetryProps('eq_change', Object.create(proto))).toBeNull();
+    });
+
+    it('every documented event has a prop schema', () => {
+      expect(Object.keys(TELEMETRY_EVENT_PROPS).sort()).toEqual([...TELEMETRY_EVENTS].sort());
+    });
+  });
+
+  describe('usageSignalsAllowed', () => {
+    it('a packaged app may send', () => {
+      expect(usageSignalsAllowed({ isPackaged: true, env: {} })).toBe(true);
+    });
+
+    it('an unpackaged build (dev / e2e) never sends to production', () => {
+      expect(usageSignalsAllowed({ isPackaged: false, env: {} })).toBe(false);
+      expect(usageSignalsAllowed({ isPackaged: false, env: { SOUND_BUDDY_INGEST_API_URL: '  ' } })).toBe(false);
+    });
+
+    it('an unpackaged build sends only when pointed at an explicit ingest URL', () => {
+      expect(
+        usageSignalsAllowed({ isPackaged: false, env: { SOUND_BUDDY_INGEST_API_URL: 'http://127.0.0.1:8787/api/ingest' } })
+      ).toBe(true);
+    });
+
+    it('the kill switch wins in every build', () => {
+      expect(usageSignalsAllowed({ isPackaged: true, env: { SOUND_BUDDY_DISABLE_USAGE_SIGNALS: '1' } })).toBe(false);
+      expect(
+        usageSignalsAllowed({
+          isPackaged: false,
+          env: { SOUND_BUDDY_DISABLE_USAGE_SIGNALS: '1', SOUND_BUDDY_INGEST_API_URL: 'http://127.0.0.1:8787/api/ingest' },
+        })
+      ).toBe(false);
     });
   });
 
@@ -146,7 +235,7 @@ describe('telemetry', () => {
   });
 
   describe('recordTelemetryEvent / flushTelemetry', () => {
-    it('default-off: queues nothing and sends nothing', async () => {
+    it('setting off: queues nothing and sends nothing', async () => {
       withUsageSignalEnabled(false);
       recordTelemetryEvent('app_opened', { now });
       const fetchFn = vi.fn();
@@ -190,7 +279,12 @@ describe('telemetry', () => {
 
     it('accepts every documented event name', async () => {
       withUsageSignalEnabled(true);
-      for (const name of TELEMETRY_EVENTS) recordTelemetryEvent(name, { now });
+      const sampleProps: Partial<Record<(typeof TELEMETRY_EVENTS)[number], Record<string, string | boolean>>> = {
+        coaching_shown: { category: 'tonal', band: 'bass' },
+        eq_change: { band: 'bass', source: 'coaching' },
+        eq_moved_toward_target: { band: 'bass', value: true },
+      };
+      for (const name of TELEMETRY_EVENTS) recordTelemetryEvent(name, { now, props: sampleProps[name] });
       const fetchFn = vi.fn().mockResolvedValue({ ok: true, status: 202 });
 
       const result = await flushTelemetry(fetchFn);
@@ -337,6 +431,60 @@ describe('telemetry', () => {
       const fetchFn2 = vi.fn().mockResolvedValue({ ok: true, status: 202 });
       const secondResult = await flushTelemetry(fetchFn2);
       expect(secondResult).toEqual({ sent: 0 });
+    });
+  });
+
+  describe('usage-signal props and the build guard', () => {
+    it('POSTs allowlisted props for a usage event, stripped of unknown keys', async () => {
+      withUsageSignalEnabled(true);
+      recordTelemetryEvent('eq_change', { now, props: { band: 'presence', source: 'manual', strip: 7 } });
+      const fetchFn = vi.fn().mockResolvedValue({ ok: true, status: 202 });
+
+      await flushTelemetry(fetchFn);
+
+      const body = JSON.parse(fetchFn.mock.calls[0][1].body as string);
+      expect(body.name).toBe('eq_change');
+      expect(body.props).toEqual({ band: 'presence', source: 'manual' });
+    });
+
+    it('drops a usage event whose props are invalid', async () => {
+      withUsageSignalEnabled(true);
+      recordTelemetryEvent('eq_moved_toward_target', { now, props: { band: 'presence', value: 'yes' } });
+      const fetchFn = vi.fn();
+
+      expect(await flushTelemetry(fetchFn)).toEqual({ sent: 0 });
+      expect(fetchFn).not.toHaveBeenCalled();
+    });
+
+    it('never sends a props key for an event with no prop schema', async () => {
+      withUsageSignalEnabled(true);
+      recordTelemetryEvent('app_opened', { now, props: { path: '/Users/x' } });
+      const fetchFn = vi.fn().mockResolvedValue({ ok: true, status: 202 });
+
+      await flushTelemetry(fetchFn);
+
+      const body = JSON.parse(fetchFn.mock.calls[0][1].body as string);
+      expect(body).not.toHaveProperty('props');
+    });
+
+    it('records nothing in an unpackaged build with no ingest override', async () => {
+      electronState.isPackaged = false;
+      withUsageSignalEnabled(true);
+      recordTelemetryEvent('app_opened', { now });
+      const fetchFn = vi.fn();
+
+      expect(await flushTelemetry(fetchFn)).toEqual({ sent: 0 });
+      expect(fetchFn).not.toHaveBeenCalled();
+    });
+
+    it('records nothing when the kill switch is set, even with the setting on', async () => {
+      vi.stubEnv('SOUND_BUDDY_DISABLE_USAGE_SIGNALS', '1');
+      withUsageSignalEnabled(true);
+      recordTelemetryEvent('app_opened', { now });
+      const fetchFn = vi.fn();
+
+      expect(await flushTelemetry(fetchFn)).toEqual({ sent: 0 });
+      expect(fetchFn).not.toHaveBeenCalled();
     });
   });
 

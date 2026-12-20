@@ -44,12 +44,9 @@
     { title: 'Get ongoing coaching during live monitoring', hint: 'Real-time feedback while you capture live.' },
   ];
 
-  // Trust copy under the CTAs (#58) — the app's core privacy claim: nothing
-  // about the recording ever leaves the machine. Reworded by #657 (renderer-
-  // only AI Engineer carve-out) — the old copy advertised "your own AI
-  // provider or Ollama," which would be false advertising with the AI
-  // Engineer UI gone; the underlying local-analysis fact still holds.
-  var TRUST_COPY = 'Your audio never leaves this Mac — analysis runs fully local.';
+  // Trust copy under the CTAs (#58). The positive analysis claim, per
+  // Patrick's 12:12 CT Dec 1 2026 copy rule.
+  var TRUST_COPY = 'The audio Sound Buddy analyzes stays on your computer.';
 
   /**
    * Score-aware framing so the card respects the user's result (#58): a strong

@@ -1,82 +1,67 @@
-import { describe, it, expect, vi } from "vitest";
+import { describe, it, expect, vi, beforeEach } from "vitest";
+import type { AnalyzeAudioOptions } from "./orchestrate.js";
 
-const soxResult = { rmsDbfs: -9, peakDbfs: -6 } as unknown;
-const ffprobeResult = { stream: { channels: 1 } } as unknown;
-const spectrumResult = { bands: {} } as unknown;
-const loudnessResult = { integratedLufs: -9, loudnessRange: 0, truePeakDbtp: -6 } as unknown;
+const captured = vi.hoisted(() => ({ calls: [] as Array<{ path: string; opts: AnalyzeAudioOptions }> }));
+const coreResult = vi.hoisted(() => ({ filePath: "/tmp/take.wav", loudness: null }));
 
-const mocks = vi.hoisted(() => ({
-  runSoxMock: vi.fn(),
-  runFfprobeMock: vi.fn(),
-  runSpectrumMock: vi.fn(),
-  runEbur128Mock: vi.fn(),
+vi.mock("./orchestrate.js", () => ({
+  analyzeAudio: async (path: string, opts: AnalyzeAudioOptions) => {
+    captured.calls.push({ path, opts });
+    return coreResult;
+  },
 }));
 
-vi.mock("./sox.js", () => ({ runSox: mocks.runSoxMock }));
-vi.mock("./ffprobe.js", () => ({ runFfprobe: mocks.runFfprobeMock }));
-vi.mock("./spectrum.js", () => ({ runSpectrum: mocks.runSpectrumMock }));
-vi.mock("./ebur128.js", () => ({ runEbur128: mocks.runEbur128Mock }));
-
 import { analyzeAudio } from "./index.js";
-import { DEFAULT_SPECTRUM_SCRIPT } from "./spectrum-script.js";
+import { DEFAULT_LEVELS_SCRIPT, DEFAULT_SPECTRUM_SCRIPT } from "./spectrum-script.js";
 
-mocks.runSoxMock.mockResolvedValue(soxResult);
-mocks.runFfprobeMock.mockResolvedValue(ffprobeResult);
-mocks.runSpectrumMock.mockResolvedValue(spectrumResult);
-mocks.runEbur128Mock.mockResolvedValue(loudnessResult);
+beforeEach(() => {
+  captured.calls.length = 0;
+});
 
-describe("analyzeAudio", () => {
-  it("threads a resolved LoudnessStats onto analysis.loudness", async () => {
-    const analysis = await analyzeAudio("/tmp/take.wav");
-    expect(analysis.loudness).toEqual(loudnessResult);
-    expect(analysis.sox).toEqual(soxResult);
-    expect(analysis.ffprobe).toEqual(ffprobeResult);
-    expect(analysis.spectrum).toEqual(spectrumResult);
+describe("analyzeAudio (package entry)", () => {
+  it("returns the core analysis unchanged", async () => {
+    expect(await analyzeAudio("/tmp/take.wav")).toBe(coreResult);
   });
 
-  it("resolves with loudness: null when runEbur128 rejects while the other three succeed", async () => {
-    mocks.runEbur128Mock.mockRejectedValueOnce(new Error("ffmpeg not found"));
-    const analysis = await analyzeAudio("/tmp/take.wav");
-    expect(analysis.loudness).toBeNull();
-    expect(analysis.sox).toEqual(soxResult);
-    expect(analysis.ffprobe).toEqual(ffprobeResult);
-    expect(analysis.spectrum).toEqual(spectrumResult);
-  });
-
-  it("injects DEFAULT_SPECTRUM_SCRIPT into runSpectrum when the caller passes no spectrum option", async () => {
+  it("injects DEFAULT_SPECTRUM_SCRIPT when the caller passes no spectrum option", async () => {
     await analyzeAudio("/tmp/take.wav");
-    expect(mocks.runSpectrumMock).toHaveBeenCalledWith(
-      "/tmp/take.wav",
-      expect.objectContaining({ scriptPath: DEFAULT_SPECTRUM_SCRIPT }),
-    );
+    expect(captured.calls).toHaveLength(1);
+    expect(captured.calls[0].path).toBe("/tmp/take.wav");
+    expect(captured.calls[0].opts.spectrum).toEqual({ scriptPath: DEFAULT_SPECTRUM_SCRIPT });
   });
 
-  it("lets a caller-supplied spectrum.scriptPath override the default", async () => {
-    await analyzeAudio("/tmp/take.wav", { spectrum: { scriptPath: "/custom.py" } });
-    expect(mocks.runSpectrumMock).toHaveBeenCalledWith(
-      "/tmp/take.wav",
-      expect.objectContaining({ scriptPath: "/custom.py" }),
-    );
+  it("lets a caller supplied spectrum.scriptPath override the default", async () => {
+    await analyzeAudio("/tmp/take.wav", { spectrum: { scriptPath: "/custom.py", python: "/py" } });
+    expect(captured.calls[0].opts.spectrum).toEqual({ scriptPath: "/custom.py", python: "/py" });
   });
 
-  it("passes through noSpectrum and custom sox/ffprobe options", async () => {
-    const callsBefore = mocks.runSpectrumMock.mock.calls.length;
-    const analysis = await analyzeAudio("/tmp/take.wav", {
+  it("injects DEFAULT_LEVELS_SCRIPT when the caller passes no levels option", async () => {
+    await analyzeAudio("/tmp/take.wav");
+    expect(captured.calls[0].opts.levels).toEqual({ scriptPath: DEFAULT_LEVELS_SCRIPT });
+  });
+
+  it("lets a caller supplied levels option override the default", async () => {
+    await analyzeAudio("/tmp/take.wav", { levels: { scriptPath: "/levels.py", python: "/py" } });
+    expect(captured.calls[0].opts.levels).toEqual({ scriptPath: "/levels.py", python: "/py" });
+  });
+
+  it("passes every other option through untouched", async () => {
+    const signal = new AbortController().signal;
+    await analyzeAudio("/tmp/take.wav", {
       noSpectrum: true,
       sox: { bin: "/opt/custom/sox" },
       ffprobe: { bin: "/opt/custom/ffprobe" },
+      decode: { bin: "/opt/custom/ffmpeg" },
+      scratchDir: "/scratch",
+      signal,
     });
-
-    // noSpectrum skips runSpectrum entirely — call count is unchanged.
-    expect(mocks.runSpectrumMock.mock.calls.length).toBe(callsBefore);
-    expect(analysis.spectrum.bands.subBass).toBe(-120);
-    expect(mocks.runSoxMock).toHaveBeenCalledWith(
-      "/tmp/take.wav",
-      expect.objectContaining({ bin: "/opt/custom/sox" }),
-    );
-    expect(mocks.runFfprobeMock).toHaveBeenCalledWith(
-      "/tmp/take.wav",
-      expect.objectContaining({ bin: "/opt/custom/ffprobe" }),
-    );
+    expect(captured.calls[0].opts).toMatchObject({
+      noSpectrum: true,
+      sox: { bin: "/opt/custom/sox" },
+      ffprobe: { bin: "/opt/custom/ffprobe" },
+      decode: { bin: "/opt/custom/ffmpeg" },
+      scratchDir: "/scratch",
+      signal,
+    });
   });
 });

@@ -40,7 +40,21 @@ vi.mock('./console-scene-capture', () => ({
   captureSceneToFile: (...a: unknown[]) => captureSceneToFileMock(...a),
 }));
 
-import { registerConsoleHandlers, isValidConsoleIp, CONSOLE_METER_TIME_FACTOR, shouldReadMixerDetail } from './console';
+const recordTelemetryEventMock = vi.fn();
+vi.mock('../telemetry', () => ({
+  recordTelemetryEvent: (...a: unknown[]) => recordTelemetryEventMock(...a),
+}));
+
+import {
+  registerConsoleHandlers,
+  isValidConsoleIp,
+  CONSOLE_METER_TIME_FACTOR,
+  shouldReadMixerDetail,
+  INVALID_CONSOLE_IP_ERROR,
+  SCAN_CONSOLES_FAILED_ERROR,
+  SCENE_CAPTURE_BUSY_ERROR,
+  SCENE_CAPTURE_CANCELLED_ERROR,
+} from './console';
 import { ALL_FEATURE_FLAGS_OFF, resolveFeatureFlags } from '../feature-flags';
 
 type Handler = (...args: unknown[]) => Promise<Record<string, unknown>>;
@@ -92,6 +106,7 @@ beforeEach(() => {
   logWarnMock.mockClear();
   getSettingsMock.mockClear();
   getSettingsMock.mockImplementation(() => DEFAULT_TEST_SETTINGS);
+  recordTelemetryEventMock.mockClear();
   discoverConsolesMock.mockReset();
   fetchConsoleIdentityMock.mockReset();
   startChannelStateSubscriptionMock.mockReset();
@@ -192,7 +207,7 @@ describe('scan-consoles', () => {
 
     expect(result).toEqual({
       success: false,
-      error: "Couldn't scan for a console. Check this Mac is on the same network as the console, then try again.",
+      error: SCAN_CONSOLES_FAILED_ERROR,
     });
   });
 });
@@ -215,7 +230,7 @@ describe('fetch-console-identity', () => {
 
       expect(result).toEqual({
         success: false,
-        error: 'Enter the console IP as four numbers separated by dots, for example 192.168.1.50.',
+        error: INVALID_CONSOLE_IP_ERROR,
       });
       expect(fetchConsoleIdentityMock).not.toHaveBeenCalled();
     }
@@ -239,7 +254,7 @@ describe('start-console-live-state / stop-console-live-state', () => {
 
     expect(result).toEqual({
       success: false,
-      error: 'Enter the console IP as four numbers separated by dots, for example 192.168.1.50.',
+      error: INVALID_CONSOLE_IP_ERROR,
     });
     expect(startChannelStateSubscriptionMock).not.toHaveBeenCalled();
   });
@@ -341,6 +356,50 @@ describe('start-console-live-state / stop-console-live-state', () => {
 
     expect(sent).toContainEqual(['console-live-state', { stripDetail }]);
     expect(sent).toContainEqual(['console-live-state', { surfaces }]);
+  });
+
+  describe('manual eq_change usage signal (v0.9.18)', () => {
+    function peqStrip(gain: number) {
+      return {
+        index: 1,
+        preamp: null,
+        gate: null,
+        eq: { value: { on: true, bands: [{ type: 'PEQ', freq: '1k09', gain, q: 2 }] }, readAt: 0 },
+        sends: null,
+      };
+    }
+    const SURFACES = { buses: [], main: null };
+
+    async function startWithSlowTier(): Promise<(snapshot: unknown) => void> {
+      vi.stubEnv('SOUND_BUDDY_FEATURES', 'console,mixer');
+      let onSlowTier!: (snapshot: unknown) => void;
+      startChannelStateSubscriptionMock.mockImplementation((_d, _s, _ip, _snap, _err, opts) => {
+        onSlowTier = opts.onSlowTier;
+        return { stop: vi.fn() };
+      });
+      const { event } = makeFakeEvent();
+      await startLiveState(event, '10.0.0.5');
+      return onSlowTier;
+    }
+
+    it('records eq_change {band, source: manual} when a PEQ gain moves between readbacks, never on the first read', async () => {
+      const onSlowTier = await startWithSlowTier();
+      onSlowTier({ stripDetail: [peqStrip(0)], surfaces: SURFACES });
+      expect(recordTelemetryEventMock).not.toHaveBeenCalled();
+
+      onSlowTier({ stripDetail: [peqStrip(-4)], surfaces: SURFACES });
+
+      expect(recordTelemetryEventMock).toHaveBeenCalledTimes(1);
+      expect(recordTelemetryEventMock).toHaveBeenCalledWith('eq_change', { props: { band: 'mid', source: 'manual' } });
+    });
+
+    it('a new live-state subscription starts a fresh tracker (reconnecting is not an EQ change)', async () => {
+      let onSlowTier = await startWithSlowTier();
+      onSlowTier({ stripDetail: [peqStrip(0)], surfaces: SURFACES });
+      onSlowTier = await startWithSlowTier();
+      onSlowTier({ stripDetail: [peqStrip(-6)], surfaces: SURFACES });
+      expect(recordTelemetryEventMock).not.toHaveBeenCalled();
+    });
   });
 
   it('drops a slow-tier snapshot when the sender is destroyed', async () => {
@@ -699,7 +758,7 @@ describe('start-console-scene-capture / cancel-console-scene-capture', () => {
 
     expect(result).toEqual({
       success: false,
-      error: 'Enter the console IP as four numbers separated by dots, for example 192.168.1.50.',
+      error: INVALID_CONSOLE_IP_ERROR,
     });
     expect(captureSceneToFileMock).not.toHaveBeenCalled();
   });
@@ -765,12 +824,12 @@ describe('start-console-scene-capture / cancel-console-scene-capture', () => {
     await vi.waitFor(() => expect(captureSceneToFileMock).toHaveBeenCalled());
     await cancelSceneCapture();
     expect(signal.aborted).toBe(true);
-    rejectCapture(new Error('Scene capture cancelled. Nothing was saved.'));
+    rejectCapture(new Error(SCENE_CAPTURE_CANCELLED_ERROR));
 
     await expect(pending).resolves.toEqual({
       success: false,
       cancelled: true,
-      error: 'Scene capture cancelled. Nothing was saved.',
+      error: SCENE_CAPTURE_CANCELLED_ERROR,
     });
   });
 
@@ -788,7 +847,7 @@ describe('start-console-scene-capture / cancel-console-scene-capture', () => {
 
     await expect(startSceneCapture(event, '10.0.0.5')).resolves.toEqual({
       success: false,
-      error: 'A console scene capture is already running.',
+      error: SCENE_CAPTURE_BUSY_ERROR,
     });
 
     resolveCapture('scene text');

@@ -9,7 +9,7 @@ import { ipcMain, dialog, BrowserWindow } from 'electron';
 import * as fs from 'fs';
 import { pathToFileURL } from 'url';
 import { resolveAppVersion } from '../app-version';
-import { resolveFeatureFlags } from '../feature-flags';
+import { resolveAppFeatureFlags } from '../feature-flags';
 import { logWarn } from '../logger';
 import { recordTelemetryEvent, clearTelemetryState } from '../telemetry';
 import { scheduleWeeklyReminder } from '../weekly-reminder';
@@ -21,6 +21,7 @@ import {
   deleteRig,
   setActiveRig,
   saveCustomIdealProfiles,
+  saveRecordRigs,
   SETTING_SPECS,
   grantConsoleNetworkConsent,
   type AppSettings,
@@ -29,8 +30,13 @@ import {
 import { isEntitled } from '../license';
 import { dirSizeBytes, formatBytes } from '../storage';
 import { APP_ROOT, defaultRecordDir, platformDefaultStorageDir } from './shared';
+import { OPEN_FILE_FILTERS } from '../audio-types';
 
 const DEFAULT_EXPORT_FILENAME = 'report.png';
+
+/** Thrown by save-record-rigs without the saved-rigs entitlement. */
+export const RECORD_RIGS_NOT_ENTITLED_ERROR =
+  'Saving record rigs needs a Pro license. Start a trial or enter a license key in Settings.';
 const PNG_EXTENSION = '.png';
 
 // The per-field sanitizers moved into settings.ts with SETTING_SPECS (#747);
@@ -100,8 +106,9 @@ export function registerSettingsHandlers(): void {
   // get-feature-flags — #1520: the non-hedgehog workspace gate
   // (Directory/Session/Console/Build Guide/Ring Out/Report Card). Resolved
   // fresh from process.env on every call so a launch-time
-  // SOUND_BUDDY_FEATURES override is always current; never persisted.
-  ipcMain.handle('get-feature-flags', () => resolveFeatureFlags(process.env));
+  // SOUND_BUDDY_FEATURES override is always current. `record` also follows
+  // the persisted multitrackRecordEnabled setting.
+  ipcMain.handle('get-feature-flags', () => resolveAppFeatureFlags(process.env, getSettings()));
 
   // grant-console-network-consent — the ONLY main-side path that writes
   // consoleNetworkConsentGranted=true (ADR-0006 / #747). The generic
@@ -159,6 +166,15 @@ export function registerSettingsHandlers(): void {
     return saveCustomIdealProfiles(profiles);
   });
 
+  // Record tab rigs: dedicated full list replace, same reads-ungated /
+  // writes-Pro split. Saved rigs are read through get-settings (ungated, so a
+  // lapsed license keeps them); only saving goes through here. The generic
+  // update-settings path always drops recordRigs.
+  ipcMain.handle('save-record-rigs', (_event, rigs: unknown) => {
+    if (!isEntitled('saved-rigs')) throw new Error(RECORD_RIGS_NOT_ENTITLED_ERROR);
+    return saveRecordRigs(rigs);
+  });
+
   // get-demo-audio lives in ipc/analysis.ts (file-analysis domain); onboarding
   // just needs the dev/e2e switch here alongside the other misc app settings.
   // onboarding-disabled — dev/e2e switch (SOUND_BUDDY_DISABLE_ONBOARDING) that
@@ -179,11 +195,7 @@ export function registerSettingsHandlers(): void {
     if (!win) return null;
     const { filePaths } = await dialog.showOpenDialog(win, {
       properties: ['openFile'],
-      filters: [
-        { name: 'Audio Files', extensions: ['wav', 'aif', 'aiff', 'flac', 'mp3', 'ogg', 'm4a'] },
-        { name: 'Video Files', extensions: ['mp4', 'mov', 'm4v', 'mkv', 'webm'] },
-        { name: 'All Files', extensions: ['*'] },
-      ],
+      filters: OPEN_FILE_FILTERS,
     });
     return filePaths[0] ?? null;
   });

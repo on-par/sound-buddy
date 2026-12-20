@@ -75,6 +75,13 @@ const files: Record<string, string> = {
   'stores/bridge.ts': fs.readFileSync(fileURLToPath(new URL('./stores/bridge.ts', import.meta.url)), 'utf8'),
   'stores/settingsStore.ts': fs.readFileSync(fileURLToPath(new URL('./stores/settingsStore.ts', import.meta.url)), 'utf8'),
   'stores/liveCaptureStore.ts': fs.readFileSync(fileURLToPath(new URL('./stores/liveCaptureStore.ts', import.meta.url)), 'utf8'),
+  // Phase 2 slice 9: liveCaptureStore's code now lives in per-context slices.
+  ...Object.fromEntries(
+    fs
+      .readdirSync(path.join(rendererSrc, 'stores', 'liveCapture'))
+      .filter((f) => f.endsWith('.ts') && !f.endsWith('.test.ts'))
+      .map((f) => [`stores/liveCapture/${f}`, fs.readFileSync(path.join(rendererSrc, 'stores', 'liveCapture', f), 'utf8')]),
+  ),
   '../index.html': fs.readFileSync(fileURLToPath(new URL('../index.html', import.meta.url)), 'utf8'),
   '../single-column-state.js': fs.readFileSync(fileURLToPath(new URL('../single-column-state.js', import.meta.url)), 'utf8'),
   '../upgrade-momentum.js': fs.readFileSync(fileURLToPath(new URL('../upgrade-momentum.js', import.meta.url)), 'utf8'),

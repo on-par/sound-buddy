@@ -15,6 +15,9 @@ export type {
   AnalysisPayloadFfprobe, AnalysisPayloadBands, AnalysisPayloadCurve,
   AnalysisPayloadContentClass, AnalysisPayloadContentType, AnalysisPayloadFrame,
   AnalysisPayloadSegment, AnalysisPayloadSpectrum, AnalysisPayloadLoudness,
+  AnalysisPayloadLoudnessBasis, AnalysisPayloadDurationSource, AnalysisPayloadDecode,
+  AnalysisPayloadChannelMode, AnalysisPayloadChannelLevel, AnalysisPayloadChannels,
+  AnalysisPayloadClip, AnalysisPayloadClipEvent,
 } from './analysis-payload.js'
 
 export { buildReleaseNotes, INSTALL_INTRO, UNSIGNED_STEPS } from './install-instructions.js'
@@ -87,6 +90,13 @@ export type {
   ReleaseListEntry, SelectedRelease,
   ReleaseScriptAudit, ReleaseVersionSources, ReleaseVersionVerdict,
 } from './release-publish.js'
+
+export {
+  parseReleaseCutArgs, evaluateMainCi, evaluateReleaseCutPreflight, releaseBranchName, RELEASE_CUT_REFUSALS,
+} from './release-cut.js'
+export type {
+  ReleaseCutArgs, ReleaseCutArgError, ReleaseCutRefusal, CommitRun, MainCiState, ReleaseCutState, ReleaseCutVerdict,
+} from './release-cut.js'
 
 export interface EQBand {
   type: string
@@ -173,3 +183,12 @@ export interface ChannelResult {
   dynamicRangeDb: number
   dominantBand: string
 }
+
+export {
+  MIX_MODEL_VERSION, MIX_FILENAME, MAIN_BUS_ID, MIN_GAIN_DB, MAX_GAIN_DB,
+  defaultSessionMix, validateSessionMix, effectiveTrackMutes, dbToGain, panGains,
+} from './mix-model.js'
+export type {
+  SessionMix, MixTrackStrip, MixBus, MixMain, MixSend, MixInsert, MixSendTiming, MixBusKind,
+  DeviceChannels, MixTrackRef,
+} from './mix-model.js'

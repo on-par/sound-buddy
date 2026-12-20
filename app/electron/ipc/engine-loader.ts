@@ -19,7 +19,6 @@ type EngineFfprobe = typeof import('@sound-buddy/audio-engine/dist-cjs/analyze/f
 type EngineSpectrum = typeof import('@sound-buddy/audio-engine/dist-cjs/analyze/spectrum');
 type EngineEbur128 = typeof import('@sound-buddy/audio-engine/dist-cjs/analyze/ebur128');
 type EngineOrchestrate = typeof import('@sound-buddy/audio-engine/dist-cjs/analyze/orchestrate');
-type EngineExtract = typeof import('@sound-buddy/audio-engine/dist-cjs/analyze/extract');
 type EngineStream = typeof import('@sound-buddy/audio-engine/dist-cjs/stream/index');
 type EnginePlayback = typeof import('@sound-buddy/audio-engine/dist-cjs/playback/index');
 type EngineNdjson = typeof import('@sound-buddy/audio-engine/dist-cjs/ndjson');
@@ -38,8 +37,6 @@ export interface EngineParsers {
   runEbur128: EngineEbur128['runEbur128'];
   parseEbur128Summary: EngineEbur128['parseEbur128Summary'];
   analyzeAudio: EngineOrchestrate['analyzeAudio'];
-  isVideoFile: EngineExtract['isVideoFile'];
-  extractAudioToWav: EngineExtract['extractAudioToWav'];
   buildStreamArgs: EngineStream['buildStreamArgs'];
   buildPlaybackArgs: EnginePlayback['buildPlaybackArgs'];
 }
@@ -56,7 +53,6 @@ export function loadEngineParsers(): EngineParsers {
   const spectrum = loadBundledCjs<EngineSpectrum>('engine', 'analyze/spectrum.js');
   const ebur128 = loadBundledCjs<EngineEbur128>('engine', 'analyze/ebur128.js');
   const orchestrate = loadBundledCjs<EngineOrchestrate>('engine', 'analyze/orchestrate.js');
-  const extract = loadBundledCjs<EngineExtract>('engine', 'analyze/extract.js');
   const stream = loadBundledCjs<EngineStream>('engine', 'stream/index.js');
   const playback = loadBundledCjs<EnginePlayback>('engine', 'playback/index.js');
 
@@ -67,8 +63,6 @@ export function loadEngineParsers(): EngineParsers {
     runEbur128: ebur128.runEbur128,
     parseEbur128Summary: ebur128.parseEbur128Summary,
     analyzeAudio: orchestrate.analyzeAudio,
-    isVideoFile: extract.isVideoFile,
-    extractAudioToWav: extract.extractAudioToWav,
     buildStreamArgs: stream.buildStreamArgs,
     buildPlaybackArgs: playback.buildPlaybackArgs,
   };

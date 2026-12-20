@@ -37,7 +37,7 @@ const FREE_STATUS = { tier: 'free', status: 'none' } as const;
 const UPGRADE_MOMENTUM_API = {
   ACTIONS: [{ title: 'See what changed', hint: 'Track it over time.' }],
   PLANS: [{ plan: 'monthly', label: 'Start for $9/mo', primary: true }],
-  TRUST_COPY: 'Your audio never leaves this Mac.',
+  TRUST_COPY: 'The audio Sound Buddy analyzes stays on your computer.',
   toneForGrade: (grade: string) => (grade === 'A'
     ? { heading: 'Nice mix', sub: 'Keep it dialed in.' }
     : { heading: 'Keep improving', sub: 'Turn this into a workflow.' }),
@@ -174,7 +174,7 @@ describe('UpgradeMomentum', () => {
     expect(html).toContain('Nice mix');
     expect(html).toContain('See what changed');
     expect(html).toContain('Start for $9/mo');
-    expect(html).toContain('Your audio never leaves this Mac.');
+    expect(html).toContain('The audio Sound Buddy analyzes stays on your computer.');
   });
 
   it('shows the "Keep improving" tone for a non-A/B grade', () => {

@@ -28,6 +28,8 @@ import { fetchConsoleIdentity, startConsoleHeartbeat } from './console-connectio
 import { startChannelStateSubscription, type ChannelStateSubscriptionHandle } from './console-channel-state';
 import { startMeterSubscription, type MeterSubscriptionHandle } from './console-meters';
 import { captureSceneToFile } from './console-scene-capture';
+import { createManualEqTracker, advanceManualEqTracker, type ManualEqTracker } from './console-eq-signals';
+import { recordTelemetryEvent } from '../telemetry';
 import { reduceConsoleLink, INITIAL_CONSOLE_LINK_STATE, type ConsoleLinkState, type ConsoleLinkInput } from './console-link';
 import type {
   ScanConsolesResult,
@@ -40,6 +42,12 @@ import type {
 
 const IPV4_PATTERN = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/;
 const MAX_OCTET = 255;
+
+export const INVALID_CONSOLE_IP_ERROR = 'Enter the console IP as four numbers separated by dots, for example 192.168.1.50.';
+export const SCAN_CONSOLES_FAILED_ERROR =
+  "Couldn't scan for a console. Check this Mac is on the same network as the console, then try again.";
+export const SCENE_CAPTURE_BUSY_ERROR = 'A console scene capture is already running.';
+export const SCENE_CAPTURE_CANCELLED_ERROR = 'Scene capture cancelled. Nothing was saved.';
 
 // The console streams /meters at ~20 Hz unthrottled. Frames land in
 // consoleStore (discrete React state), so throttle at the source instead of
@@ -78,6 +86,10 @@ let meterHandle: MeterSubscriptionHandle | null = null;
 let heartbeatStop: (() => void) | null = null;
 let linkState: ConsoleLinkState = INITIAL_CONSOLE_LINK_STATE;
 let sceneCaptureAbort: AbortController | null = null;
+// Manual EQ-change usage signal (v0.9.18): diffs successive PEQ readbacks.
+// Reset per live-state subscription so connecting or reconnecting to a desk is
+// never counted as an EQ change.
+let manualEqTracker: ManualEqTracker = createManualEqTracker();
 
 function stopLiveStateSubscription(): void {
   liveStateHandle?.stop();
@@ -97,7 +109,7 @@ export function registerConsoleHandlers(): void {
     } catch (err) {
       const error = actionableError(
         err,
-        "Couldn't scan for a console. Check this Mac is on the same network as the console, then try again."
+        SCAN_CONSOLES_FAILED_ERROR
       );
       logWarn(`scan-consoles failed: ${error}`);
       return { success: false, error };
@@ -108,7 +120,7 @@ export function registerConsoleHandlers(): void {
     if (!isValidConsoleIp(ip)) {
       return {
         success: false,
-        error: 'Enter the console IP as four numbers separated by dots, for example 192.168.1.50.',
+        error: INVALID_CONSOLE_IP_ERROR,
       };
     }
     try {
@@ -128,10 +140,11 @@ export function registerConsoleHandlers(): void {
     if (!isValidConsoleIp(ip)) {
       return {
         success: false,
-        error: 'Enter the console IP as four numbers separated by dots, for example 192.168.1.50.',
+        error: INVALID_CONSOLE_IP_ERROR,
       };
     }
     stopLiveStateSubscription(); // a second start replaces the first, never stacks
+    manualEqTracker = createManualEqTracker();
     const wc = event.sender;
     try {
       const pushLink = (input: ConsoleLinkInput) => {
@@ -153,6 +166,11 @@ export function registerConsoleHandlers(): void {
         shouldReadMixerDetail(resolveFeatureFlags(process.env), getSettings())
           ? {
               onSlowTier: ({ stripDetail, surfaces }) => {
+                // Read-only: only the band name of a PEQ gain move leaves
+                // (telemetry.ts revalidates it and applies the opt-out).
+                const step = advanceManualEqTracker(manualEqTracker, stripDetail, Date.now());
+                manualEqTracker = step.state;
+                for (const band of step.bands) recordTelemetryEvent('eq_change', { props: { band, source: 'manual' } });
                 if (wc.isDestroyed()) return;
                 wc.send('console-live-state', { stripDetail });
                 wc.send('console-live-state', { surfaces });
@@ -210,11 +228,11 @@ export function registerConsoleHandlers(): void {
     if (!isValidConsoleIp(ip)) {
       return {
         success: false,
-        error: 'Enter the console IP as four numbers separated by dots, for example 192.168.1.50.',
+        error: INVALID_CONSOLE_IP_ERROR,
       };
     }
     if (sceneCaptureAbort) {
-      return { success: false, error: 'A console scene capture is already running.' };
+      return { success: false, error: SCENE_CAPTURE_BUSY_ERROR };
     }
 
     const wc = event.sender;
@@ -246,7 +264,7 @@ export function registerConsoleHandlers(): void {
     } catch (err) {
       const cancelled = sceneCaptureAbort?.signal.aborted === true;
       const error = cancelled
-        ? 'Scene capture cancelled. Nothing was saved.'
+        ? SCENE_CAPTURE_CANCELLED_ERROR
         : actionableError(
             err,
             "Couldn't capture the console scene. Check the console is powered on and reachable, then try again."

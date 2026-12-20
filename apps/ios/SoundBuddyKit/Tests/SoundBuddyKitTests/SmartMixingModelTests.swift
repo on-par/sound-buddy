@@ -269,7 +269,7 @@ struct SmartMixingCopyTests {
         #expect(!SmartMixingCopy.title.isEmpty)
         #expect(SmartMixingCopy.subtitle == "Suggest & Approve · nothing changes until you tap Apply")
         #expect(SmartMixingCopy.badge == "On-device rules")
-        #expect(SmartMixingCopy.badgeDetail == "No AI model · no cloud")
+        #expect(SmartMixingCopy.badgeDetail == "Suggestions come from rules on this device.")
         #expect(SmartMixingCopy.diagnosisSource == "Phone mic estimate")
         #expect(SmartMixingCopy.safeStep == "Inside the ±3 dB safe step")
         #expect(SmartMixingCopy.noConsoleLink == "Apply needs a linked, armed console. Make this move on the desk.")

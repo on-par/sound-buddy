@@ -19,6 +19,8 @@ import type {
   MixerAssistStatusDto,
   RecordMonitorEvent,
   TakePlaybackEvent,
+  InputLevelResult,
+  SetInputTrimResult,
 } from '../../electron/ipc/api';
 import { ALL_FEATURE_FLAGS_OFF } from '../../electron/feature-flags';
 
@@ -48,7 +50,7 @@ const DEFAULT_APP_SETTINGS: AppSettings = {
   storageDir: '',
   rigs: [],
   activeRigId: null,
-  usageSignalEnabled: false,
+  usageSignalEnabled: true,
   channelLabels: {},
   channelGroups: {},
   inputInstrumentProfiles: {},
@@ -64,7 +66,7 @@ const DEFAULT_APP_SETTINGS: AppSettings = {
   gradingProfile: 'casual', gradingRubric: {},
   consoleNetworkConsentGranted: false,
   soundcheckBuses: [],
-  splCalibrationOffsetDb: null, mixerAttentionCap: 3, mixerCloudAssistEnabled: false, mixerLocalAssistEnabled: false, mixerCloudAssistBinaryPath: '', mixerLocalAssistEndpoint: '', mixerLocalAssistModel: '', lastAppMode: '', mixerTabEnabled: true,
+  splCalibrationOffsetDb: null, mixerAttentionCap: 3, mixerCloudAssistEnabled: false, mixerLocalAssistEnabled: false, mixerCloudAssistBinaryPath: '', mixerLocalAssistEndpoint: '', mixerLocalAssistModel: '', lastAppMode: '', mixerTabEnabled: true, multitrackRecordEnabled: false, recordRigs: [], recordTracks: { tracks: [], rigId: null },
 };
 
 const DEFAULT_LICENSE_STATE: LicenseState = { tier: 'free', status: 'none' };
@@ -175,6 +177,7 @@ export function createMockSoundBuddy(overrides: Partial<SoundBuddyApi> = {}): Mo
     grantConsoleNetworkConsent: invoke('grantConsoleNetworkConsent', DEFAULT_APP_SETTINGS),
     getFeatureFlags: invoke('getFeatureFlags', ALL_FEATURE_FLAGS_OFF),
     saveCustomIdealProfiles: invoke('saveCustomIdealProfiles', DEFAULT_APP_SETTINGS),
+    saveRecordRigs: invoke('saveRecordRigs', DEFAULT_APP_SETTINGS),
     getStorageUsage: invoke('getStorageUsage', DEFAULT_STORAGE_USAGE),
     getLicense: invoke('getLicense', DEFAULT_LICENSE_STATE),
     activateLicense: invoke('activateLicense', DEFAULT_LICENSE_STATE),
@@ -244,6 +247,9 @@ export function createMockSoundBuddy(overrides: Partial<SoundBuddyApi> = {}): Mo
     startTakePlayback: invoke('startTakePlayback', { success: true }),
     stopTakePlayback: invoke('stopTakePlayback', { success: true }),
     onTakePlaybackEvent: listen<[TakePlaybackEvent]>('onTakePlaybackEvent'),
+    getInputLevel: invoke('getInputLevel', { success: true, state: { name: 'Mock Input', id: 1, settable: true, volume: 0.75 } } as InputLevelResult),
+    setInputLevel: invoke('setInputLevel', { success: true, state: { name: 'Mock Input', id: 1, settable: true, volume: 0.75 } } as InputLevelResult),
+    setInputTrim: invoke('setInputTrim', { success: true, db: 0 } as SetInputTrimResult),
     onMeasurementEvent: listen<[unknown]>('onMeasurementEvent'),
     revealPath: invoke('revealPath', { success: true }),
     startPlayback: invoke('startPlayback', undefined),
@@ -265,6 +271,7 @@ export function createMockSoundBuddy(overrides: Partial<SoundBuddyApi> = {}): Mo
     onUpdateDownloadStatus: listen<[UpdateDownloadStatus]>('onUpdateDownloadStatus'),
     reportRendererError: invoke('reportRendererError', undefined),
     recordAppEvent: invoke('recordAppEvent', undefined),
+    recordUsageSignal: invoke('recordUsageSignal', undefined),
     removeAllListeners: (ch: string) => record('removeAllListeners', [ch]),
     saveReportImage: invoke('saveReportImage', { saved: false }),
   } satisfies SoundBuddyApi;

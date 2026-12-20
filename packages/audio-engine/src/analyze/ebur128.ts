@@ -4,7 +4,10 @@ import { execFileWithTimeout, EBUR128_TIMEOUT_MS } from "./timeout.js";
 export interface RunEbur128Options {
   bin?: string;
   signal?: AbortSignal;
+  preFilter?: string;
 }
+
+const EBUR128_FILTER = "ebur128=peak=true";
 
 // ffmpeg's ebur128 filter writes per-frame progress lines AND the final
 // summary to stderr; the per-frame lines also contain "I:"/"LRA:" tokens, so
@@ -47,10 +50,11 @@ export function parseEbur128Summary(output: string): LoudnessStats {
 const EBUR128_MAX_BUFFER_BYTES = 64 * 1024 * 1024;
 
 export async function runEbur128(filePath: string, opts: RunEbur128Options = {}): Promise<LoudnessStats> {
-  const { bin = "ffmpeg", signal } = opts;
+  const { bin = "ffmpeg", signal, preFilter } = opts;
+  const graph = preFilter ? `${preFilter},${EBUR128_FILTER}` : EBUR128_FILTER;
   const { stderr } = await execFileWithTimeout(
     bin,
-    ["-nostats", "-hide_banner", "-i", filePath, "-filter_complex", "ebur128=peak=true", "-f", "null", "-"],
+    ["-nostats", "-hide_banner", "-i", filePath, "-filter_complex", graph, "-f", "null", "-"],
     { encoding: "utf8", maxBuffer: EBUR128_MAX_BUFFER_BYTES, signal },
     "ffmpeg ebur128",
     EBUR128_TIMEOUT_MS,
