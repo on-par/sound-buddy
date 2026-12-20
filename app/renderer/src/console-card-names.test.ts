@@ -13,6 +13,7 @@ import {
   consoleNamingView,
   cardMapToLoad,
   nameFromConsole,
+  consoleNameForDevice,
 } from './console-card-names';
 
 function entry(cardChannel: number, label: string, kind: ConsoleCardChannelDto['kind'] = 'channel', resolution: ConsoleCardChannelDto['resolution'] = 'routed'): ConsoleCardChannelDto {
@@ -160,5 +161,15 @@ describe('nameFromConsole', () => {
     expect(await nameFromConsole({ selectedIp: () => null, load: vi.fn(), channels: () => MAP, apply })).toBe(0);
     expect(await nameFromConsole({ selectedIp: () => '10.0.0.5', load: async () => {}, channels: () => null, apply })).toBe(0);
     expect(apply).not.toHaveBeenCalled();
+  });
+});
+
+describe('consoleNameForDevice', () => {
+  it("names a channel token on the console's own card", () => {
+    expect(consoleNameForDevice(MAP, 'X32 USB', '30-31')).toEqual({ label: 'Main L/R', resolution: 'routed' });
+    expect(consoleNameForDevice(MAP, 'X32 USB', '2')?.label).toBe('Strip 3');
+  });
+  it('never names another interface', () => {
+    expect(consoleNameForDevice(MAP, 'Focusrite Scarlett 18i20', '0')).toBeNull();
   });
 });

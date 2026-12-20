@@ -261,6 +261,69 @@ function stopResult(overrides: Record<string, unknown> = {}) {
   };
 }
 
+describe('recordTakeStore console names (#1942)', () => {
+  const MAIN_LR = { label: 'Main L/R', resolution: 'routed' as const };
+
+  it('arms an input with the console name in its label when the console names it', async () => {
+    const consoleName = vi.fn(() => MAIN_LR);
+    const store = createRecordTakeStore(makeDeps({ consoleName }));
+
+    await store.getState().arm('3', '30-31');
+
+    expect(consoleName).toHaveBeenCalledWith('3', '30-31');
+    expect(store.getState().armed[0].label).toBe('Main L/R (X32 USB Ch 31–32)');
+    expect(store.getState().armedConsoleNamed).toEqual({ '3|30-31': 'routed' });
+  });
+
+  it('keeps the plain device label when the console has no name for it', async () => {
+    const store = createRecordTakeStore(makeDeps({ consoleName: () => null }));
+
+    await store.getState().arm('3', '0');
+
+    expect(store.getState().armed).toEqual([KICK]);
+    expect(store.getState().armedConsoleNamed).toEqual({});
+  });
+
+  it('Name from console relabels the armed inputs it can name and re-syncs the monitor', async () => {
+    let name: { label: string; resolution: 'routed' | 'assumed' } | null = null;
+    const deps = makeDeps({ consoleName: (_device, channels) => (channels === '0' ? name : null) });
+    const store = createRecordTakeStore(deps);
+    await store.getState().arm('3', '0');
+    await store.getState().arm('3', '4-5');
+    name = { label: 'Kick In', resolution: 'assumed' };
+
+    expect(await store.getState().nameArmedFromConsole()).toBe(1);
+
+    expect(store.getState().armed.map((a) => a.label)).toEqual(['Kick In (X32 USB Ch 1)', KEYS.label]);
+    expect(store.getState().armedConsoleNamed).toEqual({ '3|0': 'assumed' });
+    expect(vi.mocked(deps.startRecordMonitor).mock.calls.at(-1)?.[0].inputs[0].label).toBe('Kick In (X32 USB Ch 1)');
+  });
+
+  it('Name from console changes nothing while a take runs or without a console', async () => {
+    const noConsole = createRecordTakeStore(makeDeps());
+    await noConsole.getState().arm('3', '0');
+    expect(await noConsole.getState().nameArmedFromConsole()).toBe(0);
+    expect(noConsole.getState().armed).toEqual([KICK]);
+
+    let name: { label: string; resolution: 'routed' } | null = null;
+    const recording = createRecordTakeStore(makeDeps({ consoleName: () => name }));
+    await recording.getState().arm('3', '0');
+    recording.setState({ phase: 'recording' });
+    name = MAIN_LR;
+    expect(await recording.getState().nameArmedFromConsole()).toBe(0);
+    expect(recording.getState().armed).toEqual([KICK]);
+  });
+
+  it('forgets the console mark when the input is disarmed', async () => {
+    const store = createRecordTakeStore(makeDeps({ consoleName: () => MAIN_LR }));
+    await store.getState().arm('3', '30-31');
+
+    await store.getState().disarm('3|30-31');
+
+    expect(store.getState().armedConsoleNamed).toEqual({});
+  });
+});
+
 describe('recordTakeStore.arm / disarm (#1844)', () => {
   it('arms an input with a device + channel label and starts monitoring it (meters only)', async () => {
     const deps = makeDeps();

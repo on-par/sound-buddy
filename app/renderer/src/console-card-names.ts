@@ -142,3 +142,14 @@ export async function nameFromConsole(deps: NameFromConsoleDeps): Promise<number
   const map = deps.channels();
   return map ? deps.apply(map, { onlyBlank: false }) : 0;
 }
+
+/** The console's name for a device + channel token ("2" mono, "30-31"
+ *  stereo, 0-based) — only on the console's own recorder card. */
+export function consoleNameForDevice(
+  map: readonly ConsoleCardChannelDto[] | null,
+  deviceName: string,
+  channels: string,
+): ConsoleTrackName | null {
+  if (!isConsoleCardDevice(deviceName)) return null;
+  return consoleNameForChannels(map, channels.split('-').map(Number));
+}
