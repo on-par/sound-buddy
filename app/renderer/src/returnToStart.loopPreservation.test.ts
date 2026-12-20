@@ -30,7 +30,7 @@ const MANIFEST: SessionManifest = { tracks: [{ kind: 'mono', label: 'Vocal' }] }
 
 function makeStore(overrides: Partial<Parameters<typeof createMockSoundBuddy>[0]> = {}) {
   const mock = createMockSoundBuddy(overrides);
-  const store = createSoundcheckStore(() => mock.api as unknown as SoundcheckApi);
+  const store = createSoundcheckStore(() => mock.api as unknown as SoundcheckApi, () => ({ playbackMix: () => undefined, load: async () => {} }));
   return { store, mock };
 }
 

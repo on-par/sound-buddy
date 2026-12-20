@@ -13,6 +13,7 @@ import { useSceneDiffStore } from './sceneDiffStore';
 import { useIdealProfilesStore } from './idealProfilesStore';
 import { useRigStore } from './rigStore';
 import { useSoundcheckStore } from './soundcheckStore';
+import { useSessionMixStore } from './sessionMixStore';
 import { useRingoutStore } from './ringoutStore';
 import { useAnalyzeEntryStore } from './analyzeEntryStore';
 import { useMixerListenStore } from './mixerListenStore';
@@ -116,6 +117,11 @@ describe('installStoreBridge', () => {
     expect(stores.ringout).toBe(useRingoutStore);
     expect(stores.directory).toBeDefined();
     expect(target.rendererStores).toBe(stores);
+  });
+
+  it('installs the session mixer store (ADR-0173) for the Session tab and e2e specs', () => {
+    const target: { rendererStores?: RendererStores } = {};
+    expect(installStoreBridge(target).sessionMix).toBe(useSessionMixStore);
   });
 
   it('installs the Mixer store so e2e specs can feed it fixtures', () => {

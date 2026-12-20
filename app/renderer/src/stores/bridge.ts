@@ -16,6 +16,7 @@ import { useSceneDiffStore } from './sceneDiffStore';
 import { useIdealProfilesStore } from './idealProfilesStore';
 import { useRigStore } from './rigStore';
 import { useSoundcheckStore } from './soundcheckStore';
+import { useSessionMixStore } from './sessionMixStore';
 import { useRingoutStore } from './ringoutStore';
 import { useFeedbackDialogStore } from './feedbackDialogStore';
 import { useSkillTreeStore } from './skillTreeStore';
@@ -53,6 +54,8 @@ export interface RendererStores {
   // batch-driven Report-Card updates, replacing the deleted batchRunning var.
   directory: typeof useDirectoryStore;
   mixer: typeof useMixerStore;
+  // The Session-tab mixer (ADR-0173): mix.json state, bounce, bus meters.
+  sessionMix: typeof useSessionMixStore;
 }
 
 declare global {
@@ -87,6 +90,7 @@ export function installStoreBridge(
     ringout: useRingoutStore,
     directory: useDirectoryStore,
     mixer: useMixerStore,
+    sessionMix: useSessionMixStore,
   };
   target.rendererStores = stores;
   target.spectrumTransport = spectrumTransport;
@@ -146,6 +150,8 @@ export function installStoreBridge(
     // Same guard for soundcheckStore's sb.onPlaybackEvent listener (TD-001
     // slice 6d, #702).
     useSoundcheckStore.getState().bindIpcEvents();
+    // The session mixer's bounce-event + per-bus playback meters (ADR-0173).
+    useSessionMixStore.getState().bindEvents();
     // Same guard for feedbackDialogStore's FeedbackApi.onOpenFeedbackDialog
     // listener — the Help-menu push channel (TD-001 slice 6f, #704).
     useFeedbackDialogStore.getState().bindIpcEvents();

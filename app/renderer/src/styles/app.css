@@ -1283,6 +1283,62 @@
        .live-board-root needs a positioning context for it. */
     .live-board-root { position:relative; }
     .line-check-capture-root { position:absolute; top:8px; right:8px; z-index:5; display:flex; align-items:center; gap:8px; }
+    /* Session mixer (ADR-0173): a console-style strip row docked under the
+       timeline. Dense like an Ableton mixer; colour is signal only — amber
+       mute, azure solo, gold print, red clip. Strips scroll sideways. */
+    .session-mixer { border-top:1px solid var(--border-subtle); background:var(--bg-panel); color:var(--text-primary); font:var(--fw-regular) var(--fs-micro)/1.2 var(--font-sans); }
+    .session-mixer-bar { display:flex; align-items:center; flex-wrap:wrap; gap:8px; padding:6px 10px; }
+    .session-mixer-title { font:var(--fw-semibold) var(--fs-label)/1 var(--font-sans); letter-spacing:var(--tracking-caps); text-transform:uppercase; color:var(--text-secondary); }
+    .session-mixer-collapse { width:20px; height:20px; padding:0; border:0; background:transparent; color:var(--text-muted); cursor:pointer; }
+    .session-mixer-hint, .session-mixer-status { color:var(--text-muted); }
+    .session-mixer-status-error, .session-mixer-error { color:var(--issue-text); }
+    .session-mixer-error, .session-mixer-warning { margin:0; padding:0 10px 6px; }
+    .session-mixer-warning { color:var(--check-text); }
+    .session-mixer-btn { height:var(--control-h-sm); padding:0 8px; border:1px solid var(--border-subtle); border-radius:var(--radius-sm); background:var(--surface-raised); color:var(--text-primary); font:var(--fw-medium) var(--fs-micro)/1 var(--font-sans); cursor:pointer; }
+    .session-mixer-btn:disabled { opacity:0.5; cursor:default; }
+    .session-mixer-on { border-color:var(--gold-text); color:var(--gold-text); background:var(--gold-tint); }
+    .session-mixer-link { padding:0; border:0; background:transparent; color:var(--gold-text); text-decoration:underline; cursor:pointer; font:inherit; }
+    .session-mixer-bounce { display:flex; align-items:center; gap:6px; margin-left:auto; }
+    .session-mixer-progress { width:120px; height:6px; accent-color:var(--gold-500); }
+    .session-mixer-strips { display:flex; align-items:stretch; gap:2px; padding:0 10px 10px; overflow-x:auto; }
+    .session-mixer-strip { flex:0 0 84px; width:84px; min-width:0; display:flex; flex-direction:column; align-items:stretch; gap:4px; padding:6px 4px; border-radius:var(--radius-sm); background:var(--surface); box-sizing:border-box; }
+    .session-mixer-bus { background:var(--surface-raised); }
+    .session-mixer-main { flex-basis:92px; width:92px; background:var(--surface-raised); border:1px solid var(--border-default); }
+    .session-mixer-solo-muted { opacity:var(--daw-monitor-dim-opacity, 0.45); }
+    .session-mixer-divider { flex:0 0 1px; margin:0 6px; background:var(--border-default); }
+    .session-mixer-name { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font:var(--fw-semibold) var(--fs-micro)/1.2 var(--font-sans); }
+    .session-mixer-badge { margin-left:4px; padding:0 3px; border-radius:var(--radius-xs); background:var(--surface-inset); color:var(--text-muted); font-size:9px; }
+    .session-mixer-kind { color:var(--text-muted); font-size:9px; letter-spacing:var(--tracking-caps); text-transform:uppercase; }
+    .session-mixer-bus-head { display:flex; gap:2px; min-width:0; }
+    .session-mixer-bus .session-mixer-inserts, .session-mixer-main .session-mixer-inserts { margin-bottom:auto; }
+    .session-mixer-bus-name { width:0; min-width:0; flex:1; padding:2px 3px; border:1px solid transparent; border-radius:var(--radius-xs); background:transparent; color:var(--text-primary); font:var(--fw-semibold) var(--fs-micro)/1.2 var(--font-sans); }
+    .session-mixer-bus-name:focus { border-color:var(--border-focus); background:var(--surface-inset); outline:none; }
+    .session-mixer-inserts { min-height:18px; display:flex; align-items:center; justify-content:center; border:1px dashed var(--border-subtle); border-radius:var(--radius-xs); color:var(--text-tertiary); font-size:9px; text-transform:uppercase; letter-spacing:var(--tracking-caps); }
+    /* The sends area absorbs the height difference between strips, so the pan,
+       fader and buttons line up along the bottom of every strip. */
+    .session-mixer-sends { flex:1 0 22px; display:flex; flex-direction:column; justify-content:flex-start; gap:2px; }
+    .session-mixer-send { display:grid; grid-template-columns:1fr auto auto; grid-template-rows:auto auto; align-items:center; column-gap:2px; }
+    .session-mixer-send-name { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--text-secondary); font-size:9px; }
+    .session-mixer-send-level { grid-column:1 / -1; grid-row:2; width:100%; height:12px; accent-color:var(--azure-400); }
+    .session-mixer-send-timing { padding:0 3px; border:1px solid var(--border-subtle); border-radius:var(--radius-xs); background:transparent; color:var(--text-muted); font-size:9px; cursor:pointer; }
+    .session-mixer-send-timing[aria-pressed="true"] { border-color:var(--info-border); color:var(--info-text); }
+    .session-mixer-x { padding:0 3px; border:0; background:transparent; color:var(--text-muted); cursor:pointer; font-size:12px; line-height:1; }
+    .session-mixer-x:hover { color:var(--issue-text); }
+    .session-mixer-pan { display:flex; flex-direction:column; align-items:stretch; gap:1px; }
+    .session-mixer-pan-input { width:100%; height:12px; accent-color:var(--text-secondary); }
+    .session-mixer-readout { display:block; text-align:center; font:var(--fw-medium) 10px/1.2 var(--font-mono); color:var(--text-secondary); font-variant-numeric:tabular-nums; }
+    .session-mixer-fader-row { display:flex; align-items:stretch; justify-content:center; gap:4px; }
+    .session-mixer-fader { display:flex; flex-direction:column; align-items:center; gap:2px; }
+    .session-mixer-fader-input { writing-mode:vertical-lr; direction:rtl; width:22px; height:110px; margin:0; accent-color:var(--gold-500); }
+    .session-mixer-meter { position:relative; width:6px; height:110px; border-radius:var(--radius-xs); background:var(--meter-track); overflow:hidden; }
+    .session-mixer-meter-fill { position:absolute; left:0; right:0; bottom:0; background:var(--meter-good); transition:height var(--transition-meter); }
+    .session-mixer-meter-clip { background:var(--meter-clip); }
+    .session-mixer-buttons { display:flex; gap:2px; justify-content:center; }
+    .session-mixer-toggle { min-width:22px; height:18px; padding:0 4px; border:1px solid var(--border-subtle); border-radius:var(--radius-xs); background:var(--surface-inset); color:var(--text-muted); font:var(--fw-bold) 10px/1 var(--font-sans); cursor:pointer; }
+    .session-mixer-mute[aria-pressed="true"] { border-color:var(--check-border); background:var(--check-tint); color:var(--check-text); }
+    .session-mixer-solo[aria-pressed="true"] { border-color:var(--info-border); background:var(--info-tint); color:var(--info-text); }
+    .session-mixer-print[aria-pressed="true"] { border-color:var(--gold-text); background:var(--gold-tint); color:var(--gold-text); }
+    .session-mixer-select { width:100%; min-width:0; padding:2px; border:1px solid var(--border-subtle); border-radius:var(--radius-xs); background:var(--surface-inset); color:var(--text-primary); font:var(--fw-regular) 10px/1.2 var(--font-sans); }
     .daw-session-routing-drawer { flex:0 0 var(--daw-routing-drawer-h); width:100%; box-sizing:border-box; padding:12px; border-top:1px solid var(--border-subtle); }
     .daw-session-routing-title { font:var(--fw-semibold) var(--fs-body)/1 var(--font-sans); color:var(--text-primary); }
     .daw-routing-list { display:flex; flex-direction:column; gap:6px; margin-top:10px; overflow:auto; }
