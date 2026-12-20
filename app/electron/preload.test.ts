@@ -205,6 +205,12 @@ const INVOKE_TABLE: Array<{ method: BridgeKey; channel: string; args: unknown[] 
   { method: 'listMixPlugins', channel: 'list-mix-plugins', args: [] },
   { method: 'renderMixNative', channel: 'render-mix-native', args: [{ sessionDir: '/tmp/session' }] },
   { method: 'cancelRenderMixNative', channel: 'cancel-render-mix-native', args: [] },
+  { method: 'loadRecordPrintMix', channel: 'load-record-print-mix', args: [2] },
+  {
+    method: 'setRecordPrintMix',
+    channel: 'set-record-print-mix',
+    args: [{ version: 1, tracks: [], buses: [], main: { gainDb: 0, mute: false, output: [0, 1], inserts: [] } }],
+  },
   { method: 'checkForUpdates', channel: 'check-for-updates', args: [] },
   { method: 'openReleasePage', channel: 'open-release-page', args: ['https://example.com'] },
   { method: 'downloadUpdate', channel: 'download-update', args: [] },
@@ -237,6 +243,7 @@ const LISTENERS: BridgeKey[] = [
   'onMeasurementEvent',
   'onRecordMonitorEvent',
   'onTakePlaybackEvent',
+  'onRecordPrintEvent',
   'onAnalysisResult',
   'onMenuOpenFile',
   'onUpdateAvailable',
@@ -324,6 +331,12 @@ describe('createBridge — event listeners', () => {
     { method: 'onMeasurementEvent', channel: 'measurement-event', payload: { kind: 'meter' }, expectsPayload: true },
     { method: 'onRecordMonitorEvent', channel: 'record-monitor-event', payload: { type: 'levels', levels: [] }, expectsPayload: true },
     { method: 'onTakePlaybackEvent', channel: 'take-playback-event', payload: { type: 'ended' }, expectsPayload: true },
+    {
+      method: 'onRecordPrintEvent',
+      channel: 'record-print-event',
+      payload: { type: 'mix-applied', rebuilt: false },
+      expectsPayload: true,
+    },
     { method: 'onAnalysisResult', channel: 'analysis-result', payload: { grade: 'B' }, expectsPayload: true },
     { method: 'onMenuOpenFile', channel: 'menu-open-file', payload: '/tmp/file.wav', expectsPayload: true },
     {

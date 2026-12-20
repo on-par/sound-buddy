@@ -2,6 +2,7 @@
 // Licensed under the Sound Buddy Desktop Application License (app/LICENSE).
 
 import { contextBridge, ipcRenderer, webUtils } from 'electron';
+import type { SessionMix } from '@sound-buddy/shared';
 import type {
   SoundBuddyApi,
   FilePathResolver,
@@ -36,6 +37,7 @@ import type {
   RecordRig,
   RenderMixNativeOpts,
   MixEngineEvent,
+  LivePrintEvent,
 } from './ipc/api';
 
 // The slice of Electron's IpcRenderer the bridge actually uses. Injected so
@@ -315,6 +317,14 @@ export function createBridge(ipc: IpcRendererLike, fileUtils: FilePathResolver) 
     cancelBounce: () => ipc.invoke('cancel-bounce'),
     onBounceEvent: (cb: (data: unknown) => void) =>
       ipc.on('bounce-event', (_event, d) => cb(d)),
+
+    // Record take processed print (ADR-0174): the take starts and stops
+    // through start/stop-record-take with `print`; these pick a mix.json and
+    // hot-swap the running print's mix. Pro.
+    loadRecordPrintMix: (trackCount: number) => ipc.invoke('load-record-print-mix', trackCount),
+    setRecordPrintMix: (mix: SessionMix) => ipc.invoke('set-record-print-mix', mix),
+    onRecordPrintEvent: (cb: (event: LivePrintEvent) => void) =>
+      ipc.on('record-print-event', (_event, d) => cb(d as LivePrintEvent)),
 
     onLiveEvent: (cb: (data: unknown) => void) =>
       ipc.on('live-event', (_event, d) => cb(d)),

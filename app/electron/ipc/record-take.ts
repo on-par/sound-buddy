@@ -43,8 +43,12 @@ import { pythonBin, childEnv, STREAM_SCRIPT, PLAYBACK_SCRIPT, defaultRecordDir, 
 import { buildSessionDir, ensureMicrophoneAccess } from './live-capture';
 import { loadEngineParsers, loadEngineUtils, type LiveOptions } from './engine-loader';
 import { createPythonStreamSlot, type PythonStreamSlot } from './python-stream';
+import { livePrintRunner } from './record-print';
+import { checkPrintMix, type LivePrintRunner } from '../live-print';
 import type {
   ArmedRecordInput,
+  LivePrintEvent,
+  RecordPrintOpts,
   RecordTakeFiles,
   RecordTakeSource,
   StartRecordTakeOpts,
@@ -80,6 +84,13 @@ export const RECORD_FOLDER_ERROR =
   'Could not prepare the recording folder. Choose a folder you can write to in Settings, then start recording again.';
 /** Logged in place of an fs error code when the thrown value carries none. */
 export const UNKNOWN_ERROR_CODE = 'unknown';
+/** Print processed mix (ADR-0174): the live engine opens ONE device. */
+export const PRINT_ONE_DEVICE_ERROR =
+  'Print processed mix records tracks from one interface. Remove the tracks on the other interface, or turn off Print processed mix.';
+export const PRINT_NO_TRACKS_ERROR = 'Add a track to print a processed mix, or turn off Print processed mix.';
+export const PRINT_DEVICE_ERROR = 'Reconnect the interface, then press Record. Print processed mix needs to know which interface to open.';
+const PRINT_SUBDIR = 'print';
+const PRINT_MIX_FILE = 'mix.json';
 const TAKE_MANIFEST = 'session.json';
 // Armed-input processes write `<take>/inputs-1`, `<take>/inputs-2`, … in device order.
 const ARMED_SUBDIR_PREFIX = 'inputs-';
@@ -98,6 +109,8 @@ const slots: Record<SourceKey, PythonStreamSlot> = { main: newSlot(), measuremen
 let armedSlots: { subdir: string; slot: PythonStreamSlot }[] = [];
 // The running take's folder; null while idle.
 let takeDir: string | null = null;
+// The running take's print subfolder of armed stems (ADR-0174), else null.
+let printSubdir: string | null = null;
 // The finished take's playback.py child (#1844).
 const playbackSlot = newSlot();
 
@@ -324,13 +337,74 @@ function prepareTakeDir(recordDir: string | undefined): { dir: string; usedDefau
   }
 }
 
-export function registerRecordTakeHandlers(getFlags: () => FeatureFlags = appFeatureFlags): void {
-  ipcMain.handle('start-record-take', async (_event, opts: StartRecordTakeOpts): Promise<StartRecordTakeResult> => {
+// The refused take's folder holds nothing; rmdir leaves it if it does.
+function removeIfEmpty(dir: string): void {
+  try {
+    fs.rmdirSync(dir);
+  } catch {
+    // Not empty or already gone: keep it.
+  }
+}
+
+// The print checks main can make before any folder or process exists. The
+// native engine validates the rest of the mix itself.
+export function printOptsError(print: RecordPrintOpts, armed: readonly ArmedRecordInput[]): string | null {
+  if (armed.length === 0) return PRINT_NO_TRACKS_ERROR;
+  if (groupInputsByDevice(armed).length > 1) return PRINT_ONE_DEVICE_ERROR;
+  if (typeof print.deviceName !== 'string' || print.deviceName.trim() === '') return PRINT_DEVICE_ERROR;
+  return checkPrintMix(print.mix, groupInputsByDevice(armed)[0].inputs.length);
+}
+
+// Write the take's mix beside its print and start the live engine on the
+// armed tracks. Returns the engine's error, having removed what it created.
+async function startPrint(
+  runner: LivePrintRunner,
+  dir: string,
+  opts: StartRecordTakeOpts & { print: RecordPrintOpts },
+  send: (e: LivePrintEvent) => void,
+): Promise<string | null> {
+  const inputs = groupInputsByDevice(opts.armed ?? [])[0].inputs;
+  const printDir = path.join(dir, PRINT_SUBDIR);
+  const mixPath = path.join(printDir, PRINT_MIX_FILE);
+  try {
+    fs.mkdirSync(printDir, { recursive: true });
+    fs.writeFileSync(mixPath, JSON.stringify(opts.print.mix, null, 2));
+  } catch (err) {
+    logWarn(`start-record-take: could not write the print mix (${errorCode(err)})`);
+    return RECORD_FOLDER_ERROR;
+  }
+  const result = await runner.start({
+    sessionDir: path.join(dir, `${ARMED_SUBDIR_PREFIX}1`),
+    printDir,
+    mixPath,
+    tokens: inputs.map((i) => i.channels),
+    labels: inputs.map((i) => i.label),
+    deviceName: opts.print.deviceName,
+    playOut: opts.print.playOut === true,
+    ...(opts.intervalSecs !== undefined ? { meterIntervalSecs: opts.intervalSecs } : {}),
+  }, send);
+  if (result.success) return null;
+  fs.rmSync(printDir, { recursive: true, force: true });
+  logWarn(`start-record-take: the processed print did not start (${result.code ?? 'no-code'})`);
+  return result.error;
+}
+
+export function registerRecordTakeHandlers(
+  getFlags: () => FeatureFlags = appFeatureFlags,
+  printRunner: LivePrintRunner = livePrintRunner,
+): void {
+  ipcMain.handle('start-record-take', async (event: Electron.IpcMainInvokeEvent, opts: StartRecordTakeOpts): Promise<StartRecordTakeResult> => {
     if (!getFlags().record) return { success: false, error: RECORD_FLAG_OFF_ERROR };
     if (takeDir !== null) return { success: false, error: BUSY_ERROR };
     // Same Pro gate as start-live — enforced here so it holds even if the
     // renderer's CSS gating is bypassed.
     if (!isEntitled('live-monitoring')) return { success: false, error: NOT_ENTITLED_ERROR };
+
+    const print = opts.print ?? null;
+    if (print) {
+      const problem = printOptsError(print, opts.armed ?? []);
+      if (problem) return { success: false, error: problem };
+    }
 
     const micAccess = await ensureMicrophoneAccess(true);
     if (micAccess !== 'granted') {
@@ -344,6 +418,21 @@ export function registerRecordTakeHandlers(getFlags: () => FeatureFlags = appFea
     takeDir = dir;
     // A take never overlaps playback of the previous one (#1844).
     await playbackSlot.stop();
+
+    // ADR-0174: the print starts first, so a device or plugin failure
+    // refuses the take before any stream.py is spawned.
+    if (print) {
+      const wc = event.sender;
+      const failure = await startPrint(printRunner, dir, { ...opts, print }, (e) => {
+        if (!wc.isDestroyed()) wc.send('record-print-event', e);
+      });
+      if (failure) {
+        takeDir = null;
+        removeIfEmpty(dir);
+        return { success: false, error: failure };
+      }
+      printSubdir = `${ARMED_SUBDIR_PREFIX}1`;
+    }
 
     for (const { key, subdir, label } of SOURCES) {
       const source = opts[key];
@@ -364,7 +453,8 @@ export function registerRecordTakeHandlers(getFlags: () => FeatureFlags = appFea
       });
     }
 
-    armedSlots = groupInputsByDevice(opts.armed ?? []).map((group, i) => {
+    // With a print, the live engine records the armed tracks (one device).
+    armedSlots = (print ? [] : groupInputsByDevice(opts.armed ?? [])).map((group, i) => {
       const subdir = `${ARMED_SUBDIR_PREFIX}${i + 1}`;
       const slot = newSlot();
       const args = loadEngineParsers().buildStreamArgs(
@@ -391,23 +481,32 @@ export function registerRecordTakeHandlers(getFlags: () => FeatureFlags = appFea
   ipcMain.handle('stop-record-take', async (): Promise<StopRecordTakeResult> => {
     const dir = takeDir;
     const armed = armedSlots;
+    const printed = printSubdir;
     takeDir = null;
     armedSlots = [];
+    printSubdir = null;
     const files: RecordTakeFiles = { main: null, measurement: null };
     if (dir === null) return { success: true, takeDir: null, files, armed: [], playable: false, playbackSkipped: [] };
 
-    // SIGTERM makes each stream.py close its stems and write session.json;
-    // stop() waits for the exit (force-killing after a grace period).
-    await Promise.all([...SOURCES.map(({ key }) => slots[key].stop()), ...armed.map((a) => a.slot.stop())]);
+    // SIGTERM makes each stream.py (and the live print engine) close its
+    // stems and write session.json; stop() waits for the exit (force-killing
+    // after a grace period).
+    const [printStop] = await Promise.all([
+      printed ? printRunner.stop() : Promise.resolve(null),
+      ...SOURCES.map(({ key }) => slots[key].stop()),
+      ...armed.map((a) => a.slot.stop()),
+    ]);
     const read = (p: string) => fs.readFileSync(p, 'utf8');
     for (const { key, subdir } of SOURCES) {
       files[key] = stemFromManifest(path.join(dir, subdir), read);
     }
-    const armedFiles = armed.flatMap((a) => stemsFromManifest(path.join(dir, a.subdir), read));
+    const armedDirs = [...(printed ? [printed] : []), ...armed.map((a) => a.subdir)];
+    const armedFiles = armedDirs.flatMap((subdir) => stemsFromManifest(path.join(dir, subdir), read));
+    const prints = printed ? { prints: (printStop?.stopped?.prints ?? []).map((f) => f.path) } : {};
     const saved = files.main !== null || files.measurement !== null || armedFiles.length > 0;
-    if (!saved) return { success: true, takeDir: null, files, armed: [], playable: false, playbackSkipped: [] };
-    const { playable, skipped } = writeTakeManifest(dir, [...SOURCES.map((s) => s.subdir), ...armed.map((a) => a.subdir)]);
-    return { success: true, takeDir: dir, files, armed: armedFiles, playable, playbackSkipped: skipped };
+    if (!saved) return { success: true, takeDir: null, files, armed: [], playable: false, playbackSkipped: [], ...prints };
+    const { playable, skipped } = writeTakeManifest(dir, [...SOURCES.map((s) => s.subdir), ...armedDirs]);
+    return { success: true, takeDir: dir, files, armed: armedFiles, playable, playbackSkipped: skipped, ...prints };
   });
 
   ipcMain.handle('start-take-playback', async (event, dir: unknown) => {

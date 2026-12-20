@@ -27,6 +27,7 @@
 // enter the renderer program. See the TD-011 PR for the full list.
 
 import type { FeatureFlags } from '../feature-flags';
+import type { SessionMix } from '@sound-buddy/shared';
 
 export interface UpdateSettingsPatch {
   idealProfile?: string;
@@ -201,6 +202,23 @@ export interface StartRecordTakeOpts {
   // Measurement. Inputs on one device share one stream.py process writing
   // `<take>/inputs-<n>/`. Omitted or empty = the Main + Measurement take.
   armed?: ArmedRecordInput[];
+  // ADR-0174: "Print processed mix". When set, the armed tracks (all on one
+  // device) are recorded by the native live engine instead of stream.py: the
+  // same dry stems + session.json in `<take>/inputs-1/`, plus main.wav and one
+  // WAV per `print: true` bus in `<take>/print/`. Omitted = nothing changes.
+  print?: RecordPrintOpts;
+}
+
+/** ADR-0174: the processed print of a Record take. */
+export interface RecordPrintOpts {
+  // CoreAudio name of the device every armed track is on (the Record tab's
+  // RecordTrack.deviceName), which the native engine opens.
+  deviceName: string;
+  // Track ids t1…tN in armed order (stream.py's ids). Main is always printed;
+  // buses print when `print: true`.
+  mix: SessionMix;
+  // Send Main and device-routed buses to the interface's outputs.
+  playOut: boolean;
 }
 
 /**
@@ -303,6 +321,9 @@ export interface StopRecordTakeResult {
   // #1844: stem labels left out of playback (a different sample rate than the
   // first stem — playback.py does no sample-rate conversion).
   playbackSkipped: string[];
+  // ADR-0174: absolute paths of the processed print (main.wav, bus-*.wav);
+  // empty when the take did not print.
+  prints?: string[];
 }
 
 export interface StartPlaybackOpts {
@@ -1702,6 +1723,62 @@ export type RenderMixNativeResult =
 
 export type CancelRenderMixNativeResult = { success: true } | { success: false; error: string };
 
+/** ADR-0174: one track or bus level from the live engine (dBFS, floor -120). */
+export interface LivePrintLevel {
+  id: string;
+  peakDb: number;
+  rmsDb: number;
+}
+
+/** Real-time thread load: callback time / buffer duration (1 = no headroom). */
+export interface LivePrintLoad {
+  average: number;
+  peak: number;
+}
+
+export interface LivePrintXruns {
+  overloads: number;
+  renderErrors: number;
+  droppedFrames: number;
+}
+
+export interface LivePrintLatency {
+  inputMs: number;
+  outputMs?: number;
+  pluginMs: number;
+  roundTripMs?: number;
+}
+
+/** `record-print-event` payloads: the native live engine's NDJSON, parsed. */
+export type LivePrintEvent =
+  | {
+      type: 'started'; device: string; sampleRate: number; bufferFrames: number; playOut: boolean;
+      stems: RenderedFileDto[]; prints: RenderedFileDto[]; latency: LivePrintLatency;
+    }
+  | { type: 'meters'; tracks: LivePrintLevel[]; buses: LivePrintLevel[]; load: LivePrintLoad }
+  | ({ type: 'xrun' } & LivePrintXruns)
+  | { type: 'mix-applied'; rebuilt: boolean }
+  | { type: 'warning'; message: string }
+  | { type: 'error'; code: string; message: string }
+  | {
+      type: 'stopped'; stems: RenderedFileDto[]; prints: RenderedFileDto[]; sessionJson: string; frames: number;
+      seconds: number; xruns: LivePrintXruns; load: LivePrintLoad; cpuPercent: number;
+    };
+
+/** load-record-print-mix: a mix.json the user picked, checked against the tracks. */
+export type LoadRecordPrintMixResult =
+  | { success: true; mix: SessionMix; path: string }
+  | { success: false; error: string };
+
+export interface RecordPrintApi {
+  // Pick a mix.json and check it has one strip per armed track (t1…tN).
+  // Null = the user cancelled the picker. Pro.
+  loadRecordPrintMix(trackCount: number): Promise<LoadRecordPrintMixResult | null>;
+  // Hot-swap the running print take's mix (levels in place, routing rebuilt). Pro.
+  setRecordPrintMix(mix: SessionMix): Promise<OperationResult>;
+  onRecordPrintEvent(cb: (event: LivePrintEvent) => void): void;
+}
+
 export interface MixEngineApi {
   // Installed AU effects (aufx + aumf). Free: discovery is local data.
   listMixPlugins(): Promise<ListMixPluginsResult>;
@@ -1793,6 +1870,7 @@ export interface SoundBuddyApi
     MixerAssistApi,
     PlaybackApi,
     MixEngineApi,
+    RecordPrintApi,
     DialogApi,
     UpdateApi,
     FeedbackApi,
