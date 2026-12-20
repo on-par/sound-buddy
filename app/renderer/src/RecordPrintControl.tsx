@@ -86,6 +86,7 @@ export default function RecordPrintControl(): JSX.Element {
               ))}
             </span>
           )}
+          <label className="record-print-note" htmlFor="record-print-output">Play Main out on</label>
           <div className="select-wrap record-print-output-wrap">
             <select
               id="record-print-output"
