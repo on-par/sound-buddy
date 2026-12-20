@@ -10,6 +10,7 @@ import type { Env } from "../index";
 import { createFeedbackIssue, isFeedbackGitHubIssuesEnabled } from "../github-issues";
 import { createLinearFeedbackIssue } from "../linear";
 import { sendFeedbackReceipt } from "../feedback-receipt";
+import { buildFeedbackAudioBodyText, checkFeedbackAudio, isFeedbackAudioKey } from "../feedback-audio";
 import { TELEMETRY_EVENT_PROPS, validateUsageProps } from "../usage-signals";
 
 const MAX_BODY_BYTES = 32 * 1024; // bound attacker-supplied body before JSON.parse
@@ -65,6 +66,9 @@ export interface FeedbackEvent {
   platform?: string;
   /** #931: opt-in, redacted, bounded tail of the local log file. */
   diagnosticLog?: string;
+  /** R2 key `feedback/<uuid>/<name>` of a clip uploaded via
+   * `POST /api/feedback/upload-url`. Must exist in FEEDBACK_AUDIO. */
+  audioKey?: string;
 }
 
 export interface CrashEvent {
@@ -132,6 +136,7 @@ const ALLOWED_FIELDS: Record<IngestEventType, ReadonlySet<string>> = {
     "contactEmail",
     "platform",
     "diagnosticLog",
+    "audioKey",
   ]),
   crash: new Set([
     "type",
@@ -285,6 +290,10 @@ export function validateIngestEvent(body: unknown): ValidationResult {
     ) {
       return { ok: false, error: "invalid_field", field: "diagnosticLog", status: 400 };
     }
+    const audioKey = body.audioKey;
+    if (audioKey !== undefined && !isFeedbackAudioKey(audioKey)) {
+      return { ok: false, error: "invalid_field", field: "audioKey", status: 400 };
+    }
     return {
       ok: true,
       event: {
@@ -296,6 +305,7 @@ export function validateIngestEvent(body: unknown): ValidationResult {
         ...(contactEmail !== undefined ? { contactEmail: contactEmail as string } : {}),
         ...(platform !== undefined ? { platform: platform as string } : {}),
         ...(diagnosticLog !== undefined ? { diagnosticLog: diagnosticLog as string } : {}),
+        ...(audioKey !== undefined ? { audioKey } : {}),
       },
     };
   }
@@ -569,11 +579,29 @@ export async function handleIngestEvent(
   const receivedAt = (deps.now ?? (() => new Date()))().toISOString();
   const id = (deps.randomId ?? (() => crypto.randomUUID()))();
 
+  // Feedback audio: the clip must already be in the private bucket. Checked
+  // before any issue is filed so a bad key never produces a half-submission.
+  if (event.type === "feedback" && event.audioKey !== undefined) {
+    const audio = await checkFeedbackAudio(env, event.audioKey);
+    if (audio === "missing") {
+      return json({ error: "audio_not_found", field: "audioKey" }, 400);
+    }
+    if (audio === "unavailable") {
+      return json({ error: "audio_storage_unavailable" }, 503);
+    }
+  }
+
   if (event.type === "feedback") {
     // ADR-0164: the private Linear ticket is the system of record. The public
     // GitHub issue is opt-in behind FEEDBACK_GITHUB_ISSUES_ENABLED (default off).
+    // An audio clip's presigned link and key go only into the private ticket;
+    // the public issue builder never reads audioKey.
+    const extraLines =
+      event.audioKey !== undefined
+        ? [await buildFeedbackAudioBodyText(env, event.audioKey, { now: deps.now })]
+        : undefined;
     const [ticket, githubIssue] = await Promise.all([
-      createLinearFeedbackIssue(env, { event, receivedAt }, { fetch: deps.fetch }),
+      createLinearFeedbackIssue(env, { event, receivedAt, extraLines }, { fetch: deps.fetch }),
       isFeedbackGitHubIssuesEnabled(env)
         ? createFeedbackIssue(env, { event, receivedAt }, { fetch: deps.fetch })
         : Promise.resolve({ ok: false }),

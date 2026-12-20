@@ -18,6 +18,7 @@ import { FOUNDING_CHECKOUT_PATH, handleFoundingCheckout } from "./handlers/found
 import { handleIngestEvent } from "./handlers/ingest";
 import { handleWaitlistSignup } from "./handlers/waitlist";
 import { handleInvite, handleListInvitees } from "./handlers/waitlist-invite";
+import { handleDeleteFeedbackAudio, handleFeedbackUploadUrl } from "./handlers/feedback-audio";
 import { handleUsageFunnel } from "./handlers/usage-rollup";
 import { handleTesterGrants, handleTesterIssue, handleTesterRevoke } from "./handlers/tester";
 
@@ -127,6 +128,30 @@ export interface Env {
    */
   GITHUB_ISSUES_TOKEN: string;
   /**
+   * Private R2 bucket holding audio clips users attach to feedback, under
+   * `feedback/<uuid>/<filename>` (see docs/adr, feedback audio upload). Never
+   * public; a lifecycle rule deletes `feedback/` after 30 days. Optional: unset
+   * means audio attachments are disabled (503 on upload-url, `audioKey` rejected).
+   */
+  FEEDBACK_AUDIO?: R2Bucket;
+  /** Cloudflare account id for the R2 S3 endpoint
+   * `<id>.r2.cloudflarestorage.com`. Set out-of-band (`wrangler secret put`). */
+  R2_ACCOUNT_ID?: string;
+  /** R2 API token access key id, scoped to the feedback bucket (secret). */
+  R2_ACCESS_KEY_ID?: string;
+  /** R2 API token secret access key (secret; never logged). */
+  R2_SECRET_ACCESS_KEY?: string;
+  /** Bucket name behind FEEDBACK_AUDIO, used to build S3 presigned URLs.
+   * Non-secret; set in wrangler `vars`. Must match the binding's bucket. */
+  R2_FEEDBACK_BUCKET?: string;
+  /**
+   * Shared-secret bearer token for `DELETE /api/feedback/audio` (admin delete
+   * by key). Same pattern as WAITLIST_ADMIN_TOKEN, separate secret so the two
+   * admin scopes don't share a credential. Set via `wrangler secret put
+   * FEEDBACK_ADMIN_TOKEN`. Optional: unset means the endpoint always 401s.
+   */
+  FEEDBACK_ADMIN_TOKEN?: string;
+  /**
    * Flag (ADR-0164): `"1"` turns on filing feedback as a public GitHub issue
    * via GITHUB_ISSUES_TOKEN, alongside the Linear ticket. Default OFF — unset,
    * empty, or any other value means no GitHub call. Non-secret; set in wrangler
@@ -184,6 +209,8 @@ const routes: Route[] = [
   { method: "POST", path: "/api/waitlist", handler: handleWaitlistSignup },
   { method: "GET", path: "/api/waitlist/invitees", handler: handleListInvitees },
   { method: "POST", path: "/api/waitlist/invite", handler: handleInvite },
+  { method: "POST", path: "/api/feedback/upload-url", handler: handleFeedbackUploadUrl },
+  { method: "DELETE", path: "/api/feedback/audio", handler: handleDeleteFeedbackAudio },
   { method: "GET", path: "/api/usage/funnel", handler: handleUsageFunnel },
   { method: "POST", path: "/api/tester/issue", handler: handleTesterIssue },
   { method: "POST", path: "/api/tester/revoke", handler: handleTesterRevoke },
