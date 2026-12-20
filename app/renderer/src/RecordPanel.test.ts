@@ -16,7 +16,7 @@ const INITIAL_TAKE = useRecordTakeStore.getInitialState();
 const DANTE = { index: 2, name: 'Dante Virtual Soundcard', channels: 32, default_sr: 48000 };
 
 const read = (file: string) => fs.readFileSync(fileURLToPath(new URL(file, import.meta.url)), 'utf8');
-const RECORD_UI_FILES = ['./RecordPanel.tsx', './RecordTransport.tsx', './RecordTrackList.tsx', './RecordRigBar.tsx'];
+const RECORD_UI_FILES = ['./RecordPanel.tsx', './RecordTransport.tsx', './RecordTrackList.tsx', './RecordRigBar.tsx', './RecordPrintControl.tsx'];
 
 beforeEach(() => {
   (globalThis as { window?: unknown }).window = { liveTransitionState };
@@ -35,6 +35,13 @@ describe('RecordPanel', () => {
     expect(order.every((i) => i >= 0)).toBe(true);
     expect([...order].sort((a, b) => a - b)).toEqual(order);
     expect(html).toMatch(/^<section class="record-panel"/);
+  });
+
+  it('puts Print processed mix under the top bar, above the messages (ADR-0174)', () => {
+    const html = renderToString(createElement(RecordPanel));
+    const print = html.indexOf('id="record-print-toggle"');
+    expect(print).toBeGreaterThan(html.indexOf('id="record-rig-select"'));
+    expect(html.indexOf('id="record-track-list"')).toBeGreaterThan(print);
   });
 
   it('shows the last take and the default folder note between the bars and the list', () => {

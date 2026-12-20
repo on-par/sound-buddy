@@ -36,6 +36,8 @@ import type {
   RecordRig,
   RenderMixNativeOpts,
   MixEngineEvent,
+  LivePrintEvent,
+  SessionMixDto,
 } from './ipc/api';
 
 // The slice of Electron's IpcRenderer the bridge actually uses. Injected so
@@ -315,6 +317,13 @@ export function createBridge(ipc: IpcRendererLike, fileUtils: FilePathResolver) 
     cancelBounce: () => ipc.invoke('cancel-bounce'),
     onBounceEvent: (cb: (data: unknown) => void) =>
       ipc.on('bounce-event', (_event, d) => cb(d)),
+
+    // Record take processed print (ADR-0174): the take starts and stops
+    // through start/stop-record-take with `print`; this hot-swaps the
+    // running print's mix. Pro.
+    setRecordPrintMix: (mix: SessionMixDto) => ipc.invoke('set-record-print-mix', mix),
+    onRecordPrintEvent: (cb: (event: LivePrintEvent) => void) =>
+      ipc.on('record-print-event', (_event, d) => cb(d as LivePrintEvent)),
 
     onLiveEvent: (cb: (data: unknown) => void) =>
       ipc.on('live-event', (_event, d) => cb(d)),

@@ -697,6 +697,126 @@ describe('stop-record-take with armed inputs (#1844)', () => {
   });
 });
 
+describe('Print processed mix (ADR-0174)', () => {
+  const MIX = {
+    version: 1,
+    tracks: ['t1', 't2'].map((trackId) => ({
+      trackId, gainDb: 0, pan: 0, mute: false, solo: false, destination: 'main', sends: [], inserts: [], directOut: null,
+    })),
+    buses: [],
+    main: { gainDb: 0, mute: false, output: [0, 1], inserts: [] },
+  };
+  const PRINT = { deviceName: 'M32 Card', mix: MIX, playOut: true };
+  const STARTED_EVENT = {
+    type: 'started', device: 'M32 Card', sampleRate: 48000, bufferFrames: 256, playOut: true, stems: [], prints: [],
+    latency: { inputMs: 6, outputMs: 6, pluginMs: 0, roundTripMs: 12 },
+  } as const;
+
+  function fakeRunner(result: { success: true } | { success: false; error: string } = { success: true }) {
+    let running = false;
+    const runner = {
+      isRunning: () => running,
+      start: vi.fn(async (_opts: unknown, onEvent: (e: unknown) => void) => {
+        if (result.success) {
+          running = true;
+          onEvent(STARTED_EVENT);
+        }
+        return result;
+      }),
+      stop: vi.fn(async () => {
+        running = false;
+        return {
+          stopped: {
+            type: 'stopped', stems: [], prints: [{ id: 'main', path: path.join(takeDir, 'print', 'main.wav') }],
+            sessionJson: '', frames: 1, seconds: 1, xruns: { overloads: 0, renderErrors: 0, droppedFrames: 0 },
+            load: { average: 0, peak: 0 }, cpuPercent: 0,
+          },
+        };
+      }),
+      setMix: vi.fn(),
+    };
+    handlers.clear();
+    mod.registerRecordTakeHandlers(() => RECORD_ON, runner as never);
+    return runner;
+  }
+
+  it('records the armed tracks with the native live engine instead of stream.py', async () => {
+    const runner = fakeRunner();
+    const armed = ARMED.slice(0, 2);
+
+    expect(await startTake({ ...OPTS, armed, print: PRINT })).toEqual(started());
+
+    expect(spawnMock).toHaveBeenCalledTimes(2); // Main + Measurement only
+    expect(runner.start).toHaveBeenCalledWith({
+      sessionDir: path.join(takeDir, 'inputs-1'),
+      printDir: path.join(takeDir, 'print'),
+      mixPath: path.join(takeDir, 'print', 'mix.json'),
+      tokens: ['2', '4-5'],
+      labels: ['Kick', 'Keys'],
+      deviceName: 'M32 Card',
+      playOut: true,
+      meterIntervalSecs: 0.1,
+    }, expect.any(Function));
+    expect(JSON.parse(fs.readFileSync(path.join(takeDir, 'print', 'mix.json'), 'utf8'))).toEqual(MIX);
+    expect(sender.send).toHaveBeenCalledWith('record-print-event', STARTED_EVENT);
+  });
+
+  it('returns the dry stems and the print on Stop, and the take still plays back', async () => {
+    const runner = fakeRunner();
+    await startTake({ ...OPTS, armed: ARMED.slice(0, 2), print: PRINT });
+    writeFinalizedSession(path.join(takeDir, 'main'), '01-main.wav');
+    writeFinalizedSession(path.join(takeDir, 'inputs-1'), '01-kick.wav', ['02-keys.wav']);
+
+    const result = await stopTake();
+
+    expect(runner.stop).toHaveBeenCalled();
+    expect(result).toMatchObject({
+      success: true,
+      armed: [path.join(takeDir, 'inputs-1', '01-kick.wav'), path.join(takeDir, 'inputs-1', '02-keys.wav')],
+      prints: [path.join(takeDir, 'print', 'main.wav')],
+      playable: true,
+    });
+    expect(readTakeManifest(takeDir).tracks.map((t) => t.file)).not.toContain(path.join('print', 'main.wav'));
+  });
+
+  it('refuses a print across two interfaces, without tracks, or with a mix for other tracks', async () => {
+    const runner = fakeRunner();
+    expect(await startTake({ ...OPTS, armed: ARMED, print: { ...PRINT, mix: { ...MIX, tracks: [...MIX.tracks, { ...MIX.tracks[0], trackId: 't3' }] } } }))
+      .toEqual({ success: false, error: mod.PRINT_ONE_DEVICE_ERROR });
+    expect(await startTake({ ...OPTS, print: PRINT })).toEqual({ success: false, error: mod.PRINT_NO_TRACKS_ERROR });
+    expect(await startTake({ ...OPTS, armed: [ARMED[2]], print: PRINT }))
+      .toEqual({ success: false, error: expect.stringMatching(/2 track strips but 1 track is armed/) });
+    expect(await startTake({ ...OPTS, armed: [ARMED[2]], print: { ...PRINT, deviceName: '' } }))
+      .toEqual({ success: false, error: mod.PRINT_DEVICE_ERROR });
+    expect(runner.start).not.toHaveBeenCalled();
+    expect(spawnMock).not.toHaveBeenCalled();
+    expect(buildSessionDirMock).not.toHaveBeenCalled();
+  });
+
+  it('returns the engine error and records nothing when the print cannot start', async () => {
+    const runner = fakeRunner({ success: false, error: 'The input "M32 Card" is not connected — connect it.' });
+
+    expect(await startTake({ ...OPTS, armed: ARMED.slice(0, 2), print: PRINT }))
+      .toEqual({ success: false, error: 'The input "M32 Card" is not connected — connect it.' });
+
+    expect(spawnMock).not.toHaveBeenCalled();
+    expect(fs.existsSync(path.join(takeDir, 'print'))).toBe(false);
+    expect(fs.existsSync(takeDir)).toBe(false);
+    // Not stuck busy: the next press can record dry.
+    expect(await startTake({ ...OPTS, armed: ARMED.slice(0, 2) })).toEqual(started());
+    expect(runner.start).toHaveBeenCalledTimes(1);
+  });
+
+  it('changes nothing when Print is off', async () => {
+    const runner = fakeRunner();
+    await startTake({ ...OPTS, armed: ARMED.slice(0, 2) });
+    expect(runner.start).not.toHaveBeenCalled();
+    expect(spawnMock).toHaveBeenCalledTimes(3);
+    expect(await stopTake()).not.toHaveProperty('prints', expect.anything());
+    expect(runner.stop).toHaveBeenCalledTimes(0);
+  });
+});
+
 describe('take playback (#1844)', () => {
   function writePlayableTake() {
     writeFinalizedSession(path.join(takeDir, 'main'), '01-main.wav');

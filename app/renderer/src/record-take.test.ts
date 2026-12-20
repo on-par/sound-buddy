@@ -241,6 +241,12 @@ describe('takeName / savedFileNames (#1648)', () => {
     expect(savedFileNames({ dir, files: { main: null, measurement: '/m/take/measurement/01-measurement.wav' } }))
       .toBe('01-measurement.wav');
   });
+
+  it('adds the processed print after the stems, marked as print (ADR-0174)', () => {
+    const take = { dir: '/m/take', files: { main: '/m/take/main/01-main.wav', measurement: null }, prints: ['/m/take/print/main.wav', '/m/take/print/bus-verb.wav'] };
+    expect(savedFileNames(take)).toBe('01-main.wav · print/main.wav · print/bus-verb.wav');
+    expect(savedFilePaths(take)).toBe('/m/take/main/01-main.wav\n/m/take/print/main.wav\n/m/take/print/bus-verb.wav');
+  });
 });
 
 describe('recordSourceRows (#1648)', () => {

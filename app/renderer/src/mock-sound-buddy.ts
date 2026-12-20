@@ -22,6 +22,7 @@ import type {
   InputLevelResult,
   SetInputTrimResult,
   MixEngineEvent,
+  LivePrintEvent,
 } from '../../electron/ipc/api';
 import { ALL_FEATURE_FLAGS_OFF } from '../../electron/feature-flags';
 
@@ -277,6 +278,8 @@ export function createMockSoundBuddy(overrides: Partial<SoundBuddyApi> = {}): Mo
     startBounce: invoke('startBounce', { success: true }),
     cancelBounce: invoke('cancelBounce', { success: true }),
     onBounceEvent: listen<[unknown]>('onBounceEvent'),
+    setRecordPrintMix: invoke('setRecordPrintMix', { success: true }),
+    onRecordPrintEvent: listen<[LivePrintEvent]>('onRecordPrintEvent'),
     onLiveEvent: listen<[unknown]>('onLiveEvent'),
     onAnalysisResult: listen<[unknown]>('onAnalysisResult'),
     onMenuOpenFile: listen<[string]>('onMenuOpenFile'),

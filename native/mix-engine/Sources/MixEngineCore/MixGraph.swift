@@ -10,7 +10,11 @@ public struct GraphOptions {
     public var sessionDir: URL
     /// Load AUs in this process instead of out-of-process. Diagnostics only.
     public var inProcess: Bool
-    public init(sessionDir: URL, inProcess: Bool) { self.sessionDir = sessionDir; self.inProcess = inProcess }
+    /// Live record: sources read device input channels instead of stems.
+    public var liveInput: LiveInput?
+    public init(sessionDir: URL, inProcess: Bool, liveInput: LiveInput? = nil) {
+        self.sessionDir = sessionDir; self.inProcess = inProcess; self.liveInput = liveInput
+    }
 }
 
 public final class MixGraph {
@@ -35,7 +39,12 @@ public final class MixGraph {
             switch node.kind {
             case .source(let ti):
                 let src = plan.sources.first { $0.nodeId == node.id }!
-                _ = ti
+                if let live = options.liveInput {
+                    av = try makeLiveSource(live, channels: live.sourceChannels[ti], sampleRate: rate)
+                    try tryObjC { engine.attach(av) }
+                    nodes[node.id] = av
+                    continue
+                }
                 let file = try openStem(src, options.sessionDir, rate: rate)
                 let player = AVAudioPlayerNode()
                 players.append((player, file))
@@ -89,6 +98,14 @@ public final class MixGraph {
                 throw EngineError(code: "plugin-format",
                                   message: "\(spec.owner) insert \"\(spec.name)\" cannot run on a \(shape) \(Int(format.sampleRate)) Hz signal — move it to a stereo bus or pick another plugin.")
             }
+        }
+    }
+
+    /// Insert nodes by plan id, for latency reporting.
+    public var inserts: [(id: String, unit: AVAudioUnit)] {
+        plan.nodes.compactMap { n in
+            guard case .insert = n.kind, let u = nodes[n.id] as? AVAudioUnit else { return nil }
+            return (n.id, u)
         }
     }
 

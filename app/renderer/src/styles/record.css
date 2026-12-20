@@ -789,3 +789,37 @@
   .record-transport[data-phase="recording"] .record-transport-glyph { animation: none; }
   .record-track-meter-fill { transition: none; }
 }
+
+/* ── Print processed mix (ADR-0174) ────────────────────────────────────── */
+.record-print {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 14px;
+  padding: 8px 10px;
+  background: var(--rec-row);
+  border: 1px solid var(--rec-border-soft);
+  border-radius: var(--rec-card-radius);
+  font-size: 12.5px;
+}
+.record-print-toggle,
+.record-print-buses label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.record-print-toggle { font-weight: 600; }
+.record-print-note { color: var(--rec-text-3); }
+.record-print-options {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  flex-basis: 100%;
+}
+.record-print-mix { font-weight: 500; }
+.record-print-buses { display: inline-flex; flex-wrap: wrap; gap: 4px 12px; }
+.record-print-output-wrap { width: 160px; }
+.record-print-status { flex-basis: 100%; color: var(--rec-text-2); font-variant-numeric: tabular-nums; }
+.record-print-error { flex-basis: 100%; color: var(--rec-record); }

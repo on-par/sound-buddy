@@ -21,6 +21,7 @@ import { useRingoutStore } from './ringoutStore';
 import { useFeedbackDialogStore } from './feedbackDialogStore';
 import { useSkillTreeStore } from './skillTreeStore';
 import { useRecordTakeStore } from './recordTakeStore';
+import { useRecordPrintStore } from './recordPrintStore';
 import { useDirectoryStore } from './directoryStore';
 import { useMixerStore } from './mixerStore';
 import { installMixerListen } from './mixerListenStore';
@@ -161,6 +162,8 @@ export function installStoreBridge(
     // Same guard for recordTakeStore's record-monitor / take-playback
     // listeners — Analyze's armed-input meters and take playback (#1844).
     useRecordTakeStore.getState().bindIpcEvents();
+    // Same guard for the Record take's processed print status (ADR-0174).
+    useRecordPrintStore.getState().bindIpcEvents();
     installMixerListen();
 
     // Ideal-profile selection glue (TD-001 slice 6b, #700), replacing

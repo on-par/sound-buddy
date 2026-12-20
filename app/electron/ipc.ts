@@ -33,6 +33,7 @@ import { registerConsoleHandlers } from './ipc/console';
 import { registerConsoleEqWriteHandlers } from './ipc/console-eq-write-ipc';
 import { registerMixerAssistHandlers } from './ipc/mixer-assist';
 import { registerMixEngineHandlers } from './ipc/mix-engine';
+import { registerRecordPrintHandlers } from './ipc/record-print';
 
 export { runSox, runFfprobe, runSpectrum, runEbur128 } from './ipc/analysis';
 export { enumerateDevices, type DeviceListResult } from './ipc/live-capture';
@@ -51,4 +52,5 @@ export function registerIpcHandlers(): void {
   registerConsoleEqWriteHandlers();
   registerMixerAssistHandlers();
   registerMixEngineHandlers();
+  registerRecordPrintHandlers();
 }
