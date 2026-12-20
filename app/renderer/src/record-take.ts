@@ -32,9 +32,9 @@ export interface RecordTake {
 }
 
 export const RECORD_MAIN_NOT_FOUND_ERROR =
-  'Main input not found — reconnect the board interface or pick it as Input Device in Settings ▸ Audio, then press Record.';
+  'Main input not found. Reconnect the board interface or pick it as Input Device in Settings ▸ Audio, then press Record.';
 export const RECORD_MEASUREMENT_NOT_FOUND_ERROR =
-  'Measurement Input not found — reconnect the room mic or pick it in Settings ▸ Audio, then press Record.';
+  'Measurement Input not found. Reconnect the room mic or pick it in Settings ▸ Audio, then press Record.';
 
 // A system-default input ('' device) is recorded mono: its real channel count
 // isn't known until stream.py opens it.
@@ -46,14 +46,15 @@ export interface ChannelOption {
   label: string;
 }
 
-// Every mono channel, then every odd–even stereo pair (1–2, 3–4, …), as
-// stream.py channel tokens ("N" / "N-M", 0-based).
+// Every mono channel, then every odd/even stereo pair (1+2, 3+4, …), as
+// stream.py channel tokens ("N" / "N-M", 0-based). Settings ▸ Audio ▸ Record
+// only; Record tab tracks pair at any parity (record-tracks.ts flipTrack).
 export function channelOptions(inputCount: number): ChannelOption[] {
   const n = Math.max(1, inputCount);
   const options: ChannelOption[] = [];
-  for (let i = 0; i < n; i++) options.push({ value: String(i), label: `Ch ${i + 1} (mono)` });
+  for (let i = 0; i < n; i++) options.push({ value: String(i), label: `${defaultTrackName(String(i))} (mono)` });
   for (let i = 0; i + 1 < n; i += STEREO_WIDTH) {
-    options.push({ value: `${i}-${i + 1}`, label: `Ch ${i + 1}–${i + 2} (stereo)` });
+    options.push({ value: `${i}-${i + 1}`, label: `${defaultTrackName(`${i}-${i + 1}`)} (stereo)` });
   }
   return options;
 }
@@ -131,6 +132,10 @@ export interface RecordSourceRow {
 }
 
 const NOT_CONNECTED_INPUTS = 1;
+export const RECORD_MAIN_ROW_TITLE = 'Main input';
+export const RECORD_MEASUREMENT_ROW_TITLE = 'Measurement channels';
+export const MAIN_DEVICE_FALLBACK_NAME = 'Input Device';
+export const NOT_CONNECTED_SUFFIX = ' (not connected)';
 
 export function recordSourceRows(input: RecordSourcesInput): RecordSourceRow[] {
   const row = (key: RecordSourceRow['key'], title: string, pick: SourcePick | null, fallbackName: string, choice: string | null): RecordSourceRow => {
@@ -138,14 +143,14 @@ export function recordSourceRows(input: RecordSourcesInput): RecordSourceRow[] {
     return {
       key,
       title,
-      deviceLabel: pick ? pick.name : `${fallbackName} (not connected)`,
+      deviceLabel: pick ? pick.name : `${fallbackName}${NOT_CONNECTED_SUFFIX}`,
       options: channelOptions(inputs),
       value: validChannels(choice, inputs),
     };
   };
   return [
-    row('main', 'Main input', mainPick(input.devices, input.selectedDevice), 'Input Device', input.mainChannels),
-    row('measurement', 'Measurement channels', measurementPick(input.devices, input.measurementDeviceName), input.measurementDeviceName, input.measurementChannels),
+    row('main', RECORD_MAIN_ROW_TITLE, mainPick(input.devices, input.selectedDevice), MAIN_DEVICE_FALLBACK_NAME, input.mainChannels),
+    row('measurement', RECORD_MEASUREMENT_ROW_TITLE, measurementPick(input.devices, input.measurementDeviceName), input.measurementDeviceName, input.measurementChannels),
   ];
 }
 
@@ -158,15 +163,28 @@ export interface RecordTakeViewInput {
   armedCount?: number;
 }
 
-function takeSubject(armedCount: number): string {
+// What a take records, e.g. "Main + Measurement + 3 tracks".
+export function takeSubject(armedCount: number): string {
   if (armedCount <= 0) return 'Main + Measurement';
-  return `Main + Measurement + ${armedCount} armed input${armedCount === 1 ? '' : 's'}`;
+  return `Main + Measurement + ${armedCount} track${armedCount === 1 ? '' : 's'}`;
 }
+
+// Transport labels and status (Record tab and header button). Exported so
+// tests and other surfaces reference them instead of copying the copy.
+export const RECORD_START_LABEL = 'Start recording';
+export const RECORD_STOP_LABEL = 'Stop recording';
+export const RECORD_STARTING_LABEL = 'Starting recording';
+export const RECORD_STOPPING_LABEL = 'Stopping recording';
+export const RECORD_STARTING_STATUS = 'Starting…';
+export const RECORD_SAVING_STATUS = 'Saving the take';
+const RECORDING_STATUS_PREFIX = 'Recording · ';
 
 export interface RecordTakeViewModel {
   // Reuses the header button's record-btn--{idle,recording,stopping} looks.
   button: { phase: 'idle' | 'recording' | 'stopping'; disabled: boolean; ariaLabel: string };
   statusText: string | null;
+  // What the take records ("Main + Measurement + 3 tracks"), for a title or caption.
+  subject: string;
   saved: RecordTake | null;
   error: string | null;
 }
@@ -175,23 +193,25 @@ export function recordTakeView(input: RecordTakeViewInput, nowMs: number): Recor
   const { phase, error } = input;
   const subject = takeSubject(input.armedCount ?? 0);
   if (phase === 'starting') {
-    return { button: { phase: 'idle', disabled: true, ariaLabel: 'Starting recording' }, statusText: 'Starting…', saved: null, error };
+    return { button: { phase: 'idle', disabled: true, ariaLabel: RECORD_STARTING_LABEL }, statusText: RECORD_STARTING_STATUS, subject, saved: null, error };
   }
   if (phase === 'recording') {
     const elapsed = input.startedAt === null ? 0 : nowMs - input.startedAt;
     return {
-      button: { phase: 'recording', disabled: false, ariaLabel: `Recording ${subject} — press to stop` },
-      statusText: `Recording · ${formatRecordElapsed(elapsed)}`,
+      button: { phase: 'recording', disabled: false, ariaLabel: RECORD_STOP_LABEL },
+      statusText: `${RECORDING_STATUS_PREFIX}${formatRecordElapsed(elapsed)}`,
+      subject,
       saved: null,
       error,
     };
   }
   if (phase === 'stopping') {
-    return { button: { phase: 'stopping', disabled: true, ariaLabel: 'Stopping recording' }, statusText: 'Saving…', saved: null, error };
+    return { button: { phase: 'stopping', disabled: true, ariaLabel: RECORD_STOPPING_LABEL }, statusText: RECORD_SAVING_STATUS, subject, saved: null, error };
   }
   return {
-    button: { phase: 'idle', disabled: false, ariaLabel: `Record ${subject} — press to start` },
+    button: { phase: 'idle', disabled: false, ariaLabel: RECORD_START_LABEL },
     statusText: null,
+    subject,
     saved: input.lastTake,
     error,
   };
@@ -222,8 +242,11 @@ export function savedFilePaths(take: RecordTake): string {
 
 // A track is one armed input (#1844): a device + a mono channel or stereo
 // pair, with an editable name its stem file and session.json label take.
-// A device holds at most as many tracks as it has inputs.
+// One input channel belongs to at most one track per device, so a device
+// holds at most as many tracks as it has inputs.
 export const ARM_LIMIT_ERROR = 'Every input on this device already has a track. Remove a track first.';
+export const ARM_OVERLAP_ERROR = 'That input is already on a track. Pick a free input, then press Add track.';
+export const ARM_INPUT_MISSING_ERROR = 'Pick an input this device has, then press Add track.';
 export const DEFAULT_TRACK_NAME_PREFIX = 'Ch ';
 export const MAX_TRACK_NAME_LENGTH = 40;
 
@@ -239,9 +262,18 @@ export function armedDeviceName(devices: LiveDevice[], device: string | undefine
   return devices.find((d) => String(d.index) === (device ?? ''))?.name ?? UNKNOWN_DEVICE_NAME;
 }
 
-// "Ch 17" / "Ch 17–18": a new track's name, from its 0-based channel token.
+// Joins a stereo pair in a default name: "Ch 1+2" (stream.py's own CH01+CH02
+// naming; slugified to ch-1-2 for the stem file).
+const STEREO_NAME_JOIN = '+';
+
+// "Ch 17" / "Ch 17+18": a new track's name, from its 0-based channel token.
 export function defaultTrackName(channels: string): string {
-  return `${DEFAULT_TRACK_NAME_PREFIX}${channels.split('-').map((c) => Number(c) + 1).join('–')}`;
+  return `${DEFAULT_TRACK_NAME_PREFIX}${tokenChannels(channels).map((c) => c + 1).join(STEREO_NAME_JOIN)}`;
+}
+
+// The 0-based input channels a token covers: "4" -> [4], "4-5" -> [4, 5].
+export function tokenChannels(channels: string): number[] {
+  return channels.split('-').map(Number);
 }
 
 // C0/C1 controls, DEL, and bidi marks/overrides/isolates (which can make a
@@ -263,17 +295,32 @@ export function armedKey(input: RecordTakeSource): string {
   return `${input.device ?? ''}|${input.channels}`;
 }
 
-function tracksOnDevice(armed: readonly ArmedRecordInput[], device: string | undefined): number {
-  return armed.filter((a) => (a.device ?? '') === (device ?? '')).length;
+function sameDevice(a: RecordTakeSource, b: RecordTakeSource): boolean {
+  return (a.device ?? '') === (b.device ?? '');
 }
 
-export function armInput(
-  armed: readonly ArmedRecordInput[],
-  input: ArmedRecordInput,
+function tracksOnDevice(armed: readonly ArmedRecordInput[], device: string | undefined): number {
+  return armed.filter((a) => sameDevice(a, { device, channels: '' })).length;
+}
+
+// Whether two inputs share a channel on the same device (a mono Ch 1 and a
+// stereo Ch 1+2 overlap).
+export function inputsOverlap(a: RecordTakeSource, b: RecordTakeSource): boolean {
+  if (!sameDevice(a, b)) return false;
+  const used = new Set(tokenChannels(a.channels));
+  return tokenChannels(b.channels).some((c) => used.has(c));
+}
+
+// Adds a track, refusing one that shares an input with a track already in
+// the list. The exact same input is a no-op.
+export function armInput<T extends ArmedRecordInput>(
+  armed: readonly T[],
+  input: T,
   deviceInputs: number,
-): { ok: true; armed: ArmedRecordInput[] } | { ok: false; error: string } {
+): { ok: true; armed: T[] } | { ok: false; error: string } {
   const key = armedKey(input);
   if (armed.some((a) => armedKey(a) === key)) return { ok: true, armed: [...armed] };
+  if (armed.some((a) => inputsOverlap(a, input))) return { ok: false, error: ARM_OVERLAP_ERROR };
   if (tracksOnDevice(armed, input.device) >= deviceInputs) return { ok: false, error: ARM_LIMIT_ERROR };
   return { ok: true, armed: [...armed, input] };
 }
@@ -295,11 +342,11 @@ export function armAllInputs(armed: readonly ArmedRecordInput[], device: string,
   return next;
 }
 
-export function renameArmed(armed: readonly ArmedRecordInput[], key: string, raw: string): ArmedRecordInput[] {
+export function renameArmed<T extends ArmedRecordInput>(armed: readonly T[], key: string, raw: string): T[] {
   return armed.map((a) => (armedKey(a) === key ? { ...a, label: trackName(raw, defaultTrackName(a.channels)) } : a));
 }
 
-export function disarmInput(armed: readonly ArmedRecordInput[], key: string): ArmedRecordInput[] {
+export function disarmInput<T extends ArmedRecordInput>(armed: readonly T[], key: string): T[] {
   return armed.filter((a) => armedKey(a) !== key);
 }
 
@@ -339,7 +386,14 @@ export interface TakePlaybackView {
   note: string | null;
 }
 
-export const TAKE_NOT_PLAYABLE_NOTE = 'This take cannot be played back here — open its folder in Finder.';
+export const TAKE_NOT_PLAYABLE_NOTE = 'Open the take folder in Finder to play this take.';
+export const PLAY_TAKE_LABEL = 'Play take';
+export const PLAY_FROM_START_LABEL = 'Play from start';
+
+// The note under Play when some stems cannot join the playback.
+export function playbackSkippedNote(labels: readonly string[]): string {
+  return `Playback leaves out ${labels.join(', ')} (different sample rate).`;
+}
 
 // Play / Stop for the last finished take. Play always starts from the top, so
 // while playing it reads "Play from start". Nothing plays while a take runs.
@@ -350,23 +404,26 @@ export function takePlaybackView(input: {
 }): TakePlaybackView {
   const { lastTake, playback } = input;
   const playing = playback === 'playing';
-  const hidden: TakePlaybackView = { visible: false, canPlay: false, playLabel: 'Play take', canStop: false, note: null };
+  const hidden: TakePlaybackView = { visible: false, canPlay: false, playLabel: PLAY_TAKE_LABEL, canStop: false, note: null };
   if (!lastTake) return hidden;
   const idle = input.takePhase === 'idle';
   const playable = lastTake.playable === true;
   const skipped = lastTake.playbackSkipped ?? [];
   let note: string | null = null;
   if (!playable) note = TAKE_NOT_PLAYABLE_NOTE;
-  else if (skipped.length > 0) note = `Playback leaves out ${skipped.join(', ')} (different sample rate).`;
+  else if (skipped.length > 0) note = playbackSkippedNote(skipped);
   return {
     visible: true,
     canPlay: idle && playable && playback !== 'starting',
-    playLabel: playing ? 'Play from start' : 'Play take',
+    playLabel: playing ? PLAY_FROM_START_LABEL : PLAY_TAKE_LABEL,
     canStop: idle && playing,
     note,
   };
 }
 
+// Analyze's legacy Arm row (AnalyzeRecordInputs.tsx, removed with the Record
+// tab). The Record tab's add picker is record-tracks.ts addTrackPicker: free
+// mono inputs only.
 export interface ArmPicker {
   deviceOptions: ChannelOption[];
   device: string;
@@ -389,17 +446,19 @@ export function armPicker(devices: LiveDevice[], deviceChoice: string, channelCh
 }
 
 export const RECORD_INPUTS_IDLE_STATUS = 'Add a track to monitor and record it with Main + Measurement.';
+export const RECORD_SURFACE_RECORDING_STATUS = 'Recording. Analyze keeps listening.';
+export const RECORD_SURFACE_PLAYBACK_STATUS = 'Playing the take';
 
 export function recordSurfaceStatus(phase: RecordSurfacePhase, armedCount: number, hear: boolean): string {
   switch (phase) {
     case 'monitoring':
       return `Monitoring ${armedCount} input${armedCount === 1 ? '' : 's'} · Hear ${hear ? 'on' : 'off'}`;
     case 'recording':
-      return 'Recording — Analyze keeps listening';
+      return RECORD_SURFACE_RECORDING_STATUS;
     case 'stopping':
-      return 'Saving the take…';
+      return RECORD_SAVING_STATUS;
     case 'playback':
-      return 'Playing the take';
+      return RECORD_SURFACE_PLAYBACK_STATUS;
     default:
       return RECORD_INPUTS_IDLE_STATUS;
   }

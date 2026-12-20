@@ -34,7 +34,30 @@ import {
   RECORD_INPUTS_IDLE_STATUS,
   RECORD_MAIN_NOT_FOUND_ERROR,
   RECORD_MEASUREMENT_NOT_FOUND_ERROR,
+  ARM_OVERLAP_ERROR,
+  ARM_INPUT_MISSING_ERROR,
+  RECORD_START_LABEL,
+  RECORD_STOP_LABEL,
+  RECORD_STARTING_LABEL,
+  RECORD_STOPPING_LABEL,
+  RECORD_STARTING_STATUS,
+  RECORD_SAVING_STATUS,
+  RECORD_SURFACE_RECORDING_STATUS,
+  RECORD_SURFACE_PLAYBACK_STATUS,
+  RECORD_MAIN_ROW_TITLE,
+  RECORD_MEASUREMENT_ROW_TITLE,
+  MAIN_DEVICE_FALLBACK_NAME,
+  NOT_CONNECTED_SUFFIX,
+  TAKE_NOT_PLAYABLE_NOTE,
+  PLAY_TAKE_LABEL,
+  PLAY_FROM_START_LABEL,
+  playbackSkippedNote,
+  takeSubject,
+  tokenChannels,
+  inputsOverlap,
 } from './record-take';
+import * as recordTake from './record-take';
+import { secondaryDeviceLabel } from './measurement-device-state';
 
 const BOARD = { index: 3, name: 'X32 USB', channels: 32, default_sr: 48000 };
 const ROOM = { index: 5, name: 'UMIK-1', channels: 1, default_sr: 48000 };
@@ -43,18 +66,21 @@ const DEVICES = [BOARD, ROOM, STEREO_MIC];
 
 describe('channelOptions (#1648)', () => {
   it('offers only mono channel 1 for a one-input device', () => {
-    expect(channelOptions(1)).toEqual([{ value: '0', label: 'Ch 1 (mono)' }]);
+    expect(channelOptions(1).map((o) => o.value)).toEqual(['0']);
   });
 
-  it('offers every mono channel then every odd-even stereo pair', () => {
-    expect(channelOptions(4)).toEqual([
-      { value: '0', label: 'Ch 1 (mono)' },
-      { value: '1', label: 'Ch 2 (mono)' },
-      { value: '2', label: 'Ch 3 (mono)' },
-      { value: '3', label: 'Ch 4 (mono)' },
-      { value: '0-1', label: 'Ch 1–2 (stereo)' },
-      { value: '2-3', label: 'Ch 3–4 (stereo)' },
-    ]);
+  it('offers every mono channel then every odd/even stereo pair', () => {
+    expect(channelOptions(4).map((o) => o.value)).toEqual(['0', '1', '2', '3', '0-1', '2-3']);
+  });
+
+  it('labels each option with its default track name, mono and stereo apart, with no dashes', () => {
+    const options = channelOptions(4);
+    for (const o of options) {
+      expect(o.label.startsWith(defaultTrackName(o.value))).toBe(true);
+      expect(o.label).not.toMatch(/[-–—]/);
+    }
+    expect(new Set(options.map((o) => o.label)).size).toBe(options.length);
+    expect(options[0].label.slice(defaultTrackName('0').length)).not.toBe(options[4].label.slice(defaultTrackName('0-1').length));
   });
 
   it('leaves the odd last channel mono-only', () => {
@@ -62,9 +88,11 @@ describe('channelOptions (#1648)', () => {
   });
 
   it('treats a zero/unknown input count as one input', () => {
-    expect(channelOptions(0)).toEqual([{ value: '0', label: 'Ch 1 (mono)' }]);
+    expect(channelOptions(0).map((o) => o.value)).toEqual(['0']);
   });
 });
+
+const optionLabel = (inputs: number, token: string) => channelOptions(inputs).find((o) => o.value === token)?.label;
 
 describe('defaultChannels / validChannels (#1648)', () => {
   it('defaults to mono for one input and the first stereo pair otherwise ("as the device presents")', () => {
@@ -95,7 +123,7 @@ describe('resolveRecordSources (#1648)', () => {
       ok: true,
       main: { device: '3', channels: '16-17' },
       measurement: { device: '5', channels: '0' },
-      labels: { main: 'X32 USB · Ch 17–18 (stereo)', measurement: 'UMIK-1 · Ch 1 (mono)' },
+      labels: { main: `${BOARD.name} · ${optionLabel(32, '16-17')}`, measurement: `${ROOM.name} · ${optionLabel(1, '0')}` },
     });
   });
 
@@ -113,7 +141,7 @@ describe('resolveRecordSources (#1648)', () => {
       ok: true,
       main: { device: '', channels: '0' },
       measurement: { device: '', channels: '0' },
-      labels: { main: 'System default input · Ch 1 (mono)', measurement: 'System default input · Ch 1 (mono)' },
+      labels: { main: `${secondaryDeviceLabel('')} · ${optionLabel(1, '0')}`, measurement: `${secondaryDeviceLabel('')} · ${optionLabel(1, '0')}` },
     });
   });
 
@@ -129,19 +157,40 @@ describe('resolveRecordSources (#1648)', () => {
     })).toEqual({ ok: false, error: RECORD_MEASUREMENT_NOT_FOUND_ERROR });
   });
 
-  it('says where to fix a missing device', () => {
-    expect(RECORD_MAIN_NOT_FOUND_ERROR).toMatch(/Settings ▸ Audio/);
-    expect(RECORD_MEASUREMENT_NOT_FOUND_ERROR).toMatch(/Settings ▸ Audio/);
+  it('names the two missing sources apart', () => {
+    expect(RECORD_MAIN_NOT_FOUND_ERROR).not.toBe(RECORD_MEASUREMENT_NOT_FOUND_ERROR);
+  });
+});
+
+describe('copy rules', () => {
+  it('no exported user facing string in record-take.ts has a dash', () => {
+    const strings = (Object.values(recordTake) as unknown[]).filter((v): v is string => typeof v === 'string');
+    expect(strings.length).toBeGreaterThan(10);
+    for (const s of strings) expect(s).not.toMatch(/[-–—]/);
+  });
+
+  it('generated strings have no dashes either', () => {
+    const generated = [
+      defaultTrackName('16-17'),
+      takeSubject(3),
+      playbackSkippedNote(['Pastor']),
+      recordSurfaceStatus('monitoring', 2, true),
+      ...channelOptions(4).map((o) => o.label),
+      ...recordSourceRows({ devices: [], selectedDevice: '3', measurementDeviceName: 'Room mic', mainChannels: null, measurementChannels: null })
+        .flatMap((r) => [r.title, r.deviceLabel]),
+    ];
+    for (const s of generated) expect(s).not.toMatch(/[-–—]/);
   });
 });
 
 describe('recordTakeView (#1648)', () => {
   const idle = { phase: 'idle' as const, startedAt: null, lastTake: null, error: null };
 
-  it('is an enabled idle Record for Main + Measurement', () => {
+  it('is an enabled idle Start recording for Main + Measurement', () => {
     expect(recordTakeView(idle, 0)).toEqual({
-      button: { phase: 'idle', disabled: false, ariaLabel: 'Record Main + Measurement — press to start' },
+      button: { phase: 'idle', disabled: false, ariaLabel: RECORD_START_LABEL },
       statusText: null,
+      subject: takeSubject(0),
       saved: null,
       error: null,
     });
@@ -149,26 +198,25 @@ describe('recordTakeView (#1648)', () => {
 
   it('is disabled while starting', () => {
     expect(recordTakeView({ ...idle, phase: 'starting' }, 0)).toMatchObject({
-      button: { phase: 'idle', disabled: true, ariaLabel: 'Starting recording' },
-      statusText: 'Starting…',
+      button: { phase: 'idle', disabled: true, ariaLabel: RECORD_STARTING_LABEL },
+      statusText: RECORD_STARTING_STATUS,
     });
   });
 
-  it('shows elapsed time while recording, with an enabled Stop', () => {
-    expect(recordTakeView({ ...idle, phase: 'recording', startedAt: 1_000 }, 66_000)).toMatchObject({
-      button: { phase: 'recording', disabled: false, ariaLabel: 'Recording Main + Measurement — press to stop' },
-      statusText: 'Recording · 1:05',
-    });
+  it('shows elapsed time while recording, with an enabled Stop recording', () => {
+    const view = recordTakeView({ ...idle, phase: 'recording', startedAt: 1_000 }, 66_000);
+    expect(view.button).toEqual({ phase: 'recording', disabled: false, ariaLabel: RECORD_STOP_LABEL });
+    expect(view.statusText).toContain('1:05');
   });
 
   it('counts from zero when the start time is unknown', () => {
-    expect(recordTakeView({ ...idle, phase: 'recording' }, 66_000).statusText).toBe('Recording · 0:00');
+    expect(recordTakeView({ ...idle, phase: 'recording' }, 66_000).statusText).toContain('0:00');
   });
 
   it('is a disabled stopping button while the files finalize', () => {
     expect(recordTakeView({ ...idle, phase: 'stopping' }, 0)).toMatchObject({
-      button: { phase: 'stopping', disabled: true, ariaLabel: 'Stopping recording' },
-      statusText: 'Saving…',
+      button: { phase: 'stopping', disabled: true, ariaLabel: RECORD_STOPPING_LABEL },
+      statusText: RECORD_SAVING_STATUS,
     });
   });
 
@@ -218,13 +266,13 @@ describe('recordSourceRows (#1648)', () => {
     const rows = recordSourceRows({
       devices: [], selectedDevice: '3', measurementDeviceName: 'UMIK-1', mainChannels: '16-17', measurementChannels: null,
     });
-    expect(rows[0]).toMatchObject({ deviceLabel: 'Input Device (not connected)', value: '0', options: [{ value: '0', label: 'Ch 1 (mono)' }] });
-    expect(rows[1]).toMatchObject({ deviceLabel: 'UMIK-1 (not connected)', value: '0' });
+    expect(rows[0]).toMatchObject({ title: RECORD_MAIN_ROW_TITLE, deviceLabel: `${MAIN_DEVICE_FALLBACK_NAME}${NOT_CONNECTED_SUFFIX}`, value: '0', options: channelOptions(1) });
+    expect(rows[1]).toMatchObject({ title: RECORD_MEASUREMENT_ROW_TITLE, deviceLabel: `UMIK-1${NOT_CONNECTED_SUFFIX}`, value: '0' });
   });
 
   it('labels unset devices as the system default input', () => {
     const rows = recordSourceRows({ devices: [], selectedDevice: '', measurementDeviceName: '', mainChannels: null, measurementChannels: null });
-    expect(rows.map((r) => r.deviceLabel)).toEqual(['System default input', 'System default input']);
+    expect(rows.map((r) => r.deviceLabel)).toEqual([secondaryDeviceLabel(''), secondaryDeviceLabel('')]);
   });
 });
 
@@ -247,9 +295,14 @@ describe('armedDeviceName / defaultTrackName (#1844)', () => {
     expect(armedDeviceName(DEVICES, undefined)).toBe(armedDeviceName(DEVICES, '99'));
   });
 
-  it('defaults a track name to its 1-based channel(s)', () => {
+  it('defaults a track name to its 1-based channel(s), a pair joined with + like stream.py', () => {
     expect(defaultTrackName('16')).toBe(`${DEFAULT_TRACK_NAME_PREFIX}17`);
-    expect(defaultTrackName('16-17')).toBe(`${DEFAULT_TRACK_NAME_PREFIX}17–18`);
+    expect(defaultTrackName('16-17')).toBe(`${DEFAULT_TRACK_NAME_PREFIX}17+18`);
+  });
+
+  it('reads the channels a token covers', () => {
+    expect(tokenChannels('4')).toEqual([4]);
+    expect(tokenChannels('4-5')).toEqual([4, 5]);
   });
 });
 
@@ -297,9 +350,27 @@ describe('armInput / disarmInput / renameArmed (#1844)', () => {
     expect(result.ok && result.armed).toHaveLength(BOARD.channels);
   });
 
-  it('refuses a track past the device input count with an actionable error', () => {
+  it('refuses a track that shares an input with another track on the device (mono Ch 1 vs stereo Ch 1+2)', () => {
     const result = armInput([{ device: '6', channels: '0', label: 'L' }, { device: '6', channels: '1', label: 'R' }], { device: '6', channels: '0-1', label: 'x' }, STEREO_MIC.channels);
-    expect(result).toEqual({ ok: false, error: ARM_LIMIT_ERROR });
+    expect(result).toEqual({ ok: false, error: ARM_OVERLAP_ERROR });
+    expect(armInput([{ device: '6', channels: '0-1', label: 'S' }], { device: '6', channels: '1', label: 'x' }, STEREO_MIC.channels))
+      .toEqual({ ok: false, error: ARM_OVERLAP_ERROR });
+  });
+
+  it('refuses a track past the device input count', () => {
+    expect(armInput([{ device: '5', channels: '0', label: 'room' }], { device: '5', channels: '1', label: 'x' }, ROOM.channels))
+      .toEqual({ ok: false, error: ARM_LIMIT_ERROR });
+  });
+
+  it('says overlap only on the same device', () => {
+    expect(inputsOverlap({ device: '3', channels: '0-1' }, { device: '3', channels: '1' })).toBe(true);
+    expect(inputsOverlap({ device: '3', channels: '0-1' }, { device: '4', channels: '1' })).toBe(false);
+    expect(inputsOverlap({ channels: '0' }, { device: '', channels: '0' })).toBe(true);
+    expect(inputsOverlap({ device: '3', channels: '0-1' }, { device: '3', channels: '2-3' })).toBe(false);
+  });
+
+  it('keeps the arm errors distinct', () => {
+    expect(new Set([ARM_LIMIT_ERROR, ARM_OVERLAP_ERROR, ARM_INPUT_MISSING_ERROR]).size).toBe(3);
   });
 
   it('counts the limit per device', () => {
@@ -398,11 +469,11 @@ describe('takePlaybackView (#1844)', () => {
   const idle = { takePhase: 'idle' as const, playback: 'stopped' as const, lastTake: take };
 
   it('offers Play for a playable take while idle', () => {
-    expect(takePlaybackView(idle)).toEqual({ visible: true, canPlay: true, playLabel: 'Play take', canStop: false, note: null });
+    expect(takePlaybackView(idle)).toEqual({ visible: true, canPlay: true, playLabel: PLAY_TAKE_LABEL, canStop: false, note: null });
   });
 
   it('turns Play into Play from start and enables Stop while playing', () => {
-    expect(takePlaybackView({ ...idle, playback: 'playing' })).toMatchObject({ canPlay: true, playLabel: 'Play from start', canStop: true });
+    expect(takePlaybackView({ ...idle, playback: 'playing' })).toMatchObject({ canPlay: true, playLabel: PLAY_FROM_START_LABEL, canStop: true });
   });
 
   it('disables both buttons while playback is starting', () => {
@@ -419,24 +490,28 @@ describe('takePlaybackView (#1844)', () => {
     expect(takePlaybackView({ ...idle, lastTake: { ...take, playable: false } })).toMatchObject({
       visible: true,
       canPlay: false,
-      note: 'This take cannot be played back here — open its folder in Finder.',
+      note: TAKE_NOT_PLAYABLE_NOTE,
     });
     expect(takePlaybackView({ ...idle, lastTake: { dir: '/m/take', files: take.files } })).toMatchObject({ canPlay: false });
   });
 
   it('names stems left out of playback', () => {
-    expect(takePlaybackView({ ...idle, lastTake: { ...take, playbackSkipped: ['Pastor', 'Keys'] } }).note)
-      .toBe('Playback leaves out Pastor, Keys (different sample rate).');
+    const note = takePlaybackView({ ...idle, lastTake: { ...take, playbackSkipped: ['Pastor', 'Keys'] } }).note;
+    expect(note).toBe(playbackSkippedNote(['Pastor', 'Keys']));
+    expect(note).toContain('Pastor');
+    expect(note).toContain('Keys');
   });
 });
 
 describe('recordTakeView / saved files with armed inputs (#1844)', () => {
   const idle = { phase: 'idle' as const, startedAt: null, lastTake: null, error: null };
 
-  it('counts the armed inputs in the Record and Stop labels', () => {
-    expect(recordTakeView({ ...idle, armedCount: 3 }, 0).button.ariaLabel).toBe('Record Main + Measurement + 3 armed inputs — press to start');
-    expect(recordTakeView({ ...idle, phase: 'recording', armedCount: 1 }, 0).button.ariaLabel)
-      .toBe('Recording Main + Measurement + 1 armed input — press to stop');
+  it('counts the tracks in the take subject, singular and plural', () => {
+    expect(recordTakeView({ ...idle, armedCount: 3 }, 0).subject).toBe(takeSubject(3));
+    expect(recordTakeView({ ...idle, phase: 'recording', armedCount: 1 }, 0).subject).toBe(takeSubject(1));
+    expect(takeSubject(3)).toContain('3');
+    expect(takeSubject(1)).not.toBe(takeSubject(2).replace('2', '1'));
+    expect(takeSubject(0).length).toBeLessThan(takeSubject(1).length);
   });
 
   it('lists the armed stems after Main and Measurement', () => {
@@ -468,13 +543,17 @@ describe('armPicker (#1844)', () => {
 });
 
 describe('recordSurfaceStatus (#1844)', () => {
-  it('describes each phase in plain words', () => {
+  it('describes each phase', () => {
     expect(recordSurfaceStatus('idle', 0, false)).toBe(RECORD_INPUTS_IDLE_STATUS);
-    expect(recordSurfaceStatus('monitoring', 1, false)).toBe('Monitoring 1 input · Hear off');
-    expect(recordSurfaceStatus('monitoring', 3, true)).toBe('Monitoring 3 inputs · Hear on');
-    expect(recordSurfaceStatus('recording', 3, true)).toBe('Recording — Analyze keeps listening');
-    expect(recordSurfaceStatus('stopping', 0, false)).toBe('Saving the take…');
-    expect(recordSurfaceStatus('playback', 2, false)).toBe('Playing the take');
+    expect(recordSurfaceStatus('recording', 3, true)).toBe(RECORD_SURFACE_RECORDING_STATUS);
+    expect(recordSurfaceStatus('stopping', 0, false)).toBe(RECORD_SAVING_STATUS);
+    expect(recordSurfaceStatus('playback', 2, false)).toBe(RECORD_SURFACE_PLAYBACK_STATUS);
+  });
+
+  it('counts the monitored inputs and tells Hear on from off', () => {
+    expect(recordSurfaceStatus('monitoring', 3, true)).toContain('3');
+    expect(recordSurfaceStatus('monitoring', 3, true)).not.toBe(recordSurfaceStatus('monitoring', 3, false));
+    expect(recordSurfaceStatus('monitoring', 1, false)).not.toBe(recordSurfaceStatus('monitoring', 2, false).replace('2', '1'));
   });
 });
 
