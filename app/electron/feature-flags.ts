@@ -5,8 +5,11 @@
 // workspaces. Every flag defaults to OFF in every build (packaged and
 // unpackaged alike) — the only way to turn one on is the SOUND_BUDDY_FEATURES
 // env var at launch. Flags are never persisted to settings.json and have no
-// UI toggle; see mode-switch.ts's switchMode and ModeTabs.tsx for the two
-// enforcement points that read the resolved FeatureFlags.
+// UI toggle, with one exception: `record` is also on while the persisted
+// multitrackRecordEnabled setting is (resolveAppFeatureFlags). See
+// mode-switch.ts's switchMode and ModeTabs.tsx for the two enforcement points
+// that read the resolved FeatureFlags (the Record tab reads it through
+// simple-mode.ts's isRecordTabAvailable instead of MODE_FLAGS, see below).
 //
 // Each id gates one workspace surface:
 //   reportCard — the full Report Card workspace (mode-switch.ts's 'reportcard')
@@ -15,7 +18,21 @@
 //   console    — the M32/X32 Console workspace ('console')
 //   buildGuide — the Build Guide workspace ('guide')
 //   ringOut    — the Ring Out workspace ('ringout')
-export const FEATURE_FLAG_IDS = ['reportCard', 'directory', 'session', 'console', 'buildGuide', 'ringOut'] as const;
+//   mixer      — the Mixer tab (the digital-mixer channel view, 'mixer'). With
+//                it on, the persisted mixerTabEnabled setting (Settings ▸
+//                General ▸ Mixer tab) can still hide the tab; with it off the
+//                tab and that toggle are both gone. Smart mixing inside the
+//                tab additionally needs console (simple-mode.ts).
+//   record     — the Record tab ('record': transport, track list, record
+//                rigs, take playback), the Settings ▸ General recording folder
+//                row, Settings ▸ Audio ▸ Record, and the start-record-take /
+//                start-record-monitor / start-take-playback IPC
+//                (record-take.ts, record-monitor.ts). Those start handlers
+//                refuse while it is off; the stop handlers stay unconditional
+//                so a take running when the setting turns off can still be
+//                stopped. The tab also stays visible while a take runs, even
+//                with the flag off, so Stop stays one click away.
+export const FEATURE_FLAG_IDS = ['reportCard', 'directory', 'session', 'console', 'buildGuide', 'ringOut', 'mixer', 'mixerCloudAssistLogin', 'mixerListen', 'mixerDynamics', 'mixerAssistFeatures', 'record'] as const;
 
 export type FeatureFlagId = (typeof FEATURE_FLAG_IDS)[number];
 
@@ -34,6 +51,12 @@ export const ALL_FEATURE_FLAGS_OFF: FeatureFlags = Object.freeze({
   console: false,
   buildGuide: false,
   ringOut: false,
+  mixer: false,
+  mixerCloudAssistLogin: false,
+  mixerListen: false,
+  mixerDynamics: false,
+  mixerAssistFeatures: false,
+  record: false,
 });
 
 /**
@@ -56,4 +79,18 @@ export function resolveFeatureFlags(env: Readonly<Record<string, string | undefi
       FEATURE_FLAG_IDS.map((id) => [id, allOn || tokens.has(id.toLowerCase())]),
     ) as Record<FeatureFlagId, boolean>,
   );
+}
+
+/**
+ * The flag set the app enforces: resolveFeatureFlags(env), plus `record` on
+ * while the persisted multitrackRecordEnabled setting (Settings ▸ General) is
+ * on. Every other flag stays env-only. Read per call, so toggling the setting
+ * applies without a relaunch.
+ */
+export function resolveAppFeatureFlags(
+  env: Readonly<Record<string, string | undefined>>,
+  settings: { readonly multitrackRecordEnabled?: boolean },
+): FeatureFlags {
+  const flags = resolveFeatureFlags(env);
+  return Object.freeze({ ...flags, record: flags.record || settings.multitrackRecordEnabled === true });
 }

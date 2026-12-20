@@ -5,6 +5,7 @@ import { describe, it, expect } from 'vitest';
 import {
   createConsoleStore,
   CONSENT_DECLINED_MESSAGE,
+  SCAN_FAILED_MESSAGE,
   NO_CONSOLE_SELECTED_MESSAGE,
   LIVE_STATE_FAILED_MESSAGE,
   CAPTURE_FAILED_MESSAGE,
@@ -15,7 +16,7 @@ import { createMockSoundBuddy } from '../mock-sound-buddy';
 
 const CONSOLE_A = { ip: '10.0.0.5', model: 'M32R', firmware: '4.0' };
 const IDENTITY_A = { ip: '10.0.0.5', model: 'M32R', firmware: '4.0', name: 'Main' };
-const CHANNEL_1 = { index: 1, name: 'Kick', faderDb: -10.5, on: true };
+const CHANNEL_1 = { index: 1, name: 'Kick', faderDb: -10.5, on: true, color: { base: null, inverted: false }, icon: null, dynamics: { on: false, mode: 'COMP', thr: 0, ratio: 3, knee: 1, mgain: 0 } };
 const DIFF = {
   changes: [
     { path: '/ch/01/mix/on', label: 'Kick — mute', from: true, to: false },
@@ -122,9 +123,7 @@ describe('createConsoleStore', () => {
       await store.getState().scan();
 
       expect(store.getState().scanStatus).toBe('error');
-      expect(store.getState().scanError).toBe(
-        "Couldn't scan for a console. Check this Mac is on the same network as the console, then try again."
-      );
+      expect(store.getState().scanError).toBe(SCAN_FAILED_MESSAGE);
       expect(store.getState().found).toEqual([]);
     });
 
@@ -688,5 +687,290 @@ describe('createConsoleStore', () => {
       expect(store.getState().sceneDiffStatus).toBe('error');
       expect(store.getState().sceneDiffError).toBe(SCENE_DIFF_FAILED_MESSAGE);
     });
+  });
+});
+
+describe('consoleStore — Mixer read deepening pushes', () => {
+  async function watching() {
+    const mock = createMockSoundBuddy();
+    const store = createConsoleStore(() => mock.api, allow);
+    store.setState({ selectedIp: '10.0.0.5' });
+    await store.getState().startLiveState();
+    return { mock, store };
+  }
+
+  it('stores the gate and dynamics GR bands that ride a meter frame', async () => {
+    const { mock, store } = await watching();
+    mock.emit('onConsoleLiveState', { meters: { inputs: [0.5], gateGainReduction: [0.9], dynamicsGainReduction: [0.7] } });
+    expect(store.getState().liveGateGainReduction).toEqual([0.9]);
+    expect(store.getState().liveDynamicsGainReduction).toEqual([0.7]);
+    expect(store.getState().liveMeters).toEqual([0.5]);
+  });
+
+  it('stores the fast-tier read time with the channel snapshot', async () => {
+    const { mock, store } = await watching();
+    mock.emit('onConsoleLiveState', { channels: [CHANNEL_1], readAt: 4242 });
+    expect(store.getState().liveChannelsReadAt).toBe(4242);
+  });
+
+  it('stores slow-tier strip detail and surfaces without touching the fast-tier channels', async () => {
+    const { mock, store } = await watching();
+    const stripDetail = [{ index: 1, preamp: null, gate: null, eq: null, sends: { value: [], readAt: 9 } }];
+    const surfaces = { buses: [], main: { kind: 'main', index: null, name: null, mix: null } };
+    mock.emit('onConsoleLiveState', { channels: [CHANNEL_1], readAt: 1 });
+    mock.emit('onConsoleLiveState', { stripDetail });
+    mock.emit('onConsoleLiveState', { surfaces });
+    expect(store.getState().liveStripDetail).toEqual(stripDetail);
+    expect(store.getState().liveSurfaces).toEqual(surfaces);
+    expect(store.getState().liveChannels).toEqual([CHANNEL_1]);
+  });
+
+  it('starts with no slow-tier data and no read time', () => {
+    const store = createConsoleStore(() => createMockSoundBuddy().api, allow);
+    expect(store.getState().liveStripDetail).toEqual([]);
+    expect(store.getState().liveSurfaces).toBeNull();
+    expect(store.getState().liveChannelsReadAt).toBeNull();
+  });
+});
+
+describe('consoleStore — a stopped watch or a console switch leaves no live read behind', () => {
+  const DETAIL = [{ index: 1, preamp: null, gate: null, eq: null, sends: { value: [], readAt: 9 } }];
+  const SURFACES = { buses: [], main: { kind: 'main' as const, index: null, name: null, mix: null } };
+  const LIVE_READS = {
+    liveChannels: [CHANNEL_1],
+    liveMeters: [0.5],
+    liveGateGainReduction: [0.1],
+    liveDynamicsGainReduction: [0.2],
+    liveChannelsReadAt: 77,
+    liveStripDetail: DETAIL,
+    liveSurfaces: SURFACES,
+  };
+  const CLEARED = {
+    liveChannels: [],
+    liveMeters: [],
+    liveGateGainReduction: [],
+    liveDynamicsGainReduction: [],
+    liveChannelsReadAt: null,
+    liveStripDetail: [],
+    liveSurfaces: null,
+  };
+
+  function liveReads(store: ReturnType<typeof createConsoleStore>) {
+    const s = store.getState();
+    return {
+      liveChannels: s.liveChannels,
+      liveMeters: s.liveMeters,
+      liveGateGainReduction: s.liveGateGainReduction,
+      liveDynamicsGainReduction: s.liveDynamicsGainReduction,
+      liveChannelsReadAt: s.liveChannelsReadAt,
+      liveStripDetail: s.liveStripDetail,
+      liveSurfaces: s.liveSurfaces,
+    };
+  }
+
+  it.each([
+    ['a declined consent on start', decline, {}],
+    ['a { success: false } start', allow, { startConsoleLiveState: async () => ({ success: false as const, error: 'No reply.' }) }],
+    [
+      'a throwing start',
+      allow,
+      {
+        startConsoleLiveState: async () => {
+          throw new Error('bridge disconnected');
+        },
+      },
+    ],
+  ])('%s clears every live read wherever liveChannels clears', async (_label, consent, overrides) => {
+    const store = createConsoleStore(() => createMockSoundBuddy(overrides).api, consent);
+    store.setState({ selectedIp: '10.0.0.5', ...LIVE_READS });
+
+    await store.getState().startLiveState();
+
+    expect(liveReads(store)).toEqual(CLEARED);
+  });
+
+  it('stopping the watch clears every live read, including the channels and the slow-tier reads', async () => {
+    const store = createConsoleStore(() => createMockSoundBuddy().api, allow);
+    store.setState({ selectedIp: '10.0.0.5', liveStateStatus: 'watching', ...LIVE_READS });
+
+    await store.getState().stopLiveState();
+
+    expect(store.getState().liveStateStatus).toBe('idle');
+    expect(liveReads(store)).toEqual(CLEARED);
+  });
+
+  it('a stop that fails keeps the reads, because the watch did not stop', async () => {
+    const mock = createMockSoundBuddy({
+      stopConsoleLiveState: async () => {
+        throw new Error('bridge disconnected');
+      },
+    });
+    const store = createConsoleStore(() => mock.api, allow);
+    store.setState({ selectedIp: '10.0.0.5', liveStateStatus: 'watching', ...LIVE_READS });
+
+    await store.getState().stopLiveState();
+
+    expect(liveReads(store)).toEqual(LIVE_READS);
+  });
+
+  it('choosing a different console from the scan stops the running watch and clears every live read', async () => {
+    const mock = createMockSoundBuddy({
+      fetchConsoleIdentity: async () => ({ success: true as const, identity: { ...IDENTITY_A, ip: '10.0.0.9' } }),
+    });
+    const store = createConsoleStore(() => mock.api, allow);
+    store.setState({ selectedIp: '10.0.0.5', liveStateStatus: 'watching', ...LIVE_READS });
+
+    await store.getState().selectConsole('10.0.0.9');
+
+    expect(mock.calls.map((c) => c.method).filter((m) => m === 'stopConsoleLiveState')).toEqual(['stopConsoleLiveState']);
+    expect(store.getState().liveStateStatus).toBe('idle');
+    expect(store.getState().selectedIp).toBe('10.0.0.9');
+    expect(liveReads(store)).toEqual(CLEARED);
+  });
+
+  it('entering a different console IP clears every live read without a stop when nothing is being watched', async () => {
+    const mock = createMockSoundBuddy({
+      fetchConsoleIdentity: async () => ({ success: true as const, identity: { ...IDENTITY_A, ip: '10.0.0.9' } }),
+    });
+    const store = createConsoleStore(() => mock.api, allow);
+    store.setState({ selectedIp: '10.0.0.5', liveStateStatus: 'error', ...LIVE_READS });
+    store.getState().setManualIp('10.0.0.9');
+
+    await store.getState().submitManualIp();
+
+    expect(mock.calls.map((c) => c.method).filter((m) => m === 'stopConsoleLiveState')).toEqual([]);
+    expect(store.getState().liveStateStatus).toBe('idle');
+    expect(liveReads(store)).toEqual(CLEARED);
+  });
+
+  it('re-choosing the console already being watched keeps the watch and its reads', async () => {
+    const mock = createMockSoundBuddy({
+      fetchConsoleIdentity: async () => ({ success: true as const, identity: IDENTITY_A }),
+    });
+    const store = createConsoleStore(() => mock.api, allow);
+    store.setState({ selectedIp: '10.0.0.5', liveStateStatus: 'watching', ...LIVE_READS });
+
+    await store.getState().selectConsole('10.0.0.5');
+
+    expect(mock.calls.map((c) => c.method).filter((m) => m === 'stopConsoleLiveState')).toEqual([]);
+    expect(store.getState().liveStateStatus).toBe('watching');
+    expect(liveReads(store)).toEqual(LIVE_READS);
+  });
+
+  it('a console switch whose stop fails keeps the stop error and the reads, because the old watch may still be running', async () => {
+    const mock = createMockSoundBuddy({
+      stopConsoleLiveState: async () => {
+        throw new Error('bridge disconnected');
+      },
+      fetchConsoleIdentity: async () => ({ success: true as const, identity: { ...IDENTITY_A, ip: '10.0.0.9' } }),
+    });
+    const store = createConsoleStore(() => mock.api, allow);
+    store.setState({ selectedIp: '10.0.0.5', liveStateStatus: 'starting', ...LIVE_READS });
+
+    await store.getState().selectConsole('10.0.0.9');
+
+    expect(store.getState().liveStateStatus).toBe('error');
+    expect(store.getState().liveStateError).toBe(LIVE_STATE_FAILED_MESSAGE);
+    expect(liveReads(store)).toEqual(LIVE_READS);
+  });
+
+  it('a declined consent on a console switch changes nothing', async () => {
+    const mock = createMockSoundBuddy();
+    const store = createConsoleStore(() => mock.api, decline);
+    store.setState({ selectedIp: '10.0.0.5', liveStateStatus: 'watching', ...LIVE_READS });
+
+    await store.getState().selectConsole('10.0.0.9');
+
+    expect(store.getState().selectedIp).toBe('10.0.0.5');
+    expect(store.getState().liveStateStatus).toBe('watching');
+    expect(liveReads(store)).toEqual(LIVE_READS);
+  });
+});
+
+describe('consoleStore — disconnect (#1843: Mixer picks a different console without the Console tab)', () => {
+  it('stops an active watch, then clears the selection, identity, and every live read', async () => {
+    let stopped = 0;
+    const mock = createMockSoundBuddy({
+      stopConsoleLiveState: async () => {
+        stopped += 1;
+        return { success: true as const };
+      },
+    });
+    const store = createConsoleStore(() => mock.api, allow);
+    store.setState({
+      selectedIp: '10.0.0.5',
+      identity: IDENTITY_A,
+      identitySource: 'scan',
+      identityStatus: 'loaded',
+      liveStateStatus: 'watching',
+      liveChannels: [CHANNEL_1],
+      found: [CONSOLE_A],
+    });
+
+    await store.getState().disconnect();
+
+    const s = store.getState();
+    expect(stopped).toBe(1);
+    expect(s.selectedIp).toBeNull();
+    expect(s.identity).toBeNull();
+    expect(s.identitySource).toBeNull();
+    expect(s.identityStatus).toBe('idle');
+    expect(s.identityError).toBeNull();
+    expect(s.liveStateStatus).toBe('idle');
+    expect(s.liveChannels).toEqual([]);
+    expect(s.link).toEqual(INITIAL_CONSOLE_LINK);
+    // The scan results stay so the user can pick another console straight away.
+    expect(s.found).toEqual([CONSOLE_A]);
+  });
+
+  it('skips the stop call when nothing is being watched', async () => {
+    let stopped = 0;
+    const mock = createMockSoundBuddy({
+      stopConsoleLiveState: async () => {
+        stopped += 1;
+        return { success: true as const };
+      },
+    });
+    const store = createConsoleStore(() => mock.api, allow);
+    store.setState({ selectedIp: '10.0.0.5', identity: IDENTITY_A, identityStatus: 'loaded' });
+
+    await store.getState().disconnect();
+
+    expect(stopped).toBe(0);
+    expect(store.getState().selectedIp).toBeNull();
+  });
+
+  it('keeps the selection when stopping the watch fails, so the read is never orphaned', async () => {
+    const mock = createMockSoundBuddy({
+      stopConsoleLiveState: async () => {
+        throw new Error('bridge gone');
+      },
+    });
+    const store = createConsoleStore(() => mock.api, allow);
+    store.setState({ selectedIp: '10.0.0.5', identity: IDENTITY_A, identityStatus: 'loaded', liveStateStatus: 'watching' });
+
+    await store.getState().disconnect();
+
+    expect(store.getState().selectedIp).toBe('10.0.0.5');
+    expect(store.getState().liveStateStatus).toBe('error');
+    expect(store.getState().liveStateError).toBe(LIVE_STATE_FAILED_MESSAGE);
+  });
+
+  it('makes a stale identity reply from before the disconnect a no-op', async () => {
+    let resolveIdentity!: (v: { success: true; identity: typeof IDENTITY_A }) => void;
+    const mock = createMockSoundBuddy({
+      fetchConsoleIdentity: () => new Promise((r) => { resolveIdentity = r; }),
+    });
+    const store = createConsoleStore(() => mock.api, allow);
+
+    const pending = store.getState().selectConsole('10.0.0.5');
+    await Promise.resolve();
+    await Promise.resolve();
+    await store.getState().disconnect();
+    resolveIdentity({ success: true, identity: IDENTITY_A });
+    await pending;
+
+    expect(store.getState().selectedIp).toBeNull();
+    expect(store.getState().identity).toBeNull();
   });
 });

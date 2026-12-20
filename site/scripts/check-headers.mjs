@@ -86,26 +86,17 @@ for (const [name, expected] of Object.entries(EXPECTED_VALUES)) {
 
 const globalPermissionsPolicy = ruleHeaders.get('permissions-policy');
 if (globalPermissionsPolicy && !/microphone=\(\)/.test(globalPermissionsPolicy.value)) {
-  problems.push('The /* rule must deny microphone (microphone=()) — Browser Lite opts back in via /browser/*.');
+  problems.push('The /* rule must deny microphone (microphone=()) — no page on the site uses the microphone.');
 }
 
-// #314 — Browser Lite needs getUserMedia, so /browser/* must re-grant
-// microphone while every other route stays denied.
-const browserRuleIdx = lines.findIndex((l) => l.trim() === '/browser/*');
-if (browserRuleIdx === -1) {
-  problems.push('_headers is missing a "/browser/*" rule granting microphone access for Browser Lite (#314).');
-} else {
-  const browserRuleLines = [];
-  for (let i = browserRuleIdx + 1; i < lines.length; i++) {
-    const line = lines[i];
-    if (!line.trim()) continue;
-    if (!/^\s/.test(line)) break;
-    browserRuleLines.push(line.trim());
-  }
-  const browserRuleText = browserRuleLines.join('\n');
-  if (!/Permissions-Policy:.*microphone=\(self\)/.test(browserRuleText)) {
-    problems.push('The /browser/* rule must set Permissions-Policy with microphone=(self).');
-  }
+// The browser version was scrapped (apps only), so no route needs
+// getUserMedia: no /browser rule may remain to re-grant microphone, and no
+// rule anywhere may loosen the /* microphone deny.
+if (lines.some((l) => /^\/browser(\/|$)/.test(l.trim()))) {
+  problems.push('_headers still has a "/browser" rule — remove it; the browser version is gone and /browser redirects home.');
+}
+if (/microphone=\((?!\))/.test(headersText.replace(/^\s*#.*$/gm, ''))) {
+  problems.push('_headers grants microphone on some route — every route must keep microphone=().');
 }
 
 const hsts = ruleHeaders.get('strict-transport-security'.toLowerCase());

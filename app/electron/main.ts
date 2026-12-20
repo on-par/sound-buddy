@@ -18,6 +18,7 @@ import { checkoutUrl } from './checkout';
 import { packagedCheckoutUrl } from './packaged-checkout';
 import { captureGuideUrl } from './capture-guide';
 import { openFeedback, revealDiagnosticLog, submitFeedback } from './feedback';
+import { OPEN_FILE_FILTERS } from './audio-types';
 import {
   captureMainError,
   flushPendingCrashReport,
@@ -92,10 +93,7 @@ export function openFileFromMenu(
   if (!win) return;
   void showOpenDialog(win, {
     properties: ['openFile'],
-    filters: [
-      { name: 'Audio Files', extensions: ['wav', 'aif', 'aiff', 'flac', 'mp3', 'ogg', 'm4a'] },
-      { name: 'All Files', extensions: ['*'] },
-    ],
+    filters: OPEN_FILE_FILTERS,
   }).then(({ filePaths }) => {
     if (filePaths.length > 0 && win) {
       win.webContents.send('menu-open-file', filePaths[0]);
@@ -281,7 +279,8 @@ app.whenReady().then(() => {
   // crash saved to disk. Both fire-and-forget from boot's perspective.
   setCrashSink((err, opts) => captureMainError(err, opts));
   void flushPendingCrashReport();
-  // Opt-in usage telemetry (#474) — no-op unless usageSignalEnabled is on.
+  // Usage telemetry (#474; default-on since v0.9.18) — no-op when the user
+  // has turned usageSignalEnabled off.
   recordTelemetryEvent('app_opened');
   // Start the 14-day Pro trial on first launch (#61) before the renderer reads
   // the license, so a new user boots straight into Pro (no free-tier flash).
@@ -355,6 +354,11 @@ app.whenReady().then(() => {
   ipcMain.handle('record-app-event', (_event, name) => {
     recordAppEvent(name);
     recordTelemetryEvent(name);
+  });
+  // Usage signals with props (v0.9.18) — telemetry.ts revalidates the name,
+  // strips unknown props, and drops the event if a required prop is invalid.
+  ipcMain.handle('record-usage-signal', (_event, name, props) => {
+    recordTelemetryEvent(name, { props });
   });
 
   createWindow();

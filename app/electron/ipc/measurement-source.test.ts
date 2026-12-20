@@ -138,7 +138,7 @@ describe('start-measurement handler', () => {
 
     const result = await startMeasurement({ device: '2', windowSecs: 5 }, sender);
 
-    expect(result).toEqual({ success: false, error: 'Live monitoring requires a Pro license.' });
+    expect(result).toEqual({ success: false, error: mod.LIVE_MONITORING_NOT_ENTITLED_ERROR });
     expect(spawnMock).not.toHaveBeenCalled();
     expect(isEntitledMock).toHaveBeenCalledWith('live-monitoring');
   });
@@ -200,6 +200,14 @@ describe('start-measurement handler', () => {
       ['/fake/stream.py', '2', '5', '0'],
       expect.anything(),
     );
+  });
+
+  it('seeds the measurement stream with the Input level trim', async () => {
+    spawnMock.mockReturnValueOnce(fakeProc());
+    mod.measurementTrim.set(6);
+    await startMeasurement({ device: '2', windowSecs: 5 }, fakeSender());
+    const argv = spawnMock.mock.calls[0][1] as string[];
+    expect(argv.slice(-2)).toEqual(['--trim-db', '6']);
   });
 
   it('never passes --session-dir (monitor mode only)', async () => {

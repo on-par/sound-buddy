@@ -156,10 +156,11 @@ describe('Session tab playback and capture coordination (#1074)', () => {
 
     await startPlayback({ sender }, { sessionDir: '/fixture-session' });
     isEntitledMock.mockImplementation((feature: string) => feature !== 'live-monitoring');
+    const { LIVE_MONITORING_NOT_ENTITLED_ERROR } = await import('./live-capture');
 
     await expect(startLive({ sender }, { windowSecs: 5, mode: 'record', recordDir })).resolves.toEqual({
       success: false,
-      error: 'Live monitoring requires a Pro license.',
+      error: LIVE_MONITORING_NOT_ENTITLED_ERROR,
     });
     expect(playback.kill).not.toHaveBeenCalled();
   });

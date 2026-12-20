@@ -10,11 +10,12 @@ interface Props {
   title: string;
   description?: string;
   /** Human date the policy was last updated, e.g. "July 7, 2026". */
-  updated: string;
+  updated?: string;
   /** Eyebrow label above the title — defaults to "Legal" for the policy pages. */
   eyebrow?: string;
+  noindex?: boolean;
 }
-const { title, description, updated, eyebrow = 'Legal' } = Astro.props;
+const { title, description, updated, eyebrow = 'Legal', noindex = false } = Astro.props;
 
 const HOME_URL = '/';
 const SUPPORT_EMAIL = 'support@soundbuddy.online';
@@ -30,7 +31,7 @@ const current = Astro.url.pathname.replace(/\/$/, '') || '/';
 const canonical = new URL(current, Astro.site).href;
 ---
 
-<Layout title={`${title} — Sound Buddy`} description={description} canonical={canonical}>
+<Layout title={`${title} — Sound Buddy`} description={description} canonical={canonical} noindex={noindex}>
   <header class="site-header">
     <div class="container header-row">
       <a class="brand" href={HOME_URL} aria-label="Sound Buddy home">
@@ -47,7 +48,7 @@ const canonical = new URL(current, Astro.site).href;
     <div class="container legal-container">
       <span class="eyebrow">{eyebrow}</span>
       <h1 class="legal-title">{title}</h1>
-      <p class="legal-updated mono">Last updated {updated}</p>
+      {updated && <p class="legal-updated mono">Last updated {updated}</p>}
       <div class="prose">
         <slot />
       </div>
@@ -68,6 +69,7 @@ const canonical = new URL(current, Astro.site).href;
       <div class="footer-navs">
         <nav class="footer-nav" aria-label="Guides">
           <a href="/record-your-service" aria-current={current === '/record-your-service' ? 'page' : undefined}>Recording guide</a>
+          <a href="/support" aria-current={current === '/support' ? 'page' : undefined}>Support</a>
         </nav>
         <nav class="footer-nav" aria-label="Legal">
           {legalLinks.map((l) => (

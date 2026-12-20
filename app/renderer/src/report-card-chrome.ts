@@ -61,9 +61,10 @@ export function resolveReportCardChromeSource(
   state: ChromeSourceState
 ): { isHistoryCard: boolean; chromeSource: ReportCardSource | null } {
   const isHistoryCard = !!state.historySummary && !state.currentAnalysis && !state.liveSource;
+  // A live source with no signal is not a card to grade, share or print.
   const chromeSource = state.currentAnalysis
     ? reportCardSourceFromAnalysis(state.currentAnalysis, gradeContext.forSpectrum(extractSpectrum(state.currentAnalysis)))
-    : (state.liveSource || null);
+    : (state.liveSource && !state.liveSource.noSignal ? state.liveSource : null);
   return { isHistoryCard, chromeSource };
 }
 
@@ -116,8 +117,7 @@ export function reportCardChromeView(
 export async function chooseAndAnalyzeFile(): Promise<void> {
   try {
     const fp = await getSoundBuddy().openFileDialog();
-    if (fp) {
-      useAnalysisStore.getState().selectFile(fp);
+    if (fp && useAnalysisStore.getState().acceptFile(fp)) {
       await useAnalysisStore.getState().startAnalysis(fp);
     }
   } catch { /* user cancelled */ }

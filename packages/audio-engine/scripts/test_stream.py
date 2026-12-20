@@ -22,6 +22,7 @@ import contextlib
 import tempfile
 import subprocess
 import unittest
+from unittest import mock
 import importlib.util
 
 # Stub sounddevice before importing stream.py — the live-capture backend isn't
@@ -147,6 +148,178 @@ class AnalyzeGroups(unittest.TestCase):
         frames = np.zeros((16, 2), dtype=np.float32)
         out = stream.analyze_groups(frames, self.sr, stream.parse_channel_groups("0", 2))
         self.assertEqual(len(out), 1)
+
+
+class SoftwareTrim(unittest.TestCase):
+    """The software input trim (devices with no hardware input volume) scales
+    the analyzed level, while clip detection stays on the raw samples."""
+
+    def setUp(self):
+        self.sr = 48000
+        t = np.arange(int(0.2 * self.sr)) / self.sr
+        self.tone = (0.5 * np.sin(2 * np.pi * 1000 * t)).astype(np.float32)
+        self.mono = stream.parse_channel_groups("0", 2)
+
+    def test_trim_scales_rms_peak_and_bands_by_its_db(self):
+        frames = np.stack([self.tone, np.zeros_like(self.tone)], axis=1)
+        raw = stream.analyze_groups(frames, self.sr, self.mono)[0]
+        cut = stream.analyze_groups(frames, self.sr, self.mono, gain=stream.trim_gain(-12.0))[0]
+        self.assertAlmostEqual(cut["rms"] - raw["rms"], -12.0, delta=0.01)
+        self.assertAlmostEqual(cut["peak"] - raw["peak"], -12.0, delta=0.01)
+        self.assertAlmostEqual(cut["bands"]["mid"] - raw["bands"]["mid"], -12.0, delta=0.01)
+
+    def test_clipping_stays_on_raw_samples_under_a_cut(self):
+        full = np.ones(int(0.2 * self.sr), dtype=np.float32)
+        frames = np.stack([full, full], axis=1)
+        out = stream.analyze_groups(frames, self.sr, self.mono, gain=stream.trim_gain(-24.0))[0]
+        self.assertTrue(out["clipping"])
+        self.assertAlmostEqual(out["peak"], -24.0, delta=0.01)
+
+    def test_boost_never_invents_clipping(self):
+        frames = np.stack([self.tone, self.tone], axis=1)
+        out = stream.analyze_groups(frames, self.sr, self.mono, gain=stream.trim_gain(12.0))[0]
+        self.assertFalse(out["clipping"])
+        self.assertGreater(out["peak"], 0.0)  # analyzed level is hotter than full scale
+
+    def test_trim_db_is_clamped_to_its_range(self):
+        self.assertEqual(stream.clamp_trim_db(-60.0), stream.TRIM_MIN_DB)
+        self.assertEqual(stream.clamp_trim_db(40.0), stream.TRIM_MAX_DB)
+        self.assertEqual(stream.clamp_trim_db(-3.5), -3.5)
+        self.assertAlmostEqual(stream.trim_gain(0.0), 1.0)
+        self.assertAlmostEqual(stream.trim_gain(-6.0206), 0.5, places=4)
+
+    def test_parse_trim_command(self):
+        self.assertEqual(stream.parse_trim_command('{"cmd":"trim","db":-6}'), -6.0)
+        self.assertEqual(stream.parse_trim_command('{"cmd":"trim","db":-99}'), stream.TRIM_MIN_DB)
+        for bad in ("", "not json", "[]", '{"cmd":"other","db":1}', '{"cmd":"trim"}',
+                    '{"cmd":"trim","db":"loud"}', '{"cmd":"trim","db":NaN}'):
+            self.assertIsNone(stream.parse_trim_command(bad), bad)
+
+    def test_trim_listener_applies_commands_and_logs_bad_lines(self):
+        trim = stream.TrimState(0.0)
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            stream.listen_for_trim(io.StringIO('{"cmd":"trim","db":-12}\nbogus\n'), trim)
+        self.assertAlmostEqual(trim.gain, stream.trim_gain(-12.0))
+        self.assertIn("ignored stdin command", err.getvalue())
+
+    def test_trim_listener_logs_the_device_on_a_bad_line(self):
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            stream.listen_for_trim(io.StringIO("bogus\n"), stream.TrimState(0.0), device=3)
+        self.assertIn("device=3", err.getvalue())
+
+    def test_trim_listener_logs_and_stops_when_stdin_breaks(self):
+        class Broken:
+            def __iter__(self):
+                raise UnicodeDecodeError("utf-8", b"\xff", 0, 1, "invalid start byte")
+        trim = stream.TrimState(-6.0)
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            stream.listen_for_trim(Broken(), trim, device=3)
+        self.assertIn("device=3", err.getvalue())
+        self.assertIn("UnicodeDecodeError", err.getvalue())
+        self.assertAlmostEqual(trim.gain, stream.trim_gain(-6.0))
+
+    def test_trim_db_flag_is_parsed(self):
+        self.assertEqual(stream.parse_trim_flag("-9"), -9.0)
+        self.assertEqual(stream.parse_trim_flag("30"), stream.TRIM_MAX_DB)
+        with self.assertRaises(ValueError):
+            stream.parse_trim_flag("loud")
+
+    def test_bad_trim_db_flag_is_logged_and_exits(self):
+        out, err = io.StringIO(), io.StringIO()
+        with mock.patch.object(sys, "argv", ["stream.py", "2", "5", "0", "--trim-db", "loud"]), \
+                contextlib.redirect_stdout(out), contextlib.redirect_stderr(err), \
+                self.assertRaises(SystemExit):
+            stream.main()
+        self.assertIn("error", json.loads(out.getvalue()))
+        self.assertIn("device=none", err.getvalue())
+        self.assertIn("status=bad-trim-db", err.getvalue())
+        self.assertNotIn("loud", err.getvalue())
+
+    def test_clip_runs_stay_on_raw_samples_under_a_cut(self):
+        full = np.ones(int(0.2 * self.sr), dtype=np.float32)
+        frames = np.stack([full, full], axis=1)
+        out = stream.analyze_groups(frames, self.sr, self.mono, clip_runs=True,
+                                    gain=stream.trim_gain(-24.0))[0]
+        raw = stream.analyze_groups(frames, self.sr, self.mono, clip_runs=True)[0]
+        self.assertEqual(out["clip"], raw["clip"])
+
+
+class AnalyzeGroupsClipRuns(unittest.TestCase):
+    """Live clip runs are counted like file analysis (levels.py), so grading can
+    tell a single over from sustained clipping."""
+
+    def setUp(self):
+        self.sr = 48000
+        self.n = int(0.2 * self.sr)
+        self.quiet = np.full(self.n, 0.1, dtype=np.float32)
+
+    def clip_of(self, frames, channels="0"):
+        groups = stream.parse_channel_groups(channels, frames.shape[1])
+        return stream.analyze_groups(frames, self.sr, groups, clip_runs=True)[0]["clip"]
+
+    def test_clean_window_has_no_events(self):
+        clip = self.clip_of(np.stack([self.quiet, self.quiet], axis=1))
+        self.assertEqual(clip["events"], 0)
+        self.assertEqual(clip["longestRunSamples"], 0)
+        self.assertEqual(clip["totalClippedSamples"], 0)
+        self.assertEqual(clip["worst"], [])
+
+    def test_single_sample_over_is_one_short_event(self):
+        sig = self.quiet.copy()
+        sig[1200] = 1.0
+        ch = stream.analyze_groups(sig[:, None], self.sr, stream.parse_channel_groups("0", 1), clip_runs=True)[0]
+        self.assertTrue(ch["clipping"])
+        clip = ch["clip"]
+        self.assertEqual(clip["events"], 1)
+        self.assertEqual(clip["longestRunSamples"], 1)
+        self.assertAlmostEqual(clip["longestRunMs"], 1000.0 / self.sr, places=9)
+        self.assertEqual(clip["totalClippedSamples"], 1)
+        self.assertAlmostEqual(clip["totalClippedMs"], 1000.0 / self.sr, places=9)
+        self.assertEqual(clip["threshold"], 0.999)
+        self.assertEqual(clip["sampleRate"], self.sr)
+        self.assertEqual(clip["frames"], self.n)
+        self.assertAlmostEqual(clip["durationSeconds"], 0.2, places=9)
+        self.assertEqual(clip["worst"], [{"t": 1200 / self.sr, "samples": 1}])
+
+    def test_runs_are_counted_separately_and_longest_is_kept(self):
+        sig = self.quiet.copy()
+        sig[100] = -1.0
+        sig[2000:2048] = 1.0
+        clip = self.clip_of(sig[:, None])
+        self.assertEqual(clip["events"], 2)
+        self.assertEqual(clip["longestRunSamples"], 48)
+        self.assertAlmostEqual(clip["longestRunMs"], 1.0, places=9)
+        self.assertEqual(clip["totalClippedSamples"], 49)
+
+    def test_stereo_counts_a_sample_clipped_on_either_leg(self):
+        left, right = self.quiet.copy(), self.quiet.copy()
+        left[10:13] = 1.0
+        right[12:15] = 1.0
+        clip = self.clip_of(np.stack([left, right], axis=1), "0-1")
+        self.assertEqual(clip["events"], 1)
+        self.assertEqual(clip["longestRunSamples"], 5)
+
+    def test_clip_offset_puts_run_times_on_the_capture_clock(self):
+        sig = self.quiet.copy()
+        sig[1200] = 1.0
+        groups = stream.parse_channel_groups("0", 1)
+        offset = 60 * self.sr
+        clip = stream.analyze_groups(sig[:, None], self.sr, groups, clip_runs=True, clip_offset=offset)[0]["clip"]
+        self.assertEqual(clip["worst"], [{"t": (offset + 1200) / self.sr, "samples": 1}])
+        self.assertEqual(clip["frames"], self.n)
+        self.assertAlmostEqual(clip["durationSeconds"], 0.2, places=9)
+
+    def test_meter_ticks_leave_clip_runs_out(self):
+        ch = stream.analyze_groups(self.quiet[:, None], self.sr, stream.parse_channel_groups("0", 1))[0]
+        self.assertNotIn("clip", ch)
+
+    def test_clip_payload_is_json_serializable(self):
+        sig = self.quiet.copy()
+        sig[5] = 1.0
+        json.dumps(self.clip_of(sig[:, None]))
 
 
 class NoScipyGuard(unittest.TestCase):
@@ -577,6 +750,12 @@ class Slugify(unittest.TestCase):
     def test_empty_falls_back(self):
         self.assertEqual(stream.slugify("+++"), "strip")
 
+    def test_caps_length_with_no_trailing_hyphen(self):
+        slug = stream.slugify("a" * (stream.MAX_SLUG_LEN - 1) + " " + "b" * 500)
+        self.assertLessEqual(len(slug), stream.MAX_SLUG_LEN)
+        self.assertFalse(slug.endswith("-"))
+        self.assertEqual(slug, "a" * (stream.MAX_SLUG_LEN - 1))
+
 
 class UniqueStemName(unittest.TestCase):
     def test_appends_counter_on_collision(self):
@@ -863,6 +1042,16 @@ class SessionRecordingWithLabels(unittest.TestCase):
         # is used instead of a slug of the (traversal-looking) label.
         self.assertTrue(os.path.exists(os.path.join(self.dir, "01-ch01.wav")))
 
+    def test_an_overlong_label_still_records_with_a_capped_stem_name(self):
+        # The main process passes track labels through unchecked; a label far
+        # past the OS file-name limit must not fail the take.
+        groups = stream.parse_channel_groups("0", 1)
+        stream.apply_strip_labels(groups, json.dumps(["k" * 1000]))
+        rec = stream.SessionRecorder(self.dir, groups, self.sr)
+        rec.finalize()
+        wavs = [f for f in os.listdir(self.dir) if f.endswith(".wav")]
+        self.assertEqual(wavs, [f"01-{'k' * stream.MAX_SLUG_LEN}.wav"])
+
     def test_two_strips_with_the_same_label_get_unique_stem_names(self):
         # The idx prefix ("01-"/"02-") already disambiguates same-labeled
         # strips within one session; _unique_stem_name's counter only kicks in
@@ -885,6 +1074,23 @@ class SessionRecordingWithLabels(unittest.TestCase):
         self.assertEqual(manifest["tracks"][1]["label"], "CH02")
 
 
+    def test_a_32_input_device_records_32_mono_stems_with_their_track_names(self):
+        # Dante Virtual Soundcard exposes up to 32 (or 64) inputs; the app's
+        # "Add all inputs" arms one mono track per input named "Ch N".
+        n = 32
+        groups = stream.parse_channel_groups(",".join(str(i) for i in range(n)), n)
+        names = [f"Ch {i + 1}" for i in range(n)]
+        stream.apply_strip_labels(groups, json.dumps(names))
+        rec = stream.SessionRecorder(self.dir, groups, self.sr)
+        rec.write(np.tile(np.arange(n, dtype=np.float32) / 100.0, (480, 1)))
+        rec.finalize()
+        wavs = sorted(f for f in os.listdir(self.dir) if f.endswith(".wav"))
+        self.assertEqual(len(wavs), n)
+        self.assertEqual(wavs[n - 1], f"{n:02d}-ch-{n}.wav")
+        with open(os.path.join(self.dir, "session.json")) as f:
+            manifest = json.load(f)
+        self.assertEqual([t["label"] for t in manifest["tracks"]], names)
+
 class MonitorPathWritesNothing(unittest.TestCase):
     def test_no_session_no_recorder_touches_disk(self):
         # SessionRecorder is only constructed when --session-dir is given; a
@@ -895,6 +1101,156 @@ class MonitorPathWritesNothing(unittest.TestCase):
             self.assertEqual(os.listdir(d), [])
         finally:
             shutil.rmtree(d)
+
+
+class FoldToStereo(unittest.TestCase):
+    """#1844: the monitor feed folds the configured strips to one stereo pair."""
+
+    def _block(self):
+        # 3 frames x 4 device channels with per-channel constants 0.1..0.4.
+        return np.tile(np.array([0.1, 0.2, 0.3, 0.4], dtype=np.float32), (3, 1))
+
+    def test_mono_strip_feeds_both_sides(self):
+        groups = stream.parse_channel_groups("1", 4)
+        out = stream.fold_to_stereo(self._block(), groups)
+        self.assertEqual(out.shape, (3, 2))
+        np.testing.assert_allclose(out[0], [0.2, 0.2], atol=1e-6)
+
+    def test_stereo_strip_keeps_left_and_right(self):
+        groups = stream.parse_channel_groups("2-3", 4)
+        out = stream.fold_to_stereo(self._block(), groups)
+        np.testing.assert_allclose(out[0], [0.3, 0.4], atol=1e-6)
+
+    def test_several_strips_are_scaled_so_the_sum_stays_below_full_scale(self):
+        groups = stream.parse_channel_groups("0,2-3", 4)
+        out = stream.fold_to_stereo(self._block(), groups)
+        # (0.1 + 0.3) / 2 left, (0.1 + 0.4) / 2 right.
+        np.testing.assert_allclose(out[0], [0.2, 0.25], atol=1e-6)
+        full = np.ones((2, 4), dtype=np.float32)
+        self.assertLessEqual(float(np.max(np.abs(stream.fold_to_stereo(full, groups)))), 1.0 + 1e-6)
+
+    def test_no_strips_is_silence(self):
+        out = stream.fold_to_stereo(self._block(), [])
+        np.testing.assert_allclose(out, np.zeros((3, 2)), atol=1e-6)
+
+
+class MonitorFifo(unittest.TestCase):
+    """#1844: the bounded hand-off between the input writer and the output callback."""
+
+    def test_pull_returns_pushed_frames_in_order(self):
+        fifo = stream.MonitorFifo(max_frames=10)
+        fifo.push(np.array([[0.1, 0.1], [0.2, 0.2]], dtype=np.float32))
+        fifo.push(np.array([[0.3, 0.3]], dtype=np.float32))
+        np.testing.assert_allclose(fifo.pull(3)[:, 0], [0.1, 0.2, 0.3], atol=1e-6)
+
+    def test_underrun_pads_with_silence(self):
+        fifo = stream.MonitorFifo(max_frames=10)
+        fifo.push(np.array([[0.5, 0.5]], dtype=np.float32))
+        out = fifo.pull(3)
+        self.assertEqual(out.shape, (3, 2))
+        np.testing.assert_allclose(out[:, 0], [0.5, 0.0, 0.0], atol=1e-6)
+
+    def test_overrun_drops_the_oldest_frames_to_bound_latency(self):
+        fifo = stream.MonitorFifo(max_frames=2)
+        fifo.push(np.array([[0.1, 0.1], [0.2, 0.2], [0.3, 0.3]], dtype=np.float32))
+        np.testing.assert_allclose(fifo.pull(2)[:, 0], [0.2, 0.3], atol=1e-6)
+        np.testing.assert_allclose(fifo.pull(1)[:, 0], [0.0], atol=1e-6)
+
+    def test_a_partial_pull_keeps_the_rest_of_a_block(self):
+        fifo = stream.MonitorFifo(max_frames=10)
+        fifo.push(np.array([[0.1, 0.1], [0.2, 0.2], [0.3, 0.3]], dtype=np.float32))
+        np.testing.assert_allclose(fifo.pull(1)[:, 0], [0.1], atol=1e-6)
+        np.testing.assert_allclose(fifo.pull(2)[:, 0], [0.2, 0.3], atol=1e-6)
+
+
+@unittest.skipUnless(HAVE_SOUNDFILE, "soundfile not installed")
+class MonitorOutIntegration(unittest.TestCase):
+    """#1844: --monitor-out opens an output stream and feeds it the armed strips;
+    without the flag no output stream is opened."""
+
+    def _run(self, extra_args, fake_sounddevice=None):
+        work = tempfile.mkdtemp()
+        fake_dir = os.path.join(work, "fake")
+        os.makedirs(fake_dir)
+        marker = os.path.join(work, "output-peak.txt")
+        with open(os.path.join(fake_dir, "sounddevice.py"), "w") as f:
+            f.write(fake_sounddevice or _FAKE_SOUNDDEVICE)
+        env = dict(os.environ)
+        env["PYTHONPATH"] = fake_dir + os.pathsep + env.get("PYTHONPATH", "")
+        env["FAKE_SD_OUTPUT_MARKER"] = marker
+        proc = subprocess.Popen(
+            [sys.executable, os.path.join(_HERE, "stream.py"), "", "0.5", "1", "--interval", "0.05", *extra_args],
+            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=env, text=True,
+        )
+        lines = []
+        try:
+            deadline = time.monotonic() + 5.0
+            while time.monotonic() < deadline:
+                line = proc.stdout.readline()
+                if not line:
+                    break
+                lines.append(json.loads(line))
+                if sum(1 for l in lines if l.get("type") == "meter") >= 3 and (
+                    "--monitor-out" not in extra_args or os.path.exists(marker)
+                ):
+                    break
+            proc.send_signal(signal.SIGTERM)
+            proc.wait(timeout=5)
+            peak = None
+            if os.path.exists(marker):
+                with open(marker) as fh:
+                    peak = float(fh.read().strip() or "0")
+            return lines, peak
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+            shutil.rmtree(work, ignore_errors=True)
+
+    def test_monitor_out_announces_itself_and_plays_the_strip(self):
+        lines, peak = self._run(["--monitor-out"])
+        self.assertIn({"type": "monitor", "active": True}, lines)
+        self.assertTrue(any(l.get("type") == "meter" for l in lines))
+        # Device channel 1 carries a constant 0.2 in the fake input.
+        self.assertIsNotNone(peak)
+        self.assertAlmostEqual(peak, 0.2, places=3)
+
+    def test_without_monitor_out_no_output_stream_opens(self):
+        lines, peak = self._run([])
+        self.assertFalse(any(l.get("type") == "monitor" for l in lines))
+        self.assertIsNone(peak)
+
+
+@unittest.skipUnless(HAVE_SOUNDFILE, "soundfile not installed")
+class DeviceEventIntegration(unittest.TestCase):
+    """stream.py reports the input device it opened, including when it resolved
+    the system default (an empty device arg), so the live label can name it."""
+
+    _run = MonitorOutIntegration._run
+
+    # Two devices with the system default on the second, so the event must name
+    # the resolved default — not index 0 or the first device listed.
+    _TWO_DEVICES = """
+_DEVICES = [
+    {"name": "Fake Output Only", "max_input_channels": 0, "default_samplerate": 48000},
+    {"name": "Fake Default Mic", "max_input_channels": 4, "default_samplerate": 48000},
+]
+
+
+def query_devices(index=None):
+    return _DEVICES[index] if index is not None else _DEVICES
+
+
+default.device = [1, 0]
+"""
+
+    def test_system_default_reports_the_opened_device_name(self):
+        lines, _peak = self._run([], _FAKE_SOUNDDEVICE + self._TWO_DEVICES)
+        self.assertIn({"type": "device", "name": "Fake Default Mic"}, lines)
+        # Announced once, before the first meter tick.
+        device_at = [i for i, l in enumerate(lines) if l.get("type") == "device"]
+        meter_at = [i for i, l in enumerate(lines) if l.get("type") == "meter"]
+        self.assertEqual(len(device_at), 1)
+        self.assertLess(device_at[0], meter_at[0])
 
 
 @unittest.skipUnless(HAVE_SOUNDFILE, "soundfile not installed")
@@ -986,6 +1342,39 @@ class InputStream:
         self._stop.set()
         self._thread.join(timeout=1)
         return False
+
+
+class OutputStream:
+    """Pulls blocks from the callback and records the loudest sample it was
+    handed into $FAKE_SD_OUTPUT_MARKER (#1844 monitor-out test)."""
+
+    def __init__(self, device=None, channels=2, samplerate=48000, dtype="float32", callback=None):
+        import os
+        self.channels, self.callback = channels, callback
+        self.marker = os.environ.get("FAKE_SD_OUTPUT_MARKER")
+        self._stop = threading.Event()
+        self._thread = None
+
+    def __enter__(self):
+        def run():
+            n = 512
+            peak = 0.0
+            while not self._stop.is_set():
+                out = np.zeros((n, self.channels), dtype=np.float32)
+                self.callback(out, n, None, None)
+                peak = max(peak, float(np.max(np.abs(out))))
+                if self.marker and peak > 0:
+                    with open(self.marker, "w") as f:
+                        f.write(str(peak))
+                time.sleep(0.01)
+        self._thread = threading.Thread(target=run, daemon=True)
+        self._thread.start()
+        return self
+
+    def __exit__(self, *a):
+        self._stop.set()
+        self._thread.join(timeout=1)
+        return False
 '''
 
 
@@ -1042,6 +1431,12 @@ class DeviceEnumeration(unittest.TestCase):
         payload = json.loads(buf.getvalue())
         self.assertEqual([d["name"] for d in payload["devices"]],
                          ["Built-in Output", "Scarlett 18i20"])
+
+
+# input_volume.py's cases (stubbed CoreAudio) ride along here so CI's existing
+# test_stream.py step runs them; test_input_volume.py also runs on its own.
+sys.path.insert(0, _HERE)
+from test_input_volume import FourCC, ResolveDevice, ReadState, SetVolume, Cli, CTypesBinding  # noqa: E402,F401
 
 
 if __name__ == "__main__":

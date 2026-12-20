@@ -6,16 +6,19 @@ import { CORE_OBJECTION_IDS, FAQ_ENTRIES, WAITLIST_FAQ_ENTRIES, WAITLIST_FAQ_IDS
 
 const indexAstroPath = fileURLToPath(new URL('../pages/index.astro', import.meta.url));
 const indexAstroSource = readFileSync(indexAstroPath, 'utf8');
+const supportAstroSource = readFileSync(fileURLToPath(new URL('../pages/support.astro', import.meta.url)), 'utf8');
 
 function resolveHref(href: string) {
   if (href.startsWith('#')) return true;
-  const pagePath = fileURLToPath(new URL(`../pages${href}.astro`, import.meta.url));
+  const [pathPart] = href.split('#');
+  const pagePath = fileURLToPath(new URL(`../pages${pathPart}.astro`, import.meta.url));
   return existsSync(pagePath);
 }
 
 describe('FAQ_ENTRIES', () => {
-  it('has exactly 8 entries', () => {
-    expect(FAQ_ENTRIES).toHaveLength(8);
+  it('has a stable, unique set of entries', () => {
+    expect(FAQ_ENTRIES.length).toBeGreaterThan(0);
+    expect(FAQ_ENTRIES).toHaveLength(6);
   });
 
   it('every id is unique', () => {
@@ -44,7 +47,7 @@ describe('FAQ_ENTRIES', () => {
 
 describe('CORE_OBJECTION_IDS', () => {
   it('are the first three entries, in order', () => {
-    expect(CORE_OBJECTION_IDS).toEqual(['privacy', 'unsigned-install', 'ai']);
+    expect(CORE_OBJECTION_IDS).toEqual(['privacy', 'unsigned-install', 'refund']);
     expect(FAQ_ENTRIES.slice(0, 3).map((e) => e.id)).toEqual([...CORE_OBJECTION_IDS]);
   });
 });
@@ -59,32 +62,67 @@ describe('refund entry', () => {
 });
 
 describe('install entry (signed, #1234)', () => {
-  it('mentions Developer ID and notarized, never Gatekeeper/Open Anyway/xattr, and links to #install-walkthrough', () => {
+  it('says the app is signed and notarized, never Gatekeeper/Open Anyway/xattr, and links to /support#install-walkthrough', () => {
     const entry = FAQ_ENTRIES.find((e) => e.id === 'unsigned-install');
     expect(entry).toBeDefined();
     const text = entry!.answer.join(' ');
-    expect(text).toContain('Developer ID');
-    expect(text).toContain('notarized');
+    expect(text).toMatch(/signed and notarized/i);
     expect(text).not.toMatch(/Open Anyway|Gatekeeper|xattr/);
-    expect(entry!.link?.href).toBe('#install-walkthrough');
+    expect(entry!.link?.href).toBe('/support#install-walkthrough');
   });
 });
 
-describe('ai entry', () => {
-  it('mentions both Ollama and API key', () => {
-    const entry = FAQ_ENTRIES.find((e) => e.id === 'ai');
-    expect(entry).toBeDefined();
-    const text = entry!.answer.join(' ');
-    expect(text).toContain('Ollama');
-    expect(text).toContain('API key');
+describe('FAQ does not mention AI', () => {
+  it('has no AI question and no AI wording in any entry', () => {
+    expect(FAQ_ENTRIES.some((e) => e.id === 'ai')).toBe(false);
+    for (const entry of FAQ_ENTRIES) {
+      const text = [entry.question, ...entry.answer].join(' ');
+      expect(text).not.toMatch(/\bAI\b/);
+    }
+  });
+});
+
+describe('there is no free / browser tier (apps only)', () => {
+  it('has no free-tier entry', () => {
+    expect(FAQ_ENTRIES.some((e) => e.id === 'free-tier')).toBe(false);
+  });
+
+  it('no entry mentions a Free tier, a browser version, uploads, or our server', () => {
+    for (const entry of FAQ_ENTRIES) {
+      const text = [entry.question, ...entry.answer].join(' ');
+      expect(text).not.toMatch(/\bFree\b|uploads? a month|up to \d+ a month|our server|free account|in (?:your|the) browser|Browser Lite/i);
+    }
+  });
+});
+
+describe('requirements entry', () => {
+  it('drops the unmeasured disk-size line', () => {
+    const text = FAQ_ENTRIES.find((e) => e.id === 'requirements')!.answer.join(' ');
+    expect(text).toContain('Apple Silicon');
+    expect(text).not.toMatch(/GB|disk/i);
+  });
+});
+
+describe('offline entry', () => {
+  it('says Founding licenses work offline and subscription keys renew online', () => {
+    const text = FAQ_ENTRIES.find((e) => e.id === 'offline')!.answer.join(' ');
+    expect(text).toContain("The Mac app doesn't need an account.");
+    expect(text).toContain('Founding licenses work offline.');
+    expect(text).toContain('Monthly and annual keys renew over the internet and lapse if you stop paying.');
+    expect(text).not.toMatch(/never expire/i);
   });
 });
 
 describe('index.astro anchors referenced by the FAQ', () => {
-  it('#pricing, #faq, and #install-walkthrough exist in the source', () => {
+  it('#pricing and #faq exist in the source, and the walkthrough link points at /support', () => {
     expect(indexAstroSource).toContain('id="pricing"');
     expect(indexAstroSource).toContain('id="faq"');
-    expect(indexAstroSource).toContain('id="install-walkthrough"');
+    expect(indexAstroSource).toContain('href="/support#install-walkthrough"');
+    expect(indexAstroSource).not.toContain('id="install-walkthrough"');
+  });
+
+  it('the moved #install-walkthrough lives on /support', () => {
+    expect(supportAstroSource).toContain('id="install-walkthrough"');
   });
 });
 
@@ -126,22 +164,13 @@ describe('WAITLIST_FAQ_ENTRIES', () => {
     }
   });
 
-  it('the cost entry never quotes a price, tier cost, or seat cap (pricing-hold, 2026-07-20)', () => {
-    const entry = WAITLIST_FAQ_ENTRIES.find((e) => e.id === 'cost');
-    expect(entry).toBeDefined();
-    const text = entry!.answer.join(' ');
-    expect(text).not.toMatch(/\$\d/);
-    expect(text).not.toContain('$199');
-    expect(text).not.toContain('$9');
-    expect(text).not.toContain('$79');
+  it('states the current prices and trial', () => {
+    const text = WAITLIST_FAQ_ENTRIES.find((e) => e.id === 'cost')!.answer.join(' ');
+    for (const phrase of ['$199', '14-day']) expect(text).toContain(phrase);
   });
 
-  it('the cost and launch-timing entries never reference download/trial/free-tier/unsigned-install copy', () => {
-    for (const id of ['cost', 'launch-timing']) {
-      const entry = WAITLIST_FAQ_ENTRIES.find((e) => e.id === id);
-      expect(entry).toBeDefined();
-      const text = entry!.answer.join(' ');
-      expect(text).not.toMatch(/download|trial|free tier|Gatekeeper|Open Anyway/i);
-    }
+  it('drops the Free-in-the-browser line from the cost answer', () => {
+    const text = WAITLIST_FAQ_ENTRIES.find((e) => e.id === 'cost')!.answer.join(' ');
+    expect(text).not.toMatch(/Free runs in the browser|free in the browser/i);
   });
 });

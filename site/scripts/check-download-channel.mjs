@@ -1,6 +1,8 @@
 // Health-check the download channel (#502): fetch the stable latest.json
-// manifest that the site's /download Worker route resolves at request time,
-// and validate it against the same contract as src/lib/latest-manifest.ts.
+// manifest that the site's /download Worker route resolves at request time
+// (/download prefers the release .dmg, derived from the manifest's zip
+// artifactUrl, and falls back to that zip), and validate it against the same
+// contract as src/lib/latest-manifest.ts.
 // CI fails here if the manifest endpoint is unavailable or malformed, so a
 // broken release publish is caught before it silently breaks the site's CTAs.
 

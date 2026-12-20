@@ -117,6 +117,7 @@ import {
   sendFeedbackFromMenu,
   type MenuDeps,
 } from './main';
+import { OPEN_FILE_FILTERS } from './audio-types';
 
 const flushMicrotasks = () => new Promise((r) => setTimeout(r, 0));
 
@@ -311,7 +312,7 @@ describe('openFileFromMenu', () => {
       win,
       expect.objectContaining({
         properties: ['openFile'],
-        filters: expect.arrayContaining([expect.objectContaining({ extensions: expect.arrayContaining(['wav', 'flac']) })]),
+        filters: OPEN_FILE_FILTERS,
       })
     );
   });
@@ -397,6 +398,7 @@ describe('lifecycle (whenReady callback)', () => {
         'reveal-diagnostics',
         'report-renderer-error',
         'record-app-event',
+        'record-usage-signal',
       ])
     );
   });
@@ -429,6 +431,16 @@ describe('lifecycle (whenReady callback)', () => {
     handler(undefined, 'screen.live');
     expect(recordAppEvent).toHaveBeenCalledWith('screen.live');
     expect(recordTelemetryEvent).toHaveBeenCalledWith('screen.live');
+  });
+
+  it('record-usage-signal handler forwards the name and props to recordTelemetryEvent only', () => {
+    const calls = (ipcMain.handle as ReturnType<typeof vi.fn>).mock.calls;
+    const handler = calls.find((c) => c[0] === 'record-usage-signal')?.[1];
+    vi.mocked(recordAppEvent).mockClear();
+    const props = { band: 'mid', source: 'coaching' };
+    handler(undefined, 'eq_change', props);
+    expect(recordTelemetryEvent).toHaveBeenCalledWith('eq_change', { props });
+    expect(recordAppEvent).not.toHaveBeenCalled();
   });
 
   it('open-checkout handler opens the checkout URL with the stored license email pre-filled', () => {

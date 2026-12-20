@@ -1,0 +1,37 @@
+---
+// /mac: an informational page about the Mac app. The iPhone and iPad app
+// links here from Settings > About, so it must not sell or steer to a
+// purchase (App Store guidelines 3.1.1 / 3.1.3): no download link, no
+// payment link, no prices, no form. Guarded by ./_mac-page.test.ts.
+import LegalLayout from '../layouts/LegalLayout.astro';
+---
+
+<LegalLayout
+  title="Sound Buddy for Mac"
+  description="What Sound Buddy for Mac is, what it needs, and where to get help."
+  updated="November 30, 2026"
+  eyebrow="Mac"
+>
+  <h2 id="what-it-is">What it is</h2>
+  <p>
+    Sound Buddy for Mac is a separate desktop app for church audio teams. It grades a recording of a
+    service (loudness, dynamics, spectral balance and speech clarity), listens to live input at the desk,
+    and lets you shape EQ target curves. Analysis runs on your Mac.
+  </p>
+  <p>
+    It is a different app from Sound Buddy for iPhone and iPad. The two do not need each other, and
+    nothing you do in one app changes the other.
+  </p>
+
+  <h2 id="what-it-needs">What it needs</h2>
+  <ul>
+    <li>An Apple Silicon Mac (M1 or newer).</li>
+    <li>macOS 15 (Sequoia) or newer.</li>
+  </ul>
+
+  <h2 id="help">Help</h2>
+  <p>
+    For setup steps and answers to common questions, see <a href="/support">Support</a>. You can also
+    email us from there.
+  </p>
+</LegalLayout>

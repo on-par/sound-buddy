@@ -1,8 +1,8 @@
 // Copyright (c) 2026 Patrick Robinson (on-par). All rights reserved.
 // Licensed under the Sound Buddy Desktop Application License (app/LICENSE).
 
-// Upgrade-checkout deep links (#58, #56, #1164). The in-app "Start for $9/mo" /
-// "Best value $79/yr" / Founding lifetime CTAs open a hosted Stripe Checkout /
+// Upgrade-checkout deep links (#58, #56, #1164). The in-app "Start for $19/mo" /
+// "Best value $159/yr" / Founding lifetime CTAs open a hosted Stripe Checkout /
 // Payment Link in the user's browser — Sound Buddy never handles card data.
 // Since #56 the resolved link also carries the customer's `prefilled_email`
 // when one is known, so a lapsed subscriber re-upgrading from the momentum

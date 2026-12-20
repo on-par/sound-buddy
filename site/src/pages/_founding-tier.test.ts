@@ -19,16 +19,6 @@ describe('Founding tier renders (#1168 AC1)', () => {
   it('prices the Founding tier at $199', () => {
     expect(foundingBlock).toContain("price: '$199'");
   });
-
-  it('carries limited-run ten-church cap copy', () => {
-    expect(indexSrc).toContain('{FOUNDING_CAP}');
-    expect(indexSrc).toContain('Limited founding run');
-  });
-
-  it('carries the static founding-cap copy', () => {
-    expect(indexSrc).toContain('founding licenses');
-    expect(indexSrc).toContain('then Founding closes');
-  });
 });
 
 describe('Founding tier links to checkout (#1168 AC2)', () => {

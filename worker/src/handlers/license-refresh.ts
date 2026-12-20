@@ -31,6 +31,23 @@
 // mode as the renewal case above, just via a different entry point. Non-goal
 // per spec: do not change `handleGetLicense` in this PR either.
 //
+// LIFETIME STATUS (refund revocation): a verified lifetime key is never
+// refreshed, but this endpoint is also the app's online revocation check for
+// it — 200 `{ status: "lifetime" }` while entitled, 403 `{ error: "revoked" }`
+// once its Founding purchase was fully refunded (revocation.ts). The v0.9.18+
+// app calls it for lifetime keys; v0.9.17 and earlier never send a lifetime key
+// here, so they keep Pro offline until updated.
+//
+// TESTER STATUS (TL-9 slice 2): a verified `typ: "tester"` key is an
+// admin-issued grant (tester-grants.ts) with no `sub`. It is never sent to
+// Stripe, never reads or writes `sub:`/`sess:`, and is never minted, renewed,
+// or extended here. 200 `{ status: "tester" }` while entitled (not revoked and
+// before `expiresAt`, a hard stop with no grace); 403 `{ error: "revoked" }`
+// once `tester:revoked:<jti>` exists (Revoke, or the old jti of a Replace);
+// 403 `{ error: "expired" }` at or past `expiresAt`. Apps with this slice
+// record a `revoked` key's hash locally; older apps never act on it and keep
+// a revoked tester key working offline until expiry plus grace.
+//
 // SECURITY: never log the presented or minted `SB1.` string, key material,
 // email, or KV values. Log outcomes only.
 
@@ -45,6 +62,8 @@ import {
   verifySignedPayload,
 } from "../license-sign";
 import { subscriptionRecordKey, type SubscriptionRecord } from "./invoice-paid";
+import { isLifetimeKeyRevoked } from "../revocation";
+import { testerKeyStatus } from "../tester-grants";
 
 /** Injectable seams so tests never hit the live Stripe API or wall clock. */
 export interface RefreshDeps {
@@ -156,9 +175,31 @@ export async function handleRefreshLicense(
     return json({ error: "invalid_signature" }, 401);
   }
 
-  // 3. Lifetime keys never expire — nothing to refresh.
+  // 3. Lifetime keys never expire — nothing to refresh — but a fully refunded
+  // Founding purchase is revoked. The signature is verified above, so these KV
+  // reads are driven only by genuine keys.
   if (payload.kind === "lifetime") {
+    if (await isLifetimeKeyRevoked(env.LICENSE_KV, presentedKey, payload)) {
+      return json({ error: "revoked" }, 403);
+    }
     return json({ status: "lifetime" }, 200);
+  }
+
+  // 3b. Tester grants (TL-9) answer from the `tester:` log only: one read of
+  // `tester:revoked:<jti>`, driven by the verified payload. No Stripe, no
+  // `sub:` read, no write, and never a key in the response.
+  if (payload.typ === "tester") {
+    const now = (deps.now ?? (() => new Date()))();
+    switch (await testerKeyStatus(payload, { kv: env.LICENSE_KV, now })) {
+      case "active":
+        return json({ status: "tester" }, 200);
+      case "revoked":
+        return json({ error: "revoked" }, 403);
+      case "expired":
+        return json({ error: "expired" }, 403);
+      case "invalid":
+        return json({ error: "invalid_grant" }, 403);
+    }
   }
 
   // 4. A real #110 subscription key always carries `sub`.

@@ -9,6 +9,9 @@ import type { ChannelFile } from "./types.js";
 export { analyzeAudio, extractChannels, loadChannelFiles, compareChannels, formatMultiChannelReport };
 export { cleanup as cleanupChannelFiles };
 export type { AudioAnalysis, LoudnessStats, ChannelFile, ChannelAnalysis } from "./types.js";
+export type { DecodeInfo, ChannelActivity, ChannelMode, LoudnessBasis, ClipSummary, ClipEvent } from "./types.js";
+export { AnalysisError, isAnalysisError, ANALYSIS_ERROR_CODES } from "./analyze/errors.js";
+export type { AnalysisErrorCode, AnalysisErrorDetails } from "./analyze/errors.js";
 
 // Multitrack session playback (output path) — #45.
 export { buildPlaybackArgs } from "./playback/index.js";
@@ -50,6 +53,17 @@ export type { BandKey, BandMeta } from "./bands.js";
 // ring-out, band-energy for the future #2 harshness engine.
 export { findSpectralPeaks, bandEnergy, localEnvelope } from "./analyze/spectral.js";
 export type { SpectralPeak, FindPeaksOptions } from "./analyze/spectral.js";
+export {
+  extractListenFeatures,
+  extractPcmListenFeatures,
+  extractTickListenFeatures,
+  EMPTY_LISTEN_HISTORY,
+  LISTEN_BODY_BAND_HZ,
+  LISTEN_PRESENCE_BAND_HZ,
+  LISTEN_LOW_BAND_HZ,
+  LISTEN_MUD_BAND_HZ,
+} from "./analyze/listen-features.js";
+export type { ListenFeatures, ListenHistory, ListenFeatureResult, ListenBlockInput, ListenTick } from "./analyze/listen-features.js";
 
 // Mains-hum eligibility policy (#1390): caller-owned completed-window state
 // for a later live-analysis consumer.

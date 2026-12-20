@@ -23,10 +23,13 @@ export function parseFoundingCount(data: unknown): FoundingCountResponse | null 
   return { sold, cap, remaining };
 }
 
-/** "142 of 300 founding licenses remaining", or a sold-out line at 0. */
+/**
+ * Numberless scarcity line: "some left" while licenses remain, a sold-out line
+ * at 0. Never interpolates the remaining count or the cap into page copy.
+ */
 export function foundingRemainingLabel(count: FoundingCountResponse): string {
   if (count.remaining <= 0) {
-    return `Founding is sold out — all ${count.cap} licenses claimed.`;
+    return 'Founding is sold out.';
   }
-  return `${count.remaining} of ${count.cap} founding licenses remaining.`;
+  return 'Some founding licenses are still left.';
 }

@@ -34,6 +34,9 @@ import type { PreflightChecklistItem, PreflightSnapshot } from './rig-panel';
 import { SPECTRUM_TITLE } from './spectrum-chrome';
 import type { LiveSetupStepsApi } from './live-workspace-view';
 
+export const NO_TRACKS_REASON = 'Add at least one track before starting listening.';
+export const NOTHING_ARMED_REASON = 'Arm at least one strip to record.';
+
 // The still-inline 6j painters' seam (inline-app.js's window.dawShellRuntime) —
 // the lifecycle calls these wrappers instead of the module vars themselves.
 export interface DawShellSeam {
@@ -160,12 +163,12 @@ export function createCaptureLifecycle(deps: CaptureLifecycleDeps): {
     // than start a capture the UI just showed as empty. Record mode with
     // nothing armed would spawn an empty session — block that too (#43).
     if (lc.channelConfig.length === 0) {
-      const reason = 'Add at least one track before starting listening.';
+      const reason = NO_TRACKS_REASON;
       lc.showArmHint(reason);
       return { ok: false, reason };
     }
     if (lc.liveMode === 'record' && deps.armState().armedCount(lc.channelConfig) === 0) {
-      const reason = 'Arm at least one strip to record.';
+      const reason = NOTHING_ARMED_REASON;
       lc.showArmHint(reason);
       return { ok: false, reason };
     }
@@ -375,8 +378,11 @@ export function createCaptureLifecycle(deps: CaptureLifecycleDeps): {
       if (sessionSrc) {
         deps.getAna().setLiveSource(sessionSrc); // freeze the session card onto the Report Card tab
         frozenLiveSourceForResume = sessionSrc; // #776: survive the auto-resume's liveWindows reset (see onCaptureStarting)
-        deps.reportCardChrome.persistSummary(sessionSrc, 'live');
-        lc.setSessionOffers({ reportCard: true });
+        // A session with no signal shows "No signal" on the Report Card tab, is
+        // never saved as graded, and gets no "Report card ready" offer (cleared
+        // too, since the #776 auto-resume keeps the record session's offer).
+        if (!sessionSrc.noSignal) deps.reportCardChrome.persistSummary(sessionSrc, 'live');
+        lc.setSessionOffers({ reportCard: !sessionSrc.noSignal });
       } else {
         lc.setSessionOffers({ notEnoughData: true });
       }
@@ -384,9 +390,9 @@ export function createCaptureLifecycle(deps: CaptureLifecycleDeps): {
   }
 
   // Internal-only orchestration for the two call sites that stop a capture
-  // without going through RecordButton's own Stop press (a failed Start, and
-  // a failed promote-to-recording) — wraps store.stopCapture() with the same
-  // before/after split the button itself uses via the bridge.
+  // without going through the Session toolbar's own Stop press (a failed
+  // Start, and a failed promote-to-recording) — wraps store.stopCapture() with
+  // the same before/after split the button itself uses via the bridge.
   async function stopLive(): Promise<StopCaptureResult | undefined> {
     const stopPromise = deps.getLc().stopCapture();
     onCaptureStopping();

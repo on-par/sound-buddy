@@ -1,6 +1,6 @@
 # iOS may write console EQ only through a separate, armed writer with delta limits, auto-relock and pre-session undo; the read-only path stays unable to write
 
-- Status: Accepted
+- Status: Accepted (amended 2026-11-30, §8 flag resolution and consent copy — see Amendments)
 - Date: 2026-10-10
 
 ## Context
@@ -88,6 +88,45 @@ these rails protect against our own mistakes, not against a hostile device on th
 management-VLAN recommendation (ADR-0060) still stands. "Revert" restores only targets touched
 while armed, and a desk-side change made after our edit is overwritten by Revert. The Revert UI
 must say so. Any future write beyond EQ needs a new ADR, not an allowlist edit.
+
+## Amendments
+
+### Amendment (2026-11-30, App Store review readiness): §8 flag resolution and consent copy
+
+§8 assumed two cases: TestFlight (StoreKit `sandbox`) and App Store production. There is a
+third. App Review installs the build in the StoreKit sandbox too, so a reviewer's install also
+reports `sandbox`. The store environment alone cannot tell a tester from a reviewer. Under the
+original rule the reviewer would see Settings > "Console (beta)" and the console flow, and no
+production user ever would. Apple tests the binary that ships, so that difference is a
+plausible rejection (guidelines 2.3.1(a), 2.5.19, 2.2).
+
+The flag is now resolved this way:
+
+1. A build that is neither Debug nor a console-preview archive is always all-off. Nothing turns
+   a flag on in it: not the `-soundBuddyFeatures` launch argument and not a sandbox store
+   environment. This is the default archive, and the only kind submitted to App Review.
+2. Otherwise a well-formed `-soundBuddyFeatures` launch argument wins (UI proofs, screenshots).
+3. Otherwise Debug is all-on.
+4. Otherwise a console-preview archive (compiled with the `SOUNDBUDDY_CONSOLE_PREVIEW`
+   condition, `testflight.sh --console-preview`) is all-on only when StoreKit reports
+   `sandbox`. A preview binary that somehow reached production stays dark.
+5. Otherwise all-off.
+
+So the flag is on only in Debug and in `SOUNDBUDDY_CONSOLE_PREVIEW` archives running in sandbox.
+The App Store archive is a separate archive from the TestFlight tester archive: a tester build
+cannot be promoted to the store. Default and Debug builds no longer call `AppTransaction`,
+because their answer cannot depend on it (`FeatureFlags.needsStoreEnvironment`).
+
+The phrase in §8 "because TestFlight and the App Store share one binary" no longer holds and is
+superseded by this amendment.
+
+**Consent copy.** No Release build constructs an EQ writer, so the consent sheet and the
+`NSLocalNetworkUsageDescription` purpose string now name reads only: channel names, EQ and
+levels, and no changes to the console. This supersedes, for now, the Consequences sentence "The
+consent copy must name EQ writes". Shipping writes to any build users or reviewers can run
+requires restoring the EQ-write wording in both places (they must stay identical,
+`ConsoleConsentTests`) and re-confirming existing grants, because a grant given against
+read-only copy does not cover writes.
 
 ## References
 

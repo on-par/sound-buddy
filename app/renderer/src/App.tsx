@@ -59,7 +59,7 @@ import ReportCardIsland from './ReportCardIsland';
 import SpectrumPanel from './SpectrumPanel';
 import IdealProfileSelect from './IdealProfileSelect';
 import CurveEditorDialog from './CurveEditorDialog';
-import RecordButton from './RecordButton';
+import RecordPanel from './RecordPanel';
 import LiveWorkspace from './LiveWorkspace';
 import LiveEqPane from './LiveEqPane';
 import AnalyzeLiveEqPanel from './AnalyzeLiveEqPanel';
@@ -75,6 +75,7 @@ import DirectoryPanel from './DirectoryPanel';
 import LicenseChrome from './LicenseChrome';
 import ConsoleNetworkConsentDialog from './ConsoleNetworkConsentDialog';
 import ConsolePanel from './ConsolePanel';
+import MixerPanel from './MixerPanel';
 import UpdateBanner from './UpdateBanner';
 import WhatsNewBanner from './WhatsNewBanner';
 import OnboardingDialog from './OnboardingDialog';
@@ -330,6 +331,11 @@ export default function App() {
     // window.skillTreeState exists — same ordering guarantee as onboarding.
     useSkillTreeStore.getState().init();
     const unsubscribeSimpleModeBodyClass = installSimpleModeBodyClassSync();
+    // #1843: leave Mixer for the Analyze stage if its tab gets hidden.
+    const unsubscribeMixerTabGuard = modeSwitch.installMixerTabGuard();
+    // Record tab: suspend the track monitor and leave for the Analyze stage
+    // if the tab becomes unavailable (setting off with no take, or Free).
+    const unsubscribeRecordTabGuard = modeSwitch.installRecordTabGuard();
     // #report-card/#spectrum-island now exist (just injected above) —
     // trigger the second render that portals ReportCardIsland/SpectrumPanel
     // onto them (TD-001 slice 4, #422).
@@ -339,14 +345,23 @@ export default function App() {
     // calls) once settings + device/rig hydration have both settled —
     // window.rendererHydration is installed by inline-app.js's Init IIFE,
     // right after it kicks off loadSettings()/loadDevices().then(loadRigs).
+    const rendererHydration = (window as unknown as { rendererHydration?: Promise<unknown> }).rendererHydration ?? Promise.resolve();
     void modeSwitch.restoreBootMode({
-      hydration: (window as unknown as { rendererHydration?: Promise<unknown> }).rendererHydration ?? Promise.resolve(),
+      hydration: rendererHydration,
       getLastAppMode: () => useSettingsStore.getState().settings?.lastAppMode,
       getCurrentMode: () => useLiveCaptureStore.getState().appMode,
       getSettings: () => useSettingsStore.getState().settings,
     });
+    // Decision K: restore record rigs and the active track list (Hear off)
+    // once hydration settles with the record flag on, or once the flag turns on.
+    const recordHydration = modeSwitch.installRecordHydration(rendererHydration);
     setBooted(true);
-    return unsubscribeSimpleModeBodyClass;
+    return () => {
+      unsubscribeSimpleModeBodyClass();
+      unsubscribeMixerTabGuard();
+      unsubscribeRecordTabGuard();
+      recordHydration.stop();
+    };
   }, []);
 
   // #license-island and #settings-island are static nodes in index.html (see
@@ -390,9 +405,13 @@ export default function App() {
           width/resize, so mode-switch.ts no longer writes the pane. */}
       {booted && createPortal(<LiveEqPane />, document.getElementById('live-eq-pane-body')!)}
       {/* #757: the Live tab's in-tab controls are gone — no portals to
-          LiveControls / LiveTransportControls / PreflightPanel. The top-bar
-          RecordButton is the persistent cross-tab Stop surface. */}
-      {booted && createPortal(<RecordButton />, document.getElementById('record-button-island')!)}
+          LiveControls / LiveTransportControls / PreflightPanel. A Session
+          recording stops from the toolbar's #daw-session-record. */}
+      {/* Record tab (decision E): mounted once at boot and never conditional
+          on appMode, so a take, its elapsed readout, and the track list
+          survive every tab switch. The Record tab button's rolling dot
+          (ModeTabs) is the cross-tab recording indicator. */}
+      {booted && createPortal(<RecordPanel />, document.getElementById('record-island')!)}
       {booted && createPortal(<ModeTabs />, document.getElementById('mode-tabs')!)}
       {booted && createPortal(<ReportCardToolbar />, document.getElementById('rc-toolbar')!)}
       {booted && createPortal(<UpgradeMomentum />, document.getElementById('rc-upgrade-island')!)}
@@ -415,6 +434,7 @@ export default function App() {
       {booted && createPortal(<LiveSessionOffers />, document.getElementById('live-session-offers-island')!)}
       {/* #989: the Console panel moved to its own workspace, away from Live. */}
       {booted && createPortal(<ConsolePanel />, document.getElementById('tab-console')!)}
+      {booted && createPortal(<MixerPanel />, document.getElementById('tab-mixer')!)}
       {booted && createPortal(<WindowBadge />, document.getElementById('window-badge-island')!)}
       {booted && createPortal(<LiveMixAlert />, document.getElementById('live-mix-alert-island')!)}
       {booted && createPortal(<RigDialog />, document.getElementById('rig-dialog-island')!)}

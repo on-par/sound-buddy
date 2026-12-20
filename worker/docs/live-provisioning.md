@@ -34,8 +34,8 @@ Create on `acct_1Tv0wcF8DNgPKMma` (dashboard.stripe.com/test/products):
 
 1. Product **`Sound Buddy Pro`** with two recurring Prices — match the app's
    pricing copy (`app/renderer/upgrade-momentum.js`):
-   - **$9.00 / month**, interval `month`, lookup_key **`sound_buddy_pro_monthly`**
-   - **$79.00 / year**, interval `year`, lookup_key **`sound_buddy_pro_annual`**
+   - **$19.00 / month**, interval `month`, lookup_key **`sound_buddy_pro_monthly`**
+   - **$159.00 / year**, interval `year`, lookup_key **`sound_buddy_pro_annual`**
 2. Product **`Sound Buddy Founding Lifetime`** with one one-time Price:
    - **$199.00**, one-time (no recurring), lookup_key **`sound_buddy_founding_lifetime`**
 3. Use `lookup_key` as the **stable handle** — the Worker maps entitlement by
@@ -193,18 +193,12 @@ Rules (normative):
 
 ## 8. Wire the live URLs (site + app build env)
 
-The real Payment-Link URLs from section 2 are wired via **build env**, not
-committed defaults — do **not** bake them into `app/electron/checkout.ts` or
-`site/src/lib/founding-urgency.ts` `PLACEHOLDER_FOUNDING_URL`.
-Replacing the site's placeholder would regress the site's `isCheckoutLive()`
-gate (#560), which keys off `override !== placeholder`; `checkout.ts` has no
-placeholder to replace — it throws when its env var is unset.
+All three live site links are committed in `site/.env.production`. Keep
+`PLACEHOLDER_FOUNDING_URL` in `site/src/lib/founding-urgency.ts`: the
+`isCheckoutLive()` gate (#560) compares the configured URL against it.
+`app/electron/checkout.ts` reads its URLs from the app build environment.
 
-- **Site build env:** `PUBLIC_FOUNDING_CHECKOUT_URL` = the Founding Payment Link
-  from section 2 (+ `PUBLIC_SITE_MODE=live` is already set in CI). This kills the
-  HTTP-403 founding link live. Live-mode `npm run build` fails closed (prebuild
-  `scripts/check-founding-checkout.mjs`) when `PUBLIC_FOUNDING_CHECKOUT_URL` is
-  missing, the placeholder, or not an `https://buy.stripe.com/…` link (#1528).
+- **Site build env:** The committed production env supplies `PUBLIC_SITE_MODE=live` and all three Payment Links; process environment values override them. Live builds fail closed if any of the three links is missing, a placeholder, or not an `https://buy.stripe.com/…` link.
 - **App release build env:** `SOUND_BUDDY_CHECKOUT_MONTHLY_URL` /
   `SOUND_BUDDY_CHECKOUT_ANNUAL_URL` / `SOUND_BUDDY_CHECKOUT_FOUNDING_URL` = the
   three Payment Links from section 2. Set these as GitHub repository variables;
@@ -295,7 +289,7 @@ placeholder to replace — it throws when its env var is unset.
    Links; rebuild/redeploy the site and the app release build.
 6. **Confirm the Founding link is payable and delivers a key**: complete a live
    $199 founding purchase, confirm the key email arrives and activates the app.
-7. **Run one small/refunded live purchase** (e.g. the $9/mo link with a real card,
+7. **Run one small/refunded live purchase** (e.g. the $19/mo link with a real card,
    then refund it) to prove the live webhook → mint → email → activation path.
 
 ## 11. Cleanup
@@ -312,7 +306,7 @@ Every acceptance criterion of #564 maps to a line; the section in parens is wher
 to do it.
 
 - [ ] Dedicated account `acct_1Tv0wcF8DNgPKMma` used throughout; isolated from `acct_1TblkbFCwPak9879` (§0)
-- [ ] Product `Sound Buddy Pro` with `sound_buddy_pro_monthly` ($9/mo) and `sound_buddy_pro_annual` ($79/yr) prices (§1)
+- [ ] Product `Sound Buddy Pro` with `sound_buddy_pro_monthly` ($19/mo) and `sound_buddy_pro_annual` ($159/yr) prices (§1)
 - [ ] Product `Sound Buddy Founding Lifetime` with one-time `sound_buddy_founding_lifetime` ($199) price (§1)
 - [ ] Three Payment Links created; Founding link capped at 10 completed sessions (§2)
 - [ ] All three links redirect after_completion to `https://soundbuddy.online/activate?session_id={CHECKOUT_SESSION_ID}` (§2)
@@ -327,7 +321,7 @@ to do it.
 - [ ] Resend live key; `hello@` and `support@soundbuddy.online` domains verified (§7)
 - [ ] `PUBLIC_FOUNDING_CHECKOUT_URL` = live Founding link; `PUBLIC_SITE_MODE=live` (§8)
 - [ ] `SOUND_BUDDY_CHECKOUT_MONTHLY_URL` / `SOUND_BUDDY_CHECKOUT_ANNUAL_URL` / `SOUND_BUDDY_CHECKOUT_FOUNDING_URL` = live Payment Links in the app release build (§8)
-- [ ] URLs stay env-driven — no Payment-Link URLs baked into `checkout.ts` or `founding-urgency.ts` (§8)
+- [ ] Site Payment Links are set in the production env; app Payment-Link URLs remain env-driven (§8)
 - [ ] Founding Payment Link created ($199, cap 10), wired, and verified end-to-end (purchase → webhook → email → app unlock) (§8a)
 - [ ] `.env.local` + `worker/.dev.vars` carry the production key + `sk_test` secrets; sandbox e2e passes (§9)
 - [ ] App purchase-path gate passes against a real test-minted key (§9)
@@ -337,3 +331,5 @@ to do it.
 - [ ] Live Founding purchase delivers a key that activates the app (§10)
 - [ ] One small/refunded live purchase proves the live webhook → mint → email path (§10)
 - [ ] Stray live product `prod_UuqnncAFQmPFOC` deleted (§11)
+
+For the live $199 purchase and refund procedure, see the [Founding test purchase runbook](live-founding-test-purchase-runbook.md).

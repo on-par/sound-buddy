@@ -8,15 +8,16 @@ import { json } from "../http";
 import { redactText } from "./ingest";
 import { sendWaitlistConfirmationEmail, syncWaitlistContact } from "../delivery";
 import type { Env } from "../index";
+import { EMAIL_PATTERN, MAX_EMAIL_LENGTH, isPlainObject } from "../validation";
+
+// Re-exported so waitlist-invite.ts (#642) and existing callers keep importing
+// them from here; the single definition now lives in ../validation.
+export { EMAIL_PATTERN, MAX_EMAIL_LENGTH, isPlainObject };
 
 const MAX_BODY_BYTES = 4 * 1024; // waitlist bodies are tiny — email + short name
 const RATE_LIMIT_WINDOW_SECONDS = 60;
 const RATE_LIMIT_MAX_REQUESTS = 10; // per client IP per window — lower than ingest's 30, this is a single small form
-export const MAX_EMAIL_LENGTH = 254;
 const MAX_CHURCH_NAME_LENGTH = 100;
-// same pattern as ingest.ts's CONTACT_EMAIL_PATTERN; exported so waitlist-invite.ts
-// (#642) reuses it rather than duplicating.
-export const EMAIL_PATTERN = /^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/;
 const ALLOWED_FIELDS = new Set(["email", "churchName"]);
 // KV key prefix for a stored signup, keyed by lowercased email. Exported so
 // waitlist-invite.ts (#642) shares this single source of truth instead of a
@@ -55,10 +56,6 @@ type ValidationResult =
   | { ok: true; signup: WaitlistSignup }
   | { ok: false; error: string; field?: string; status: number };
 
-/** Exported so waitlist-invite.ts (#642) reuses it rather than duplicating. */
-export function isPlainObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
 
 /**
  * Explicit hand-rolled validation of a waitlist signup body: non-object

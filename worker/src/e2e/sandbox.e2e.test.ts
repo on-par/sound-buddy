@@ -38,7 +38,9 @@
 //    Checkout with 4242 in the sandbox once (see worker/docs/sandbox-e2e.md),
 //    passes the resulting `cs_...` id via `.env.local`, and those `it`s run;
 //    otherwise they `it.skipIf` with a clear message. Everything else (mint via
-//    webhook, renewal, refresh rotation/supersede, cancellation, refund,
+//    webhook, renewal, refresh rotation/supersede, cancellation, refund
+//    recording (the Founding refund-revocation leg needs its own seed,
+//    `SANDBOX_SEED_REFUND_FOUNDING_SESSION_ID`, because it refunds it),
 //    webhook hardening, founding cap config, decline/3DS/renewal-fail paths)
 //    is fully API-driven and needs no seed.
 //
@@ -80,6 +82,7 @@ const CARD_FAILS_ON_RENEWAL = "4000000000000341";
 // during test collection, before any `beforeAll` hook has run.
 const SEED_SUBSCRIPTION_SESSION_ID = process.env.SANDBOX_SEED_SESSION_ID;
 const SEED_FOUNDING_SESSION_ID = process.env.SANDBOX_SEED_FOUNDING_SESSION_ID;
+const SEED_REFUND_FOUNDING_SESSION_ID = process.env.SANDBOX_SEED_REFUND_FOUNDING_SESSION_ID;
 
 describe.skipIf(!hasSandboxEnv())("Stripe sandbox e2e (#121)", () => {
   let config: SandboxConfig;
@@ -416,7 +419,21 @@ describe.skipIf(!hasSandboxEnv())("Stripe sandbox e2e (#121)", () => {
   });
 
   describe("Scenario: Refund", () => {
-    it("records the refund via a real charge.refunded webhook without revoking entitlement", async () => {
+    /** Deliver a real (refunded) charge to the Worker as a signed `charge.refunded`. */
+    async function deliverRefund(charge: Stripe.Charge, eventSuffix: string): Promise<void> {
+      const { body, signature } = signedWebhook(
+        stripe,
+        config,
+        `evt_e2e_refund_${charge.id}_${eventSuffix}`,
+        "charge.refunded",
+        charge,
+      );
+      const res = await api.postWebhook(body, signature);
+      expect(res.status).toBe(200);
+      await expect(res.json()).resolves.toMatchObject({ received: true });
+    }
+
+    it("records a refund of a charge with no Founding Checkout Session, revoking nothing", async () => {
       const customer = await createCustomer("refund");
       const pmId = await attachCard(customer.id, CARD_VISA_SUCCESS);
 
@@ -442,21 +459,11 @@ describe.skipIf(!hasSandboxEnv())("Stripe sandbox e2e (#121)", () => {
       assertTestMode(refundedCharge);
       expect(refundedCharge.refunded).toBe(true);
 
-      const { body, signature } = signedWebhook(
-        stripe,
-        config,
-        `evt_e2e_refund_${chargeId}`,
-        "charge.refunded",
-        refundedCharge,
-      );
-      const res = await api.postWebhook(body, signature);
-      expect(res.status).toBe(200);
-      await expect(res.json()).resolves.toMatchObject({ received: true });
+      await deliverRefund(refundedCharge, "full");
 
-      // The handler is analytics-only (no revocation) — see
-      // src/handlers/charge-refunded.ts. If a seeded key exists it should
-      // still verify pro after this; not gated on it (this scenario's own
-      // charge is what matters, the seeded key is an independent bonus check).
+      // No Checkout Session backs this charge, so there is no Founding
+      // purchase to revoke (src/handlers/charge-refunded.ts). An independent
+      // seeded subscription key, if present, still verifies pro.
       if (config.seedSubscriptionSessionId) {
         const seedRes = await api.getLicense(config.seedSubscriptionSessionId);
         if (seedRes.status === 200) {
@@ -466,6 +473,53 @@ describe.skipIf(!hasSandboxEnv())("Stripe sandbox e2e (#121)", () => {
         }
       }
     });
+
+    it.skipIf(!SEED_REFUND_FOUNDING_SESSION_ID)(
+      "a refunded Founding purchase loses its Pro entitlement: partial keeps it, full revokes it",
+      async () => {
+        const sessionId = config.seedRefundFoundingSessionId!;
+
+        // Before any refund: the session yields a lifetime key and the online
+        // status check reports it entitled.
+        const before = await api.getLicense(sessionId);
+        expect(before.status).toBe(200);
+        const { key } = (await before.json()) as { key: string };
+        expect((await api.refresh(key)).status).toBe(200);
+
+        const session = await stripe.checkout.sessions.retrieve(sessionId, {
+          expand: ["payment_intent"],
+        });
+        assertTestMode(session);
+        expect(session.mode).toBe("payment");
+        const paymentIntent = session.payment_intent as Stripe.PaymentIntent;
+        const chargeId =
+          typeof paymentIntent.latest_charge === "string"
+            ? paymentIntent.latest_charge
+            : paymentIntent.latest_charge?.id;
+        if (!chargeId) throw new Error("sandbox e2e: founding PaymentIntent has no latest_charge");
+
+        // Partial refund: the purchase stands — key still issued, still entitled.
+        await stripe.refunds.create({ payment_intent: paymentIntent.id, amount: 100 });
+        const partiallyRefunded = await stripe.charges.retrieve(chargeId);
+        expect(partiallyRefunded.refunded).toBe(false);
+        await deliverRefund(partiallyRefunded, "partial");
+        expect((await api.getLicense(sessionId)).status).toBe(200);
+        expect((await api.refresh(key)).status).toBe(200);
+
+        // Full refund (the remainder): the session and every key for it are revoked.
+        await stripe.refunds.create({ payment_intent: paymentIntent.id });
+        const fullyRefunded = await stripe.charges.retrieve(chargeId);
+        expect(fullyRefunded.refunded).toBe(true);
+        await deliverRefund(fullyRefunded, "full");
+
+        const after = await api.getLicense(sessionId);
+        expect(after.status).toBe(403);
+        await expect(after.json()).resolves.toEqual({ error: "revoked" });
+        const status = await api.refresh(key);
+        expect(status.status).toBe(403);
+        await expect(status.json()).resolves.toEqual({ error: "revoked" });
+      },
+    );
   });
 
   describe("Scenario: Webhook hardening", () => {

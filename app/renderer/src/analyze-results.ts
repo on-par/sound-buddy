@@ -52,6 +52,7 @@ export interface AnalyzeResultsGrade {
 export type AnalyzeResultsView =
   | { kind: 'empty'; state: 'listening' | 'idle' }
   | { kind: 'result'; source: ReportCardSource; grade: AnalyzeResultsGrade }
+  | { kind: 'noSignal' }
   | { kind: 'history'; summary: AnalysisSummary };
 
 export function analyzeResultsView(
@@ -67,6 +68,7 @@ export function analyzeResultsView(
     if (historySummary) return { kind: 'history', summary: historySummary };
     return { kind: 'empty', state: 'idle' };
   }
+  if (source.noSignal) return { kind: 'noSignal' };
   return {
     kind: 'result',
     source,

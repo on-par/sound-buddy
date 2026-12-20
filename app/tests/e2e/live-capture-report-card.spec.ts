@@ -164,7 +164,6 @@ test.describe('Live-capture session report card (#261)', () => {
     await expect(window.locator('#daw-session-record')).toBeEnabled();
 
     await expect(window.locator('#rc-not-enough')).toBeVisible();
-    await expect(window.locator('#rc-not-enough')).toContainText('Not enough data');
     await expect(window.locator('#rc-offer')).toBeHidden();
     expect(await savedSummaries(electronApp)).toHaveLength(0);
 

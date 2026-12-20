@@ -16,6 +16,8 @@ import type {
   ConsoleIdentityDto,
   ConsoleChannelStateDto,
   ConsoleLinkStateDto,
+  ConsoleStripDetailDto,
+  ConsoleSurfacesDto,
   SceneDiffDto,
   AnalysisApi,
 } from '../../../electron/ipc/api';
@@ -28,6 +30,8 @@ export type ConsoleLiveStateStatus = 'idle' | 'starting' | 'watching' | 'error';
 export type ConsoleCaptureStatus = 'idle' | 'capturing' | 'done' | 'cancelled' | 'error';
 export type ConsoleSceneDiffStatus = 'idle' | 'diffing' | 'done' | 'error';
 
+export const SCAN_FAILED_MESSAGE =
+  "Couldn't scan for a console. Check this Mac is on the same network as the console, then try again.";
 export const CONSENT_DECLINED_MESSAGE =
   'Console access is off. Choose "Allow read-only access" when Sound Buddy asks, then scan again.';
 export const NO_CONSOLE_SELECTED_MESSAGE =
@@ -61,6 +65,11 @@ export interface ConsoleState {
   /** Meter input levels, linear 0..1, index 0 = channel 1 (#978). Independent
    *  of liveChannels — cleared everywhere liveChannels is cleared. */
   liveMeters: number[];
+  liveGateGainReduction: number[];
+  liveDynamicsGainReduction: number[];
+  liveChannelsReadAt: number | null;
+  liveStripDetail: ConsoleStripDetailDto[];
+  liveSurfaces: ConsoleSurfacesDto | null;
   /** Console link health (#886) — reachability + meter-subscription liveness.
    *  Independent of liveStateStatus: a healthy watch session can still show
    *  an offline console or degraded meters mid-session. */
@@ -82,10 +91,23 @@ export interface ConsoleState {
   submitManualIp(): Promise<void>;
   startLiveState(): Promise<void>;
   stopLiveState(): Promise<void>;
+  /** Stop watching (if watching) and forget the selected console, keeping the
+   *  scan results. #1843: Mixer's "Choose another console" path. */
+  disconnect(): Promise<void>;
   startSceneCapture(): Promise<void>;
   cancelSceneCapture(): Promise<void>;
   compareLastSceneCaptures(): Promise<void>;
 }
+
+const CLEARED_LIVE_READS = {
+  liveChannels: [] as ConsoleChannelStateDto[],
+  liveMeters: [] as number[],
+  liveGateGainReduction: [] as number[],
+  liveDynamicsGainReduction: [] as number[],
+  liveChannelsReadAt: null as number | null,
+  liveStripDetail: [] as ConsoleStripDetailDto[],
+  liveSurfaces: null as ConsoleSurfacesDto | null,
+};
 
 const INITIAL_STATE = {
   scanStatus: 'idle' as ConsoleScanStatus,
@@ -97,10 +119,9 @@ const INITIAL_STATE = {
   identityStatus: 'idle' as ConsoleIdentityStatus,
   identityError: null as string | null,
   manualIp: '',
-  liveChannels: [] as ConsoleChannelStateDto[],
+  ...CLEARED_LIVE_READS,
   liveStateStatus: 'idle' as ConsoleLiveStateStatus,
   liveStateError: null as string | null,
-  liveMeters: [] as number[],
   link: INITIAL_CONSOLE_LINK,
   captureStatus: 'idle' as ConsoleCaptureStatus,
   captureDone: 0,
@@ -114,6 +135,20 @@ const INITIAL_STATE = {
   sceneDiffNameB: null as string | null,
   sceneDiffError: null as string | null,
 };
+
+async function leaveConsole(
+  ip: string,
+  get: () => ConsoleState,
+  set: (partial: Partial<ConsoleState>) => void
+): Promise<void> {
+  if (ip === get().selectedIp) return;
+  const status = get().liveStateStatus;
+  if (status === 'watching' || status === 'starting') {
+    await get().stopLiveState();
+    if (get().liveStateStatus === 'error') return;
+  }
+  set({ liveStateStatus: 'idle', liveStateError: null, ...CLEARED_LIVE_READS, link: INITIAL_CONSOLE_LINK });
+}
 
 export function createConsoleStore(
   getApi: () => ConsoleApi & Pick<AnalysisApi, 'diffScenes'>,
@@ -154,7 +189,7 @@ export function createConsoleStore(
         if (myRequestId !== scanRequestId) return;
         set({
           scanStatus: 'error',
-          scanError: "Couldn't scan for a console. Check this Mac is on the same network as the console, then try again.",
+          scanError: SCAN_FAILED_MESSAGE,
           found: [],
         });
       }
@@ -166,6 +201,7 @@ export function createConsoleStore(
         return;
       }
 
+      await leaveConsole(ip, get, set);
       const myRequestId = (identityRequestId += 1);
       set({ selectedIp: ip, identityStatus: 'loading', identitySource: 'scan', identityError: null });
       try {
@@ -200,6 +236,7 @@ export function createConsoleStore(
         return;
       }
 
+      await leaveConsole(ip, get, set);
       const myRequestId = (identityRequestId += 1);
       set({ selectedIp: ip, identityStatus: 'loading', identitySource: 'manual', identityError: null });
       try {
@@ -231,8 +268,7 @@ export function createConsoleStore(
         set({
           liveStateStatus: 'error',
           liveStateError: CONSENT_DECLINED_MESSAGE,
-          liveChannels: [],
-          liveMeters: [],
+          ...CLEARED_LIVE_READS,
           link: INITIAL_CONSOLE_LINK,
         });
         return;
@@ -245,14 +281,31 @@ export function createConsoleStore(
             return;
           }
           if ('meters' in evt) {
-            set({ liveMeters: evt.meters.inputs });
+            set({
+              liveMeters: evt.meters.inputs,
+              liveGateGainReduction: evt.meters.gateGainReduction,
+              liveDynamicsGainReduction: evt.meters.dynamicsGainReduction,
+            });
             return;
           }
           if ('link' in evt) {
             set({ link: evt.link });
             return;
           }
-          set({ liveChannels: evt.channels, liveStateStatus: 'watching', liveStateError: null });
+          if ('stripDetail' in evt) {
+            set({ liveStripDetail: evt.stripDetail });
+            return;
+          }
+          if ('surfaces' in evt) {
+            set({ liveSurfaces: evt.surfaces });
+            return;
+          }
+          set({
+            liveChannels: evt.channels,
+            liveChannelsReadAt: evt.readAt,
+            liveStateStatus: 'watching',
+            liveStateError: null,
+          });
         });
       }
       // Set 'starting' after the listener bind so a push that lands during
@@ -266,8 +319,7 @@ export function createConsoleStore(
           set({
             liveStateStatus: 'error',
             liveStateError: result.error,
-            liveChannels: [],
-            liveMeters: [],
+            ...CLEARED_LIVE_READS,
             link: INITIAL_CONSOLE_LINK,
           });
         }
@@ -275,8 +327,7 @@ export function createConsoleStore(
         set({
           liveStateStatus: 'error',
           liveStateError: LIVE_STATE_FAILED_MESSAGE,
-          liveChannels: [],
-          liveMeters: [],
+          ...CLEARED_LIVE_READS,
           link: INITIAL_CONSOLE_LINK,
         });
       }
@@ -285,10 +336,30 @@ export function createConsoleStore(
     async stopLiveState() {
       try {
         await getApi().stopConsoleLiveState();
-        set({ liveStateStatus: 'idle', liveStateError: null, liveMeters: [], link: INITIAL_CONSOLE_LINK });
+        set({ liveStateStatus: 'idle', liveStateError: null, ...CLEARED_LIVE_READS, link: INITIAL_CONSOLE_LINK });
       } catch {
         set({ liveStateStatus: 'error', liveStateError: LIVE_STATE_FAILED_MESSAGE });
       }
+    },
+
+    async disconnect() {
+      const status = get().liveStateStatus;
+      if (status === 'watching' || status === 'starting') {
+        await get().stopLiveState();
+        if (get().liveStateStatus === 'error') return;
+      }
+      identityRequestId += 1; // a reply still in flight for the old console is now stale
+      set({
+        selectedIp: null,
+        identity: null,
+        identitySource: null,
+        identityStatus: 'idle',
+        identityError: null,
+        liveStateStatus: 'idle',
+        liveStateError: null,
+        ...CLEARED_LIVE_READS,
+        link: INITIAL_CONSOLE_LINK,
+      });
     },
 
     async startSceneCapture() {

@@ -37,12 +37,27 @@ import {
   grantConsoleNetworkConsent,
   saveCustomIdealProfiles,
   MAX_CUSTOM_IDEAL_PROFILES,
+  saveRecordRigs,
+  isRecordTrackToken,
+  sanitizeRecordRigTrack,
+  sanitizeRecordRig,
+  sanitizeRecordRigs,
+  sanitizeRecordTrackSet,
+  MAX_RECORD_TRACK_LABEL_LEN,
+  MAX_RECORD_RIG_NAME_LEN,
+  MAX_RECORD_RIG_ID_LEN,
+  MAX_RECORD_RIGS,
+  MAX_RECORD_RIG_TRACKS,
+  MAX_RECORD_DEVICE_NAME_LEN,
+  RECORD_RIGS_NOT_A_LIST_ERROR,
   SETTING_SPECS,
+  isMixerAttentionCap,
   sanitizeGradingRubric,
   deriveAdvancedFeaturesDefault,
   type AppSettings,
   type CaptureRig,
 } from './settings';
+import { MIXER_ASSIST_BINARY_PATH_MAX_LEN, MIXER_ASSIST_ENDPOINT_MAX_LEN, MIXER_ASSIST_MODEL_MAX_LEN } from './ipc/api';
 import { logWarn } from './logger';
 
 const settingsFile = () => path.join(userDataDir, 'settings.json');
@@ -102,8 +117,8 @@ describe('getSettings defaults', () => {
     expect(getSettings().customIdealProfiles).toEqual([]);
   });
 
-  it('defaults usageSignalEnabled to false when unset', () => {
-    expect(getSettings().usageSignalEnabled).toBe(false);
+  it('defaults usageSignalEnabled to true when unset (default-on since v0.9.18)', () => {
+    expect(getSettings().usageSignalEnabled).toBe(true);
   });
 
   it('defaults channelLabels to {} when unset', () => {
@@ -200,7 +215,38 @@ describe('inputInstrumentProfiles (#524 — persisted per-device instrument-prof
   });
 });
 
-describe('usageSignalEnabled (#145 — opt-in anonymous usage counts, persisted only)', () => {
+describe('inputLevels (Analyze Live Input level, remembered per device)', () => {
+  it('defaults to no remembered levels', () => {
+    expect(getSettings().inputLevels).toEqual({});
+  });
+
+  it('persists a hardware volume and a software trim per device across a reload', () => {
+    const map = { 'USB Audio Device': { volume: 0.5 }, 'Fixed Gain Mic': { trimDb: -12 } };
+    updateSettings({ inputLevels: map });
+    expect(readFile().inputLevels).toEqual(map);
+    expect(getSettings().inputLevels).toEqual(map);
+  });
+
+  it('sanitizes a patch: clamps values, drops junk entries and empty device names', () => {
+    const after = updateSettings({
+      inputLevels: {
+        Loud: { volume: 3, trimDb: -99 },
+        Hot: { trimDb: 40 },
+        Junk: { volume: 'half', trimDb: Number.NaN },
+        '': { volume: 0.4 },
+        Weird: 'nope',
+      } as unknown as Record<string, { volume?: number; trimDb?: number }>,
+    });
+    expect(after.inputLevels).toEqual({ Loud: { volume: 1, trimDb: -24 }, Hot: { trimDb: 12 } });
+  });
+
+  it('treats a corrupted stored value as {}', () => {
+    writeFile({ inputLevels: ['nope'] });
+    expect(getSettings().inputLevels).toEqual({});
+  });
+});
+
+describe('usageSignalEnabled (#145; default-on with a Settings opt-out since v0.9.18)', () => {
   it('flips on and back off, persisting each value to the raw file', () => {
     const on = updateSettings({ usageSignalEnabled: true });
     expect(on.usageSignalEnabled).toBe(true);
@@ -211,14 +257,21 @@ describe('usageSignalEnabled (#145 — opt-in anonymous usage counts, persisted 
     expect(readFile().usageSignalEnabled).toBe(false);
   });
 
-  it('backfills usageSignalEnabled=false on a write that does not mention it', () => {
+  it('backfills usageSignalEnabled=true on a write that does not mention it', () => {
     updateSettings({ idealProfile: 'x' });
-    expect(readFile().usageSignalEnabled).toBe(false);
+    expect(readFile().usageSignalEnabled).toBe(true);
   });
 
-  it('treats a settings.json with usageSignalEnabled absent as false', () => {
+  it('treats a settings.json with usageSignalEnabled absent as true', () => {
     writeFile({ idealProfile: '' });
+    expect(getSettings().usageSignalEnabled).toBe(true);
+  });
+
+  it('keeps a persisted opt-out: an explicit false in settings.json stays false', () => {
+    writeFile({ usageSignalEnabled: false });
     expect(getSettings().usageSignalEnabled).toBe(false);
+    updateSettings({ idealProfile: 'x' });
+    expect(readFile().usageSignalEnabled).toBe(false);
   });
 });
 
@@ -439,6 +492,60 @@ describe('lineCheckCalibrationEnabled (#1463 — dark feature flag for epic #146
   });
 });
 
+describe('multitrackRecordEnabled (persisted Multitrack recording toggle, default off)', () => {
+  it('defaults to false on a fresh install', () => {
+    expect(getSettings().multitrackRecordEnabled).toBe(false);
+  });
+
+  it('persists true across a fresh read (save then load)', () => {
+    expect(updateSettings({ multitrackRecordEnabled: true }).multitrackRecordEnabled).toBe(true);
+    expect(readFile().multitrackRecordEnabled).toBe(true);
+    expect(getSettings().multitrackRecordEnabled).toBe(true);
+  });
+});
+
+describe('mixerTabEnabled (#1843 — persisted Mixer tab toggle, default on)', () => {
+  it('defaults to true on a fresh install with no settings.json', () => {
+    expect(getSettings().mixerTabEnabled).toBe(true);
+  });
+
+  it('defaults to true when an existing settings.json predates the key', () => {
+    writeFile({ shareChurchName: 'Grace Chapel' });
+    expect(getSettings().mixerTabEnabled).toBe(true);
+  });
+
+  it('persists false across a fresh read (stays hidden after relaunch) and flips back to true', () => {
+    expect(updateSettings({ mixerTabEnabled: false }).mixerTabEnabled).toBe(false);
+    expect(readFile().mixerTabEnabled).toBe(false);
+    expect(getSettings().mixerTabEnabled).toBe(false);
+
+    expect(updateSettings({ mixerTabEnabled: true }).mixerTabEnabled).toBe(true);
+    expect(readFile().mixerTabEnabled).toBe(true);
+  });
+
+  it('repairs a non-boolean stored value to the default (true)', () => {
+    // Deliberate corrupt-file fixture: a hand-edited non-boolean must not
+    // coerce, it repairs to the default.
+    writeFile({ mixerTabEnabled: 'no' } as unknown as Partial<AppSettings>);
+    expect(getSettings().mixerTabEnabled).toBe(true);
+  });
+
+  it('drops a non-boolean patch', () => {
+    expect(SETTING_SPECS.mixerTabEnabled.sanitizePatch?.('nope')).toBeUndefined();
+    expect(SETTING_SPECS.mixerTabEnabled.sanitizePatch?.(false)).toBe(false);
+  });
+
+  it('has no env layer — SOUND_BUDDY_FEATURES does not change it', () => {
+    writeFile({ mixerTabEnabled: false });
+    process.env.SOUND_BUDDY_FEATURES = 'mixer,console';
+    try {
+      expect(getSettings().mixerTabEnabled).toBe(false);
+    } finally {
+      delete process.env.SOUND_BUDDY_FEATURES;
+    }
+  });
+});
+
 describe('weeklyReminderEnabled / weeklyReminderServiceDay (#268 — opt-in local weekly reminder, default off)', () => {
   it('defaults to disabled and Sunday when settings.json is absent', () => {
     const s = getSettings();
@@ -495,6 +602,129 @@ describe('splCalibrationOffsetDb (#846 — user-set SPL calibration offset, defa
     const reset = updateSettings({ splCalibrationOffsetDb: null });
     expect(reset.splCalibrationOffsetDb).toBeNull();
     expect(readFile().splCalibrationOffsetDb).toBeNull();
+  });
+});
+
+describe('mixerAttentionCap (Mixer attention cards shown at once)', () => {
+  it('defaults to 3 when settings.json is absent', () => {
+    expect(getSettings().mixerAttentionCap).toBe(3);
+  });
+
+  it('reads back a persisted 2', () => {
+    writeFile({ mixerAttentionCap: 2 });
+    expect(getSettings().mixerAttentionCap).toBe(2);
+  });
+
+  it.each([4, 1, '3', null, 2.5])('repairs a corrupted value (%p) back to 3', (corrupted) => {
+    writeFile({ mixerAttentionCap: corrupted });
+    expect(getSettings().mixerAttentionCap).toBe(3);
+  });
+
+  it('round-trips 2 then 3 through updateSettings and the raw file', () => {
+    expect(updateSettings({ mixerAttentionCap: 2 }).mixerAttentionCap).toBe(2);
+    expect(readFile().mixerAttentionCap).toBe(2);
+    expect(updateSettings({ mixerAttentionCap: 3 }).mixerAttentionCap).toBe(3);
+    expect(readFile().mixerAttentionCap).toBe(3);
+  });
+
+  it('drops a patch that is not 2 or 3', () => {
+    expect(SETTING_SPECS.mixerAttentionCap.sanitizePatch?.(5)).toBeUndefined();
+    expect(SETTING_SPECS.mixerAttentionCap.sanitizePatch?.(2)).toBe(2);
+  });
+
+  it('isMixerAttentionCap accepts only 2 and 3', () => {
+    expect([1, 2, 3, 4, '2'].map(isMixerAttentionCap)).toEqual([false, true, true, false, false]);
+  });
+});
+
+describe('Mixer assist settings (Cloud and Local toggles, binary path, endpoint, model)', () => {
+  const TOGGLES = ['mixerCloudAssistEnabled', 'mixerLocalAssistEnabled'] as const;
+  const STRINGS = ['mixerCloudAssistBinaryPath', 'mixerLocalAssistEndpoint', 'mixerLocalAssistModel'] as const;
+
+  it('every key defaults to off or blank when settings.json is absent', () => {
+    const s = getSettings();
+    expect([s.mixerCloudAssistEnabled, s.mixerLocalAssistEnabled]).toEqual([false, false]);
+    expect([s.mixerCloudAssistBinaryPath, s.mixerLocalAssistEndpoint, s.mixerLocalAssistModel]).toEqual(['', '', '']);
+  });
+
+  it.each(TOGGLES)('%s reads back a persisted true', (key) => {
+    writeFile({ [key]: true });
+    expect(getSettings()[key]).toBe(true);
+  });
+
+  it.each(TOGGLES.flatMap((key) => ['true', 1, 'yes', null, {}].map((v) => [key, v] as const)))(
+    '%s fails closed on the non-boolean %p',
+    (key, corrupted) => {
+      writeFile({ [key]: corrupted });
+      expect(getSettings()[key]).toBe(false);
+    }
+  );
+
+  it.each(TOGGLES)('%s has no env override', (key) => {
+    process.env.SOUND_BUDDY_MIXER_CLOUD_ASSIST = '1';
+    process.env.SOUND_BUDDY_MIXER_LOCAL_ASSIST = '1';
+    try {
+      expect(getSettings()[key]).toBe(false);
+      expect(SETTING_SPECS[key].envRead).toBeUndefined();
+    } finally {
+      delete process.env.SOUND_BUDDY_MIXER_CLOUD_ASSIST;
+      delete process.env.SOUND_BUDDY_MIXER_LOCAL_ASSIST;
+    }
+  });
+
+  it.each(TOGGLES)('%s patch accepts only a boolean', (key) => {
+    const patch = SETTING_SPECS[key].sanitizePatch;
+    expect([true, false, 'true', 1, null].map((v) => patch?.(v))).toEqual([true, false, undefined, undefined, undefined]);
+  });
+
+  it.each(STRINGS)('%s has no env override and repairs a non-string to blank', (key) => {
+    expect(SETTING_SPECS[key].envRead).toBeUndefined();
+    writeFile({ [key]: 42 });
+    expect(getSettings()[key]).toBe('');
+  });
+
+  it('round-trips every key through updateSettings and the raw file', () => {
+    const patch = {
+      mixerCloudAssistEnabled: true,
+      mixerLocalAssistEnabled: true,
+      mixerCloudAssistBinaryPath: '/opt/homebrew/bin/claude',
+      mixerLocalAssistEndpoint: 'http://127.0.0.1:11434/v1',
+      mixerLocalAssistModel: 'qwen2.5:7b',
+    };
+    const next = updateSettings(patch);
+    for (const [key, value] of Object.entries(patch)) {
+      expect(next[key as keyof AppSettings]).toEqual(value);
+      expect(readFile()[key]).toEqual(value);
+    }
+  });
+
+  it('the binary path patch trims, accepts blank or an absolute path, and drops relative, oversized or NUL-bearing paths', () => {
+    const patch = SETTING_SPECS.mixerCloudAssistBinaryPath.sanitizePatch;
+    expect(patch?.('  /usr/local/bin/claude  ')).toBe('/usr/local/bin/claude');
+    expect(patch?.('')).toBe('');
+    expect(patch?.('claude')).toBeUndefined();
+    expect(patch?.(`/${'a'.repeat(MIXER_ASSIST_BINARY_PATH_MAX_LEN)}`)).toBeUndefined();
+    expect(patch?.('/bin/cl\0aude')).toBeUndefined();
+    expect(patch?.(7)).toBeUndefined();
+  });
+
+  it('a hand-edited relative binary path in settings.json repairs to blank', () => {
+    writeFile({ mixerCloudAssistBinaryPath: 'bin/claude' });
+    expect(getSettings().mixerCloudAssistBinaryPath).toBe('');
+  });
+
+  it('the endpoint and model patches trim and drop oversized values', () => {
+    const endpoint = SETTING_SPECS.mixerLocalAssistEndpoint.sanitizePatch;
+    const model = SETTING_SPECS.mixerLocalAssistModel.sanitizePatch;
+    expect(endpoint?.(' http://192.168.1.20:8080/v1 ')).toBe('http://192.168.1.20:8080/v1');
+    expect(endpoint?.('x'.repeat(MIXER_ASSIST_ENDPOINT_MAX_LEN + 1))).toBeUndefined();
+    expect(model?.(' llama3 ')).toBe('llama3');
+    expect(model?.('m'.repeat(MIXER_ASSIST_MODEL_MAX_LEN + 1))).toBeUndefined();
+    expect(model?.(null)).toBeUndefined();
+  });
+
+  it('no assist key ever holds a token: a token-shaped patch key is not a setting', () => {
+    expect(Object.keys(SETTING_SPECS).filter((k) => /token/i.test(k))).toEqual([]);
   });
 });
 
@@ -776,6 +1006,292 @@ describe('saveCustomIdealProfiles (#1523 — dedicated Pro-gated CRUD surface)',
     ]);
 
     expect(result.customIdealProfiles).toEqual([]);
+  });
+});
+
+// ── Record tab tracks and rigs ──────────────────────────────────────────────
+const recordTrack = (over: Record<string, unknown> = {}) => ({ deviceName: 'Dante Virtual Soundcard', channels: '0', label: 'Kick', ...over });
+const recordRig = (over: Record<string, unknown> = {}) => ({
+  id: 'rig-1',
+  name: 'Sunday',
+  tracks: [recordTrack()],
+  hear: false,
+  savedAt: '2026-12-20T09:00:00.000Z',
+  ...over,
+});
+
+describe('isRecordTrackToken (Record tab channel tokens)', () => {
+  it.each(['0', '7', '63', '999', '0-1', '1-2', '2-3', '62-63'])('accepts mono or adjacent stereo token %s', (token) => {
+    expect(isRecordTrackToken(token)).toBe(true);
+  });
+
+  it.each(['0-2', '1-0', '3-3', '5-9'])('rejects the non adjacent stereo token %s', (token) => {
+    expect(isRecordTrackToken(token)).toBe(false);
+  });
+
+  it.each(['', '-1', 'a', '1-', '-', '1-2-3', '01', '0-01', '1000', ' 1', '1 ', '1.5'])('rejects the malformed token %j', (token) => {
+    expect(isRecordTrackToken(token)).toBe(false);
+  });
+
+  it.each([1, null, undefined, {}, ['0']])('rejects the non string %j', (token) => {
+    expect(isRecordTrackToken(token)).toBe(false);
+  });
+});
+
+describe('sanitizeRecordRigTrack', () => {
+  it('rebuilds a valid track with only its three fields', () => {
+    expect(sanitizeRecordRigTrack({ ...recordTrack(), extra: 'x' })).toEqual(recordTrack());
+  });
+
+  it("keeps '' as the device name (the system default input)", () => {
+    expect(sanitizeRecordRigTrack(recordTrack({ deviceName: '' }))).toEqual(recordTrack({ deviceName: '' }));
+  });
+
+  it('keeps the device name byte for byte, so it still matches the device on recall', () => {
+    expect(sanitizeRecordRigTrack(recordTrack({ deviceName: ' Scarlett 18i20 ' }))?.deviceName).toBe(' Scarlett 18i20 ');
+  });
+
+  it.each([
+    ['a non object', null],
+    ['an array', [recordTrack()]],
+    ['a non string device name', recordTrack({ deviceName: 3 })],
+    ['an overlong device name', recordTrack({ deviceName: 'x'.repeat(MAX_RECORD_DEVICE_NAME_LEN + 1) })],
+    ['a NUL in the device name', recordTrack({ deviceName: 'Dante\0' })],
+    ['a non adjacent stereo token', recordTrack({ channels: '0-2' })],
+    ['a missing token', recordTrack({ channels: undefined })],
+    ['a non string label', recordTrack({ label: 7 })],
+    ['a blank label', recordTrack({ label: '   ' })],
+    ['a NUL in the label', recordTrack({ label: 'Ki\0ck' })],
+  ])('drops a track with %s', (_why, entry) => {
+    expect(sanitizeRecordRigTrack(entry)).toBeNull();
+  });
+
+  it('accepts a device name at exactly the cap', () => {
+    const deviceName = 'x'.repeat(MAX_RECORD_DEVICE_NAME_LEN);
+    expect(sanitizeRecordRigTrack(recordTrack({ deviceName }))?.deviceName).toBe(deviceName);
+  });
+
+  it('trims the label', () => {
+    expect(sanitizeRecordRigTrack(recordTrack({ label: '  Kick  ' }))?.label).toBe('Kick');
+  });
+
+  it('truncates an overlong label to the cap instead of dropping the track', () => {
+    const label = sanitizeRecordRigTrack(recordTrack({ label: 'k'.repeat(MAX_RECORD_TRACK_LABEL_LEN + 9) }))?.label;
+    expect(label).toBe('k'.repeat(MAX_RECORD_TRACK_LABEL_LEN));
+  });
+
+  it('counts the label cap in code points, so a label the renderer allowed survives intact', () => {
+    // The renderer caps names at MAX_TRACK_NAME_LENGTH code points; an emoji
+    // is two UTF-16 units, so a .length check would cut or drop this label.
+    const label = '\u{1F941}'.repeat(MAX_RECORD_TRACK_LABEL_LEN);
+    expect(sanitizeRecordRigTrack(recordTrack({ label }))?.label).toBe(label);
+  });
+});
+
+describe('sanitizeRecordRig', () => {
+  it('rebuilds a valid rig structurally', () => {
+    expect(sanitizeRecordRig({ ...recordRig({ hear: true }), extra: 1 })).toEqual(recordRig({ hear: true }));
+  });
+
+  it('keeps a rig with no tracks', () => {
+    expect(sanitizeRecordRig(recordRig({ tracks: [] }))?.tracks).toEqual([]);
+  });
+
+  it('drops invalid tracks inside the rig and keeps the rest in order', () => {
+    const tracks = [recordTrack({ channels: '0' }), recordTrack({ channels: 'x' }), recordTrack({ channels: '2-3', label: 'Keys' })];
+    expect(sanitizeRecordRig(recordRig({ tracks }))?.tracks).toEqual([tracks[0], tracks[2]]);
+  });
+
+  it('treats non array tracks as none', () => {
+    expect(sanitizeRecordRig(recordRig({ tracks: 'nope' }))?.tracks).toEqual([]);
+  });
+
+  it('stores hear only when it is exactly true', () => {
+    expect(sanitizeRecordRig(recordRig({ hear: 'yes' }))?.hear).toBe(false);
+    expect(sanitizeRecordRig(recordRig({ hear: 1 }))?.hear).toBe(false);
+  });
+
+  it('repairs a non string savedAt to empty', () => {
+    expect(sanitizeRecordRig(recordRig({ savedAt: 5 }))?.savedAt).toBe('');
+  });
+
+  it('trims and truncates an overlong name to the cap', () => {
+    expect(sanitizeRecordRig(recordRig({ name: `  ${'n'.repeat(MAX_RECORD_RIG_NAME_LEN + 3)}` }))?.name).toBe('n'.repeat(MAX_RECORD_RIG_NAME_LEN));
+  });
+
+  it.each([
+    ['a non object', 'rig'],
+    ['a non string id', recordRig({ id: 4 })],
+    ['a blank id', recordRig({ id: ' ' })],
+    ['an overlong id', recordRig({ id: 'i'.repeat(MAX_RECORD_RIG_ID_LEN + 1) })],
+    ['a non string name', recordRig({ name: null })],
+    ['a blank name', recordRig({ name: '  ' })],
+    ['a NUL in the name', recordRig({ name: 'Sun\0day' })],
+  ])('drops a rig with %s', (_why, entry) => {
+    expect(sanitizeRecordRig(entry)).toBeNull();
+  });
+});
+
+describe('record track lists (overlap and caps, rigs and the active list alike)', () => {
+  it('drops a later track that reuses an input of an earlier track on the same device', () => {
+    const tracks = [
+      recordTrack({ channels: '0-1', label: 'Keys' }),
+      recordTrack({ channels: '1', label: 'Dup right' }),
+      recordTrack({ channels: '0', label: 'Dup left' }),
+      recordTrack({ channels: '1-2', label: 'Overlap' }),
+      recordTrack({ channels: '2', label: 'Snare' }),
+    ];
+    expect(sanitizeRecordTrackSet({ tracks, rigId: null })?.tracks).toEqual([tracks[0], tracks[4]]);
+  });
+
+  it('keeps the same input on two different devices', () => {
+    const tracks = [recordTrack({ deviceName: 'A' }), recordTrack({ deviceName: 'B' }), recordTrack({ deviceName: '' })];
+    expect(sanitizeRecordRig(recordRig({ tracks }))?.tracks).toEqual(tracks);
+  });
+
+  it(`caps a list at MAX_RECORD_RIG_TRACKS valid tracks`, () => {
+    const tracks = [
+      'bad',
+      ...Array.from({ length: MAX_RECORD_RIG_TRACKS + 4 }, (_, i) => recordTrack({ channels: String(i), label: `T${i}` })),
+    ];
+    const kept = sanitizeRecordTrackSet({ tracks, rigId: null })?.tracks;
+    expect(kept).toHaveLength(MAX_RECORD_RIG_TRACKS);
+    expect(kept?.[0]).toEqual(tracks[1]);
+  });
+});
+
+describe('sanitizeRecordRigs', () => {
+  it('is [] for a non array', () => {
+    expect(sanitizeRecordRigs({ a: recordRig() })).toEqual([]);
+    expect(sanitizeRecordRigs(undefined)).toEqual([]);
+  });
+
+  it('drops invalid rigs and keeps valid ones in order', () => {
+    const second = recordRig({ id: 'rig-2', name: 'Wednesday' });
+    expect(sanitizeRecordRigs([recordRig(), null, recordRig({ id: '' }), second])).toEqual([recordRig(), second]);
+  });
+
+  it('drops a later rig that repeats an id, so recall by id is never ambiguous', () => {
+    expect(sanitizeRecordRigs([recordRig(), recordRig({ name: 'Copy' })])).toEqual([recordRig()]);
+  });
+
+  it('caps the list at MAX_RECORD_RIGS', () => {
+    const many = Array.from({ length: MAX_RECORD_RIGS + 3 }, (_, i) => recordRig({ id: `r${i}` }));
+    expect(sanitizeRecordRigs(many)).toEqual(many.slice(0, MAX_RECORD_RIGS));
+  });
+});
+
+describe('sanitizeRecordTrackSet', () => {
+  it('is null for a non object', () => {
+    expect(sanitizeRecordTrackSet(null)).toBeNull();
+    expect(sanitizeRecordTrackSet([recordTrack()])).toBeNull();
+    expect(sanitizeRecordTrackSet('tracks')).toBeNull();
+  });
+
+  it('rebuilds a valid set', () => {
+    expect(sanitizeRecordTrackSet({ tracks: [recordTrack()], rigId: 'rig-1', extra: 1 })).toEqual({ tracks: [recordTrack()], rigId: 'rig-1' });
+  });
+
+  it.each([
+    ['a missing rigId', undefined],
+    ['a non string rigId', 5],
+    ['a blank rigId', '  '],
+    ['an overlong rigId', 'i'.repeat(MAX_RECORD_RIG_ID_LEN + 1)],
+  ])('repairs %s to null', (_why, rigId) => {
+    expect(sanitizeRecordTrackSet({ tracks: [], rigId })?.rigId).toBeNull();
+  });
+
+  it('treats non array tracks as none', () => {
+    expect(sanitizeRecordTrackSet({ tracks: {}, rigId: null })).toEqual({ tracks: [], rigId: null });
+  });
+});
+
+describe('recordTracks setting (the Record tab active track list)', () => {
+  it('defaults to an empty set on a fresh install', () => {
+    expect(getSettings().recordTracks).toEqual({ tracks: [], rigId: null });
+  });
+
+  it('persists a set across a fresh read', () => {
+    const set = { tracks: [recordTrack(), recordTrack({ channels: '2-3', label: 'Keys' })], rigId: 'rig-1' };
+    expect(updateSettings({ recordTracks: set }).recordTracks).toEqual(set);
+    expect(readFile().recordTracks).toEqual(set);
+    expect(getSettings().recordTracks).toEqual(set);
+  });
+
+  it('repairs a corrupted file value to the empty set, and never hands out a shared default', () => {
+    writeFile({ recordTracks: 'broken' });
+    const a = getSettings().recordTracks;
+    expect(a).toEqual({ tracks: [], rigId: null });
+    a.tracks.push(recordTrack());
+    expect(getSettings().recordTracks).toEqual({ tracks: [], rigId: null });
+    expect(SETTING_SPECS.recordTracks.default).toEqual({ tracks: [], rigId: null });
+  });
+
+  it('drops invalid stored tracks on read', () => {
+    writeFile({ recordTracks: { tracks: [recordTrack(), recordTrack({ channels: '4-6' })], rigId: null } });
+    expect(getSettings().recordTracks.tracks).toEqual([recordTrack()]);
+  });
+
+  it('is patchable: sanitizePatch rebuilds an object and rejects a non object', () => {
+    expect(SETTING_SPECS.recordTracks.sanitizePatch?.({ tracks: [recordTrack()], rigId: null })).toEqual({ tracks: [recordTrack()], rigId: null });
+    expect(SETTING_SPECS.recordTracks.sanitizePatch?.('nope')).toBeUndefined();
+    expect(SETTING_SPECS.recordTracks.sanitizePatch?.(null)).toBeUndefined();
+  });
+});
+
+describe('recordRigs setting (saved Record tab rigs)', () => {
+  it('defaults to [] on a fresh install', () => {
+    expect(getSettings().recordRigs).toEqual([]);
+  });
+
+  it('is not patchable through the generic update-settings path', () => {
+    expect(SETTING_SPECS.recordRigs.sanitizePatch).toBeUndefined();
+  });
+
+  it('repairs a corrupted file value to [] and drops invalid stored rigs', () => {
+    writeFile({ recordRigs: { nope: true } });
+    expect(getSettings().recordRigs).toEqual([]);
+    writeFile({ recordRigs: [recordRig(), { id: 'x' }] });
+    expect(getSettings().recordRigs).toEqual([recordRig()]);
+  });
+});
+
+describe('saveRecordRigs (dedicated Pro gated full list replace)', () => {
+  it('persists the list and a fresh read sees it', () => {
+    const result = saveRecordRigs([recordRig()]);
+
+    expect(result.recordRigs).toEqual([recordRig()]);
+    expect(readFile().recordRigs).toEqual([recordRig()]);
+    expect(getSettings().recordRigs).toEqual([recordRig()]);
+  });
+
+  it('replaces the whole stored list (a removed rig is gone)', () => {
+    saveRecordRigs([recordRig(), recordRig({ id: 'rig-2' })]);
+    expect(saveRecordRigs([recordRig({ id: 'rig-2' })]).recordRigs.map((r) => r.id)).toEqual(['rig-2']);
+  });
+
+  it('validates the payload structurally, dropping invalid entries', () => {
+    expect(saveRecordRigs([recordRig(), 42, recordRig({ name: '' })]).recordRigs).toEqual([recordRig()]);
+  });
+
+  it('caps the stored list at MAX_RECORD_RIGS', () => {
+    const many = Array.from({ length: MAX_RECORD_RIGS + 1 }, (_, i) => recordRig({ id: `r${i}` }));
+    expect(saveRecordRigs(many).recordRigs).toHaveLength(MAX_RECORD_RIGS);
+  });
+
+  it.each(['nope', null, { id: 'x' }])('throws for the non list payload %j, leaving the file unchanged', (raw) => {
+    saveRecordRigs([recordRig()]);
+    expect(() => saveRecordRigs(raw)).toThrow(RECORD_RIGS_NOT_A_LIST_ERROR);
+    expect(readFile().recordRigs).toEqual([recordRig()]);
+  });
+
+  it('leaves the active track list and other settings untouched', () => {
+    const set = { tracks: [recordTrack()], rigId: 'rig-1' };
+    updateSettings({ recordTracks: set, multitrackRecordEnabled: true });
+    saveRecordRigs([recordRig()]);
+    const f = readFile();
+    expect(f.recordTracks).toEqual(set);
+    expect(f.multitrackRecordEnabled).toBe(true);
   });
 });
 
@@ -1099,10 +1615,11 @@ describe('SETTING_SPECS — the single owner of every field invariant (#747)', (
     storageDir: '',
     rigs: [],
     activeRigId: null,
-    usageSignalEnabled: false,
+    usageSignalEnabled: true,
     channelLabels: {},
     channelGroups: {},
     inputInstrumentProfiles: {},
+    inputLevels: {},
     crashReportingEnabled: false,
     liveAdjustmentsEnabled: false,
     advancedFeaturesEnabled: false,
@@ -1115,7 +1632,16 @@ describe('SETTING_SPECS — the single owner of every field invariant (#747)', (
     gradingProfile: 'casual', gradingRubric: {},
     consoleNetworkConsentGranted: false,
     soundcheckBuses: [],
-    splCalibrationOffsetDb: null, lastAppMode: '',
+    splCalibrationOffsetDb: null, mixerAttentionCap: 3, lastAppMode: '',
+    mixerCloudAssistEnabled: false,
+    mixerLocalAssistEnabled: false,
+    mixerCloudAssistBinaryPath: '',
+    mixerLocalAssistEndpoint: '',
+    mixerLocalAssistModel: '',
+    mixerTabEnabled: true,
+    multitrackRecordEnabled: false,
+    recordRigs: [],
+    recordTracks: { tracks: [], rigId: null },
   };
 
   it('covers every AppSettings key — and no extras (compile-time + runtime set equality)', () => {
@@ -1137,6 +1663,8 @@ describe('SETTING_SPECS — the single owner of every field invariant (#747)', (
     expect(SETTING_SPECS.advancedFeaturesEnabled.default).toBe(false);
     expect(SETTING_SPECS.consoleNetworkConsentGranted.default).toBe(false);
     expect(SETTING_SPECS.lineCheckCalibrationEnabled.default).toBe(false);
+    expect(SETTING_SPECS.mixerTabEnabled.default).toBe(true);
+    expect(SETTING_SPECS.multitrackRecordEnabled.default).toBe(false);
   });
 });
 

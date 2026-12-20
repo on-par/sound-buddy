@@ -134,10 +134,13 @@ export async function handleCheckoutCompleted(
   // Mint in memory: the key itself is never persisted (sign-on-demand). Its hash
   // is the durable record; email delivery of the key is #114.
   const signingKey = await importSigningKey(env.LICENSE_SIGNING_PRIVATE_KEY);
+  // `sid` links every copy of this key to the session, so a full refund
+  // (charge-refunded.ts → revocation.ts) can revoke it.
   const key = await mintLicenseKey(signingKey, {
     kind: "lifetime",
     kid: env.LICENSE_SIGNING_KID,
     ...(email ? { email } : {}),
+    sid: session.id,
   });
 
   await env.LICENSE_KV.put(

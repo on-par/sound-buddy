@@ -403,4 +403,187 @@ struct AnalyzeLayoutTests {
             #expect(panel == 0)
         }
     }
+
+    // MARK: - Target controls under the RTA (#1744)
+
+    @Test("iPad layouts (tall portrait, wide) count as regular width for the target controls; iPhone layouts do not")
+    func targetControlsRegularWidth() {
+        #expect(AnalyzeLayout.tallPortrait.usesRegularTargetControls)
+        #expect(AnalyzeLayout.wide.usesRegularTargetControls)
+        #expect(!AnalyzeLayout.portrait.usesRegularTargetControls)
+        #expect(!AnalyzeLayout.landscape.usesRegularTargetControls)
+        #expect(AnalyzeLayout.wide.targetControlMetrics == AnalyzeLayout.targetControlMetrics(isRegularWidth: true))
+        #expect(AnalyzeLayout.portrait.targetControlMetrics == AnalyzeLayout.targetControlMetrics(isRegularWidth: false))
+    }
+
+    @Test("regular width: legend row, pencil, Cancel/Done and preset pills all get at least a 44 pt hit target")
+    func regularTargetControlsHitTargets() {
+        let m = AnalyzeLayout.targetControlMetrics(isRegularWidth: true)
+        #expect(m.minHitSize >= 44)
+        #expect(m.pencilButtonSize >= 44)
+        #expect(m.pencilIsBordered)
+        #expect(m.rowMinHeight >= 44)
+        #expect(m.pillMinHeight >= 44)
+        #expect(m.editButtonMinHeight >= 44)
+    }
+
+    @Test("regular width uses a larger text step and a larger swatch than compact")
+    func regularTargetControlsAreLarger() {
+        let regular = AnalyzeLayout.targetControlMetrics(isRegularWidth: true)
+        let compact = AnalyzeLayout.targetControlMetrics(isRegularWidth: false)
+        #expect(regular.textStep > compact.textStep)
+        #expect(compact.textStep == .caption)
+        #expect(regular.textStep == .subheadline)
+        #expect(regular.swatchWidth > compact.swatchWidth)
+        #expect(regular.swatchHeight >= compact.swatchHeight)
+    }
+
+    @Test("compact (iPhone) keeps today's layout sizes but pads the pencil's hit area to 44 pt without growing the band")
+    func compactTargetControlsKeepLayout() {
+        let m = AnalyzeLayout.targetControlMetrics(isRegularWidth: false)
+        #expect(m.rowMinHeight == 0)
+        #expect(m.pillMinHeight == 0)
+        #expect(m.editButtonMinHeight == 0)
+        #expect(!m.pencilIsBordered)
+        #expect(m.swatchWidth == 18)
+        #expect(m.swatchHeight == 8)
+        #expect(m.pillVerticalPadding == 5)
+        #expect(m.editChipVerticalPadding == 5)
+        // The outset grows only the tappable shape, not the layout frame.
+        #expect(TargetControlMetrics.compactCaptionLineHeight + 2 * m.hitOutset >= 44)
+    }
+
+    @Test(
+        "the target band is the same height idle and editing (#1565), in both widths",
+        arguments: [true, false]
+    )
+    func targetBandHeightIgnoresEditing(isRegularWidth: Bool) {
+        let m = AnalyzeLayout.targetControlMetrics(isRegularWidth: isRegularWidth)
+        #expect(m.bandMinHeight(isEditing: true, spacing: 6) == m.bandMinHeight(isEditing: false, spacing: 6))
+        if isRegularWidth {
+            #expect(m.bandMinHeight(isEditing: false, spacing: 6) >= 2 * 44 + 6)
+        }
+    }
+
+    // MARK: - Target tray in the wide trailing column (#1745)
+
+    @Test(
+        "only the wide (iPad landscape) layout shows the Target tray",
+        arguments: [
+            (AnalyzeLayout.portrait, false),
+            (AnalyzeLayout.landscape, false),
+            (AnalyzeLayout.tallPortrait, false),
+            (AnalyzeLayout.wide, true),
+        ]
+    )
+    func showsTargetTray(layout: AnalyzeLayout, expected: Bool) {
+        #expect(layout.showsTargetTray == expected)
+    }
+
+    @Test("the tray never changes the RTA's share of the row")
+    func trayKeepsRTAShare() {
+        #expect(AnalyzeLayout.wideRTAShare(showsConsoleEQ: false) == AnalyzeLayout.wideRTAWidthFraction)
+        #expect(abs(AnalyzeLayout.wideRTAShare(showsConsoleEQ: true) - (1 - AnalyzeLayout.consoleEQColumnWidthFraction)) < 0.0001)
+    }
+
+    @Test("the tray is two 44 pt rows alone, and collapses to one row above the console EQ")
+    func trayHeight() {
+        let full = AnalyzeLayout.wideTargetTrayHeight(showsConsoleEQ: false)
+        let collapsed = AnalyzeLayout.wideTargetTrayHeight(showsConsoleEQ: true)
+        #expect(AnalyzeLayout.wideTargetTrayRows(showsConsoleEQ: false) == 2)
+        #expect(AnalyzeLayout.wideTargetTrayRows(showsConsoleEQ: true) == 1)
+        #expect(full >= 2 * TargetControlMetrics.minimumHitTarget)
+        #expect(collapsed >= TargetControlMetrics.minimumHitTarget)
+        #expect(collapsed < full)
+    }
+
+    @Test(
+        "tray + (console EQ +) coaching fit the column with nothing clipped, from iPad mini to iPad Pro 13 inch",
+        arguments: [(560.0, false), (560.0, true), (900.0, false), (900.0, true)]
+    )
+    func trayFitsTheColumn(columnHeight: Double, showsConsoleEQ: Bool) {
+        let spacing = 12.0
+        let split = AnalyzeLayout.wideTrailingColumnSplit(columnHeight: columnHeight, spacing: spacing, showsConsoleEQ: showsConsoleEQ)
+        #expect(split.tray == AnalyzeLayout.wideTargetTrayHeight(showsConsoleEQ: showsConsoleEQ))
+        #expect(split.consoleEQ >= 0)
+        #expect(split.coaching > 0)
+        let gaps = spacing * (showsConsoleEQ ? 2 : 1)
+        #expect(split.tray + split.consoleEQ + split.coaching + gaps <= columnHeight + 0.001)
+        if showsConsoleEQ {
+            #expect(split.consoleEQ > split.coaching, "the EQ panel keeps the larger share below the tray")
+        } else {
+            #expect(split.consoleEQ == 0)
+        }
+    }
+
+    @Test("a tiny or non-finite column never yields negative heights", arguments: [0.0, 40.0, Double.nan, Double.infinity])
+    func traySplitEdges(columnHeight: Double) {
+        let split = AnalyzeLayout.wideTrailingColumnSplit(columnHeight: columnHeight, spacing: 12, showsConsoleEQ: true)
+        #expect(split.tray >= 0)
+        #expect(split.consoleEQ >= 0)
+        #expect(split.coaching >= 0)
+    }
+
+    @Test(
+        "inline coaching card limit: one on iPhone portrait, the full stack elsewhere",
+        arguments: [
+            (AnalyzeLayout.portrait, 1),
+            (AnalyzeLayout.landscape, AnalyzeCoachingViewModel.maxCards),
+            (AnalyzeLayout.tallPortrait, AnalyzeCoachingViewModel.maxCards),
+            (AnalyzeLayout.wide, AnalyzeCoachingViewModel.maxCards),
+        ]
+    )
+    func inlineCoachingCardLimit(layout: AnalyzeLayout, expected: Int) {
+        #expect(layout.inlineCoachingCardLimit == expected)
+    }
+
+    @Test(
+        "cards past the inline limit become the +N more count",
+        arguments: [
+            (AnalyzeLayout.portrait, 0, 0),
+            (AnalyzeLayout.portrait, 1, 0),
+            (AnalyzeLayout.portrait, 3, 2),
+            (AnalyzeLayout.tallPortrait, 3, 0),
+            (AnalyzeLayout.wide, 2, 0),
+        ]
+    )
+    func coachingOverflow(layout: AnalyzeLayout, cardCount: Int, expected: Int) {
+        #expect(layout.coachingOverflowCount(cardCount: cardCount) == expected)
+    }
+
+    @Test func showMoreLabel() {
+        #expect(AnalyzeLayout.showMoreLabel(count: 2) == "+2 more")
+    }
+
+    @Test(
+        "iPhone portrait's RTA yields height down to the floor but never grows past its fixed height",
+        arguments: [
+            (AnalyzeLayout.portrait, AnalyzeLayout.rtaMinHeight, AnalyzeLayout.compactRTAHeight),
+            (AnalyzeLayout.landscape, AnalyzeLayout.rtaMinHeight, Double.infinity),
+            (AnalyzeLayout.tallPortrait, AnalyzeLayout.rtaMinHeight, Double.infinity),
+            (AnalyzeLayout.wide, AnalyzeLayout.rtaMinHeight, Double.infinity),
+        ]
+    )
+    func rtaHeightRange(layout: AnalyzeLayout, lower: Double, upper: Double) {
+        #expect(layout.rtaHeightRange == lower...upper)
+    }
+
+    @Test func rtaHeightConstants() {
+        #expect(AnalyzeLayout.compactRTAHeight == 300)
+        #expect(AnalyzeLayout.rtaMinHeight == 120)
+        #expect(AnalyzeLayout.rtaMinHeight < AnalyzeLayout.compactRTAHeight)
+    }
+
+    @Test(
+        "the Room legend shows only in Absolute and never while editing",
+        arguments: [
+            (false, RTAViewMode.absolute, true),
+            (true, RTAViewMode.absolute, false),
+            (false, RTAViewMode.relative, false),
+            (true, RTAViewMode.relative, false),
+        ]
+    )
+    func roomLegend(isEditingTarget: Bool, mode: RTAViewMode, expected: Bool) {
+        #expect(AnalyzeLayout.showsRoomLegend(isEditingTarget: isEditingTarget, requestedMode: mode) == expected)
+    }
 }

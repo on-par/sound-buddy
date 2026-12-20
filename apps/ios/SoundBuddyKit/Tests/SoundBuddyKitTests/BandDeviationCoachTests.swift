@@ -59,27 +59,51 @@ private func levels(base: Double = -30, _ overrides: [Band: Double] = [:]) -> Ba
         #expect(event.id == "band-deviation-bass")
     }
 
+    /// The Oct 11 2026 FOH reference (#1725): median level-normalized 7-band
+    /// levels of a mix Patrick called good-sounding, measured on the iPad mic.
+    static var oct11ReferenceMix: BandLevels { levels(base: 0, [
+        .subBass: 9.8, .bass: 17.5, .lowMid: 12.4, .mid: 8.0,
+        .highMid: -7.9, .presence: -16.6, .brilliance: -23.6,
+    ]) }
+
+    @Test func worshipRoomStaysCalmOnTheOct11ReferenceMix() throws {
+        let room = BandDeviationCoach(ideal: try IdealCurveLibrary.builtIn(id: IdealCurveLibrary.worshipRoomId))
+        let deviations = room.deviations(for: Self.oct11ReferenceMix)
+        #expect(deviations.count == Band.allCases.count)
+        for band in Band.allCases {
+            let d = try #require(deviations[band])
+            #expect(abs(d) <= 2.0, "\(band.rawValue) is \(d) dB off worship-room on the good mix")
+        }
+        #expect(room.events(for: Self.oct11ReferenceMix, sessionTime: 0).isEmpty, "no band reaches the 3 dB tip threshold")
+    }
+
+    @Test func worshipServiceFalselyCoachesTheOct11ReferenceMix() throws {
+        let service = BandDeviationCoach(ideal: try IdealCurveLibrary.builtIn(id: IdealCurveLibrary.worshipServiceId))
+        let deviations = service.deviations(for: Self.oct11ReferenceMix)
+        let tipped = Band.allCases.filter { abs(deviations[$0] ?? 0) >= BandDeviationCoach.thresholdDb }
+        #expect(tipped.count >= 4, "worship-service tips \(tipped.map(\.rawValue)) on a mix that sounded right")
+    }
+
     @Test func worshipServiceCurveCoachesAFlatRoom() throws {
         let worship = BandDeviationCoach(ideal: try IdealCurveLibrary.builtIn(id: IdealCurveLibrary.worshipServiceId))
         let room = levels(base: -30)
         #expect(coach.events(for: room, sessionTime: 0).isEmpty, "a flat target hears a flat room as balanced")
         let events = worship.events(for: room, sessionTime: 0)
         #expect(events.count == 3)
-        #expect(events.map(\.band) == [.brilliance, .bass, .presence])
+        // Uniform-Hz power-mean targets (#1724): worship-service's sub-bass
+        // target is about 16.1 dB (the old grid-point mean read 11.6 dB), so
+        // sub-bass, not bass, is now the second-largest gap on a flat room.
+        #expect(events.map(\.band) == [.brilliance, .subBass, .presence])
         #expect(events[0].message.contains("gentle cut"), "brilliance sits above the tilted target")
-        #expect(events[1].message.contains("small boost"), "bass sits below the tilted target")
+        #expect(events[1].message.contains("small boost"), "sub-bass sits below the tilted target")
         #expect(events[2].message.contains("gentle cut"), "presence sits above the tilted target")
     }
 
     @Test func musicFullRangeCurveDiffersFromFlat() throws {
-        let room = levels(base: -30, [.subBass: -33, .presence: -33])
-        #expect(coach.events(for: room, sessionTime: 0).isEmpty, "flat target: centred deviation stays under threshold")
-        let musicFullRange = BandDeviationCoach(ideal: try IdealCurveLibrary.builtIn(id: IdealCurveLibrary.musicFullRangeId))
-        let events = musicFullRange.events(for: room, sessionTime: 0)
-        #expect(events.map(\.band) == [.subBass, .presence])
-        for event in events {
-            #expect(event.message.contains("small boost"), "music-fullrange lifts both the sub-bass and presence dips")
-        }
+        let musicFullRange = try IdealCurveLibrary.builtIn(id: IdealCurveLibrary.musicFullRangeId)
+        let pinkRoom = BandLevels(db: Dictionary(uniqueKeysWithValues: Band.allCases.map { ($0, musicFullRange.bandTargets[$0]! - 30) }))
+        #expect(!coach.events(for: pinkRoom, sessionTime: 0).isEmpty, "a flat target hears a pink sloped room as tilted")
+        #expect(BandDeviationCoach(ideal: musicFullRange).events(for: pinkRoom, sessionTime: 0).isEmpty, "music-fullrange is a pink slope, so the same room is on target")
     }
 
     @Test func nonFlatCurveIsGainInvariant() throws {

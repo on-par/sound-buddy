@@ -19,7 +19,10 @@ import { useSoundcheckStore } from './soundcheckStore';
 import { useRingoutStore } from './ringoutStore';
 import { useFeedbackDialogStore } from './feedbackDialogStore';
 import { useSkillTreeStore } from './skillTreeStore';
+import { useRecordTakeStore } from './recordTakeStore';
 import { useDirectoryStore } from './directoryStore';
+import { useMixerStore } from './mixerStore';
+import { installMixerListen } from './mixerListenStore';
 import { liveReportCardSource } from '../live-capture-panel';
 import { roomFeed } from '../measurement-device-state';
 import { shouldYieldLiveToFileResult } from '../analyze-entry';
@@ -49,6 +52,7 @@ export interface RendererStores {
   // two pushed-event handlers read `directory.getState().running` to suppress
   // batch-driven Report-Card updates, replacing the deleted batchRunning var.
   directory: typeof useDirectoryStore;
+  mixer: typeof useMixerStore;
 }
 
 declare global {
@@ -82,6 +86,7 @@ export function installStoreBridge(
     soundcheck: useSoundcheckStore,
     ringout: useRingoutStore,
     directory: useDirectoryStore,
+    mixer: useMixerStore,
   };
   target.rendererStores = stores;
   target.spectrumTransport = spectrumTransport;
@@ -147,6 +152,10 @@ export function installStoreBridge(
     // Same guard for skillTreeStore's SkillTreeApi.onOpenSkillTreeDialog
     // listener — the Help ▸ "Skill Tree…" push channel (#382).
     useSkillTreeStore.getState().bindIpcEvents();
+    // Same guard for recordTakeStore's record-monitor / take-playback
+    // listeners — Analyze's armed-input meters and take playback (#1844).
+    useRecordTakeStore.getState().bindIpcEvents();
+    installMixerListen();
 
     // Ideal-profile selection glue (TD-001 slice 6b, #700), replacing
     // inline-app.js's syncIdealProfile call sites: seed idealProfilesStore

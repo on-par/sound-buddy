@@ -9,10 +9,11 @@ describe('CONFIG — single source of truth (#131)', () => {
       rms: { acceptableMin: -20, acceptableMax: -14, quietEdge: -25, hotEdge: -10 },
       peak: { issueAbove: -1, checkAbove: -3 },
       dynamicRange: { good: 6, check: 3 },
-      bandBalance: { hotDiff: 12, severeHotDiff: 15, quietDiff: -15 },
+      bandBalance: { hotDiff: 12, severeHotDiff: 15, quietDiff: -15, bodyDeficitDb: -4 },
       centroid: { min: 500, max: 4000 },
       lufs: { acceptableMin: -20, acceptableMax: -14, quietEdge: -25, hotEdge: -10 },
       truePeak: { ceiling: -1 },
+      clipping: { briefMaxRunMs: 0.25, briefMaxPer10Min: 5, rateFloorSeconds: 600, sustainedRunMs: 1, sustainedTotalMs: 50, briefTruePeakLetters: 0 },
     });
   });
 });

@@ -15,9 +15,9 @@
        picker markup here. -->
   <!-- ══ Header ══ -->
   <div id="header">
-    <!-- #1650: three columns — left (logo + tabs) / center (Record, pinned) /
-         right (settings, Pro badge, LIVE). The center slot never moves when
-         Record's status text appears; see #header in app.css. -->
+    <!-- Two columns: left (logo + tabs) / right (settings, Pro badge, LIVE).
+         Recording lives on the Record tab (#tab-record), not in the header;
+         see #header in app.css. -->
     <div id="header-left">
       <div id="logo">
         <svg id="logo-mark" width="22" height="22" viewBox="0 0 22 22" fill="none" aria-hidden="true">
@@ -31,15 +31,8 @@
         <span id="logo-text">Sound<b> Buddy</b></span>
       </div>
       <div class="header-div"></div>
-      <!-- ModeTabs.tsx (TD-001 slice 6e, #703) renders the 9 tab buttons. -->
+      <!-- ModeTabs.tsx (TD-001 slice 6e, #703) renders the tab buttons. -->
       <div id="mode-tabs" role="tablist"></div>
-    </div>
-    <div id="header-center">
-      <!-- RecordButton.tsx (#729) — gated Pro via body.not-pro #record-button-island in app.css.
-           Hidden while the Session workspace is active; Session owns its in-tab
-           recording affordance there. Everywhere else it records a Main +
-           Measurement take with no Session tab (#1648). -->
-      <div id="record-button-island"></div>
     </div>
     <div id="header-right">
       <button type="button" id="settings-btn" data-icon="settings" data-size="17" aria-label="Settings" title="Settings"></button>
@@ -124,8 +117,8 @@
         </div>
 
         <!-- #757/#1112: no legacy in-tab capture controls. The Session DAW
-             transport owns recording while this workspace is active; the
-             header RecordButton remains mounted for other tabs, and the
+             transport owns recording while this workspace is active (its
+             Stop is the toolbar's #daw-session-record), and the
              preflight checklist / Save baseline live in Settings → Audio
              (PreflightSettings.tsx). What stays here: the #live-status line,
              the report-card cue + post-capture offer rows (all React islands
@@ -179,6 +172,15 @@
       <div id="live-eq-pane-body"></div>
     </aside>
   </div>
+
+  <div class="tab-content" id="tab-mixer"></div>
+
+  <!-- ══ Record tab ══ A full stage workspace like #tab-mixer. RecordPanel.tsx
+       is portaled onto #record-island once at boot and never unmounts on a
+       mode switch, so a take keeps rolling across tabs. Free users have the
+       tab button hidden by body.not-pro (app.css), so there is no Pro gate
+       card here. -->
+  <div class="tab-content" id="tab-record"><div id="record-island"></div></div>
 
   <!-- ══ Report Card ══ -->
   <div id="reportcard-view">

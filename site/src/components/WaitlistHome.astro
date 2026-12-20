@@ -1,5 +1,6 @@
 ---
 import BrandMark from './BrandMark.astro';
+import IosSection from './IosSection.astro';
 import { WAITLIST_FAQ_ENTRIES } from '../lib/faq';
 import {
   DEMO_VIDEO_EYEBROW, PLACEHOLDER_HEADING, PLACEHOLDER_BODY,
@@ -21,7 +22,7 @@ const demoVideo = demoVideoState(process.env);
 
 <section class="hero">
   <div class="container hero-copy">
-    <span class="eyebrow">For church FOH volunteers &amp; worship engineers</span>
+    <span class="eyebrow">For church sound volunteers and worship engineers</span>
     <h1>A clear answer from last Sunday's mix. Coming soon.</h1>
     <p class="hero-lede">
       Sound Buddy grades the recording you already have and names what to fix before next
@@ -81,27 +82,21 @@ const demoVideo = demoVideoState(process.env);
   </div>
 </section>
 
+<IosSection />
+
 <section class="trust tight">
   <div class="container trust-grid">
     <div class="trust-item">
-      <span class="trust-icon" aria-hidden="true">🔒</span>
+      <span class="trust-icon" aria-hidden="true">⌘</span>
       <div>
-        <strong>Pro analysis runs on your Mac.</strong>
-        <p>Live listening, EQ curves, and channel select, measured on the Mac at the desk.</p>
-      </div>
-    </div>
-    <div class="trust-item">
-      <span class="trust-icon" aria-hidden="true">⌁</span>
-      <div>
-        <strong>Works with the AI you already have.</strong>
-        <p>Bring Ollama, or paste an API key. Sound Buddy meets you where you are.</p>
+        <strong>Live listening and EQ checks run on your Mac at the desk.</strong>
       </div>
     </div>
     <div class="trust-item">
       <span class="trust-icon" aria-hidden="true">♩</span>
       <div>
         <strong>Built by live-sound engineers.</strong>
-        <p>For the volunteer and the staff audio lead at the church FOH desk.</p>
+        <p>For the volunteer or staff member running sound on Sunday.</p>
       </div>
     </div>
   </div>
@@ -139,14 +134,14 @@ const demoVideo = demoVideoState(process.env);
       <a href="/refund">Refunds</a>
       <a href="/terms">Terms</a>
       <a href="/privacy">Privacy</a>
-      <a href="mailto:support@soundbuddy.online">Support</a>
+      <a href="/support">Support</a>
     </nav>
     <p class="footer-meta mono">© {new Date().getFullYear()} <a href="https://onpardev.com" rel="noopener">On PAR Dev</a> · Built for worship teams</p>
   </div>
 </footer>
 
 <script>
-  import { WAITLIST_ENDPOINT, buildWaitlistPayload, waitlistOutcomeMessage } from '../lib/waitlist-form';
+  import { submitWaitlist } from '../lib/waitlist-form';
 
   const form = document.querySelector<HTMLFormElement>('[data-waitlist-form]');
   const status = document.querySelector<HTMLElement>('[data-waitlist-status]');
@@ -161,19 +156,9 @@ const demoVideo = demoVideoState(process.env);
     const churchName = churchInput?.value ?? '';
 
     if (submitBtn) submitBtn.disabled = true;
-    let ok = false;
-    try {
-      const response = await fetch(WAITLIST_ENDPOINT, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(buildWaitlistPayload(email, churchName)),
-      });
-      ok = response.ok;
-    } catch {
-      ok = false;
-    }
-    status.textContent = waitlistOutcomeMessage(ok);
-    status.dataset.state = ok ? 'success' : 'error';
+    const outcome = await submitWaitlist(fetch, email, churchName);
+    status.textContent = outcome.message;
+    status.dataset.state = outcome.state;
     if (submitBtn) submitBtn.disabled = false;
   });
 </script>

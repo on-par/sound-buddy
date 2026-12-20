@@ -4,7 +4,22 @@ import Observation
 /// Asks the OS for microphone access. The app injects an AVAudioApplication
 /// implementation; tests inject a fake.
 public protocol MicPermission: Sendable {
+    /// Where the system permission stands right now, without prompting.
+    var status: MicPermissionStatus { get }
     func request() async -> Bool
+}
+
+/// The system's record-permission state, read without prompting.
+public enum MicPermissionStatus: Equatable, Sendable {
+    /// iOS has not asked yet: Analyze shows the one-line preamble first.
+    case undetermined
+    case granted
+    case denied
+}
+
+extension MicPermission {
+    /// Fakes and pre-granted permissions skip the preamble.
+    public var status: MicPermissionStatus { .granted }
 }
 
 /// A live input that periodically reports a spectrum reading (7 coaching
@@ -29,6 +44,10 @@ public protocol LiveAudioSource: AnyObject {
 public final class AnalyzeModel {
     public enum State: Equatable {
         case idle
+        /// First run: a short explanation with one Continue button before
+        /// the system prompt (`continueFromMicPreamble`). No skip: Apple
+        /// requires the pre-prompt to lead to the system prompt.
+        case micPreamble
         case requestingPermission
         case micDenied
         case live
@@ -70,19 +89,46 @@ public final class AnalyzeModel {
     static let halfDisplayStep = 0.05
     static let targetLegendPrefix = "Target · "
     static let targetAutoSuffix = " (auto)"
-    /// The program-mode chip's two labels (#1690).
+    /// The program-mode chip's labels (#1690, #1702).
     static let programChipSpeech = "Speech"
     static let programChipMusic = "Music"
+    static let programChipSpeechOverBed = "Speech + bed"
 
     public private(set) var state: State = .idle
     public private(set) var bandLevels: BandLevels = .silent
-    public private(set) var rta = RTAMeter()
+    /// The RTA display state at the analysis rate (#1707): smoothed levels,
+    /// deviations and peaks. The level-match of the dashed target reads it.
+    /// RTAView steps its own copy per rendered frame from `rtaInput`.
+    public private(set) var rta = RTADisplayModel()
+    /// The latest raw RTA frame (dBFS per `rtaLayout` band), unsmoothed:
+    /// RTAView's render-rate input. Empty when not live.
+    public private(set) var rtaInput: [Double] = []
+    /// The RTA's smoothing choice (Settings, persisted by the view). Display
+    /// only: coaching never reads it.
+    public var rtaBallistics: RTABallisticsMode = .defaultValue {
+        didSet { rta.ballistics = rtaBallistics.ballistics }
+    }
     /// Broadband level of the latest reading in dBFS; nil when not live or at
     /// or below overallLevelFloorDb (never a fake 0).
     public private(set) var overallDb: Double?
+    /// The coaching cards (#1715): level-matched band deltas from every
+    /// reading are smoothed (CoachingDeltaSmoother), gated by dwell and
+    /// hysteresis (CoachingStabilizer: a tip appears after a sustained
+    /// off-target run and stays at least 8 s), then reconciled into
+    /// identity-stable cards (#1700, AnalyzeCoachingViewModel) — a tip that
+    /// stays keeps its position and only its numbers change. At most
+    /// `AnalyzeCoachingViewModel.maxCards`. The RTA does not go through this
+    /// path; it keeps its own per-reading timing.
     public private(set) var coaching: [CoachingEvent] = []
-    /// Same bands as `coaching` (both come from the coach on the same refresh);
-    /// drawn as text-free pulses on the portrait RTA.
+    /// The calm 'Mix is on target' state (#1699, #1715): live readings are
+    /// coming in, no tip has earned its way onto the screen, and no card is
+    /// showing. Never true while a card is visible or before a real reading.
+    public private(set) var isMixOnTarget = false
+    /// The live room has stayed near silent (QuietRoomDetector). Takes
+    /// precedence over `isMixOnTarget`: a quiet room is not an on-target mix.
+    public private(set) var isRoomQuiet = false
+    /// Same bands as `coaching`, in the same order (both come from the coach
+    /// on the same refresh); drawn as text-free pulses on the portrait RTA.
     public private(set) var problemMarkers: [ProblemMarkerDescriptor] = []
     public let rtaLayout = RTALayout.standard
     /// The clamp authority for target-handle drags (#1559): RTAView passes
@@ -102,13 +148,20 @@ public final class AnalyzeModel {
     /// and in memory only — never persisted or synced.
     public private(set) var sessionCustomTarget: IdealCurve?
 
-    /// The detected speech/music program mode (#1690), from the live
-    /// readings' ProgramFeatures through ProgramContentClassifier and
-    /// ProgramModeTracker. Drives the chip and, while the target is auto and
+    /// The detected program state (#1690, #1702): Music, Speech, or Speech +
+    /// bed (talk over a quiet underscore), from the live readings'
+    /// ProgramFeatures through ProgramContentClassifier and
+    /// ProgramModeTracker. Drives the chip, which bands get coached (Speech +
+    /// bed coaches the voice bands only), and, while the target is auto and
     /// not being edited, the auto target itself.
     public private(set) var programMode: ProgramMode = .music
 
     private let permission: MicPermission
+    private var quietRoom = QuietRoomDetector()
+    private var hasContinuedMicPreamble = false
+    public static let micPreambleMessage =
+        "Sound Buddy listens through the microphone to show your room's frequency balance. The audio Sound Buddy analyzes stays on this device."
+    public static let micPreambleContinue = "Continue"
     private let source: LiveAudioSource
     // Coaches against the last *committed* target, not the live draft (#1561):
     // rebuilt only by `apply()`, at init, when an edit is resolved (Done or
@@ -117,10 +170,13 @@ public final class AnalyzeModel {
     // pre-edit curve, so the overlay and the hints intentionally disagree
     // until the edit resolves.
     private var coach: BandDeviationCoach
+    private var coachingCards = AnalyzeCoachingViewModel()
+    private var deltaSmoother = CoachingDeltaSmoother()
+    private var stabilizer = CoachingStabilizer()
     private let now: () -> Date
     /// `target` resampled onto `rtaLayout`'s band centers, recomputed whenever
     /// `target` changes.
-    private var rtaTargetOffsets: [Double]
+    public private(set) var rtaTargetOffsets: [Double]
     private var targetEditor = TargetCurveEditor()
     /// The one active target-handle drag (#1559); nil when no finger holds a
     /// handle. Freezes the level-match shift for its duration so the handle
@@ -142,6 +198,9 @@ public final class AnalyzeModel {
     private var sessionStart: Date?
     private var lastReadingAt: Date?
     private var lastCoachingAt: Date?
+    /// Set when the room goes quiet; cleared by the coaching reset it asks
+    /// for, which waits out a frozen (mid-edit) stretch (#1561).
+    private var isQuietResetPending = false
     private var isOnScreen = false
     private var isForeground = true
 
@@ -179,7 +238,25 @@ public final class AnalyzeModel {
     /// outside edit mode (#1690) — never from the live draft (#1561).
     private func apply(target: IdealCurve, isAuto: Bool) {
         applyDrawn(target: target, isAuto: isAuto)
+        guard target != coach.ideal else { return }
         coach = BandDeviationCoach(ideal: target)
+        // Deltas and dwells so far were judged against the old curve (#1715).
+        resetCoaching()
+    }
+
+    /// Drops every smoothed delta, dwell, visible tip and card, so coaching
+    /// starts over: on stop, on a Speech/Music switch, and when the coach's
+    /// curve changes (#1715). Clears the cards immediately and lets the next
+    /// reading refresh them.
+    private func resetCoaching() {
+        deltaSmoother.reset()
+        stabilizer.reset()
+        stabilizer.targetDidSwitch(to: programMode)
+        coachingCards.reset()
+        coaching = []
+        problemMarkers = []
+        isMixOnTarget = false
+        lastCoachingAt = nil
     }
 
     /// The curve the coach judges the room against — `target` outside of edit
@@ -252,18 +329,23 @@ public final class AnalyzeModel {
     /// Only shown while live — there is nothing to classify otherwise.
     public var showsProgramModeChip: Bool { state == .live }
 
-    /// "Speech" or "Music", next to the target legend.
+    /// "Speech", "Music" or "Speech + bed", next to the target legend.
     public var programModeChipText: String {
         switch programMode {
         case .speech: Self.programChipSpeech
         case .music: Self.programChipMusic
+        case .speechOverBed: Self.programChipSpeechOverBed
         }
     }
 
     /// Spells out that the auto target follows this mode when it actually
     /// does (auto target, not mid-edit); otherwise just reports the mode.
     public var programModeAccessibilityLabel: String {
-        let mode = programMode == .speech ? "speech" : "music"
+        let mode = switch programMode {
+        case .speech: "speech"
+        case .music: "music"
+        case .speechOverBed: "speech over a music bed"
+        }
         guard targetIsAuto, !isEditingTarget else { return "Program: \(mode)" }
         return "Program: \(mode), target switched automatically"
     }
@@ -273,10 +355,14 @@ public final class AnalyzeModel {
     public var coachingPlaceholder: String {
         switch state {
         case .live:
-            "Balance looks close to the target. Keep listening."
+            isRoomQuiet
+                ? QuietRoomDetector.hint
+                : isMixOnTarget
+                ? CoachingStabilizer.onTargetMessage
+                : "Listening for the mix. A tip shows once a band stays off target. Keep listening."
         case .idle, .requestingPermission:
             "Listening starts automatically. Play program material through the PA."
-        case .micDenied, .failed:
+        case .micPreamble, .micDenied, .failed:
             "Coaching starts once the microphone is on."
         }
     }
@@ -346,7 +432,11 @@ public final class AnalyzeModel {
     /// arrived).
     public var rtaTargetHandles: [RTATargetHandle] {
         guard isEditingTarget, state == .live, let shift = currentLevelShift else { return [] }
-        return TargetCurveHandles.handles(for: target).map { RTATargetHandle(handle: $0, displayDb: $0.offsetDb + shift) }
+        return TargetCurveHandles.handles(for: target).map {
+            // Handles draw on the bandwidth-corrected line (#1726); their
+            // stored offsetDb stays in the per-bin convention.
+            RTATargetHandle(handle: $0, displayDb: RTATarget.displayOffsetDb($0.offsetDb, atHz: $0.hz) + shift)
+        }
     }
 
     /// The ordinal of the handle currently held by a finger, or nil.
@@ -362,7 +452,12 @@ public final class AnalyzeModel {
         guard isEditingTarget, handleDrag == nil, let shift = currentLevelShift else { return false }
         let handles = TargetCurveHandles.handles(for: target)
         guard handles.indices.contains(handle) else { return false }
-        handleDrag = TargetHandleDrag(handle: handle, startOffsetDb: handles[handle].offsetDb, levelShiftDb: shift)
+        handleDrag = TargetHandleDrag(
+            handle: handle,
+            startOffsetDb: handles[handle].offsetDb,
+            levelShiftDb: shift,
+            displayCorrectionDb: RTATarget.bandwidthCorrectionDb(atHz: handles[handle].hz)
+        )
         return true
     }
 
@@ -402,6 +497,54 @@ public final class AnalyzeModel {
         return true
     }
 
+    // MARK: Target tray (#1745)
+
+    /// One choice in the iPad Target tray's picker.
+    public struct TargetTrayOption: Identifiable, Equatable, Sendable {
+        public let id: String
+        public let title: String
+    }
+
+    /// The tray id for "Auto" (the program-mode target, #1690).
+    public static let autoTargetTrayId = "auto"
+    static let autoTargetTrayTitle = "Auto"
+
+    /// The tray picker: Auto, then the built-in presets. Saved customs join
+    /// here once a custom-target store lands (#1743).
+    public var targetTrayOptions: [TargetTrayOption] {
+        [TargetTrayOption(id: Self.autoTargetTrayId, title: Self.autoTargetTrayTitle)]
+            + TargetCurvePreset.all.map { TargetTrayOption(id: $0.id, title: $0.title) }
+    }
+
+    /// Which tray option is current: Auto while the target is auto,
+    /// otherwise the active curve's id (a custom drag has its own id that
+    /// matches no option).
+    public var selectedTargetTrayId: String {
+        targetIsAuto ? Self.autoTargetTrayId : target.id
+    }
+
+    /// Applies the built-in curve `id` directly, outside edit mode, as a user
+    /// choice (`targetIsAuto` false). Rebuilds the coach and restarts
+    /// coaching right away, the same way Done does. Returns false (no-op)
+    /// while editing or when the curve can't be loaded.
+    @discardableResult
+    public func selectTarget(id: String) -> Bool {
+        guard !isEditingTarget, let curve = try? presetLoader(id) else { return false }
+        apply(target: curve, isAuto: false)
+        lastCoachingAt = nil
+        return true
+    }
+
+    /// Returns the target to Auto: the program-mode target (#1690) for the
+    /// current mode, applied immediately. Returns false (no-op) while editing.
+    @discardableResult
+    public func selectAutoTarget() -> Bool {
+        guard !isEditingTarget else { return false }
+        apply(target: autoTargetForProgramMode(), isAuto: true)
+        lastCoachingAt = nil
+        return true
+    }
+
     // MARK: Lifecycle
 
     /// The Analyze screen is on screen: start listening.
@@ -429,6 +572,14 @@ public final class AnalyzeModel {
         await listen()
     }
 
+    /// The preamble's Continue button: now raise the system prompt.
+    public func continueFromMicPreamble() async {
+        guard state == .micPreamble else { return }
+        hasContinuedMicPreamble = true
+        state = .idle
+        await listen()
+    }
+
     /// The "Try again" action after a start failure.
     public func retry() async {
         await listen()
@@ -449,6 +600,10 @@ public final class AnalyzeModel {
 
     private func listen() async {
         guard isOnScreen, isForeground, state != .live, state != .requestingPermission else { return }
+        if !hasContinuedMicPreamble, permission.status == .undetermined {
+            state = .micPreamble
+            return
+        }
         state = .requestingPermission
         let granted = await permission.request()
         // The app may have left the foreground while the prompt was up.
@@ -479,13 +634,15 @@ public final class AnalyzeModel {
         lastCoachingAt = nil
         bandLevels = .silent
         rta.reset()
-        coaching = []
-        problemMarkers = []
+        rtaInput = []
         overallDb = nil
+        quietRoom.reset()
+        isRoomQuiet = false
         handleDrag = nil
         contentClassifier.reset()
         modeTracker.reset()
         programMode = .music
+        resetCoaching()
         syncAutoTarget()
         state = .idle
     }
@@ -496,19 +653,57 @@ public final class AnalyzeModel {
         lastReadingAt = time
         bandLevels = reading.bands
         overallDb = reading.overallDb > Self.overallLevelFloorDb ? reading.overallDb : nil
-        rta.ingest(reading.rtaDb, dt: step)
+        let wasRoomQuiet = isRoomQuiet
+        quietRoom.ingest(levelDb: overallDb, at: time)
+        isRoomQuiet = quietRoom.isQuiet
+        if isRoomQuiet != wasRoomQuiet { isQuietResetPending = isRoomQuiet }
+        rtaInput = reading.rtaDb
+        rta.step(input: reading.rtaDb, targetOffsets: rtaTargetOffsets, dt: step)
 
         if let features = reading.programFeatures {
             programMode = modeTracker.update(contentClassifier.classify(features), at: time)
         }
+        // Any state switch (Music, Speech, Speech + bed) drops every tip and
+        // dwell (#1701, #1715, #1702), whether or not the auto target follows.
+        if programMode != stabilizer.activeMode {
+            resetCoaching()
+        }
         syncAutoTarget()
 
         if isCoachingFrozen { return }
-        if let last = lastCoachingAt, time.timeIntervalSince(last) < Self.coachingRefreshSeconds { return }
+        // A quiet room has no program to coach: room hiss would otherwise
+        // earn tips. Drop them once on entry and skip coaching until the
+        // level comes back (QuietRoomDetector's hysteresis). Pending, not
+        // edge-triggered: a room that went quiet behind the target editor
+        // still drops its tips on the first reading after Cancel or Done.
+        if isRoomQuiet {
+            if isQuietResetPending {
+                isQuietResetPending = false
+                resetCoaching()
+            }
+            return
+        }
+        // Every reading feeds the smoother and the stabilizer, so dwell
+        // timing is measured at the meter rate; the cards refresh at most
+        // once per coachingRefreshSeconds, or at once when the tip set changes.
+        // Speech + bed coaches the voice bands only, level-matched among
+        // themselves: the bed's lows and air are not the voice's (#1702).
+        let deviations = coach.deviations(for: reading.bands, in: programMode.coachedBands)
+        let smoothed = deviations.isEmpty ? [:] : deltaSmoother.ingest(deviations, at: time)
+        let previouslyVisible = stabilizer.visible
+        let visible = stabilizer.ingest(smoothed, at: time)
+        // The calm state follows the stabilizer every reading, not the card
+        // refresh, so calm never lingers while a band dwells (#1773).
+        defer { isMixOnTarget = stabilizer.isOnTarget && coaching.isEmpty && !isRoomQuiet }
+        if visible == previouslyVisible, let last = lastCoachingAt,
+           time.timeIntervalSince(last) < Self.coachingRefreshSeconds {
+            return
+        }
         lastCoachingAt = time
         let elapsed = sessionStart.map { time.timeIntervalSince($0) } ?? 0
-        coaching = coach.events(for: reading.bands, sessionTime: elapsed)
-        problemMarkers = coach.problemMarkers(for: reading.bands)
+        coaching = coachingCards.update(with: coach.events(forDeviations: smoothed, bands: visible, sessionTime: elapsed))
+        let markers = coach.problemMarkers(forDeviations: smoothed, bands: visible)
+        problemMarkers = coaching.compactMap { card in markers.first { $0.band == card.band } }
     }
 
     /// Reconciles the drawn/coaching target with `programMode` while the
@@ -519,16 +714,22 @@ public final class AnalyzeModel {
     /// to auto, or after halt.
     private func syncAutoTarget() {
         guard targetIsAuto, !isEditingTarget else { return }
-        let desired: IdealCurve
-        switch programMode {
-        case .speech:
-            desired = loadSpeechTarget() ?? autoMusicTarget
-        case .music:
-            desired = autoMusicTarget
-        }
+        let desired = autoTargetForProgramMode()
         guard desired != target else { return }
         apply(target: desired, isAuto: true)
         lastCoachingAt = nil
+    }
+
+    /// The auto target for the current `programMode`: the speech curve for
+    /// Speech and Speech + bed (the voice is what's coached), otherwise the
+    /// music target from init.
+    private func autoTargetForProgramMode() -> IdealCurve {
+        switch programMode {
+        case .speech, .speechOverBed:
+            loadSpeechTarget() ?? autoMusicTarget
+        case .music:
+            autoMusicTarget
+        }
     }
 
     /// Loads and caches the speech-podcast curve on first use; a load

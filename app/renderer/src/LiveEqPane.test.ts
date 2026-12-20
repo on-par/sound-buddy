@@ -45,7 +45,7 @@ function settings(overrides: Partial<AppSettings> = {}): AppSettings {
     weeklyReminderServiceDay: 0, liveEqPaneWidth: 400,
     measurementDeviceName: '', gradingProfile: 'casual', gradingRubric: {}, consoleNetworkConsentGranted: false,
     soundcheckBuses: [],
-    splCalibrationOffsetDb: null, lastAppMode: '',
+    splCalibrationOffsetDb: null, mixerAttentionCap: 3, mixerCloudAssistEnabled: false, mixerLocalAssistEnabled: false, mixerCloudAssistBinaryPath: '', mixerLocalAssistEndpoint: '', mixerLocalAssistModel: '', mixerTabEnabled: true, multitrackRecordEnabled: false, recordRigs: [], recordTracks: { tracks: [], rigId: null }, lastAppMode: '',
     ...overrides,
   };
 }
@@ -192,7 +192,7 @@ describe('LiveEqPane', () => {
     expect(html).toBe(expectedMarkup());
     expect(html).toContain('eq-pane-inspector');
     expect(html).toContain('<option value="1" selected>Ch 2</option>');
-    expect(html).toContain('Selected — Track 1 · Measurement source');
+    expect(html).toMatch(/Selected — Track 1 · [^<]+/);
     expect(html).not.toContain('eq-pane-empty-hint');
   });
 

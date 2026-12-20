@@ -3,6 +3,8 @@
 - Status: Accepted
 - Date: 2026-09-25
 
+> **Superseded (2026-11-30):** the browser version was scrapped — apps only (Mac/iOS). Free web accounts and the `/api/auth/*` routes were removed.
+
 ## Context
 
 The 2026-09-25 product lock (#1518) makes the Free browser tier a signed-in product: upload +

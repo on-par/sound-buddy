@@ -32,6 +32,11 @@ export const SETTINGS_HELP_ENTRIES: readonly SettingsHelpEntry[] = [
     text: 'On: every workspace tab - Directory, Session, Console, Recent, Build Guide, Ring Out. Off: Analyze, History, and Report Card. Nothing is removed either way; turn it back on anytime.',
   },
   {
+    control: 'mixerTab',
+    noteId: 'mixer-tab-note',
+    text: "On by default. Shows the Mixer tab: a read-only view of your digital mixer's channels, so you can pick a channel and see its board settings while analysis keeps running. Sound Buddy reads the console and never changes it. Shown only while Advanced features is on.",
+  },
+  {
     control: 'gradingProfile',
     noteId: 'grading-profile-note',
     text: "Casual / volunteer grades against today's thresholds. Broadcast-ready tightens every level, dynamic-range, and balance target — the same recording may grade lower. The report card always shows which profile graded it.",
@@ -49,12 +54,17 @@ export const SETTINGS_HELP_ENTRIES: readonly SettingsHelpEntry[] = [
   {
     control: 'weeklyReminder',
     noteId: 'weekly-reminder-note',
-    text: 'Off unless you turn it on. Sound Buddy shows a local notification on this Mac the evening before your service day, reminding you to record and grade it. Nothing leaves your machine — no account, no email, no server.',
+    text: 'Off unless you turn it on. Sound Buddy shows a local notification on this Mac the evening before your service day, reminding you to record and grade it.',
   },
   {
     control: 'shareChurchName',
     noteId: 'share-church-name-note',
     text: 'Optional. Leave blank (default) and shared images contain no identifying information.',
+  },
+  {
+    control: 'recordingFolder',
+    noteId: 'recording-folder-note',
+    text: 'New multitrack takes are saved here. This is the same folder as Recording folder in Storage, so a change in either place changes both. Takes you already recorded stay where they are.',
   },
   {
     control: 'storageDir',
@@ -64,12 +74,12 @@ export const SETTINGS_HELP_ENTRIES: readonly SettingsHelpEntry[] = [
   {
     control: 'usageSignal',
     noteId: 'usage-signal-note',
-    text: 'Off unless you turn it on. When enabled, Sound Buddy sends only anonymous usage counts — which features get used (app opened, analysis run, report viewed or exported, feedback sent) plus app version, macOS version, platform, an anonymous install/session id, and the hour it happened — never audio, recordings, church or file names, file paths, prompts, or report text. Your audio never leaves your machine.',
+    text: 'On by default. Turn it off here anytime. Sound Buddy sends only anonymous usage counts: which features get used (app opened, analysis run, report viewed or exported, feedback sent, a live coaching card shown, an EQ change and which of seven frequency bands it was in, and whether that band then measured closer to its target) plus app version, macOS version, platform, an anonymous install/session id, and the hour it happened. The audio Sound Buddy analyzes stays on your computer.',
   },
   {
     control: 'crashReporting',
     noteId: 'crash-reporting-note',
-    text: 'Off unless you turn it on. When enabled, a crash sends only: app version, macOS version, the error message and stack trace (emails, license keys, and folder paths removed — file names are reduced to their base name), which screen you were on, and the names of recent app actions. Never recordings, audio, full file paths, or anything you typed.',
+    text: 'Off unless you turn it on. When enabled, a crash sends only: app version, macOS version, the error message and stack trace (emails, license keys, and folder paths removed, and file names reduced to their base name), which screen you were on, and the names of recent app actions. The audio Sound Buddy analyzes stays on your computer.',
   },
   {
     control: 'liveAdjustments',
@@ -89,7 +99,7 @@ export const SETTINGS_HELP_ENTRIES: readonly SettingsHelpEntry[] = [
   {
     control: 'secondaryMeasurementDevice',
     noteId: 'secondary-measurement-note',
-    text: 'The room mic Sound Buddy measures the house with — and the source Analyze listens to when you choose Listen live. Listen live is offered whenever Advanced features is on; that is the only setting it needs, and no Labs experiment is involved. Pick the device here first: while this is None (use board channel), Listen live sends you back to this row instead of starting.',
+    text: 'The room mic Sound Buddy measures the house with. While this is None (use board channel), Analyze listens to your Board measurement channel on your Input Device. If either one is not set, Analyze listens to your Mac\'s default input.',
   },
   {
     control: 'splCalibration',
@@ -100,8 +110,8 @@ export const SETTINGS_HELP_ENTRIES: readonly SettingsHelpEntry[] = [
 
 export const SETTINGS_SECTION_HELP: Record<SettingsSection, string> = {
   general: 'Workspace tabs, grading strictness, weekly reminders, and what appears on shared images.',
-  audio: 'Rig, input device, measurement source, and meter cadence for live capture.',
-  console: 'Read-only network access to your Midas M32R console.',
+  audio: 'Rig, input device, board measurement channel, and meter cadence for live capture.',
+  console: 'Read-only network access to your digital mixer.',
   storage: 'Where recordings and reports are saved on this Mac.',
   privacy: 'What Sound Buddy sends off this machine. Everything here is off unless you turn it on.',
   labs: 'Experimental features. Off by default — turn any of them off again anytime.',

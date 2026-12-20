@@ -2,6 +2,7 @@
 // Licensed under the Sound Buddy Desktop Application License (app/LICENSE).
 
 import { describe, it, expect, afterEach, beforeAll, vi } from 'vitest';
+import { useMixerStore } from './mixerStore';
 import { installStoreBridge, type RendererStores } from './bridge';
 import { useLicensingStore } from './licensingStore';
 import { useSettingsStore } from './settingsStore';
@@ -14,6 +15,9 @@ import { useRigStore } from './rigStore';
 import { useSoundcheckStore } from './soundcheckStore';
 import { useRingoutStore } from './ringoutStore';
 import { useAnalyzeEntryStore } from './analyzeEntryStore';
+import { useMixerListenStore } from './mixerListenStore';
+import { useRecordTakeStore } from './recordTakeStore';
+import { ALL_FEATURE_FLAGS_OFF } from '../../../electron/feature-flags';
 import { createMockSoundBuddy } from '../mock-sound-buddy';
 import { spectrumTransport, type SpectrumTransport } from '../spectrum-transport';
 import type { IdealCurvesApi } from '../ideal-profiles';
@@ -40,9 +44,11 @@ const grading = require('../../grading.js') as {
 // liveCapture store instance's IPC listeners exactly once — it reads
 // window.soundBuddy via getSoundBuddy(), so it must exist before the first
 // installStoreBridge() call in this file.
+const bridgeMock = createMockSoundBuddy();
+
 beforeAll(() => {
   (globalThis as { window?: unknown }).window = {
-    soundBuddy: createMockSoundBuddy().api,
+    soundBuddy: bridgeMock.api,
     idealCurves: curves,
     grading,
   };
@@ -112,6 +118,37 @@ describe('installStoreBridge', () => {
     expect(target.rendererStores).toBe(stores);
   });
 
+  it('installs the Mixer store so e2e specs can feed it fixtures', () => {
+    const target: { rendererStores?: RendererStores } = {};
+    expect(installStoreBridge(target).mixer).toBe(useMixerStore);
+  });
+
+  it('#1825 feeds an already-running board capture into the mixerListen extractor only with the flag on, and clears on stop', () => {
+    vi.useFakeTimers();
+    try {
+      installStoreBridge({});
+      const tick = () => useLiveCaptureStore.setState({ lastLiveChannels: [{ name: 'Main', peak: -10, rms: -20, bands: {} }] });
+      useLiveCaptureStore.setState({ isCapturing: true });
+      tick();
+      vi.advanceTimersByTime(1000);
+      tick();
+      expect(useMixerListenStore.getState().snapshots).toEqual({});
+
+      useSettingsStore.setState({ featureFlags: { ...ALL_FEATURE_FLAGS_OFF, mixerListen: true } });
+      tick();
+      vi.advanceTimersByTime(1000);
+      tick();
+      expect(useMixerListenStore.getState().snapshots['main:0'].features.crestDb).toBeCloseTo(10, 10);
+
+      useLiveCaptureStore.setState({ isCapturing: false });
+      expect(useMixerListenStore.getState().snapshots).toEqual({});
+    } finally {
+      vi.useRealTimers();
+      useSettingsStore.setState({ featureFlags: ALL_FEATURE_FLAGS_OFF });
+      useLiveCaptureStore.setState({ isCapturing: false, lastLiveChannels: null });
+    }
+  });
+
   it('installs the spectrumTransport singleton on the injected target', () => {
     const target: { rendererStores?: RendererStores; spectrumTransport?: SpectrumTransport } = {};
 
@@ -174,6 +211,19 @@ describe('installStoreBridge', () => {
 
     expect(useSceneDiffStore.getState().status).toBe('one-loaded');
     expect(useSceneDiffStore.getState().scenePaths).toEqual(['/scenes/before.scn']);
+  });
+
+  it('binds the Analyze record inputs\' monitor and take-playback events once (#1844)', () => {
+    installStoreBridge({});
+    installStoreBridge({});
+    useRecordTakeStore.setState({ playback: 'playing', monitorError: null });
+
+    bridgeMock.emit('onRecordMonitorEvent', { type: 'error', device: '3', error: 'gone' });
+    bridgeMock.emit('onTakePlaybackEvent', { type: 'ended' });
+
+    expect(useRecordTakeStore.getState()).toMatchObject({ monitorError: 'gone', playback: 'stopped' });
+    expect(bridgeMock.calls.filter((c) => c.method === 'onRecordMonitorEvent')).toHaveLength(1);
+    useRecordTakeStore.setState(useRecordTakeStore.getInitialState());
   });
 
   it('installs the cross-store subscription at most once across repeated calls', () => {
@@ -302,7 +352,7 @@ describe('installStoreBridge', () => {
     gradingProfile: 'casual', gradingRubric: {},
     consoleNetworkConsentGranted: false,
     soundcheckBuses: [],
-    splCalibrationOffsetDb: null, lastAppMode: '',
+    splCalibrationOffsetDb: null, mixerAttentionCap: 3, mixerCloudAssistEnabled: false, mixerLocalAssistEnabled: false, mixerCloudAssistBinaryPath: '', mixerLocalAssistEndpoint: '', mixerLocalAssistModel: '', mixerTabEnabled: true, multitrackRecordEnabled: false, recordRigs: [], recordTracks: { tracks: [], rigId: null }, lastAppMode: '',
   };
 
   it('seeds idealProfilesStore from settings once they first load, and pushes the resolved profile into spectrumStore', () => {
@@ -370,7 +420,7 @@ describe('installStoreBridge', () => {
     });
 
     const source = useAnalysisStore.getState().liveSource as { baseline?: { label: string; isAuto?: boolean } } | null;
-    expect(source?.baseline?.label).toBe('Worship service');
+    expect(source?.baseline?.label).toBe('Worship – Classic');
     expect(source?.baseline?.isAuto).toBe(true);
   });
 
@@ -384,7 +434,7 @@ describe('installStoreBridge', () => {
 
     const source = useAnalysisStore.getState().liveSource as { filename: string; baseline?: { label: string; isAuto?: boolean } } | null;
     expect(source?.filename).toBe('Live capture — Main (3 windows)');
-    expect(source?.baseline?.label).toBe('Flat / neutral');
+    expect(source?.baseline?.label).toBe('Flat');
     expect(source?.baseline?.isAuto).toBe(false);
   });
 

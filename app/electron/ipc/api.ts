@@ -36,6 +36,7 @@ export interface UpdateSettingsPatch {
   channelLabels?: Record<string, Record<string, string>>;
   channelGroups?: Record<string, PersistedChannelGroup[]>;
   inputInstrumentProfiles?: Record<string, Record<string, string>>;
+  inputLevels?: Record<string, InputLevelSetting>;
   crashReportingEnabled?: boolean;
   liveAdjustmentsEnabled?: boolean;
   advancedFeaturesEnabled?: boolean;
@@ -51,7 +52,24 @@ export interface UpdateSettingsPatch {
   consoleNetworkConsentGranted?: boolean;
   soundcheckBuses?: SoundcheckBus[];
   splCalibrationOffsetDb?: number | null;
+  mixerAttentionCap?: MixerAttentionCap;
+  mixerCloudAssistEnabled?: boolean;
+  mixerLocalAssistEnabled?: boolean;
+  mixerCloudAssistBinaryPath?: string;
+  mixerLocalAssistEndpoint?: string;
+  mixerLocalAssistModel?: string;
+  mixerTabEnabled?: boolean;
+  multitrackRecordEnabled?: boolean;
+  recordTracks?: RecordTrackSet;
 }
+
+export const MIXER_ASSIST_BINARY_PATH_MAX_LEN = 1024;
+export const MIXER_ASSIST_ENDPOINT_MAX_LEN = 512;
+export const MIXER_ASSIST_MODEL_MAX_LEN = 128;
+
+export const MIXER_ATTENTION_CAPS = [2, 3] as const;
+export type MixerAttentionCap = (typeof MIXER_ATTENTION_CAPS)[number];
+export const DEFAULT_MIXER_ATTENTION_CAP: MixerAttentionCap = 3;
 
 /**
  * The user-editable grading rubric (Settings ▸ Grading ▸ Rubric). Each key is a
@@ -177,12 +195,92 @@ export interface StartRecordTakeOpts {
   intervalSecs?: number;
   // Parent folder for the take (defaults to ~/Music/Sound Buddy, like start-live).
   recordDir?: string;
+  // #1844: extra inputs armed on Analyze, recorded alongside Main +
+  // Measurement. Inputs on one device share one stream.py process writing
+  // `<take>/inputs-<n>/`. Omitted or empty = the Main + Measurement take.
+  armed?: ArmedRecordInput[];
 }
+
+/**
+ * #1844: one input armed on Analyze beyond Main + Measurement — a device the
+ * Mac can see plus ONE channel token ("N" mono / "N-M" stereo), with the label
+ * its stem is named after.
+ */
+export interface ArmedRecordInput extends RecordTakeSource {
+  label: string;
+}
+
+/** #1844: monitor the armed inputs — meters always, speaker output when `hear`. */
+export interface StartRecordMonitorOpts {
+  inputs: ArmedRecordInput[];
+  hear: boolean;
+  windowSecs: number;
+  intervalSecs?: number;
+}
+
+/** One armed input's live level, keyed by its device + channel token. */
+export interface RecordMonitorLevel {
+  device: string;
+  channels: string;
+  rms: number;
+  peak: number;
+  clipping: boolean;
+}
+
+/** `record-monitor-event` payloads: a meter tick or a monitor/process problem. */
+export type RecordMonitorEvent =
+  | { type: 'levels'; levels: RecordMonitorLevel[] }
+  | { type: 'hear'; device: string; active: boolean; error?: string }
+  | { type: 'error'; device: string; error: string };
+
+/** `take-playback-event` payloads from the take's playback.py child. */
+export type TakePlaybackEvent =
+  | { type: 'progress'; elapsed: number; duration: number }
+  | { type: 'ended' }
+  | { type: 'error'; error: string };
 
 export interface StartRecordTakeResult {
   success: boolean;
   error?: string;
   micAccess?: string;
+  // start-record-take only: the parent folder the take is being written to,
+  // and whether the configured recording folder (storageDir) could not be
+  // created so the take fell back to the platform default.
+  recordDir?: string;
+  usedDefaultDir?: boolean;
+}
+
+/**
+ * One track of a record rig or of the persisted Record tab track list. The
+ * device is matched by NAME (device indexes shift on replug, same rationale as
+ * CaptureRig.deviceName); `channels` is one stream.py token ("N" mono or
+ * "N-M" stereo, 0-based); `label` is the track name its stem is named after.
+ */
+export interface RecordRigTrack {
+  deviceName: string;
+  channels: string;
+  label: string;
+}
+
+/**
+ * A saved Record tab rig: a named, ordered track list plus the Hear choice.
+ * Separate from CaptureRig (Session capture rigs): different shape and
+ * consumer. Saved through the Pro-gated save-record-rigs IPC.
+ */
+export interface RecordRig {
+  id: string;
+  name: string;
+  tracks: RecordRigTrack[];
+  hear: boolean;
+  /** ISO 8601 save time. */
+  savedAt: string;
+}
+
+/** The Record tab's active track list, restored at launch (Hear always off). */
+export interface RecordTrackSet {
+  tracks: RecordRigTrack[];
+  /** The rig the list was last recalled from or saved as, or null. */
+  rigId: string | null;
 }
 
 /** Absolute stem WAV paths of a finalized take; null = that source wrote nothing. */
@@ -193,9 +291,16 @@ export interface RecordTakeFiles {
 
 export interface StopRecordTakeResult {
   success: boolean;
-  // The take folder, or null when neither source finalized a stem.
+  // The take folder, or null when no source finalized a stem.
   takeDir: string | null;
   files: RecordTakeFiles;
+  // #1844: absolute stem paths the armed inputs wrote (empty when none armed).
+  armed: string[];
+  // #1844: a take-level session.json was written, so the take plays back as one.
+  playable: boolean;
+  // #1844: stem labels left out of playback (a different sample rate than the
+  // first stem — playback.py does no sample-rate conversion).
+  playbackSkipped: string[];
 }
 
 export interface StartPlaybackOpts {
@@ -397,6 +502,14 @@ export interface AppSettings {
    */
   inputInstrumentProfiles: Record<string, Record<string, string>>;
   /**
+   * Analyze Live Input level, remembered per input device: CoreAudio device name
+   * → the hardware input volume (0..1) when the device has a settable one,
+   * or the software trim in dB when it does not. No env layer. Optional in
+   * the type only (getSettings always fills it, default {}) so existing
+   * AppSettings literals need no edit.
+   */
+  inputLevels?: Record<string, InputLevelSetting>;
+  /**
    * Opt-in crash reporting (#473). Default false (off). Unlike
    * usageSignalEnabled, this flag *does* gate real behavior — it controls
    * all capture and sending in crash-reporting.ts. No env layer: opt-in
@@ -509,6 +622,25 @@ export interface AppSettings {
    * measured user action, never a launch-time override.
    */
   splCalibrationOffsetDb: number | null;
+  mixerAttentionCap: MixerAttentionCap;
+  mixerCloudAssistEnabled: boolean;
+  mixerLocalAssistEnabled: boolean;
+  mixerCloudAssistBinaryPath: string;
+  mixerLocalAssistEndpoint: string;
+  mixerLocalAssistModel: string;
+  /**
+   * Shows the Mixer tab, the read-only digital-mixer channel view (#1843).
+   * Default true. Hidden regardless while Advanced features is off (Simple
+   * mode). Not a feature flag: the Suggest & Approve rail, Apply, and assist
+   * stay behind SOUND_BUDDY_FEATURES. No env layer.
+   */
+  mixerTabEnabled: boolean;
+  /** Turns the `record` feature flag on, alongside SOUND_BUDDY_FEATURES. Default false. */
+  multitrackRecordEnabled: boolean;
+  /** Saved Record tab rigs. Default []. Written only through save-record-rigs. */
+  recordRigs: RecordRig[];
+  /** The Record tab's active track list. Default { tracks: [], rigId: null }. */
+  recordTracks: RecordTrackSet;
 }
 
 // ─── Analysis / storage DTOs (AnalysisSummary moved from electron/storage.ts) ─
@@ -662,10 +794,60 @@ export interface AnalysisPayloadSpectrumDto {
   contentType?: AnalysisPayloadContentTypeDto;
 }
 
+export type AnalysisPayloadLoudnessBasisDto = 'program' | 'channel_mean';
+
 export interface AnalysisPayloadLoudnessDto {
   integratedLufs: number;
   loudnessRange: number;
   truePeakDbtp: number;
+  basis?: AnalysisPayloadLoudnessBasisDto;
+}
+
+export type AnalysisPayloadDurationSourceDto = 'stream' | 'format' | 'packets';
+
+export interface AnalysisPayloadDecodeDto {
+  container: string;
+  codec: string;
+  sampleRate: number;
+  probeDurationSeconds: number;
+  decodedDurationSeconds: number;
+  durationSource: AnalysisPayloadDurationSourceDto;
+  audioStreamCount: number;
+}
+
+export type AnalysisPayloadChannelModeDto = 'mono' | 'stereo' | 'multichannel' | 'none';
+
+export interface AnalysisPayloadChannelLevelDto {
+  index: number;
+  rmsDbfs: number;
+  peakDbfs: number;
+  active: boolean;
+}
+
+export interface AnalysisPayloadChannelsDto {
+  count: number;
+  layout: string;
+  active: number[];
+  mode: AnalysisPayloadChannelModeDto;
+  perChannel: AnalysisPayloadChannelLevelDto[];
+}
+
+export interface AnalysisPayloadClipEventDto {
+  t: number;
+  samples: number;
+}
+
+export interface AnalysisPayloadClipDto {
+  threshold: number;
+  events: number;
+  longestRunSamples: number;
+  longestRunMs: number;
+  totalClippedSamples: number;
+  totalClippedMs: number;
+  worst: AnalysisPayloadClipEventDto[];
+  sampleRate: number;
+  frames: number;
+  durationSeconds: number;
 }
 
 export interface AnalysisPayloadDto {
@@ -674,6 +856,9 @@ export interface AnalysisPayloadDto {
   ffprobe: AnalysisPayloadFfprobeDto;
   spectrum: AnalysisPayloadSpectrumDto;
   loudness: AnalysisPayloadLoudnessDto | null;
+  decode?: AnalysisPayloadDecodeDto;
+  channels?: AnalysisPayloadChannelsDto;
+  clip?: AnalysisPayloadClipDto;
 }
 
 /** analyze-file resolves to a typed envelope; `data` is the audio-engine analysis
@@ -681,7 +866,7 @@ export interface AnalysisPayloadDto {
  *  out of the renderer program (see the file header). */
 export type AnalyzeFileResult =
   | { success: true; data: AnalysisPayloadDto }
-  | { success: false; cancelled?: boolean; error?: string };
+  | { success: false; cancelled?: boolean; error?: string; code?: string };
 
 export interface CancelAnalysisResult {
   success: boolean;
@@ -805,11 +990,83 @@ export interface ConsoleChannelStateDto {
   name: string;
   faderDb: number;
   on: boolean;
+  color: ConsoleChannelColorDto;
+  icon: number | null;
+  dynamics: ConsoleDynamicsDto;
+}
+
+export type ConsoleChannelColorBase = 'off' | 'red' | 'green' | 'yellow' | 'blue' | 'magenta' | 'cyan' | 'white';
+
+export interface ConsoleChannelColorDto {
+  base: ConsoleChannelColorBase | null;
+  inverted: boolean;
+}
+
+export interface ConsoleDynamicsDto {
+  on: boolean;
+  mode: string;
+  thr: number;
+  ratio: number;
+  knee: number;
+  mgain: number;
 }
 
 /** One console-live-state push: a whole-snapshot replacement, never a delta. */
 export interface ConsoleLiveStateDto {
   channels: ConsoleChannelStateDto[];
+  readAt: number;
+}
+
+export interface ConsoleAgedDto<T> {
+  value: T;
+  readAt: number;
+}
+
+export interface ConsolePreampDto {
+  trim: number;
+  invert: boolean;
+  hpf: { on: boolean; slope: number; freq: number };
+}
+
+export interface ConsoleGateDto {
+  on: boolean;
+  mode: string;
+  thr: number;
+  range: number;
+  attack: number;
+  hold: number;
+  release: number;
+}
+
+export interface ConsoleEqDto {
+  on: boolean;
+  bands: Array<{ type: string; freq: string; gain: number; q: number }>;
+}
+
+export interface ConsoleSendDto {
+  bus: number;
+  on: boolean;
+  level: number;
+}
+
+export interface ConsoleStripDetailDto {
+  index: number;
+  preamp: ConsoleAgedDto<ConsolePreampDto> | null;
+  gate: ConsoleAgedDto<ConsoleGateDto> | null;
+  eq: ConsoleAgedDto<ConsoleEqDto> | null;
+  sends: ConsoleAgedDto<ConsoleSendDto[]> | null;
+}
+
+export interface ConsoleMixSurfaceDto {
+  kind: 'bus' | 'main';
+  index: number | null;
+  name: ConsoleAgedDto<string> | null;
+  mix: ConsoleAgedDto<{ on: boolean; faderDb: number }> | null;
+}
+
+export interface ConsoleSurfacesDto {
+  buses: ConsoleMixSurfaceDto[];
+  main: ConsoleMixSurfaceDto;
 }
 
 /** One /meters/1 push reduced to what the panel draws: the 32 input levels for
@@ -818,6 +1075,8 @@ export interface ConsoleLiveStateDto {
  *  to dB happens at the display edge — see ConsolePanel.tsx's meterDbfs. */
 export interface ConsoleMeterFrameDto {
   inputs: number[];
+  gateGainReduction: number[];
+  dynamicsGainReduction: number[];
 }
 
 /** How the console link looks right now (#886). Structural mirror of
@@ -835,6 +1094,8 @@ export type ConsoleLiveStateEvent =
   | ConsoleLiveStateDto
   | { meters: ConsoleMeterFrameDto }
   | { link: ConsoleLinkStateDto }
+  | { stripDetail: ConsoleStripDetailDto[] }
+  | { surfaces: ConsoleSurfacesDto }
   | { error: string };
 
 export type StartConsoleLiveStateResult =
@@ -868,6 +1129,143 @@ export interface ConsoleApi {
   onConsoleSceneCaptureProgress(cb: (data: ConsoleSceneCaptureProgressDto) => void): void;
 }
 
+export type MixerAssistSource = 'cloud' | 'local';
+
+export type MixerAssistTrigger = 'question' | 'anomaly';
+
+export type MixerAssistReason =
+  | 'disabled'
+  | 'invalid-request'
+  | 'busy'
+  | 'cooldown'
+  | 'hourly-cap'
+  | 'not-issue'
+  | 'sermon-quiet'
+  | 'cancelled'
+  | 'no-binary'
+  | 'no-token'
+  | 'no-encryption'
+  | 'exit'
+  | 'not-signed-in'
+  | 'timeout'
+  | 'overflow'
+  | 'spawn-error'
+  | 'no-endpoint'
+  | 'bad-endpoint'
+  | 'no-model'
+  | 'endpoint-down'
+  | 'endpoint-status'
+  | 'bad-response';
+
+export type MixerAssistEndpointState = 'unset' | 'invalid' | 'ok';
+
+export interface MixerAssistStatusDto {
+  cloud: {
+    enabled: boolean;
+    binaryFound: boolean;
+    tokenSaved: boolean;
+    encryptionAvailable: boolean | null;
+    lastFailure: MixerAssistReason | null;
+    auth?: 'login';
+    storedToken?: boolean;
+  };
+  local: {
+    enabled: boolean;
+    endpoint: MixerAssistEndpointState;
+    modelSet: boolean;
+    lastFailure: MixerAssistReason | null;
+  };
+  inFlight: boolean;
+}
+
+export type SetMixerAssistTokenResult =
+  | { ok: true; status: MixerAssistStatusDto }
+  | { ok: false; reason: 'empty' | 'too-long' | 'no-encryption' | 'write-failed' | 'login-mode'; message: string; status: MixerAssistStatusDto };
+
+export interface MixerAssistDynamicsContext {
+  on: boolean;
+  thresholdDb: number;
+  ratio: number;
+}
+
+export interface MixerAssistChannelContext {
+  channel: number;
+  name: string;
+  faderDb: number | null;
+  levelDbfs: number | null;
+  gainReductionDb: number | null;
+  dynamics: MixerAssistDynamicsContext | null;
+  diagnosis: string | null;
+}
+
+export interface MixerAssistIssueContext {
+  key: string;
+  kind: 'clipping' | 'over-compression' | 'feedback-risk' | 'harsh';
+  severity: 'issue' | 'check' | 'info';
+  channel: number | null;
+  diagnosis: string;
+}
+
+export const MIXER_ASSIST_CHECK_KINDS: ReadonlyArray<MixerAssistIssueContext['kind']> = Object.freeze(['over-compression', 'harsh']);
+
+export interface MixerAssistChannelFeature {
+  channel: number;
+  peakToAverageDb: number | null;
+}
+
+export type MixerAssistListenRole = 'speech' | 'music';
+
+export interface MixerAssistListenFeature {
+  source: 'main' | 'room';
+  position: number;
+  role: MixerAssistListenRole | null;
+  crestDb: number | null;
+  psrDb: number | null;
+  plrDb: number | null;
+  lraDb: number | null;
+  spectralFlatness: number | null;
+  presenceToBodyDb: number | null;
+  lowToBodyDb: number | null;
+  mudToBodyDb: number | null;
+  transientDensityPerSec: number | null;
+}
+
+export interface MixerAssistFeatureLabel {
+  channel: number | null;
+  source: 'main' | 'room' | null;
+  position: number | null;
+  role: MixerAssistListenRole | null;
+  label: 'over-compressed' | 'harsh' | 'harsh-from-over-compression';
+  confidence: 'low' | 'medium' | 'high';
+}
+
+export interface MixerAssistFeatureSummary {
+  channels: MixerAssistChannelFeature[];
+  listen: MixerAssistListenFeature[];
+  labels: MixerAssistFeatureLabel[];
+}
+
+export type MixerAssistRequest =
+  | { trigger: 'question'; question: string; channels: MixerAssistChannelContext[]; summary?: MixerAssistFeatureSummary }
+  | { trigger: 'anomaly'; issue: MixerAssistIssueContext; sermonQuiet: boolean; channels: MixerAssistChannelContext[]; summary?: MixerAssistFeatureSummary };
+
+export interface MixerAssistAttempt {
+  source: MixerAssistSource;
+  reason: MixerAssistReason;
+}
+
+export type MixerAssistAnswer =
+  | { ok: true; trigger: MixerAssistTrigger; issueKey: string | null; source: MixerAssistSource; text: string; attempts: MixerAssistAttempt[] }
+  | { ok: false; trigger: MixerAssistTrigger; issueKey: string | null; reason: MixerAssistReason; attempts: MixerAssistAttempt[] };
+
+export interface MixerAssistApi {
+  getMixerAssistStatus(recheck?: boolean): Promise<MixerAssistStatusDto>;
+  setMixerAssistToken(token: string): Promise<SetMixerAssistTokenResult>;
+  clearMixerAssistToken(): Promise<MixerAssistStatusDto>;
+  askMixerAssist(request: MixerAssistRequest): Promise<MixerAssistAnswer>;
+  cancelMixerAssist(): Promise<OperationResult>;
+}
+
 // ─── Domain sub-interfaces ───────────────────────────────────────────────────
 // SoundBuddyApi is composed from these so a client can depend on a narrow
 // slice (e.g. `AnalysisApi`) instead of the full bridge. The runtime bridge
@@ -892,6 +1290,9 @@ export interface SettingsApi {
   // #1523: dedicated Pro-gated CRUD for custom ideal EQ curves — the generic
   // update-settings patch path always drops customIdealProfiles.
   saveCustomIdealProfiles(profiles: CustomIdealProfile[]): Promise<AppSettings>;
+  // Record rigs: dedicated Pro-gated full-list replace (validated in main);
+  // the generic update-settings patch path always drops recordRigs.
+  saveRecordRigs(rigs: RecordRig[]): Promise<AppSettings>;
 }
 
 export interface StorageApi {
@@ -948,7 +1349,47 @@ export interface LiveApi {
   // slots — never touches start-live or the measurement (Live RTA) stream.
   startRecordTake(opts: StartRecordTakeOpts): Promise<StartRecordTakeResult>;
   stopRecordTake(): Promise<StopRecordTakeResult>;
+  // #1844: monitor the armed inputs (meters, plus speaker output when `hear`)
+  // on processes of their own — never the Live RTA's stream. A new start
+  // replaces the running monitor; stop ends it.
+  startRecordMonitor(opts: StartRecordMonitorOpts): Promise<StartRecordTakeResult>;
+  stopRecordMonitor(): Promise<OperationResult>;
+  onRecordMonitorEvent(cb: (data: RecordMonitorEvent) => void): void;
+  // #1844: play the last finished take back as one (every stem folded to the
+  // stereo master on the default output). Always from the start.
+  startTakePlayback(takeDir: string): Promise<OperationResult>;
+  stopTakePlayback(): Promise<OperationResult>;
+  onTakePlaybackEvent(cb: (data: TakePlaybackEvent) => void): void;
+  // Analyze Live Input level control: the device's CoreAudio input volume
+  // (deviceName '' = the system default input), and the software trim for a
+  // device without a settable volume, applied by the measurement stream.py child.
+  getInputLevel(deviceName: string): Promise<InputLevelResult>;
+  setInputLevel(deviceName: string, volume: number): Promise<InputLevelResult>;
+  setInputTrim(db: number): Promise<SetInputTrimResult>;
 }
+
+/** One device's remembered Input level (see AppSettings.inputLevels). */
+export interface InputLevelSetting {
+  volume?: number;
+  trimDb?: number;
+}
+
+/** One input device's hardware input volume, as input_volume.py reports it. */
+export interface InputLevelState {
+  /** CoreAudio's device name (the per-device key for the remembered setting). */
+  name: string;
+  id: number;
+  /** True when the device exposes a settable input volume scalar. */
+  settable: boolean;
+  /** 0..1, or null when the device has no input volume at all. */
+  volume: number | null;
+}
+
+export type InputLevelResult =
+  | { success: true; state: InputLevelState }
+  | { success: false; error: string; id?: number; status?: number };
+
+export type SetInputTrimResult = { success: true; db: number } | { success: false; error: string };
 
 // ─── Soundcheck waveform-peak DTOs (new — #734) ──────────────────────────────
 // Mirror the JSON document waveform_peaks.py writes: per-track min/max buckets
@@ -1056,6 +1497,16 @@ export interface CrashReportingApi {
   recordAppEvent(name: string): Promise<void>;
 }
 
+/**
+ * Usage signals (v0.9.18, default-on with a Settings opt-out). The renderer
+ * names an allowlisted event and its props; main revalidates both from
+ * scratch (telemetry.ts's isApprovedTelemetryEvent + sanitizeTelemetryProps)
+ * and applies the usageSignalEnabled gate — the renderer is never trusted.
+ */
+export interface UsageSignalsApi {
+  recordUsageSignal(name: string, props?: Record<string, string | boolean>): Promise<void>;
+}
+
 // Cross-cutting: not tied to any one domain (used by every `on*` listener).
 export interface ListenerApi {
   removeAllListeners(ch: string): void;
@@ -1071,9 +1522,11 @@ export interface SoundBuddyApi
     AnalysisApi,
     LiveApi,
     ConsoleApi,
+    MixerAssistApi,
     PlaybackApi,
     DialogApi,
     UpdateApi,
     FeedbackApi,
     CrashReportingApi,
+    UsageSignalsApi,
     ListenerApi {}

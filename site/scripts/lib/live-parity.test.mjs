@@ -89,6 +89,7 @@ describe('checkLiveHomeStructure', () => {
   const completeHtml = `
     <html><body>
       <span class="eyebrow">For church FOH volunteers &amp; worship engineers</span>
+      <h1>Homepage headline</h1>
       <section id="how"></section>
       <section id="proof"></section>
       <section id="faq"></section>
@@ -96,7 +97,6 @@ describe('checkLiveHomeStructure', () => {
         <div class="tier"><h3>Founding Lifetime</h3><a href="${PLACEHOLDER_FOUNDING_URL}">Become a Founding Member</a></div>
         <div class="tier"><h3>Pro Monthly</h3></div>
         <div class="tier"><h3>Pro Annual</h3></div>
-        <div class="tier"><h3>Free</h3></div>
       </section>
       <footer class="site-footer"></footer>
     </body></html>
@@ -141,9 +141,12 @@ describe('checkLiveHomeStructure', () => {
     expect(checkLiveHomeStructure(html).some((p) => p.includes('Pro Annual'))).toBe(true);
   });
 
-  it('flags a missing Free tier name', () => {
-    const html = completeHtml.replace('>Free<', '>Complimentary<');
-    expect(checkLiveHomeStructure(html).some((p) => p.includes('Free'))).toBe(true);
+  it('flags a rendered Free tier — there is none', () => {
+    const html = completeHtml.replace(
+      '<div class="tier"><h3>Pro Annual</h3></div>',
+      '<div class="tier"><h3>Pro Annual</h3></div><div class="tier"><h3 data-astro-cid-x>Free</h3></div>',
+    );
+    expect(checkLiveHomeStructure(html).some((p) => p.includes('Free pricing tier'))).toBe(true);
   });
 
   it('flags a missing placeholder Founding checkout href', () => {
@@ -156,8 +159,8 @@ describe('checkLiveHomeStructure', () => {
     expect(checkLiveHomeStructure(html).some((p) => /footer/i.test(p))).toBe(true);
   });
 
-  it('flags a missing hero eyebrow', () => {
-    const html = completeHtml.replace('For church FOH volunteers &amp; worship engineers', 'For churches');
-    expect(checkLiveHomeStructure(html).some((p) => p.includes('For church FOH volunteers &amp; worship engineers'))).toBe(true);
+  it('flags a missing hero eyebrow or heading', () => {
+    const html = completeHtml.replace('<span class="eyebrow">For church FOH volunteers &amp; worship engineers</span>', '');
+    expect(checkLiveHomeStructure(html).some((p) => /eyebrow or <h1>/.test(p))).toBe(true);
   });
 });

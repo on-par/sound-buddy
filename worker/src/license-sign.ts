@@ -42,6 +42,13 @@ export { GRACE_DAYS, type LicenseKind, type LicensePayload };
 /** Issuer claim stamped into every minted payload (security review v2). */
 export const LICENSE_ISSUER = "soundbuddy.online";
 
+/**
+ * Informational grant-type claim (TL-9). Today's offline policy ignores it —
+ * a `typ: "tester"` key is a plain `subscription` key to current apps — but it
+ * marks the grant for analytics, Settings copy, and refresh in later slices.
+ */
+export type LicenseTyp = "tester";
+
 /** Inputs for minting a key. `issuedAt`/`jti` default to now / a fresh UUID. */
 export interface MintParams {
   kind: LicenseKind;
@@ -55,10 +62,18 @@ export interface MintParams {
   expiresAt?: string;
   /** Stripe subscription id (v2) — `subscription` kind only. */
   sub?: string;
+  /**
+   * Stripe Checkout Session id — `lifetime` kind only. Lets the refund
+   * revocation check (revocation.ts) match every copy of a Founding key, since
+   * sign-on-demand mints a fresh `jti` on each fetch.
+   */
+  sid?: string;
   /** Override the issued-at timestamp (default: now). */
   issuedAt?: string;
   /** Override the unique key id (default: crypto.randomUUID()). */
   jti?: string;
+  /** Informational grant type (TL-9). Omitted from the payload when unset. */
+  typ?: LicenseTyp;
 }
 
 /** Result of verifying a key — an alias of the shared policy's result type
@@ -150,7 +165,9 @@ export async function mintLicenseKey(
     kid: params.kid,
     jti: params.jti ?? crypto.randomUUID(),
     iss: LICENSE_ISSUER,
+    ...(params.typ ? { typ: params.typ } : {}),
     ...(params.kind === "subscription" && params.sub ? { sub: params.sub } : {}),
+    ...(params.kind === "lifetime" && params.sid ? { sid: params.sid } : {}),
   };
 
   const payloadBytes = new TextEncoder().encode(JSON.stringify(payload));

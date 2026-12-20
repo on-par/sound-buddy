@@ -15,20 +15,16 @@ const indexSrc = readFileSync(fileURLToPath(new URL('./index.astro', import.meta
 const privacySrc = readFileSync(fileURLToPath(new URL('./privacy.astro', import.meta.url)), 'utf8');
 const headers = readFileSync(fileURLToPath(new URL('../../public/_headers', import.meta.url)), 'utf8');
 
-describe('Live landing page describes Free vs Pro tiers (#1193 AC1)', () => {
-  it('names a Free tier at $0', () => {
-    expect(indexSrc).toContain("name: 'Free'");
-    expect(indexSrc).toContain("price: '$0'");
+describe('Live landing page describes the paid tiers only — no Free / browser tier (#1193 AC1)', () => {
+  it('defines no $0 Free tier', () => {
+    expect(indexSrc).not.toContain("name: 'Free'");
+    expect(indexSrc).not.toContain("price: '$0'");
+    expect(indexSrc).not.toMatch(/FREE_TIER|freeTier/);
   });
 
   it('names both Pro tiers', () => {
     expect(indexSrc).toContain("name: 'Pro Monthly'");
     expect(indexSrc).toContain("name: 'Pro Annual'");
-  });
-
-  it('publishes a Pro price alongside the Free tier', () => {
-    expect(indexSrc).toContain("price: '$9'");
-    expect(indexSrc).toContain("price: '$79'");
   });
 });
 

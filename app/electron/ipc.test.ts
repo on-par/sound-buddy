@@ -12,11 +12,14 @@ const mocks = vi.hoisted(() => ({
   registerAnalysisHandlers: vi.fn(),
   registerLiveCaptureHandlers: vi.fn(),
   registerMeasurementSourceHandlers: vi.fn(),
+  registerInputLevelHandlers: vi.fn(),
   registerRecordTakeHandlers: vi.fn(),
+  registerRecordMonitorHandlers: vi.fn(),
   registerPlaybackHandlers: vi.fn(),
   registerLicensingHandlers: vi.fn(),
   registerSettingsHandlers: vi.fn(),
   registerConsoleHandlers: vi.fn(),
+  registerMixerAssistHandlers: vi.fn(),
 }));
 
 vi.mock('./ipc/analysis', () => ({
@@ -33,8 +36,14 @@ vi.mock('./ipc/live-capture', () => ({
 vi.mock('./ipc/measurement-source', () => ({
   registerMeasurementSourceHandlers: mocks.registerMeasurementSourceHandlers,
 }));
+vi.mock('./ipc/input-level', () => ({
+  registerInputLevelHandlers: mocks.registerInputLevelHandlers,
+}));
 vi.mock('./ipc/record-take', () => ({
   registerRecordTakeHandlers: mocks.registerRecordTakeHandlers,
+}));
+vi.mock('./ipc/record-monitor', () => ({
+  registerRecordMonitorHandlers: mocks.registerRecordMonitorHandlers,
 }));
 vi.mock('./ipc/playback', () => ({
   registerPlaybackHandlers: mocks.registerPlaybackHandlers,
@@ -47,6 +56,9 @@ vi.mock('./ipc/settings', () => ({
 }));
 vi.mock('./ipc/console', () => ({
   registerConsoleHandlers: mocks.registerConsoleHandlers,
+}));
+vi.mock('./ipc/mixer-assist', () => ({
+  registerMixerAssistHandlers: mocks.registerMixerAssistHandlers,
 }));
 
 import { registerIpcHandlers } from './ipc';
@@ -73,11 +85,14 @@ describe('registerIpcHandlers', () => {
     mocks.registerAnalysisHandlers.mockName('registerAnalysisHandlers');
     mocks.registerLiveCaptureHandlers.mockName('registerLiveCaptureHandlers');
     mocks.registerMeasurementSourceHandlers.mockName('registerMeasurementSourceHandlers');
+    mocks.registerInputLevelHandlers.mockName('registerInputLevelHandlers');
     mocks.registerRecordTakeHandlers.mockName('registerRecordTakeHandlers');
+    mocks.registerRecordMonitorHandlers.mockName('registerRecordMonitorHandlers');
     mocks.registerPlaybackHandlers.mockName('registerPlaybackHandlers');
     mocks.registerLicensingHandlers.mockName('registerLicensingHandlers');
     mocks.registerSettingsHandlers.mockName('registerSettingsHandlers');
     mocks.registerConsoleHandlers.mockName('registerConsoleHandlers');
+    mocks.registerMixerAssistHandlers.mockName('registerMixerAssistHandlers');
 
     registerIpcHandlers();
 
@@ -85,11 +100,14 @@ describe('registerIpcHandlers', () => {
       'registerAnalysisHandlers',
       'registerLiveCaptureHandlers',
       'registerMeasurementSourceHandlers',
+      'registerInputLevelHandlers',
       'registerRecordTakeHandlers',
+      'registerRecordMonitorHandlers',
       'registerPlaybackHandlers',
       'registerLicensingHandlers',
       'registerSettingsHandlers',
       'registerConsoleHandlers',
+      'registerMixerAssistHandlers',
     ]);
   });
 });

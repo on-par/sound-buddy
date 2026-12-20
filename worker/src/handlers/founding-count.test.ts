@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { countFoundingKeys, handleFoundingCount } from "./founding-count";
 import { sessionRecordKey } from "./checkout-completed";
+import { revocationRecordKey, revokedEmailKey, revokedKeyHashKey } from "../revocation";
 import type { Env } from "../index";
 
 /** In-memory KV double exposing `list({ prefix, cursor })` with pagination,
@@ -91,7 +92,28 @@ describe("countFoundingKeys", () => {
     const keys = Array.from({ length: 5 }, (_, i) => sessionRecordKey(`cs_${i}`));
     const { kv, list } = makeKv(keys, 2);
     expect(await countFoundingKeys(kv)).toBe(5);
-    expect(list).toHaveBeenCalledTimes(3);
+    const sessPages = list.mock.calls.filter(([opts]) => opts.prefix === "sess:");
+    expect(sessPages).toHaveLength(3);
+  });
+
+  it("stops counting a session revoked by a full refund, so its seat is available again", async () => {
+    const { kv } = makeKv([
+      sessionRecordKey("cs_kept"),
+      sessionRecordKey("cs_refunded"),
+      revocationRecordKey("cs_refunded"),
+      revokedKeyHashKey("somehash"),
+      revokedEmailKey("someemailhash"),
+    ]);
+    expect(await countFoundingKeys(kv)).toBe(1);
+  });
+
+  it("a revocation with no matching sess: record subtracts nothing", async () => {
+    const { kv } = makeKv([
+      sessionRecordKey("cs_1"),
+      sessionRecordKey("cs_2"),
+      revocationRecordKey("cs_never_minted"),
+    ]);
+    expect(await countFoundingKeys(kv)).toBe(2);
   });
 });
 
@@ -160,10 +182,11 @@ describe("handleFoundingCount", () => {
 
     const first = await handleFoundingCount(request(), env, ctx, { cache });
     expect(await first.json()).toEqual({ sold: 1, cap: 300, remaining: 299 });
-    expect(list).toHaveBeenCalledTimes(1);
+    const listCallsAfterMiss = list.mock.calls.length;
+    expect(listCallsAfterMiss).toBeGreaterThan(0);
 
     const second = await handleFoundingCount(request(), env, ctx, { cache });
     expect(await second.json()).toEqual({ sold: 1, cap: 300, remaining: 299 });
-    expect(list).toHaveBeenCalledTimes(1);
+    expect(list).toHaveBeenCalledTimes(listCallsAfterMiss);
   });
 });

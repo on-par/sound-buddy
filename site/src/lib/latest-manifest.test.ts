@@ -4,6 +4,7 @@ import {
   GITHUB_RELEASES_PAGE_URL,
   validateLatestManifest,
   resolveDownloadRedirect,
+  deriveDmgUrl,
 } from './latest-manifest';
 
 const validManifest = {
@@ -187,6 +188,23 @@ describe('resolveDownloadRedirect', () => {
       location: GITHUB_RELEASES_PAGE_URL,
       healthy: false,
     });
+  });
+});
+
+describe('deriveDmgUrl', () => {
+  it('swaps the arm64 mac zip asset for the dmg in the same tag directory', () => {
+    expect(deriveDmgUrl(validManifest.artifactUrl)).toBe(
+      'https://github.com/on-par/sound-buddy-releases/releases/download/v1.4.2/Sound.Buddy-1.4.2-arm64.dmg',
+    );
+  });
+
+  it.each([
+    'https://github.com/on-par/sound-buddy-releases/releases/download/v1.4.2/Sound.Buddy-1.4.2-x64-mac.zip',
+    'https://github.com/on-par/sound-buddy-releases/releases/download/v1.4.2/Sound.Buddy-1.4.2-arm64-mac.zip?x=1',
+    'https://github.com/on-par/sound-buddy-releases/releases/download/v1.4.2/Sound.Buddy-1.4.2.tar.gz',
+    'https://example.com/-arm64-mac.zip/other',
+  ])('returns null when the artifactUrl does not end with the arm64 mac zip suffix: %s', (url) => {
+    expect(deriveDmgUrl(url)).toBeNull();
   });
 });
 

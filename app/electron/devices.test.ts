@@ -28,6 +28,7 @@ vi.mock('child_process', () => ({
 }));
 
 import { enumerateDevices, registerIpcHandlers } from './ipc';
+import { DEVICE_LIST_PARSE_ERROR } from './ipc/live-capture';
 
 /** A stand-in for the spawned Python child: EventEmitter with stdout/stderr. */
 function fakeProc() {
@@ -134,7 +135,7 @@ describe('enumerateDevices', () => {
     const p = enumerateDevices('--list-output-devices', 'list-output-devices');
     proc.stdout.emit('data', Buffer.from('not json'));
     proc.emit('close', 0);
-    await expect(p).resolves.toEqual({ success: false, error: 'Failed to parse device list' });
+    await expect(p).resolves.toEqual({ success: false, error: DEVICE_LIST_PARSE_ERROR });
   });
 
   it('fails cleanly when the process cannot be spawned', async () => {

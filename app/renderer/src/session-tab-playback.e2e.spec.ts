@@ -1,6 +1,7 @@
 import { test, expect, type ElectronApplication, type Page } from '@playwright/test';
 import * as path from 'path';
 import { launchApp, stopCaptureIfRunning } from '../../tests/e2e/e2e-helpers';
+import { NOTHING_ARMED_REASON } from './capture-lifecycle';
 
 let electronApp: ElectronApplication;
 let window: Page;
@@ -528,24 +529,33 @@ test.describe('Session tab playback (#1080)', () => {
     await expect(lanePlayhead).not.toHaveClass(/advancing/);
   });
 
-  test('Session Record and the persistent header share capture state across tabs (#1081)', async () => {
+  // ADR-0170: the title bar Record button is gone. A Session recording keeps
+  // its capture state across tabs, the Record tab's transport waits while it
+  // holds the recorder (one recorder at a time), and Stop is the Session
+  // toolbar's own button.
+  test('Session Record keeps its capture state across tabs and holds the Record tab transport (#1081)', async () => {
     const sessionRecord = window.locator('#daw-session-record');
     await expect(sessionRecord).toBeEnabled();
     await sessionRecord.click();
-    await expect(window.locator('#record-button-island')).toBeHidden();
+    await expect(window.locator('#record-button')).toHaveCount(0);
     await expect(sessionRecord).toHaveAttribute('aria-pressed', 'true');
     await expect(sessionRecord).toHaveText('Stop');
 
+    await window.locator('.mode-tab[data-mode="record"]').click();
+    await expect(window.locator('#tab-record')).toBeVisible();
+    await expect(window.locator('#record-transport-toggle')).toBeDisabled();
     await window.locator('.mode-tab[data-mode="dir"]').click();
-    const headerStop = window.locator('#record-button');
-    await expect(headerStop).toBeVisible();
-    await expect(headerStop).toHaveAttribute('aria-pressed', 'true');
-    await headerStop.click();
 
     await window.locator('.mode-tab[data-mode="live"]').click();
+    await expect(sessionRecord).toHaveAttribute('aria-pressed', 'true');
+    await sessionRecord.click();
     await expect(sessionRecord).toBeEnabled();
     await expect(sessionRecord).toHaveAttribute('aria-pressed', 'false');
     await expect(sessionRecord).toHaveText('Record');
+
+    await window.locator('.mode-tab[data-mode="record"]').click();
+    await expect(window.locator('#record-transport-toggle')).toBeEnabled();
+    await window.locator('.mode-tab[data-mode="live"]').click();
   });
 
   test('Session Record uses the existing blocked-start arm hint (#1081)', async () => {
@@ -554,8 +564,7 @@ test.describe('Session tab playback (#1080)', () => {
     await expect(arms.first()).toHaveAttribute('aria-pressed', 'false');
 
     await window.locator('#daw-session-record').click();
-    await expect(window.locator('#arm-hint')).toBeVisible();
-    await expect(window.locator('#arm-hint')).toContainText('Arm at least one strip');
+    await expect(window.locator('#arm-hint')).toHaveText(NOTHING_ARMED_REASON);
     await expect(window.locator('#daw-session-record')).toHaveAttribute('aria-pressed', 'false');
   });
 });

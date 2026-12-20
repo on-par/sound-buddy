@@ -12,8 +12,20 @@ vi.mock('electron', () => ({
   BrowserWindow: class {},
 }));
 
-import { getLicenseState, activateLicense, GRACE_DAYS, DAY_MS } from './license';
-import { maybeRefreshLicense, shouldAutoRefresh } from './license-refresh';
+import {
+  getLicenseState,
+  activateLicense,
+  getLifetimeCheckedAt,
+  isKeyRevokedLocally,
+  markKeyRevoked,
+  getStoredKey,
+  getTesterCheckedAt,
+  recordTesterCheck,
+  GRACE_DAYS,
+  DAY_MS,
+  LIFETIME_OFFLINE_GRACE_DAYS,
+} from './license';
+import { maybeRefreshLicense, shouldAutoRefresh, shouldCheckLifetime } from './license-refresh';
 import { signLicenseKey } from '../tests/license-fixture';
 
 const { publicKey: testPub, privateKey: testPriv } = generateKeyPairSync('ed25519');
@@ -131,18 +143,6 @@ describe('maybeRefreshLicense', () => {
 
     expect(fetchMock).not.toHaveBeenCalled();
     expect(state.expiresAt).toBe(expiresAt);
-  });
-
-  it('never calls the network for a lifetime key, even forced', async () => {
-    activateLicense(makeKey({ kind: 'lifetime' }), NOW);
-
-    const fetchMock = vi.fn();
-    vi.stubGlobal('fetch', fetchMock);
-
-    await maybeRefreshLicense({}, NOW);
-    await maybeRefreshLicense({ force: true }, NOW);
-
-    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it('stays quiet on a network error while offline and in grace', async () => {
@@ -392,5 +392,322 @@ describe('maybeRefreshLicense', () => {
       expect(fetchMock).not.toHaveBeenCalled();
       expect(state.expiresAt).toBe(expiresAt);
     }
+  });
+});
+
+describe('shouldCheckLifetime', () => {
+  it('is true when the key has never been checked (legacy) or the stamp is unparseable', () => {
+    expect(shouldCheckLifetime(undefined, NOW)).toBe(true);
+    expect(shouldCheckLifetime('not-a-date', NOW)).toBe(true);
+  });
+
+  it('is false within a day of the last check, true after', () => {
+    const hourAgo = new Date(NOW.getTime() - 60 * 60 * 1000).toISOString();
+    const twoDaysAgo = new Date(NOW.getTime() - 2 * DAY_MS).toISOString();
+    expect(shouldCheckLifetime(hourAgo, NOW)).toBe(false);
+    expect(shouldCheckLifetime(twoDaysAgo, NOW)).toBe(true);
+  });
+});
+
+describe('maybeRefreshLicense — lifetime revocation check (v0.9.18+)', () => {
+  const ok = (body: unknown) => vi.fn().mockResolvedValue({ ok: true, status: 200, json: async () => body });
+  const refused = (status: number, body: unknown) =>
+    vi.fn().mockResolvedValue({ ok: false, status, json: async () => body });
+  const TWO_DAYS_LATER = new Date(NOW.getTime() + 2 * DAY_MS);
+
+  it('does not call the network again within a day of activation', async () => {
+    activateLicense(makeKey({ kind: 'lifetime' }), NOW);
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+
+    await maybeRefreshLicense({}, new Date(NOW.getTime() + 60 * 60 * 1000));
+
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('online and still entitled: keeps Pro and restarts the offline window', async () => {
+    const key = makeKey({ kind: 'lifetime' });
+    activateLicense(key, NOW);
+    const fetchMock = ok({ status: 'lifetime' });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const state = await maybeRefreshLicense({}, TWO_DAYS_LATER);
+
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ key });
+    expect(state).toMatchObject({ tier: 'pro', kind: 'lifetime' });
+    expect(getLifetimeCheckedAt()).toBe(TWO_DAYS_LATER.toISOString());
+  });
+
+  it('online and revoked: drops Pro and flags the key', async () => {
+    const key = makeKey({ kind: 'lifetime' });
+    activateLicense(key, NOW);
+    vi.stubGlobal('fetch', refused(403, { error: 'revoked' }));
+
+    const state = await maybeRefreshLicense({}, TWO_DAYS_LATER);
+
+    expect(state).toMatchObject({ tier: 'free', status: 'invalid', kind: 'lifetime' });
+    expect(getLicenseState(TWO_DAYS_LATER).tier).toBe('free');
+    expect(isKeyRevokedLocally(key)).toBe(true);
+  });
+
+  it('a forced check (Refresh license) runs even within a day and can revoke', async () => {
+    const key = makeKey({ kind: 'lifetime' });
+    activateLicense(key, NOW);
+    vi.stubGlobal('fetch', refused(403, { error: 'revoked' }));
+
+    const state = await maybeRefreshLicense({ force: true }, NOW);
+
+    expect(state.tier).toBe('free');
+    expect(isKeyRevokedLocally(key)).toBe(true);
+  });
+
+  it('offline: keeps Pro and leaves the window untouched', async () => {
+    activateLicense(makeKey({ kind: 'lifetime' }), NOW);
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('fetch failed')));
+
+    const state = await maybeRefreshLicense({}, TWO_DAYS_LATER);
+
+    expect(state.tier).toBe('pro');
+    expect(getLifetimeCheckedAt()).toBe(NOW.toISOString());
+  });
+
+  it('a non-revocation refusal (e.g. 401, 429, 5xx) neither revokes nor restarts the window', async () => {
+    const key = makeKey({ kind: 'lifetime' });
+    activateLicense(key, NOW);
+    for (const [status, body] of [
+      [401, { error: 'invalid_signature' }],
+      [429, { error: 'rate_limited' }],
+      [503, {}],
+    ] as const) {
+      vi.stubGlobal('fetch', refused(status, body));
+      const state = await maybeRefreshLicense({}, TWO_DAYS_LATER);
+      expect(state.tier).toBe('pro');
+    }
+    expect(isKeyRevokedLocally(key)).toBe(false);
+    expect(getLifetimeCheckedAt()).toBe(NOW.toISOString());
+  });
+
+  it('a 200 without the lifetime status does not count as a check', async () => {
+    activateLicense(makeKey({ kind: 'lifetime' }), NOW);
+    vi.stubGlobal('fetch', ok({ unexpected: true }));
+
+    await maybeRefreshLicense({}, TWO_DAYS_LATER);
+
+    expect(getLifetimeCheckedAt()).toBe(NOW.toISOString());
+  });
+
+  it('past the offline window, the next successful check restores Pro', async () => {
+    activateLicense(makeKey({ kind: 'lifetime' }), NOW);
+    const past = new Date(NOW.getTime() + (LIFETIME_OFFLINE_GRACE_DAYS + 5) * DAY_MS);
+    expect(getLicenseState(past).tier).toBe('free');
+    vi.stubGlobal('fetch', ok({ status: 'lifetime' }));
+
+    const state = await maybeRefreshLicense({}, past);
+
+    expect(state.tier).toBe('pro');
+  });
+
+  it('a key already flagged revoked is not sent again', async () => {
+    const key = makeKey({ kind: 'lifetime' });
+    activateLicense(key, NOW);
+    markKeyRevoked(key);
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+
+    await maybeRefreshLicense({ force: true }, TWO_DAYS_LATER);
+
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('a forced refresh with a stored key that fails verification makes no call', async () => {
+    fs.writeFileSync(path.join(userDataDir, 'license.json'), JSON.stringify({ key: 'SB1.not.valid' }));
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+
+    await maybeRefreshLicense({ force: true }, NOW);
+
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('the kill-switch disables the lifetime check too', async () => {
+    activateLicense(makeKey({ kind: 'lifetime' }), NOW);
+    process.env.SOUND_BUDDY_DISABLE_LICENSE_REFRESH = '1';
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+
+    await maybeRefreshLicense({ force: true }, TWO_DAYS_LATER);
+
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
+describe('maybeRefreshLicense — tester key status check (TL-9 slice 2)', () => {
+  const ok = (body: unknown) => vi.fn().mockResolvedValue({ ok: true, status: 200, json: async () => body });
+  const refused = (status: number, body: unknown) =>
+    vi.fn().mockResolvedValue({ ok: false, status, json: async () => body });
+  const FAR = new Date(NOW.getTime() + 30 * DAY_MS).toISOString();
+  const testerKey = (expiresAt = FAR, jti = 'tester-1') =>
+    makeKey({ kind: 'subscription', expiresAt, typ: 'tester', jti, email: 't@example.test' });
+  const readFile = () => JSON.parse(fs.readFileSync(path.join(userDataDir, 'license.json'), 'utf8'));
+
+  it('entitled: posts only the key, keeps Pro and the same key, and stamps the check', async () => {
+    const key = testerKey();
+    activateLicense(key, NOW);
+    const fetchMock = ok({ status: 'tester' });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const state = await maybeRefreshLicense({}, NOW);
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ key });
+    expect(state).toMatchObject({ tier: 'pro', status: 'valid', kind: 'subscription' });
+    expect(getStoredKey()).toBe(key);
+    expect(getTesterCheckedAt()).toBe(NOW.toISOString());
+  });
+
+  it('checks at most once a day automatically, any time when forced', async () => {
+    activateLicense(testerKey(), NOW);
+    recordTesterCheck(NOW);
+    const fetchMock = ok({ status: 'tester' });
+    vi.stubGlobal('fetch', fetchMock);
+
+    await maybeRefreshLicense({}, new Date(NOW.getTime() + 60 * 60 * 1000));
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    await maybeRefreshLicense({ force: true }, new Date(NOW.getTime() + 60 * 60 * 1000));
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    await maybeRefreshLicense({}, new Date(NOW.getTime() + 2 * DAY_MS));
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('403 revoked: records the key hash, drops Pro, and the key stays off offline afterwards', async () => {
+    const key = testerKey();
+    activateLicense(key, NOW);
+    vi.stubGlobal('fetch', refused(403, { error: 'revoked' }));
+
+    const state = await maybeRefreshLicense({}, NOW);
+
+    expect(state).toMatchObject({ tier: 'free', status: 'invalid', kind: 'subscription' });
+    expect(isKeyRevokedLocally(key)).toBe(true);
+    expect(readFile().revokedKeyHashes).toHaveLength(1);
+
+    const offline = vi.fn().mockRejectedValue(new TypeError('fetch failed'));
+    vi.stubGlobal('fetch', offline);
+    const later = await maybeRefreshLicense({ force: true }, new Date(NOW.getTime() + 2 * DAY_MS));
+    expect(later.tier).toBe('free');
+    expect(offline).not.toHaveBeenCalled(); // an already revoked key is not sent again
+    expect(activateLicense(key, NOW).tier).toBe('free');
+  });
+
+  it('403 revoked on a key already in subscription grace still records the hash', async () => {
+    const key = testerKey(new Date(NOW.getTime() - DAY_MS).toISOString());
+    fs.writeFileSync(path.join(userDataDir, 'license.json'), JSON.stringify({ key }));
+    expect(getLicenseState(NOW).status).toBe('grace');
+    vi.stubGlobal('fetch', refused(403, { error: 'revoked' }));
+
+    const state = await maybeRefreshLicense({}, NOW);
+
+    expect(state.tier).toBe('free');
+    expect(isKeyRevokedLocally(key)).toBe(true);
+  });
+
+  it('403 expired: keeps the current state, records nothing, and does not lock anything', async () => {
+    const key = testerKey(new Date(NOW.getTime() - DAY_MS).toISOString());
+    fs.writeFileSync(path.join(userDataDir, 'license.json'), JSON.stringify({ key, trialStartedAt: NOW.toISOString() }));
+    const before = getLicenseState(NOW);
+    vi.stubGlobal('fetch', refused(403, { error: 'expired' }));
+
+    const state = await maybeRefreshLicense({}, NOW);
+
+    expect(state).toEqual(before);
+    expect(isKeyRevokedLocally(key)).toBe(false);
+    expect(getStoredKey()).toBe(key);
+    expect(getTesterCheckedAt()).toBeUndefined();
+    expect(readFile().trialStartedAt).toBe(NOW.toISOString());
+  });
+
+  it('network failure or timeout: keeps state, never throws, records nothing', async () => {
+    const key = testerKey();
+    activateLicense(key, NOW);
+    for (const err of [new TypeError('fetch failed'), Object.assign(new Error('timeout'), { name: 'TimeoutError' })]) {
+      vi.stubGlobal('fetch', vi.fn().mockRejectedValue(err));
+      const state = await maybeRefreshLicense({ force: true }, NOW);
+      expect(state).toMatchObject({ tier: 'pro', status: 'valid' });
+      expect(isKeyRevokedLocally(key)).toBe(false);
+      expect(getTesterCheckedAt()).toBeUndefined();
+    }
+  });
+
+  it('other refusals (401, 403 invalid_grant, 429, 5xx) and a 200 without the tester status change nothing', async () => {
+    const key = testerKey();
+    activateLicense(key, NOW);
+    const responses = [
+      refused(401, { error: 'invalid_signature' }),
+      refused(403, { error: 'invalid_grant' }),
+      refused(429, { error: 'rate_limited' }),
+      refused(503, {}),
+      ok({ status: 'lifetime' }),
+    ];
+    for (const fetchMock of responses) {
+      vi.stubGlobal('fetch', fetchMock);
+      const state = await maybeRefreshLicense({ force: true }, NOW);
+      expect(state.tier).toBe('pro');
+    }
+    expect(isKeyRevokedLocally(key)).toBe(false);
+    expect(getTesterCheckedAt()).toBeUndefined();
+  });
+
+  it('never swaps in a key from the response, even near expiry where a subscription would renew', async () => {
+    const key = testerKey(new Date(NOW.getTime() + DAY_MS).toISOString());
+    activateLicense(key, NOW);
+    const minted = makeKey({ kind: 'subscription', expiresAt: new Date(NOW.getTime() + 90 * DAY_MS).toISOString() });
+    vi.stubGlobal('fetch', ok({ key: minted }));
+
+    const state = await maybeRefreshLicense({}, NOW);
+
+    expect(getStoredKey()).toBe(key);
+    expect(state.expiresAt).toBe(new Date(NOW.getTime() + DAY_MS).toISOString());
+  });
+
+  it('a tester key that no longer grants Pro makes no request, even when forced, and changes nothing', async () => {
+    const key = testerKey(new Date(NOW.getTime() - (GRACE_DAYS + 1) * DAY_MS).toISOString());
+    const file = path.join(userDataDir, 'license.json');
+    fs.writeFileSync(file, JSON.stringify({ key }));
+    const before = getLicenseState(NOW);
+    expect(before.tier).toBe('free');
+    const fileBefore = fs.readFileSync(file, 'utf8');
+    const fetchMock = ok({ key: makeKey({ kind: 'subscription', expiresAt: FAR }) });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const state = await maybeRefreshLicense({ force: true }, NOW);
+
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(state).toEqual(before);
+    expect(fs.readFileSync(file, 'utf8')).toBe(fileBefore);
+  });
+
+  it('the kill-switch disables the tester check too', async () => {
+    activateLicense(testerKey(), NOW);
+    process.env.SOUND_BUDDY_DISABLE_LICENSE_REFRESH = '1';
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+
+    await maybeRefreshLicense({ force: true }, NOW);
+
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('a plain subscription key (no typ) still takes the renewal path, not the tester check', async () => {
+    const key = makeKey({ kind: 'subscription', expiresAt: new Date(NOW.getTime() + DAY_MS).toISOString() });
+    activateLicense(key, NOW);
+    const renewed = makeKey({ kind: 'subscription', expiresAt: new Date(NOW.getTime() + 31 * DAY_MS).toISOString() });
+    vi.stubGlobal('fetch', ok({ key: renewed }));
+
+    const state = await maybeRefreshLicense({}, NOW);
+
+    expect(getStoredKey()).toBe(renewed);
+    expect(state.tier).toBe('pro');
+    expect(getTesterCheckedAt()).toBeUndefined();
   });
 });

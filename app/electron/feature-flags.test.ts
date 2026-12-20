@@ -2,7 +2,7 @@
 // Licensed under the Sound Buddy Desktop Application License (app/LICENSE).
 
 import { describe, it, expect } from 'vitest';
-import { ALL_FEATURE_FLAGS_OFF, FEATURE_FLAG_IDS, FEATURE_FLAGS_ENV, resolveFeatureFlags } from './feature-flags';
+import { ALL_FEATURE_FLAGS_OFF, FEATURE_FLAG_IDS, FEATURE_FLAGS_ENV, resolveAppFeatureFlags, resolveFeatureFlags } from './feature-flags';
 
 describe('resolveFeatureFlags', () => {
   it('resolves every flag to false when the env var is absent', () => {
@@ -34,7 +34,7 @@ describe('resolveFeatureFlags', () => {
     const flags = resolveFeatureFlags({ [FEATURE_FLAGS_ENV]: 'console, ringOut' });
     expect(flags).toEqual({
       reportCard: false, directory: false, session: false,
-      console: true, buildGuide: false, ringOut: true,
+      console: true, buildGuide: false, ringOut: true, mixer: false, mixerCloudAssistLogin: false, mixerListen: false, mixerDynamics: false, mixerAssistFeatures: false, record: false,
     });
   });
 
@@ -42,8 +42,72 @@ describe('resolveFeatureFlags', () => {
     const flags = resolveFeatureFlags({ [FEATURE_FLAGS_ENV]: 'session buildguide' });
     expect(flags).toEqual({
       reportCard: false, directory: false, session: true,
-      console: false, buildGuide: true, ringOut: false,
+      console: false, buildGuide: true, ringOut: false, mixer: false, mixerCloudAssistLogin: false, mixerListen: false, mixerDynamics: false, mixerAssistFeatures: false, record: false,
     });
+  });
+
+  it("'console,mixer' turns on mixer alongside console", () => {
+    const flags = resolveFeatureFlags({ [FEATURE_FLAGS_ENV]: 'console,mixer' });
+    expect(flags.mixer).toBe(true);
+    expect(flags.console).toBe(true);
+    expect(flags.session).toBe(false);
+  });
+
+  it("'record' turns on only the Analyze record flag (case-insensitive), off by default", () => {
+    const flags = resolveFeatureFlags({ [FEATURE_FLAGS_ENV]: 'RECORD' });
+    expect(flags.record).toBe(true);
+    expect(flags.mixer).toBe(false);
+    expect(flags.session).toBe(false);
+    expect(resolveFeatureFlags({}).record).toBe(false);
+    expect(resolveFeatureFlags({ [FEATURE_FLAGS_ENV]: 'session,mixer' }).record).toBe(false);
+    expect(ALL_FEATURE_FLAGS_OFF.record).toBe(false);
+  });
+
+  it('mixer stays off unless named, even with console on', () => {
+    expect(resolveFeatureFlags({ [FEATURE_FLAGS_ENV]: 'console' }).mixer).toBe(false);
+  });
+
+  it("'mixerListen' turns on only the listen extractor flag (case-insensitive)", () => {
+    const flags = resolveFeatureFlags({ [FEATURE_FLAGS_ENV]: 'MIXERLISTEN' });
+    expect(flags.mixerListen).toBe(true);
+    expect(flags.mixer).toBe(false);
+    expect(flags.console).toBe(false);
+    expect(flags.mixerCloudAssistLogin).toBe(false);
+  });
+
+  it('mixerListen stays off unless named, even with console and mixer on', () => {
+    expect(resolveFeatureFlags({ [FEATURE_FLAGS_ENV]: 'console,mixer' }).mixerListen).toBe(false);
+    expect(resolveFeatureFlags({}).mixerListen).toBe(false);
+  });
+
+  it('mixerCloudAssistLogin is off unless named, even with console and mixer on, and is not a mode tab', () => {
+    expect(resolveFeatureFlags({ [FEATURE_FLAGS_ENV]: 'console,mixer' }).mixerCloudAssistLogin).toBe(false);
+    const flags = resolveFeatureFlags({ [FEATURE_FLAGS_ENV]: 'console,mixer,mixerCloudAssistLogin' });
+    expect([flags.console, flags.mixer, flags.mixerCloudAssistLogin]).toEqual([true, true, true]);
+    expect(flags.mixerListen).toBe(false);
+    expect(resolveFeatureFlags({ [FEATURE_FLAGS_ENV]: 'mixercloudassistlogin' }).mixerCloudAssistLogin).toBe(true);
+    expect(ALL_FEATURE_FLAGS_OFF.mixerCloudAssistLogin).toBe(false);
+  });
+
+  it('mixerDynamics is off unless named, even with console and mixer on, and is not a mode tab', () => {
+    expect(resolveFeatureFlags({ [FEATURE_FLAGS_ENV]: 'console,mixer' }).mixerDynamics).toBe(false);
+    const flags = resolveFeatureFlags({ [FEATURE_FLAGS_ENV]: 'console,mixer,mixerDynamics' });
+    expect([flags.console, flags.mixer, flags.mixerDynamics, flags.mixerCloudAssistLogin]).toEqual([true, true, true, false]);
+    expect(resolveFeatureFlags({ [FEATURE_FLAGS_ENV]: 'mixerdynamics' }).mixerDynamics).toBe(true);
+    expect(resolveFeatureFlags({ [FEATURE_FLAGS_ENV]: 'all' }).mixerDynamics).toBe(true);
+    expect(ALL_FEATURE_FLAGS_OFF.mixerDynamics).toBe(false);
+    expect(FEATURE_FLAG_IDS).toContain('mixerDynamics');
+  });
+
+  it('mixerAssistFeatures is off unless named, even with console, mixer and the other mixer flags on, and is not a mode tab', () => {
+    expect(resolveFeatureFlags({ [FEATURE_FLAGS_ENV]: 'console,mixer,mixerDynamics,mixerListen,mixerCloudAssistLogin' }).mixerAssistFeatures).toBe(false);
+    const flags = resolveFeatureFlags({ [FEATURE_FLAGS_ENV]: 'console,mixer,mixerAssistFeatures' });
+    expect([flags.console, flags.mixer, flags.mixerAssistFeatures, flags.mixerDynamics, flags.mixerListen, flags.mixerCloudAssistLogin]).toEqual([true, true, true, false, false, false]);
+    expect(resolveFeatureFlags({ [FEATURE_FLAGS_ENV]: 'mixerassistfeatures' }).mixerAssistFeatures).toBe(true);
+    expect(resolveFeatureFlags({ [FEATURE_FLAGS_ENV]: 'all' }).mixerAssistFeatures).toBe(true);
+    expect(resolveFeatureFlags({}).mixerAssistFeatures).toBe(false);
+    expect(ALL_FEATURE_FLAGS_OFF.mixerAssistFeatures).toBe(false);
+    expect(FEATURE_FLAG_IDS).toContain('mixerAssistFeatures');
   });
 
   it('ignores unknown tokens', () => {
@@ -69,5 +133,22 @@ describe('ALL_FEATURE_FLAGS_OFF', () => {
 
   it('is frozen', () => {
     expect(Object.isFrozen(ALL_FEATURE_FLAGS_OFF)).toBe(true);
+  });
+});
+
+describe('resolveAppFeatureFlags — record from env OR the multitrackRecordEnabled setting', () => {
+  it('turns record on from SOUND_BUDDY_FEATURES with the setting off', () => {
+    expect(resolveAppFeatureFlags({ [FEATURE_FLAGS_ENV]: 'record' }, { multitrackRecordEnabled: false }).record).toBe(true);
+  });
+
+  it('turns record on from the setting with the env var unset, leaving every other flag off', () => {
+    const flags = resolveAppFeatureFlags({}, { multitrackRecordEnabled: true });
+    expect(flags).toEqual({ ...ALL_FEATURE_FLAGS_OFF, record: true });
+    expect(Object.isFrozen(flags)).toBe(true);
+  });
+
+  it('leaves record off when both the env var and the setting are off', () => {
+    expect(resolveAppFeatureFlags({}, { multitrackRecordEnabled: false }).record).toBe(false);
+    expect(resolveAppFeatureFlags({ [FEATURE_FLAGS_ENV]: 'console' }, {}).record).toBe(false);
   });
 });

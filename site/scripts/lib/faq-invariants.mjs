@@ -1,20 +1,19 @@
 // Pure built-HTML invariant checks shared by check-faq.mjs and its tests.
 // No I/O, no process.exit — mirrors the lib/pricing-invariants.mjs seam (#558).
 
-const EXPECTED_FAQ_COUNT = 8;
+const EXPECTED_FAQ_COUNT = 6;
 // #1234: the shipped build is Developer ID-signed and notarized, so the install answer must
 // say so — and the old Gatekeeper-bypass copy must never come back anywhere on the page.
 // The unsigned wording survives only in packages/shared's buildReleaseNotes({ signed: false }).
-const SIGNED_INSTALL_MARKERS = ['Developer ID', 'notarized'];
+const SIGNED_INSTALL_MARKERS = ['signed and notarized'];
 const UNSIGNED_BYPASS_MARKERS = ['Open Anyway', 'Gatekeeper', 'Apple could not verify', 'com.apple.quarantine'];
+const INSTALL_LINK = 'href="/support#install-walkthrough"';
 const EXPECTED_FAQ_IDS = [
   'faq-privacy',
   'faq-unsigned-install',
-  'faq-ai',
   'faq-refund',
   'faq-requirements',
   'faq-offline',
-  'faq-free-tier',
   'faq-trial',
 ];
 
@@ -34,7 +33,7 @@ export function checkFaqInvariants(html) {
 
   const faqIdx = html.indexOf('id="faq"');
   const pricingIdx = html.indexOf('id="pricing"');
-  const installIdx = html.indexOf('id="install-walkthrough"');
+  const installIdx = html.lastIndexOf(INSTALL_LINK);
 
   if (faqIdx === -1) {
     problems.push('FAQ section (id="faq") not found in built HTML — add the FAQ section (#558).');
@@ -48,10 +47,12 @@ export function checkFaqInvariants(html) {
   }
 
   if (installIdx === -1) {
-    problems.push('#install-walkthrough section not found in built HTML — cannot verify FAQ placement (#558).');
+    problems.push(
+      'No link to /support#install-walkthrough in the built homepage — the sysreq card must link the moved install walkthrough (#558, #1835).',
+    );
   } else if (!(faqIdx < installIdx)) {
     problems.push(
-      'FAQ must render before the sysreq/install-walkthrough section — move the `#faq` section near pricing (#558).',
+      'FAQ must render before the sysreq install-walkthrough link — move the `#faq` section near pricing (#558).',
     );
   }
 
@@ -93,7 +94,7 @@ export function checkFaqInvariants(html) {
     const notarizedIdx = html.indexOf('notarized');
     if (notarizedIdx === -1 || !(notarizedIdx < installIdx)) {
       problems.push(
-        'The signed-install answer must appear before #install-walkthrough — it cannot be buried only in the footer (#558, #1234).',
+        'The signed-install answer must appear before the /support install-walkthrough link — it cannot be buried only in the footer (#558, #1234).',
       );
     }
   }
@@ -106,8 +107,8 @@ export function checkFaqInvariants(html) {
     }
   }
 
-  if (/14[-\s]day money-back/i.test(html)) {
-    problems.push('Guarantee window must derive from GUARANTEE_WINDOW_DAYS — "14-day money-back" found (#558).');
+  if (/30[-\s]day money-back/i.test(html)) {
+    problems.push('Guarantee window must derive from GUARANTEE_WINDOW_DAYS — "30-day money-back" found (#558).');
   }
 
   return problems;

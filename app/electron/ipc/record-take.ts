@@ -1,26 +1,57 @@
 // Copyright (c) 2026 Patrick Robinson (on-par). All rights reserved.
 // Licensed under the Sound Buddy Desktop Application License (app/LICENSE).
 
-// The header Record take (#1648): Main (the board's mix out) + Measurement
-// (the room / crowd mic) — two sources, each mono or stereo, never a
-// multitrack rig. Each source is its own stream.py record process (the
-// existing --session-dir record mode, one armed stem) writing into
+// The Record take (#1648, started from the Record tab): Main (the board's
+// mix out) + Measurement (the room / crowd mic) — two sources, each mono or
+// stereo, never a multitrack rig. Each source is its own stream.py record
+// process (the existing --session-dir record mode, one armed stem) writing into
 // `<take>/main` and `<take>/measurement`, so the two inputs can live on
 // different devices. Both run on slots of their own: start-live (Session) and
 // start-measurement (the Live RTA listen) are never touched, so recording can
 // neither stop nor retarget the live analyzer. Meter lines from these
 // processes are dropped — the RTA is fed only by its own stream. See ADR-0160.
+//
+// #1844 adds two things on the same dedicated slots, still with no Session:
+// - Armed inputs: the Record tab's track list. Inputs on one device share
+//   one more stream.py record process writing `<take>/inputs-<n>/`.
+// - Take playback: Stop writes a take-level session.json that lists every
+//   stem (take-relative paths), and start-take-playback plays it with
+//   playback.py --master — every stem folded to stereo on the default output,
+//   always from the start. Playback is refused while a take records and is
+//   stopped when a take starts, so it can never start or overlap a recording.
+// See docs/analyze-record-monitor-states.md for the state diagram.
+//
+// All of this is behind the `record` flag (default off; SOUND_BUDDY_FEATURES
+// or the multitrackRecordEnabled setting, feature-flags.ts): with it off,
+// start-record-take and start-take-playback refuse before any license / mic /
+// folder / spawn work. The stop handlers stay unconditional, so a take that
+// was running when the setting turned off can still be stopped.
+//
+// Recording folder: settings.storageDir (Settings ▸ General and ▸ Storage),
+// else the platform default. When the configured folder cannot be created,
+// the take falls back to the platform default and start-record-take reports
+// recordDir + usedDefaultDir so the Record tab can say where it is going.
 
 import { ipcMain } from 'electron';
 import * as fs from 'fs';
 import * as path from 'path';
 import { log, logWarn, logError } from '../logger';
 import { isEntitled } from '../license';
-import { pythonBin, childEnv, STREAM_SCRIPT } from './shared';
+import { resolveAppFeatureFlags, type FeatureFlags } from '../feature-flags';
+import { getSettings } from '../settings';
+import { pythonBin, childEnv, STREAM_SCRIPT, PLAYBACK_SCRIPT, defaultRecordDir, platformDefaultStorageDir } from './shared';
 import { buildSessionDir, ensureMicrophoneAccess } from './live-capture';
 import { loadEngineParsers, loadEngineUtils, type LiveOptions } from './engine-loader';
 import { createPythonStreamSlot, type PythonStreamSlot } from './python-stream';
-import type { RecordTakeFiles, RecordTakeSource, StartRecordTakeOpts } from './api';
+import type {
+  ArmedRecordInput,
+  RecordTakeFiles,
+  RecordTakeSource,
+  StartRecordTakeOpts,
+  StartRecordTakeResult,
+  StopRecordTakeResult,
+  TakePlaybackEvent,
+} from './api';
 
 type SourceKey = keyof RecordTakeFiles;
 
@@ -30,10 +61,28 @@ const SOURCES: ReadonlyArray<{ key: SourceKey; subdir: string; label: string }> 
   { key: 'measurement', subdir: 'measurement', label: 'Measurement' },
 ];
 
-const BUSY_ERROR = 'A recording is already running — press Stop first, then Record again.';
-const NOT_ENTITLED_ERROR = 'Recording requires a Pro license.';
-const MIC_DENIED_ERROR =
+/** Returned by every record start handler (take, take playback, monitor) while the `record` flag is off. */
+export const RECORD_FLAG_OFF_ERROR = 'Turn on Multitrack recording in Settings to record.';
+/** The app flags, read per call: SOUND_BUDDY_FEATURES plus the multitrackRecordEnabled setting. */
+export const appFeatureFlags = (): FeatureFlags => resolveAppFeatureFlags(process.env, getSettings());
+
+export const BUSY_ERROR = 'A recording is already running. Stop it first, then start a new one.';
+export const NOT_ENTITLED_ERROR = 'Recording requires a Pro license.';
+export const MIC_DENIED_ERROR =
   'Microphone access is not granted. Enable it in System Settings ▸ Privacy & Security ▸ Microphone, then try again.';
+export const PLAYBACK_BUSY_ERROR = 'A recording is running. Stop it first, then play the take.';
+export const PLAYBACK_NOT_ENTITLED_ERROR = 'Playing back a take requires a Pro license.';
+export const PLAYBACK_NO_TAKE_ERROR = 'This take has nothing to play back. Record a new take, then press Play.';
+/** Sent on take-playback-event when playback.py exits on its own with a failure code. */
+export const PLAYBACK_DIED_ERROR = 'Playback stopped unexpectedly. Press Play to try again.';
+/** Returned when neither the configured recording folder nor the platform default can be created. */
+export const RECORD_FOLDER_ERROR =
+  'Could not prepare the recording folder. Choose a folder you can write to in Settings, then start recording again.';
+/** Logged in place of an fs error code when the thrown value carries none. */
+export const UNKNOWN_ERROR_CODE = 'unknown';
+const TAKE_MANIFEST = 'session.json';
+// Armed-input processes write `<take>/inputs-1`, `<take>/inputs-2`, … in device order.
+const ARMED_SUBDIR_PREFIX = 'inputs-';
 
 function newSlot(): PythonStreamSlot {
   return createPythonStreamSlot({
@@ -45,8 +94,53 @@ function newSlot(): PythonStreamSlot {
 }
 
 const slots: Record<SourceKey, PythonStreamSlot> = { main: newSlot(), measurement: newSlot() };
+// One slot per armed device of the running take (#1844).
+let armedSlots: { subdir: string; slot: PythonStreamSlot }[] = [];
 // The running take's folder; null while idle.
 let takeDir: string | null = null;
+// The finished take's playback.py child (#1844).
+const playbackSlot = newSlot();
+
+/** Armed inputs sharing one device: recorded / monitored by one stream.py. */
+export interface ArmedDeviceGroup {
+  device: string;
+  inputs: ArmedRecordInput[];
+}
+
+// Group armed inputs by device in first-seen order (one stream.py opens one
+// device). A repeat of the same device + channel token is dropped.
+export function groupInputsByDevice(inputs: readonly ArmedRecordInput[]): ArmedDeviceGroup[] {
+  const groups: ArmedDeviceGroup[] = [];
+  for (const input of inputs) {
+    const device = input.device ?? '';
+    let group = groups.find((g) => g.device === device);
+    if (!group) {
+      group = { device, inputs: [] };
+      groups.push(group);
+    }
+    if (!group.inputs.some((i) => i.channels === input.channels)) group.inputs.push(input);
+  }
+  return groups;
+}
+
+// stream.py options for one armed device: every armed input is a strip and a stem.
+export function armedStreamOptions(
+  group: ArmedDeviceGroup,
+  sessionDir: string,
+  windowSecs: number,
+  intervalSecs: number | undefined,
+): LiveOptions {
+  const tokens = group.inputs.map((i) => i.channels);
+  return {
+    device: group.device,
+    windowSecs,
+    intervalSecs,
+    channels: tokens,
+    sessionDir,
+    armTokens: tokens,
+    labels: group.inputs.map((i) => i.label),
+  };
+}
 
 // stream.py options for one source: a single armed strip recorded into its
 // own session folder.
@@ -81,8 +175,158 @@ export function stemFromManifest(sessionDir: string, readFile: (p: string) => st
   }
 }
 
-export function registerRecordTakeHandlers(): void {
-  ipcMain.handle('start-record-take', async (_event, opts: StartRecordTakeOpts) => {
+// Every stem a finalized session folder holds, as absolute paths.
+export function stemsFromManifest(sessionDir: string, readFile: (p: string) => string): string[] {
+  try {
+    const manifest = JSON.parse(readFile(path.join(sessionDir, 'session.json'))) as { tracks?: { file?: unknown }[] };
+    return (manifest.tracks ?? [])
+      .map((t) => t.file)
+      .filter((f): f is string => typeof f === 'string' && f !== '')
+      .map((f) => path.join(sessionDir, f));
+  } catch {
+    return [];
+  }
+}
+
+interface TakeTrack {
+  id: string;
+  label: string;
+  kind: 'mono' | 'stereo';
+  file: string;
+  frames?: number;
+}
+
+export interface TakeManifest {
+  name: string;
+  createdAt?: string;
+  sampleRate: number;
+  tracks: TakeTrack[];
+}
+
+interface PartTrack {
+  label?: unknown;
+  kind?: unknown;
+  file?: unknown;
+  frames?: unknown;
+}
+
+function partTracks(manifest: unknown): { sampleRate: number; createdAt?: string; tracks: PartTrack[] } | null {
+  if (!manifest || typeof manifest !== 'object') return null;
+  const m = manifest as { sampleRate?: unknown; createdAt?: unknown; tracks?: unknown };
+  if (typeof m.sampleRate !== 'number' || !Array.isArray(m.tracks)) return null;
+  return {
+    sampleRate: m.sampleRate,
+    createdAt: typeof m.createdAt === 'string' ? m.createdAt : undefined,
+    tracks: m.tracks as PartTrack[],
+  };
+}
+
+// One session.json for the whole take (#1844): every per-source track with a
+// take-relative `file`, in source order, so playback.py plays the take as one.
+// playback.py does no sample-rate conversion, so a stem at a different rate
+// than the first is left out and named in `skipped`.
+export function buildTakeManifest(
+  name: string,
+  parts: ReadonlyArray<{ subdir: string; manifest: unknown }>,
+): { manifest: TakeManifest | null; skipped: string[] } {
+  let sampleRate: number | null = null;
+  let createdAt: string | undefined;
+  const tracks: TakeTrack[] = [];
+  const skipped: string[] = [];
+  for (const { subdir, manifest } of parts) {
+    const part = partTracks(manifest);
+    if (!part) continue;
+    for (const t of part.tracks) {
+      if (typeof t.label !== 'string' || typeof t.file !== 'string' || (t.kind !== 'mono' && t.kind !== 'stereo')) continue;
+      if (sampleRate === null) {
+        sampleRate = part.sampleRate;
+        createdAt = part.createdAt;
+      }
+      if (part.sampleRate !== sampleRate) {
+        skipped.push(t.label);
+        continue;
+      }
+      tracks.push({
+        id: `t${tracks.length + 1}`,
+        label: t.label,
+        kind: t.kind,
+        file: path.join(subdir, t.file),
+        ...(typeof t.frames === 'number' ? { frames: t.frames } : {}),
+      });
+    }
+  }
+  if (sampleRate === null || tracks.length === 0) return { manifest: null, skipped };
+  return { manifest: { name, ...(createdAt ? { createdAt } : {}), sampleRate, tracks }, skipped };
+}
+
+function readJson(p: string): unknown {
+  try {
+    return JSON.parse(fs.readFileSync(p, 'utf8'));
+  } catch {
+    return null;
+  }
+}
+
+// Write the take-level session.json; true when the take can be played back.
+function writeTakeManifest(dir: string, subdirs: readonly string[]): { playable: boolean; skipped: string[] } {
+  const parts = subdirs.map((subdir) => ({ subdir, manifest: readJson(path.join(dir, subdir, TAKE_MANIFEST)) }));
+  const { manifest, skipped } = buildTakeManifest(path.basename(dir), parts);
+  if (!manifest) return { playable: false, skipped };
+  try {
+    fs.writeFileSync(path.join(dir, TAKE_MANIFEST), JSON.stringify(manifest, null, 2));
+    return { playable: true, skipped };
+  } catch (err) {
+    logError('stop-record-take: could not write the take session.json', err);
+    return { playable: false, skipped };
+  }
+}
+
+// playback.py's stdout line → the renderer's take-playback-event, or null for
+// lines the take player does not show (levels, the mixdown notice).
+export function takePlaybackEventFromLine(line: Record<string, unknown>): TakePlaybackEvent | null {
+  if (typeof line.error === 'string') return { type: 'error', error: line.error };
+  if (line.type === 'ended') return { type: 'ended' };
+  if (line.type === 'progress' && typeof line.elapsed === 'number' && typeof line.duration === 'number') {
+    return { type: 'progress', elapsed: line.elapsed, duration: line.duration };
+  }
+  return null;
+}
+
+// The errno code of a thrown fs error (EACCES, ENOENT, EROFS, ...), for logs
+// that must never carry the message (it holds the folder path).
+function errorCode(err: unknown): string {
+  const code = (err as { code?: unknown } | null)?.code;
+  return typeof code === 'string' && code !== '' ? code : UNKNOWN_ERROR_CODE;
+}
+
+// Prepare the take folder in the configured recording folder (the renderer's
+// recordDir, else settings.storageDir, else the platform default). When that
+// folder cannot be created (an unplugged drive, a revoked permission), fall
+// back to the platform default so the take still records, and say so. Null
+// when no folder can be prepared.
+function prepareTakeDir(recordDir: string | undefined): { dir: string; usedDefaultDir: boolean } | null {
+  const configured = recordDir?.trim() || defaultRecordDir();
+  try {
+    return { dir: buildSessionDir(configured), usedDefaultDir: false };
+  } catch (err) {
+    const fallback = platformDefaultStorageDir();
+    if (configured === fallback) {
+      logWarn(`start-record-take: default recording folder unavailable (${errorCode(err)})`);
+      return null;
+    }
+    logWarn(`start-record-take: recording folder unavailable (${errorCode(err)}), trying the default folder`);
+    try {
+      return { dir: buildSessionDir(fallback), usedDefaultDir: true };
+    } catch (fallbackErr) {
+      logWarn(`start-record-take: default recording folder unavailable (${errorCode(fallbackErr)})`);
+      return null;
+    }
+  }
+}
+
+export function registerRecordTakeHandlers(getFlags: () => FeatureFlags = appFeatureFlags): void {
+  ipcMain.handle('start-record-take', async (_event, opts: StartRecordTakeOpts): Promise<StartRecordTakeResult> => {
+    if (!getFlags().record) return { success: false, error: RECORD_FLAG_OFF_ERROR };
     if (takeDir !== null) return { success: false, error: BUSY_ERROR };
     // Same Pro gate as start-live — enforced here so it holds even if the
     // renderer's CSS gating is bypassed.
@@ -94,17 +338,12 @@ export function registerRecordTakeHandlers(): void {
       return { success: false, micAccess, error: MIC_DENIED_ERROR };
     }
 
-    let dir: string;
-    try {
-      dir = buildSessionDir(opts.recordDir);
-    } catch (err) {
-      logError('start-record-take: could not prepare recording folder', err);
-      return {
-        success: false,
-        error: `Could not prepare the recording folder (${String(err)}) — pick a writable folder in Settings ▸ Storage, then press Record again.`,
-      };
-    }
+    const prepared = prepareTakeDir(opts.recordDir);
+    if (!prepared) return { success: false, error: RECORD_FOLDER_ERROR };
+    const { dir, usedDefaultDir } = prepared;
     takeDir = dir;
+    // A take never overlaps playback of the previous one (#1844).
+    await playbackSlot.stop();
 
     for (const { key, subdir, label } of SOURCES) {
       const source = opts[key];
@@ -124,22 +363,92 @@ export function registerRecordTakeHandlers(): void {
         },
       });
     }
+
+    armedSlots = groupInputsByDevice(opts.armed ?? []).map((group, i) => {
+      const subdir = `${ARMED_SUBDIR_PREFIX}${i + 1}`;
+      const slot = newSlot();
+      const args = loadEngineParsers().buildStreamArgs(
+        armedStreamOptions(group, path.join(dir, subdir), opts.windowSecs, opts.intervalSecs),
+      );
+      log(`start-record-take: spawned ${subdir} stream.py (device="${group.device}" channels=${group.inputs.map((x) => x.channels).join(',')})`);
+      slot.start({
+        command: pythonBin(),
+        args: [STREAM_SCRIPT, ...args],
+        env: childEnv(),
+        label: `record-take:${subdir}`,
+        // Meter ticks are dropped here too; the armed inputs' live levels come
+        // from the record monitor (record-monitor.ts).
+        onLine: () => {},
+        onExit: ({ code, expected }) => {
+          if (!expected) logWarn(`record-take:${subdir}: stream.py ended before Stop (code ${code})`);
+        },
+      });
+      return { subdir, slot };
+    });
+    return { success: true, recordDir: path.dirname(dir), usedDefaultDir };
+  });
+
+  ipcMain.handle('stop-record-take', async (): Promise<StopRecordTakeResult> => {
+    const dir = takeDir;
+    const armed = armedSlots;
+    takeDir = null;
+    armedSlots = [];
+    const files: RecordTakeFiles = { main: null, measurement: null };
+    if (dir === null) return { success: true, takeDir: null, files, armed: [], playable: false, playbackSkipped: [] };
+
+    // SIGTERM makes each stream.py close its stems and write session.json;
+    // stop() waits for the exit (force-killing after a grace period).
+    await Promise.all([...SOURCES.map(({ key }) => slots[key].stop()), ...armed.map((a) => a.slot.stop())]);
+    const read = (p: string) => fs.readFileSync(p, 'utf8');
+    for (const { key, subdir } of SOURCES) {
+      files[key] = stemFromManifest(path.join(dir, subdir), read);
+    }
+    const armedFiles = armed.flatMap((a) => stemsFromManifest(path.join(dir, a.subdir), read));
+    const saved = files.main !== null || files.measurement !== null || armedFiles.length > 0;
+    if (!saved) return { success: true, takeDir: null, files, armed: [], playable: false, playbackSkipped: [] };
+    const { playable, skipped } = writeTakeManifest(dir, [...SOURCES.map((s) => s.subdir), ...armed.map((a) => a.subdir)]);
+    return { success: true, takeDir: dir, files, armed: armedFiles, playable, playbackSkipped: skipped };
+  });
+
+  ipcMain.handle('start-take-playback', async (event, dir: unknown) => {
+    if (!getFlags().record) return { success: false, error: RECORD_FLAG_OFF_ERROR };
+    if (takeDir !== null) return { success: false, error: PLAYBACK_BUSY_ERROR };
+    if (!isEntitled('live-monitoring')) return { success: false, error: PLAYBACK_NOT_ENTITLED_ERROR };
+    if (typeof dir !== 'string' || dir === '' || !fs.existsSync(path.join(dir, TAKE_MANIFEST))) {
+      return { success: false, error: PLAYBACK_NO_TAKE_ERROR };
+    }
+    // Play always starts from the top: a running playback is stopped first.
+    await playbackSlot.stop();
+    const args = loadEngineParsers().buildPlaybackArgs({ sessionDir: dir, master: true });
+    log(`start-take-playback: spawned playback.py (take="${dir}")`);
+    const wc = event.sender;
+    const send = (e: TakePlaybackEvent) => {
+      if (!wc.isDestroyed()) wc.send('take-playback-event', e);
+    };
+    playbackSlot.start({
+      command: pythonBin(),
+      args: [PLAYBACK_SCRIPT, ...args],
+      env: childEnv(),
+      label: 'take-playback',
+      onLine: (line) => {
+        const e = takePlaybackEventFromLine(line);
+        if (e) send(e);
+      },
+      onExit: ({ code, expected }) => {
+        if (expected) return;
+        if (code === 0) {
+          send({ type: 'ended' });
+          return;
+        }
+        logWarn(`take-playback: playback.py ended before Stop (code ${code})`);
+        send({ type: 'error', error: PLAYBACK_DIED_ERROR });
+      },
+    });
     return { success: true };
   });
 
-  ipcMain.handle('stop-record-take', async () => {
-    const dir = takeDir;
-    takeDir = null;
-    const files: RecordTakeFiles = { main: null, measurement: null };
-    if (dir === null) return { success: true, takeDir: null, files };
-
-    // SIGTERM makes each stream.py close its stem and write session.json;
-    // stop() waits for the exit (force-killing after a grace period).
-    await Promise.all(SOURCES.map(({ key }) => slots[key].stop()));
-    for (const { key, subdir } of SOURCES) {
-      files[key] = stemFromManifest(path.join(dir, subdir), (p) => fs.readFileSync(p, 'utf8'));
-    }
-    const saved = files.main !== null || files.measurement !== null;
-    return { success: true, takeDir: saved ? dir : null, files };
+  ipcMain.handle('stop-take-playback', async () => {
+    await playbackSlot.stop();
+    return { success: true };
   });
 }

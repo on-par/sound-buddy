@@ -37,16 +37,6 @@ if (featuredCard) {
   );
 }
 
-if (!/expense/i.test(html) || !/no recurring vendor approval/i.test(html)) {
-  problems.push(
-    'Church-expense copy missing — must convey "one-time purchase — easy to expense, no recurring vendor approval."',
-  );
-}
-
-if (!html.includes('10')) {
-  problems.push('10-cap framing missing from the built HTML.');
-}
-
 const downloadCtaIdx = html.indexOf('href="/download"');
 const pricingSectionIdx = html.indexOf('id="pricing"');
 if (downloadCtaIdx === -1) {
@@ -79,8 +69,8 @@ if (guaranteeIdx === -1) {
 if (!/class="guarantee"[^>]*href="\/refund"|href="\/refund"[^>]*class="guarantee"/.test(html)) {
   problems.push('Guarantee badge must link to /refund (#559).');
 }
-if (/14[-\s]day money-back/i.test(html)) {
-  problems.push('Guarantee window must be 30 days, matching /refund — "14-day money-back" found (#559).');
+if (/30[-\s]day money-back/i.test(html)) {
+  problems.push('Guarantee window must be 14 days, matching /refund — "30-day money-back" found (#559).');
 }
 
 if (problems.length) {

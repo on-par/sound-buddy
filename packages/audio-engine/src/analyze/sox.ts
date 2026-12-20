@@ -1,4 +1,5 @@
 import type { SoxStats } from "../types.js";
+import { amplitudeToDbfs, peakMinusRmsDb } from "./levels.js";
 import { execFileWithTimeout, SOX_TIMEOUT_MS, SubprocessTimeoutError, isAbortError } from "./timeout.js";
 
 export interface RunSoxOptions {
@@ -18,11 +19,6 @@ function parseField(output: string, label: string): number {
     throw new Error(`sox stat: could not find field "${label}" in output:\n${output}`);
   }
   return parseFloat(match[1]);
-}
-
-function amplitudeToDbfs(amplitude: number): number {
-  if (amplitude <= 0) return -Infinity;
-  return 20 * Math.log10(amplitude);
 }
 
 export async function runSox(filePath: string, opts: RunSoxOptions = {}): Promise<SoxStats> {
@@ -78,7 +74,7 @@ export async function runSox(filePath: string, opts: RunSoxOptions = {}): Promis
   const peakAmplitude = Math.max(Math.abs(maximumAmplitude), Math.abs(minimumAmplitude));
   const rmsDbfs = amplitudeToDbfs(rmsAmplitude);
   const peakDbfs = amplitudeToDbfs(peakAmplitude);
-  const dynamicRangeDb = peakDbfs - rmsDbfs;
+  const dynamicRangeDb = peakMinusRmsDb(peakDbfs, rmsDbfs);
   const clipping = peakAmplitude >= 1.0;
 
   return {

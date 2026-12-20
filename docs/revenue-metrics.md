@@ -38,4 +38,4 @@ required:
 
 Both figures are **net of a 5% refund reserve**. The implied net revenue per paid user
 (~$76/yr) is what the weekly review compares actual net revenue against — for context,
-plan prices are $9/mo and $79/yr (see the completion record linked above).
+plan prices are $19/mo and $159/yr (see the completion record linked above).

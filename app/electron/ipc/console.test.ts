@@ -1,7 +1,9 @@
 // Copyright (c) 2026 Patrick Robinson (on-par). All rights reserved.
 // Licensed under the Sound Buddy Desktop Application License (app/LICENSE).
 
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import * as fs from 'node:fs';
+import { fileURLToPath } from 'node:url';
 
 const handlers = new Map<string, (...args: unknown[]) => unknown>();
 
@@ -12,15 +14,18 @@ vi.mock('electron', () => ({
 const logMock = vi.fn();
 const logWarnMock = vi.fn();
 vi.mock('../logger', () => ({ log: (...a: unknown[]) => logMock(...a), logWarn: (...a: unknown[]) => logWarnMock(...a) }));
-const getSettingsMock = vi.fn(() => ({ consoleNetworkConsentGranted: true }));
+const DEFAULT_TEST_SETTINGS = { consoleNetworkConsentGranted: true };
+const getSettingsMock = vi.fn((): { consoleNetworkConsentGranted: boolean; mixerTabEnabled?: boolean } => DEFAULT_TEST_SETTINGS);
 vi.mock('../settings', () => ({ getSettings: (...a: unknown[]) => getSettingsMock(...a) }));
 const discoverConsolesMock = vi.fn();
 vi.mock('./console-discovery', () => ({ discoverConsoles: (...a: unknown[]) => discoverConsolesMock(...a) }));
 const fetchConsoleIdentityMock = vi.fn();
 const startConsoleHeartbeatMock = vi.fn();
+const queryConsoleMock = vi.fn();
 vi.mock('./console-connection', () => ({
   fetchConsoleIdentity: (...a: unknown[]) => fetchConsoleIdentityMock(...a),
   startConsoleHeartbeat: (...a: unknown[]) => startConsoleHeartbeatMock(...a),
+  queryConsole: (...a: unknown[]) => queryConsoleMock(...a),
 }));
 const startChannelStateSubscriptionMock = vi.fn();
 vi.mock('./console-channel-state', () => ({
@@ -35,7 +40,22 @@ vi.mock('./console-scene-capture', () => ({
   captureSceneToFile: (...a: unknown[]) => captureSceneToFileMock(...a),
 }));
 
-import { registerConsoleHandlers, isValidConsoleIp, CONSOLE_METER_TIME_FACTOR } from './console';
+const recordTelemetryEventMock = vi.fn();
+vi.mock('../telemetry', () => ({
+  recordTelemetryEvent: (...a: unknown[]) => recordTelemetryEventMock(...a),
+}));
+
+import {
+  registerConsoleHandlers,
+  isValidConsoleIp,
+  CONSOLE_METER_TIME_FACTOR,
+  shouldReadMixerDetail,
+  INVALID_CONSOLE_IP_ERROR,
+  SCAN_CONSOLES_FAILED_ERROR,
+  SCENE_CAPTURE_BUSY_ERROR,
+  SCENE_CAPTURE_CANCELLED_ERROR,
+} from './console';
+import { ALL_FEATURE_FLAGS_OFF, resolveFeatureFlags } from '../feature-flags';
 
 type Handler = (...args: unknown[]) => Promise<Record<string, unknown>>;
 
@@ -85,6 +105,8 @@ beforeEach(() => {
   logMock.mockClear();
   logWarnMock.mockClear();
   getSettingsMock.mockClear();
+  getSettingsMock.mockImplementation(() => DEFAULT_TEST_SETTINGS);
+  recordTelemetryEventMock.mockClear();
   discoverConsolesMock.mockReset();
   fetchConsoleIdentityMock.mockReset();
   startChannelStateSubscriptionMock.mockReset();
@@ -95,6 +117,11 @@ beforeEach(() => {
   captureSceneToFileMock.mockReset();
   captureSceneToFileMock.mockResolvedValue('scene text');
   registerConsoleHandlers();
+});
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+  vi.useRealTimers();
 });
 
 describe('isValidConsoleIp', () => {
@@ -124,7 +151,37 @@ describe('isValidConsoleIp', () => {
   });
 });
 
+describe('shouldReadMixerDetail: follows the Mixer tab gate (mixer flag + setting)', () => {
+  const MIXER_ON = resolveFeatureFlags({ SOUND_BUDDY_FEATURES: 'mixer' });
+
+  it('never reads the slow tier with the mixer flag off, whatever the setting (default build)', () => {
+    expect(shouldReadMixerDetail(ALL_FEATURE_FLAGS_OFF, { mixerTabEnabled: true })).toBe(false);
+    expect(shouldReadMixerDetail(ALL_FEATURE_FLAGS_OFF, {})).toBe(false);
+    expect(shouldReadMixerDetail(resolveFeatureFlags({ SOUND_BUDDY_FEATURES: 'console' }), { mixerTabEnabled: true })).toBe(false);
+  });
+
+  it('reads the slow tier with the mixer flag on and the setting on', () => {
+    expect(shouldReadMixerDetail(MIXER_ON, { mixerTabEnabled: true })).toBe(true);
+  });
+
+  it('reads a missing setting as its default (on), same as the renderer tab gate', () => {
+    expect(shouldReadMixerDetail(MIXER_ON, {})).toBe(true);
+  });
+
+  it('skips the slow tier when the setting hides the tab, even with the mixer flag on', () => {
+    expect(shouldReadMixerDetail(MIXER_ON, { mixerTabEnabled: false })).toBe(false);
+  });
+});
+
 describe('scan-consoles', () => {
+  it('scans with SOUND_BUDDY_FEATURES unset: console discovery is not env-flagged (#1843)', async () => {
+    vi.stubEnv('SOUND_BUDDY_FEATURES', '');
+    const consoles = [{ ip: '10.0.0.5', model: 'M32R', firmware: '4.0' }];
+    discoverConsolesMock.mockResolvedValue(consoles);
+
+    expect(await scanConsoles()).toEqual({ success: true, consoles });
+  });
+
   it('returns the discovered consoles on success', async () => {
     const consoles = [{ ip: '10.0.0.5', model: 'M32R', firmware: '4.0' }];
     discoverConsolesMock.mockResolvedValue(consoles);
@@ -150,7 +207,7 @@ describe('scan-consoles', () => {
 
     expect(result).toEqual({
       success: false,
-      error: "Couldn't scan for a console. Check this Mac is on the same network as the console, then try again.",
+      error: SCAN_CONSOLES_FAILED_ERROR,
     });
   });
 });
@@ -173,7 +230,7 @@ describe('fetch-console-identity', () => {
 
       expect(result).toEqual({
         success: false,
-        error: 'Enter the console IP as four numbers separated by dots, for example 192.168.1.50.',
+        error: INVALID_CONSOLE_IP_ERROR,
       });
       expect(fetchConsoleIdentityMock).not.toHaveBeenCalled();
     }
@@ -197,29 +254,77 @@ describe('start-console-live-state / stop-console-live-state', () => {
 
     expect(result).toEqual({
       success: false,
-      error: 'Enter the console IP as four numbers separated by dots, for example 192.168.1.50.',
+      error: INVALID_CONSOLE_IP_ERROR,
     });
     expect(startChannelStateSubscriptionMock).not.toHaveBeenCalled();
   });
 
-  it('starts and returns { success: true }', async () => {
-    startChannelStateSubscriptionMock.mockReturnValue({ stop: vi.fn() });
+  it('starts and returns { success: true }, passing no slow-tier listener while the mixer flag is off', async () => {
+    vi.stubEnv('SOUND_BUDDY_FEATURES', 'console');
+    const received: unknown[][] = [];
+    startChannelStateSubscriptionMock.mockImplementation((...args: unknown[]) => {
+      received.push(args);
+      return { stop: vi.fn() };
+    });
     const { event } = makeFakeEvent();
 
     const result = await startLiveState(event, '10.0.0.5');
 
     expect(result).toEqual({ success: true });
-    expect(startChannelStateSubscriptionMock).toHaveBeenCalledWith(
-      { log: expect.any(Function) },
-      { consoleNetworkConsentGranted: true },
-      '10.0.0.5',
-      expect.any(Function),
-      expect.any(Function)
-    );
+    expect(received).toHaveLength(1);
+    const [deps, settings, ip, onSnapshot, onError, options] = received[0];
+    expect(deps).toEqual({ log: expect.any(Function) });
+    expect(settings).toEqual({ consoleNetworkConsentGranted: true });
+    expect(ip).toBe('10.0.0.5');
+    expect(typeof onSnapshot).toBe('function');
+    expect(typeof onError).toBe('function');
+    expect(options).toEqual({});
   });
 
-  it('forwards a snapshot as { channels } on console-live-state', async () => {
-    let onSnapshot!: (channels: unknown) => void;
+  it('passes a slow-tier listener only when the mixer flag is on', async () => {
+    vi.stubEnv('SOUND_BUDDY_FEATURES', 'console,mixer');
+    const options: unknown[] = [];
+    startChannelStateSubscriptionMock.mockImplementation((_d, _s, _ip, _snap, _err, opts) => {
+      options.push(opts);
+      return { stop: vi.fn() };
+    });
+
+    await startLiveState(makeFakeEvent().event, '10.0.0.5');
+
+    expect(options).toEqual([{ onSlowTier: expect.any(Function) }]);
+  });
+
+  it('passes no slow-tier listener with SOUND_BUDDY_FEATURES unset, even with the Mixer tab setting on', async () => {
+    vi.stubEnv('SOUND_BUDDY_FEATURES', '');
+    getSettingsMock.mockImplementation(() => ({ consoleNetworkConsentGranted: true, mixerTabEnabled: true }));
+    const options: unknown[] = [];
+    startChannelStateSubscriptionMock.mockImplementation((_d, _s, _ip, _snap, _err, opts) => {
+      options.push(opts);
+      return { stop: vi.fn() };
+    });
+
+    const result = await startLiveState(makeFakeEvent().event, '10.0.0.5');
+
+    expect(result).toEqual({ success: true });
+    expect(options).toEqual([{}]);
+  });
+
+  it('passes no slow-tier listener when the Mixer tab setting is off, even with the mixer flag on', async () => {
+    vi.stubEnv('SOUND_BUDDY_FEATURES', 'console,mixer');
+    getSettingsMock.mockImplementation(() => ({ consoleNetworkConsentGranted: true, mixerTabEnabled: false }));
+    const options: unknown[] = [];
+    startChannelStateSubscriptionMock.mockImplementation((_d, _s, _ip, _snap, _err, opts) => {
+      options.push(opts);
+      return { stop: vi.fn() };
+    });
+
+    await startLiveState(makeFakeEvent().event, '10.0.0.5');
+
+    expect(options).toEqual([{}]);
+  });
+
+  it('forwards a snapshot as { channels, readAt } on console-live-state', async () => {
+    let onSnapshot!: (channels: unknown, readAt: number) => void;
     startChannelStateSubscriptionMock.mockImplementation((_deps, _settings, _ip, snap) => {
       onSnapshot = snap;
       return { stop: vi.fn() };
@@ -227,12 +332,90 @@ describe('start-console-live-state / stop-console-live-state', () => {
     const { event, sent } = makeFakeEvent();
 
     await startLiveState(event, '10.0.0.5');
-    onSnapshot([{ index: 1, name: 'Kick', faderDb: -10.5, on: true }]);
+    onSnapshot([{ index: 1, name: 'Kick', faderDb: -10.5, on: true }], 1234);
 
     expect(sent).toContainEqual([
       'console-live-state',
-      { channels: [{ index: 1, name: 'Kick', faderDb: -10.5, on: true }] },
+      { channels: [{ index: 1, name: 'Kick', faderDb: -10.5, on: true }], readAt: 1234 },
     ]);
+  });
+
+  it('forwards a slow-tier snapshot as a { stripDetail } push and a { surfaces } push', async () => {
+    vi.stubEnv('SOUND_BUDDY_FEATURES', 'console,mixer');
+    let onSlowTier!: (snapshot: unknown) => void;
+    startChannelStateSubscriptionMock.mockImplementation((_d, _s, _ip, _snap, _err, opts) => {
+      onSlowTier = opts.onSlowTier;
+      return { stop: vi.fn() };
+    });
+    const { event, sent } = makeFakeEvent();
+    const stripDetail = [{ index: 1, preamp: null, gate: null, eq: null, sends: null }];
+    const surfaces = { buses: [], main: { kind: 'main', index: null, name: null, mix: null } };
+
+    await startLiveState(event, '10.0.0.5');
+    onSlowTier({ stripDetail, surfaces });
+
+    expect(sent).toContainEqual(['console-live-state', { stripDetail }]);
+    expect(sent).toContainEqual(['console-live-state', { surfaces }]);
+  });
+
+  describe('manual eq_change usage signal (v0.9.18)', () => {
+    function peqStrip(gain: number) {
+      return {
+        index: 1,
+        preamp: null,
+        gate: null,
+        eq: { value: { on: true, bands: [{ type: 'PEQ', freq: '1k09', gain, q: 2 }] }, readAt: 0 },
+        sends: null,
+      };
+    }
+    const SURFACES = { buses: [], main: null };
+
+    async function startWithSlowTier(): Promise<(snapshot: unknown) => void> {
+      vi.stubEnv('SOUND_BUDDY_FEATURES', 'console,mixer');
+      let onSlowTier!: (snapshot: unknown) => void;
+      startChannelStateSubscriptionMock.mockImplementation((_d, _s, _ip, _snap, _err, opts) => {
+        onSlowTier = opts.onSlowTier;
+        return { stop: vi.fn() };
+      });
+      const { event } = makeFakeEvent();
+      await startLiveState(event, '10.0.0.5');
+      return onSlowTier;
+    }
+
+    it('records eq_change {band, source: manual} when a PEQ gain moves between readbacks, never on the first read', async () => {
+      const onSlowTier = await startWithSlowTier();
+      onSlowTier({ stripDetail: [peqStrip(0)], surfaces: SURFACES });
+      expect(recordTelemetryEventMock).not.toHaveBeenCalled();
+
+      onSlowTier({ stripDetail: [peqStrip(-4)], surfaces: SURFACES });
+
+      expect(recordTelemetryEventMock).toHaveBeenCalledTimes(1);
+      expect(recordTelemetryEventMock).toHaveBeenCalledWith('eq_change', { props: { band: 'mid', source: 'manual' } });
+    });
+
+    it('a new live-state subscription starts a fresh tracker (reconnecting is not an EQ change)', async () => {
+      let onSlowTier = await startWithSlowTier();
+      onSlowTier({ stripDetail: [peqStrip(0)], surfaces: SURFACES });
+      onSlowTier = await startWithSlowTier();
+      onSlowTier({ stripDetail: [peqStrip(-6)], surfaces: SURFACES });
+      expect(recordTelemetryEventMock).not.toHaveBeenCalled();
+    });
+  });
+
+  it('drops a slow-tier snapshot when the sender is destroyed', async () => {
+    vi.stubEnv('SOUND_BUDDY_FEATURES', 'console,mixer');
+    let onSlowTier!: (snapshot: unknown) => void;
+    startChannelStateSubscriptionMock.mockImplementation((_d, _s, _ip, _snap, _err, opts) => {
+      onSlowTier = opts.onSlowTier;
+      return { stop: vi.fn() };
+    });
+    const { event, sent, setDestroyed } = makeFakeEvent();
+
+    await startLiveState(event, '10.0.0.5');
+    setDestroyed(true);
+    onSlowTier({ stripDetail: [], surfaces: { buses: [], main: null } });
+
+    expect(sent).toEqual([]);
   });
 
   it('forwards a walk failure as { error } on console-live-state', async () => {
@@ -338,7 +521,7 @@ describe('start-console-live-state / stop-console-live-state', () => {
     );
   });
 
-  it('forwards a meter frame as { meters: { inputs } } on console-live-state, dropping gate/dynamics bands', async () => {
+  it('forwards a meter frame as { meters } on console-live-state, carrying the gate and dynamics GR bands', async () => {
     let onFrame!: (snapshot: unknown) => void;
     startChannelStateSubscriptionMock.mockReturnValue({ stop: vi.fn() });
     startMeterSubscriptionMock.mockImplementation((_deps, _settings, _ip, frame) => {
@@ -350,7 +533,10 @@ describe('start-console-live-state / stop-console-live-state', () => {
     await startLiveState(event, '10.0.0.5');
     onFrame({ inputs: [0.5, 0.25], gateGainReduction: [1], dynamicsGainReduction: [1] });
 
-    expect(sent).toContainEqual(['console-live-state', { meters: { inputs: [0.5, 0.25] } }]);
+    expect(sent).toContainEqual([
+      'console-live-state',
+      { meters: { inputs: [0.5, 0.25], gateGainReduction: [1], dynamicsGainReduction: [1] } },
+    ]);
   });
 
   it('skips the meter send when the sender is destroyed', async () => {
@@ -572,7 +758,7 @@ describe('start-console-scene-capture / cancel-console-scene-capture', () => {
 
     expect(result).toEqual({
       success: false,
-      error: 'Enter the console IP as four numbers separated by dots, for example 192.168.1.50.',
+      error: INVALID_CONSOLE_IP_ERROR,
     });
     expect(captureSceneToFileMock).not.toHaveBeenCalled();
   });
@@ -638,12 +824,12 @@ describe('start-console-scene-capture / cancel-console-scene-capture', () => {
     await vi.waitFor(() => expect(captureSceneToFileMock).toHaveBeenCalled());
     await cancelSceneCapture();
     expect(signal.aborted).toBe(true);
-    rejectCapture(new Error('Scene capture cancelled. Nothing was saved.'));
+    rejectCapture(new Error(SCENE_CAPTURE_CANCELLED_ERROR));
 
     await expect(pending).resolves.toEqual({
       success: false,
       cancelled: true,
-      error: 'Scene capture cancelled. Nothing was saved.',
+      error: SCENE_CAPTURE_CANCELLED_ERROR,
     });
   });
 
@@ -661,10 +847,65 @@ describe('start-console-scene-capture / cancel-console-scene-capture', () => {
 
     await expect(startSceneCapture(event, '10.0.0.5')).resolves.toEqual({
       success: false,
-      error: 'A console scene capture is already running.',
+      error: SCENE_CAPTURE_BUSY_ERROR,
     });
 
     resolveCapture('scene text');
     await pending;
+  });
+});
+
+describe('start-console-live-state /node budget per tick, scoped by the mixer flag', () => {
+  const sceneLines = fs
+    .readFileSync(fileURLToPath(new URL('../../../packages/console/src/capture-2026-08-16.scn', import.meta.url)), 'utf8')
+    .split('\n')
+    .map((l) => l.trim());
+
+  function recordingConsole(): string[] {
+    const recorded: string[] = [];
+    queryConsoleMock.mockImplementation((_d: unknown, _ip: unknown, address: string, _m: unknown, opts: { requestArgs: Array<{ value: string }> }) => {
+      const path = opts.requestArgs[0].value;
+      recorded.push(`${address} ${path}`);
+      return Promise.resolve(sceneLines.find((l) => l.startsWith(`${path} `)) ?? '');
+    });
+    return recorded;
+  }
+
+  async function queriesPerTick(features: string): Promise<{ perTick: number[]; recorded: string[] }> {
+    vi.stubEnv('SOUND_BUDDY_FEATURES', features);
+    vi.useFakeTimers();
+    const real = await vi.importActual<typeof import('./console-channel-state')>('./console-channel-state');
+    startChannelStateSubscriptionMock.mockImplementation(real.startChannelStateSubscription);
+    const recorded = recordingConsole();
+
+    await startLiveState(makeFakeEvent().event, '10.0.0.5');
+    await vi.advanceTimersByTimeAsync(0);
+    const first = recorded.length;
+    await vi.advanceTimersByTimeAsync(real.DEFAULT_CHANNEL_POLL_INTERVAL_MS);
+    const second = recorded.length - first;
+    await stopLiveState();
+    return { perTick: [first, second], recorded };
+  }
+
+  it('sends exactly 96 /node queries per tick, none of them slow-tier, with the mixer flag off', async () => {
+    const { perTick, recorded } = await queriesPerTick('console');
+
+    expect(perTick).toEqual([96, 96]);
+    expect(recorded.every((q) => q.startsWith('/node /ch/') && /\/(config|mix|dyn)$/.test(q))).toBe(true);
+    expect(recorded.filter((q) => /preamp|gate|\/eq|\/mix\/|\/bus\/|\/main\//.test(q))).toEqual([]);
+  });
+
+  it('sends exactly 96 /node queries per tick with no flags, even with the Mixer tab setting on', async () => {
+    getSettingsMock.mockImplementation(() => ({ consoleNetworkConsentGranted: true, mixerTabEnabled: true }));
+    const { perTick } = await queriesPerTick('');
+
+    expect(perTick).toEqual([96, 96]);
+  });
+
+  it('sends exactly 145 /node queries per tick with the mixer flag on', async () => {
+    const { perTick, recorded } = await queriesPerTick('console,mixer');
+
+    expect(perTick).toEqual([145, 145]);
+    expect(recorded.every((q) => q.startsWith('/node /'))).toBe(true);
   });
 });

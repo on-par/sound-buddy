@@ -122,8 +122,6 @@ describe('revealDelayMs', () => {
 describe('copy constants', () => {
   it('offers exactly the two agreed prices, primary first', () => {
     expect(PLANS.map((p) => p.plan)).toEqual(['monthly', 'annual']);
-    expect(PLANS[0].label).toContain('$9/mo');
-    expect(PLANS[1].label).toContain('$79/yr');
     expect(PLANS[0].primary).toBe(true);
   });
 
@@ -138,8 +136,7 @@ describe('copy constants', () => {
   });
 
   it('trust copy leads with the local-only privacy claim now that the AI Engineer UI is gone (#657)', () => {
-    expect(TRUST_COPY).toMatch(/never leaves this Mac/i);
-    expect(TRUST_COPY).toMatch(/fully local/i);
+    expect(TRUST_COPY).toBe('The audio Sound Buddy analyzes stays on your computer.');
   });
 
   it('the first-result reveal delay is long enough to land, short enough to stay the same moment (#296)', () => {

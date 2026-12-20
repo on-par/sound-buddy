@@ -22,11 +22,29 @@ it.each(["/activate", "/api/license"])(
   },
 );
 
-// Free browser auth gate (#1525): the exact-match /api/waitlist pattern
-// wouldn't cover these sub-paths, so this guards the wildcard route.
+// The browser auth gate is gone (apps only): no route may send /api/auth/* to
+// this worker.
 it.each(["/api/auth/start", "/api/auth/verify", "/api/auth/session"])(
-  "routes %s to licensing",
+  "does not route %s",
   (path) => {
-    expect(matchRoutes(routes, new URL(`https://soundbuddy.online${path}`))).toBe("licensing");
+    expect(matchRoutes(routes, new URL(`https://soundbuddy.online${path}`))).toBeNull();
   },
 );
+
+// The private usage rollup (v0.9.18) is called with a query string.
+it("routes the usage funnel URL, including its query string, to licensing", () => {
+  expect(matchRoutes(routes, new URL(
+    "https://soundbuddy.online/api/usage/funnel?weeks=4&asOf=2026-11-30T00:00:00Z",
+  ))).toBe("licensing");
+});
+
+// Tester-access admin API (TL-9), bearer-authed by TESTER_ADMIN_TOKEN; the
+// grants list carries an ?emailHash= query string.
+it.each([
+  "/api/tester/issue",
+  "/api/tester/revoke",
+  "/api/tester/grants",
+  "/api/tester/grants?emailHash=0000000000000000000000000000000000000000000000000000000000000000",
+])("routes the tester admin URL %s to licensing", (path) => {
+  expect(matchRoutes(routes, new URL(`https://soundbuddy.online${path}`))).toBe("licensing");
+});

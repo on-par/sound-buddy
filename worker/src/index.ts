@@ -17,12 +17,13 @@ import { handleFoundingCount } from "./handlers/founding-count";
 import { handleIngestEvent } from "./handlers/ingest";
 import { handleWaitlistSignup } from "./handlers/waitlist";
 import { handleInvite, handleListInvitees } from "./handlers/waitlist-invite";
-import { handleAuthSession, handleAuthStart, handleAuthVerify } from "./handlers/auth";
+import { handleUsageFunnel } from "./handlers/usage-rollup";
+import { handleTesterGrants, handleTesterIssue, handleTesterRevoke } from "./handlers/tester";
 
 /**
  * Environment bindings declared in wrangler.jsonc. Secret values
  * (STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET, LICENSE_SIGNING_PRIVATE_KEY,
- * RESEND_API_KEY, GITHUB_ISSUES_TOKEN) are injected out-of-band via
+ * RESEND_API_KEY, GITHUB_ISSUES_TOKEN, WAITLIST_ADMIN_TOKEN, USAGE_ADMIN_TOKEN, TESTER_ADMIN_TOKEN) are injected out-of-band via
  * `wrangler secret put` and are added to this interface by the stories that
  * consume them.
  */
@@ -91,6 +92,23 @@ export interface Env {
    */
   WAITLIST_ADMIN_TOKEN?: string;
   /**
+   * Shared-secret bearer token for the private usage-funnel rollup
+   * (`GET /api/usage/funnel`, v0.9.18). Secret; set via
+   * `wrangler secret put USAGE_ADMIN_TOKEN`. Deliberately separate from
+   * WAITLIST_ADMIN_TOKEN so either can be rotated or revoked alone. Optional:
+   * unset means the rollup is disabled (always 401).
+   */
+  USAGE_ADMIN_TOKEN?: string;
+  /**
+   * Shared-secret bearer token for the tester-access admin API (TL-9:
+   * `POST /api/tester/issue`, `POST /api/tester/revoke`,
+   * `GET /api/tester/grants`). Secret; set via
+   * `wrangler secret put TESTER_ADMIN_TOKEN`. Separate from the waitlist and
+   * usage tokens so each can be rotated alone. Optional: unset means the
+   * tester routes are disabled (always 401).
+   */
+  TESTER_ADMIN_TOKEN?: string;
+  /**
    * Fine-grained GitHub PAT used to file feedback issues on `on-par/sound-buddy`
    * (#929, epic #927). Scoped to that one repository with the single `issues:write`
    * permission — no other repo, no other permission. Secret; set via
@@ -130,9 +148,10 @@ const routes: Route[] = [
   { method: "POST", path: "/api/waitlist", handler: handleWaitlistSignup },
   { method: "GET", path: "/api/waitlist/invitees", handler: handleListInvitees },
   { method: "POST", path: "/api/waitlist/invite", handler: handleInvite },
-  { method: "POST", path: "/api/auth/start", handler: handleAuthStart },
-  { method: "POST", path: "/api/auth/verify", handler: handleAuthVerify },
-  { method: "GET", path: "/api/auth/session", handler: handleAuthSession },
+  { method: "GET", path: "/api/usage/funnel", handler: handleUsageFunnel },
+  { method: "POST", path: "/api/tester/issue", handler: handleTesterIssue },
+  { method: "POST", path: "/api/tester/revoke", handler: handleTesterRevoke },
+  { method: "GET", path: "/api/tester/grants", handler: handleTesterGrants },
 ];
 
 export async function handleRequest(

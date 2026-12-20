@@ -24,8 +24,8 @@ describe('analyzeRecordingType', () => {
     expect(grading.analyzeRecordingType(makeSrc({ clipping: true })).type).toBe('clipping');
   });
 
-  it('flags clipping when the peak reaches -0.5 dBFS', () => {
-    expect(grading.analyzeRecordingType(makeSrc({ peak: -0.4 })).type).toBe('clipping');
+  it('does not flag clipping from a near full scale peak alone', () => {
+    expect(grading.analyzeRecordingType(makeSrc({ peak: -0.4 })).type).not.toBe('clipping');
   });
 
   it('flags a hot recording', () => {

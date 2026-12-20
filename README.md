@@ -2,9 +2,7 @@
 
 Audio analysis and coaching tool for church sound engineers. Analyze recordings, get report cards, and receive actionable EQ recommendations.
 
-**Your audio never leaves your machine.** Analysis runs fully local on your Mac — no cloud uploads, no accounts. The app checks GitHub for updates and refreshes a Pro subscription key; usage counts and crash reports are opt-in and off by default. See the [privacy policy](https://soundbuddy.online/privacy) for the full list.
-
-**Unlimited recordings. Stored on your machine.** No usage caps on any tier — no recording-count, length, or storage limits. Recordings live in a folder you choose (Settings ▸ Storage); point it inside iCloud Drive, Dropbox, or Google Drive if you want your own sync.
+**The audio Sound Buddy analyzes stays on your computer.** Analysis runs on your Mac. The app checks GitHub for updates and refreshes a Pro subscription key. Usage counts are on by default and you can turn them off. Crash reports are off until you turn them on. See the [privacy policy](https://soundbuddy.online/privacy) for the full list.
 
 **Works with the AI you already have.** Sound Buddy never proxies AI or charges for inference — no vendor lock-in, no metered usage.
 
@@ -23,7 +21,7 @@ npx @sound-buddy/cli analyze --scene before.scn --scene after.scn --audio record
 [on-par/sound-buddy-releases](https://github.com/on-par/sound-buddy-releases/releases/latest),
 unzip, and drag **Sound Buddy.app** to `/Applications`. The app is **fully self-contained** — `sox`,
 `ffmpeg`/`ffprobe`, and a Python runtime with the audio libraries are bundled inside, so
-there's no Homebrew or `pip` setup. Apple Silicon (M1+), macOS 26+. The build is signed with an Apple
+there's no Homebrew or `pip` setup. Apple Silicon (M1+), macOS 15+. The build is signed with an Apple
 Developer ID and notarized by Apple, so it launches straight from `/Applications` with no
 security override. See the
 [install walkthrough](https://soundbuddy.online/#install-walkthrough) for the full
@@ -85,8 +83,20 @@ single unified `./coverage/` report (`lcov`, `json-summary`, `text`).
 ### Releasing the macOS app
 
 Downloads are distributed from the **public** repo
-[`on-par/sound-buddy-releases`](https://github.com/on-par/sound-buddy-releases) so this
-source repo stays private. To cut a release, just run:
+[`on-par/sound-buddy-releases`](https://github.com/on-par/sound-buddy-releases). To cut a release in one call (works from any linked worktree):
+
+```bash
+npm run release -- 0.9.22            # explicit version required
+npm run release -- 0.9.22 --dry-run  # preflight only, no changes
+```
+
+It refuses if the tag exists, the worktree is dirty, HEAD isn't `origin/main`, or CI on
+`origin/main` isn't green. It then bumps `app/package.json`, commits `release: vX.Y.Z`, pushes
+**only the tag**, watches the `release.yml` run, verifies `/download` and `latest.json` (the
+smoke check below), and finally opens a `release/vX.Y.Z` PR so `main` gets the bump. It never
+pushes to `main` and never merges.
+
+The older interactive script (bump keywords, resume support, local gate) is still available:
 
 ```bash
 scripts/release.sh            # patch bump (0.2.1 -> 0.2.2)

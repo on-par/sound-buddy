@@ -122,6 +122,40 @@ private func speechOverAPadFeatures(levelDb: Double = -47) -> ProgramFeatures {
         send(r)
     }
 
+    /// Default sustain: past the stabilizer's enter dwell plus one card refresh.
+    static let pastTheEnterDwell = CoachingStabilizer.enterDwellSeconds + AnalyzeModel.coachingRefreshSeconds + 0.5
+
+    /// Feeds `bands` at the ~20 Hz meter rate for `seconds`. Since #1715 a tip
+    /// only appears after a sustained off-target run (the enter dwell), so a
+    /// single reading no longer raises one.
+    func sustain(_ bands: BandLevels, seconds: Double = pastTheEnterDwell, rta: [Double] = [-40, -50]) throws {
+        for _ in 0..<Int((seconds / 0.05).rounded()) {
+            clock.advance(0.05)
+            try deliver(reading(bands, rta: rta))
+        }
+    }
+
+    /// What the stabilized path settles on for a constant `bands`: the bands
+    /// at or over the stabilizer's enter threshold, most severe first.
+    func settledCoaching(_ coach: BandDeviationCoach, _ bands: BandLevels) -> (events: [CoachingEvent], markers: [ProblemMarkerDescriptor]) {
+        let deviations = coach.deviations(for: bands)
+        let visible = Set(deviations.filter { abs($0.value) >= CoachingStabilizer.enterThresholdDb }.keys)
+        return (
+            coach.events(forDeviations: deviations, bands: visible, sessionTime: 0),
+            coach.problemMarkers(forDeviations: deviations, bands: visible)
+        )
+    }
+
+    /// Cards compared without their session time.
+    func content(_ events: [CoachingEvent]) -> [CoachingEvent] {
+        events.map {
+            CoachingEvent(
+                id: $0.id, ruleType: $0.ruleType, severity: $0.severity, band: $0.band,
+                message: $0.message, data: $0.data, source: $0.source, sessionTime: 0
+            )
+        }
+    }
+
     @Test func startsIdleWithSilentBandsAndThePhoneMicCue() {
         let m = model()
         #expect(m.state == .idle)
@@ -318,9 +352,11 @@ private func speechOverAPadFeatures(levelDb: Double = -47) -> ProgramFeatures {
         try deliver(reading(bands, rta: [-40, -50]))
         #expect(m.bandLevels == bands)
         #expect(m.rta.levels == [-40, -50])
+        #expect(m.coaching.isEmpty, "one reading is not a sustained problem (#1715)")
+        try sustain(bands)
         let event = try #require(m.coaching.first)
         #expect(event.band == .lowMid)
-        #expect(event.sessionTime == 4)
+        #expect(event.sessionTime > 4 + CoachingStabilizer.enterDwellSeconds - 0.1)
     }
 
     /// Coaching text redrawn at the 20 Hz meter rate is unreadable; the stack
@@ -328,25 +364,122 @@ private func speechOverAPadFeatures(levelDb: Double = -47) -> ProgramFeatures {
     @Test func coachingRefreshesAtAReadablePace() async throws {
         let m = model()
         await m.appear()
-        try deliver(reading(levels([.lowMid: -22])))
+        try sustain(levels([.lowMid: -22]))
         let first = m.coaching
+        #expect(first.map(\.band) == [.lowMid])
         clock.advance(AnalyzeModel.coachingRefreshSeconds / 2)
-        try deliver(reading(levels([.presence: -10])))
+        try deliver(reading(levels([.lowMid: -10])))
         #expect(m.coaching == first, "too soon — keep the current stack")
-        #expect(m.bandLevels[.presence] == -10, "the meter still updates every reading")
+        #expect(m.bandLevels[.lowMid] == -10, "the meter still updates every reading")
         clock.advance(AnalyzeModel.coachingRefreshSeconds)
-        try deliver(reading(levels([.presence: -10])))
-        #expect(m.coaching.first?.band == .presence)
+        try deliver(reading(levels([.lowMid: -10])))
+        #expect(m.coaching.map(\.band) == [.lowMid])
+        #expect(m.coaching != first, "the card's number updates on the next refresh")
     }
 
-    @Test func theRTAMeterAgesByWallClock() async throws {
+    /// #1700: when a visible tip overtakes another, the coach re-sorts by
+    /// magnitude but the stack keeps each card where it was; only its number
+    /// changes. Problem markers follow the same card order.
+    @Test func coachingCardsKeepTheirOrderAcrossRefreshes() async throws {
+        let m = model()
+        await m.appear()
+        let first = levels([.bass: -18, .presence: -22])
+        try sustain(first)
+        let shownFirst = m.coaching.compactMap(\.band)
+        #expect(shownFirst == [.bass, .presence])
+
+        let second = levels([.bass: -21, .presence: -12])
+        let coachOrder = BandDeviationCoach(ideal: m.coachingCurve)
+            .events(for: second, sessionTime: 0).compactMap(\.band)
+        try #require(coachOrder.prefix(2) == [.presence, .bass], "precondition: the raw coach re-sorts Presence first")
+        try sustain(second, seconds: 15)
+
+        let shownSecond = m.coaching.compactMap(\.band)
+        #expect(shownSecond == [.bass, .presence], "cards hold position")
+        let magnitudes = m.problemMarkers.map(\.severityDb)
+        #expect(magnitudes[1] > magnitudes[0], "Presence is now worse, and its number updated in place")
+        #expect(m.problemMarkers.map(\.band) == shownSecond, "markers follow the card order")
+        #expect(m.coaching.count <= BandDeviationCoach.maxEvents)
+    }
+
+    @Test func listeningAgainStartsTheCardOrderFresh() async throws {
+        let m = model()
+        await m.appear()
+        try sustain(levels([.bass: -18, .presence: -22]))
+        #expect(!m.coaching.isEmpty)
+        m.disappear()
+        #expect(m.coaching.isEmpty)
+        await m.appear()
+        let second = levels([.bass: -21, .presence: -12])
+        try sustain(second)
+        let coachOrder = BandDeviationCoach(ideal: m.coachingCurve)
+            .events(for: second, sessionTime: 0).compactMap(\.band)
+        #expect(m.coaching.compactMap(\.band) == [.presence, .bass], "no order remembered from the last session")
+        #expect(coachOrder.prefix(2) == [.presence, .bass], "the fresh order is the coach's severity order")
+    }
+
+    @Test func theRTADisplayAgesByWallClock() async throws {
         let m = model()
         await m.appear()
         try deliver(reading(.silent, rta: [-20]))
         clock.advance(0.1)
         try deliver(reading(.silent, rta: [-90]))
+        // #1707: exponential release in the power domain with the Medium tau.
+        let tau = RTABallistics.medium.releaseTauSeconds
+        let expected = 10 * log10(pow(10, -9.0) + (pow(10, -2.0) - pow(10, -9.0)) * exp(-0.1 / tau))
         // Date arithmetic at epoch 1000 s keeps ~1e-7 s of precision.
-        #expect(abs(m.rta.levels[0] - (-20 - RTAMeter.releaseDbPerSecond * 0.1)) < 1e-4)
+        #expect(abs(m.rta.levels[0] - expected) < 1e-4)
+    }
+
+    /// AC5 (#1707): coaching never reads display-smoothed values, so the
+    /// RTA's ballistics can change without moving a single card or marker.
+    @Test func coachingIsUnchangedByTheRTABallistics() async throws {
+        let otherSource = FakeSource()
+        let medium = model()
+        let slow = AnalyzeModel(permission: FakePermission(granted: true), source: otherSource, now: { [clock] in clock.now })
+        slow.rtaBallistics = .slow
+        await medium.appear()
+        await slow.appear()
+        let sendToSlow = try #require(otherSource.onReading)
+        let offTarget = levels([.bass: -21, .presence: -12])
+        let frameCount = Int((Self.pastTheEnterDwell / 0.05).rounded())
+        for i in 0..<frameCount {
+            clock.advance(0.05)
+            let r = reading(offTarget, rta: i.isMultiple(of: 3) ? [-20, -60] : [-60, -20])
+            try deliver(r)
+            sendToSlow(r)
+            #expect(content(medium.coaching) == content(slow.coaching))
+            #expect(medium.problemMarkers == slow.problemMarkers)
+            #expect(medium.isMixOnTarget == slow.isMixOnTarget)
+        }
+        #expect(!medium.coaching.isEmpty, "the run really coaches")
+        #expect(medium.rta.levels != slow.rta.levels, "while the bars themselves differ")
+    }
+
+    @Test func theRTAUsesTheChosenBallistics() async throws {
+        let m = model()
+        #expect(m.rtaBallistics == .medium, "Medium is the default")
+        m.rtaBallistics = .slow
+        await m.appear()
+        try deliver(reading(.silent, rta: [-60]))
+        clock.advance(0.25)
+        try deliver(reading(.silent, rta: [-20]))
+        let risen = (pow(10, m.rta.levels[0] / 10) - pow(10, -6.0)) / (pow(10, -2.0) - pow(10, -6.0))
+        #expect(abs(risen - (1 - exp(-1))) < 1e-4, "slow attack tau 0.25 s")
+        #expect(m.rta.ballistics == .slow)
+    }
+
+    @Test func theRawRTAFrameAndTargetOffsetsAreExposedForRenderRateStepping() async throws {
+        let m = model()
+        #expect(m.rtaInput.isEmpty)
+        await m.appear()
+        try deliver(reading(.silent, rta: [-20, -30]))
+        clock.advance(0.05)
+        try deliver(reading(.silent, rta: [-70, -30]))
+        #expect(m.rtaInput == [-70, -30], "the latest raw frame, unsmoothed")
+        #expect(m.rtaTargetOffsets == RTATarget.resample(m.target, onto: m.rtaLayout))
+        m.disappear()
+        #expect(m.rtaInput.isEmpty, "halt clears the raw frame")
     }
 
     @Test func readingsPublishTheOverallLevel() async throws {
@@ -376,7 +509,7 @@ private func speechOverAPadFeatures(levelDb: Double = -47) -> ProgramFeatures {
         let worship = try IdealCurveLibrary.builtIn(id: IdealCurveLibrary.worshipServiceId)
         let m = model(target: worship)
         await m.appear()
-        try deliver(reading(levels(base: -30)))
+        try sustain(levels(base: -30))
         #expect(!m.coaching.isEmpty)
         for event in m.coaching {
             #expect(!event.message.contains("SPL"))
@@ -410,33 +543,60 @@ private func speechOverAPadFeatures(levelDb: Double = -47) -> ProgramFeatures {
         let targetMean = target.reduce(0, +) / Double(count)
         #expect(abs(targetMean - measuredMean) < 1e-6)
 
-        // Levels rise instantly (no release lag), so a uniform +10 dB gain
-        // shows up on the very next reading.
+        // #1707: levels rise with the Medium attack tau, so a uniform +10 dB
+        // gain held for 20 taus has fully arrived.
         let shifted = measured.map { $0 + 10 }
-        try deliver(reading(.silent, rta: shifted))
+        let frames = Int((20 * RTABallistics.medium.attackTauSeconds / 0.05).rounded())
+        for _ in 0..<frames {
+            clock.advance(0.05)
+            try deliver(reading(.silent, rta: shifted))
+        }
         let shiftedTarget = try #require(m.rtaTargetDb)
         for (before, after) in zip(target, shiftedTarget) {
             #expect(abs(after - (before + 10)) < 1e-6)
         }
     }
 
-    @Test func defaultFlatTargetIsAConstantLineAtTheMeasuredMean() async throws {
+    /// #1726: the flat target is drawn with the band-sum bandwidth
+    /// correction, so it rises 3 dB per octave around the measured mean.
+    @Test func defaultFlatTargetIsTheBandwidthCorrectionAroundTheMeasuredMean() async throws {
         let m = model()
         await m.appear()
-        let count = RTALayout.standard.bands.count
+        let bands = RTALayout.standard.bands
+        let count = bands.count
         let measured = (0..<count).map { -50.0 + Double($0 % 15) }
         try deliver(reading(.silent, rta: measured))
         let target = try #require(m.rtaTargetDb)
         let mean = measured.reduce(0, +) / Double(count)
-        for value in target {
-            #expect(abs(value - mean) < 1e-6)
+        let corrections = bands.map { RTATarget.bandwidthCorrectionDb(atHz: $0.centerHz) }
+        let correctionMean = corrections.reduce(0, +) / Double(count)
+        for (value, correction) in zip(target, corrections) {
+            #expect(abs(value - (mean + correction - correctionMean)) < 1e-6)
+        }
+    }
+
+    /// #1726 end to end: pink-noise bars (equal power per 1/6-octave band)
+    /// against a pink-PSD target draw a flat, parallel line.
+    @Test func aPinkTargetDrawsFlatOverPinkNoiseBars() async throws {
+        let pink = IdealCurve(
+            id: "pink", label: "Pink", description: "",
+            freqs: IdealCurve.gridFreqs,
+            dbOffsets: IdealCurve.gridFreqs.map { -10 * log10($0 / 1000) }
+        )
+        let m = model(target: pink)
+        await m.appear()
+        let bars = Array(repeating: -45.0, count: RTALayout.standard.bands.count)
+        try deliver(reading(.silent, rta: bars))
+        let target = try #require(m.rtaTargetDb)
+        for (value, bar) in zip(target, bars) {
+            #expect(abs(value - bar) <= 0.5)
         }
     }
 
     @Test func targetLegendTextUsesTheModelsTargetLabelAndAutoFlag() throws {
         let curve = try IdealCurveLibrary.builtIn(id: IdealCurveLibrary.worshipServiceId)
-        #expect(model(target: curve, targetIsAuto: true).targetLegendText == "Target · Worship service (auto)")
-        #expect(model(target: curve, targetIsAuto: false).targetLegendText == "Target · Worship service")
+        #expect(model(target: curve, targetIsAuto: true).targetLegendText == "Target · Worship – Classic (auto)")
+        #expect(model(target: curve, targetIsAuto: false).targetLegendText == "Target · Worship – Classic")
     }
 
     // MARK: Coaching follows the active curve
@@ -453,12 +613,13 @@ private func speechOverAPadFeatures(levelDb: Double = -47) -> ProgramFeatures {
         let worshipModel = model(target: worship)
 
         await flatModel.appear()
-        try deliver(reading(levels(base: -30)))
+        try sustain(levels(base: -30), seconds: CoachingStabilizer.calmDwellSeconds + 0.5)
         #expect(flatModel.coaching.isEmpty)
-        #expect(flatModel.coachingPlaceholder.contains("Balance looks close"))
+        #expect(flatModel.isMixOnTarget)
+        #expect(flatModel.coachingPlaceholder == CoachingStabilizer.onTargetMessage)
 
         await worshipModel.appear()
-        try deliver(reading(levels(base: -30)))
+        try sustain(levels(base: -30))
         #expect(worshipModel.coaching.count == BandDeviationCoach.maxEvents)
         #expect(worshipModel.coaching.first?.message.contains("gentle cut") == true)
     }
@@ -484,14 +645,14 @@ private func speechOverAPadFeatures(levelDb: Double = -47) -> ProgramFeatures {
         let shiftedTargets = Dictionary(uniqueKeysWithValues: Band.allCases.map { ($0, speechPodcast.bandTargets[$0]! - 40) })
         let bands = levels(shiftedTargets)
 
-        try deliverSustained(speechOverAPadFeatures(), bands: bands, count: 60) // 3 s: short of the dwell
-        #expect(m.targetLegendText == "Target · Worship service (auto)")
+        try deliverSustained(speechOverAPadFeatures(), bands: bands, count: 110) // 5.5 s: short of the 6 s evidence
+        #expect(m.targetLegendText == "Target · Worship – Classic (auto)")
         #expect(m.programMode == .music)
 
-        try deliverSustained(speechOverAPadFeatures(), bands: bands, count: 60) // 6 s total: past the 4 s dwell
+        try deliverSustained(speechOverAPadFeatures(), bands: bands, count: 20) // 6.5 s total: past the 6 s evidence
         #expect(m.programMode == .speech)
         #expect(m.programModeChipText == "Speech")
-        #expect(m.targetLegendText == "Target · Speech / podcast (auto)")
+        #expect(m.targetLegendText == "Target · Speech – Clear Voice (auto)")
         #expect(m.coachingCurve.id == IdealCurveLibrary.speechPodcastId)
         for marker in m.problemMarkers where marker.band == .presence || marker.band == .brilliance {
             #expect(marker.direction != .underTarget, "bands are level-matched to the speech-podcast target, so no under-target flag")
@@ -503,15 +664,37 @@ private func speechOverAPadFeatures(levelDb: Double = -47) -> ProgramFeatures {
         let m = model(target: worship, targetIsAuto: true)
         await m.appear()
 
-        try deliverSustained(speechOverAPadFeatures(), bands: levels(base: -40), count: 120) // 6 s of speech
+        try deliverSustained(speechOverAPadFeatures(), bands: levels(base: -40), count: 130) // 6.5 s of speech
         #expect(m.programMode == .speech)
         #expect(m.target.id == IdealCurveLibrary.speechPodcastId)
 
-        try deliverSustained(musicFeatures(), bands: levels(base: -30), count: 60) // 3 s of music: past the 2 s dwell
+        // Music: past the 6 s evidence, and past the 10 s minimum hold since
+        // the switch into speech (#1702).
+        try deliverSustained(musicFeatures(), bands: levels(base: -30), count: 210) // 10.5 s of music
         #expect(m.programMode == .music)
         #expect(m.programModeChipText == "Music")
         #expect(m.target.id == IdealCurveLibrary.worshipServiceId)
-        #expect(m.targetLegendText == "Target · Worship service (auto)")
+        #expect(m.targetLegendText == "Target · Worship – Classic (auto)")
+    }
+
+    /// #1725: the app seeds Analyze with `IdealCurveLibrary.liveDefault()`, so
+    /// Music auto is the room-mic reference; Speech auto stays speech-podcast,
+    /// and sustained music brings the target back to worship-room.
+    @Test func theLiveDefaultMusicTargetIsWorshipRoomAndSpeechStaysSpeechPodcast() async throws {
+        let m = model(target: IdealCurveLibrary.liveDefault(), targetIsAuto: true)
+        await m.appear()
+        #expect(m.target.id == IdealCurveLibrary.worshipRoomId)
+        #expect(m.targetLegendText == "Target · Worship – Full Band (auto)")
+
+        try deliverSustained(speechOverAPadFeatures(), bands: levels(base: -40), count: 130) // 6.5 s of speech
+        #expect(m.programMode == .speech)
+        #expect(m.target.id == IdealCurveLibrary.speechPodcastId)
+        #expect(m.targetLegendText == "Target · Speech – Clear Voice (auto)")
+
+        try deliverSustained(musicFeatures(), bands: levels(base: -30), count: 210) // 10.5 s of music
+        #expect(m.programMode == .music)
+        #expect(m.target.id == IdealCurveLibrary.worshipRoomId)
+        #expect(m.targetLegendText == "Target · Worship – Full Band (auto)")
     }
 
     @Test func aUserChosenTargetIsNeverSwitchedBySpeech() async throws {
@@ -519,11 +702,11 @@ private func speechOverAPadFeatures(levelDb: Double = -47) -> ProgramFeatures {
         let m = model(target: worship, targetIsAuto: false)
         await m.appear()
 
-        try deliverSustained(speechOverAPadFeatures(), bands: levels(base: -40), count: 120)
+        try deliverSustained(speechOverAPadFeatures(), bands: levels(base: -40), count: 130)
         #expect(m.programMode == .speech, "the chip still shows the detected mode")
         #expect(m.target == worship, "a user-chosen target is never switched")
         #expect(m.coachingCurve == worship)
-        #expect(m.targetLegendText == "Target · Worship service")
+        #expect(m.targetLegendText == "Target · Worship – Classic")
     }
 
     @Test func noAutoSwitchWhileEditingTheTarget() async throws {
@@ -532,11 +715,11 @@ private func speechOverAPadFeatures(levelDb: Double = -47) -> ProgramFeatures {
         await m.appear()
         m.beginTargetEdit()
 
-        try deliverSustained(speechOverAPadFeatures(), bands: levels(base: -40), count: 120)
+        try deliverSustained(speechOverAPadFeatures(), bands: levels(base: -40), count: 130)
         #expect(m.programMode == .speech, "the chip still shows the detected mode")
         #expect(m.target == worship, "the draft never auto-switches while editing")
         #expect(m.coachingCurve == worship)
-        #expect(m.targetLegendText == "Target · Worship service (auto)")
+        #expect(m.targetLegendText == "Target · Worship – Classic (auto)")
 
         m.cancelTargetEdit()
         clock.advance(0.05)
@@ -550,10 +733,10 @@ private func speechOverAPadFeatures(levelDb: Double = -47) -> ProgramFeatures {
         let m = model(target: worship, targetIsAuto: true, presetLoader: { _ in throw LoaderFailure() })
         await m.appear()
 
-        try deliverSustained(speechOverAPadFeatures(), bands: levels(base: -40), count: 120)
+        try deliverSustained(speechOverAPadFeatures(), bands: levels(base: -40), count: 130)
         #expect(m.programMode == .speech)
         #expect(m.target == worship, "a load failure keeps the music target rather than crashing")
-        #expect(m.targetLegendText == "Target · Worship service (auto)")
+        #expect(m.targetLegendText == "Target · Worship – Classic (auto)")
     }
 
     @Test func readingsWithoutFeaturesNeverChangeTheMode() async throws {
@@ -572,19 +755,20 @@ private func speechOverAPadFeatures(levelDb: Double = -47) -> ProgramFeatures {
         let m = model(target: worship, targetIsAuto: true)
         await m.appear()
 
-        try deliverSustained(speechOverAPadFeatures(), bands: levels(base: -40), count: 120)
+        try deliverSustained(speechOverAPadFeatures(), bands: levels(base: -40), count: 130)
         #expect(m.programMode == .speech)
         #expect(m.target.id == IdealCurveLibrary.speechPodcastId)
 
         m.disappear()
         #expect(m.programMode == .music)
         #expect(m.target.id == IdealCurveLibrary.worshipServiceId)
-        #expect(m.targetLegendText == "Target · Worship service (auto)")
+        #expect(m.targetLegendText == "Target · Worship – Classic (auto)")
     }
 
     @Test func programModeAccessibilityLabelReflectsAutoVsUserTargetAndEditing() {
         let auto = model(target: .flat, targetIsAuto: true)
         #expect(auto.programModeAccessibilityLabel == "Program: music, target switched automatically")
+        #expect(auto.programModeChipText == "Music")
 
         let userChosen = model(target: .flat, targetIsAuto: false)
         #expect(userChosen.programModeAccessibilityLabel == "Program: music")
@@ -609,7 +793,7 @@ private func speechOverAPadFeatures(levelDb: Double = -47) -> ProgramFeatures {
         let m = model()
         await m.appear()
         let bands = levels([.lowMid: -22])
-        try deliver(reading(bands))
+        try sustain(bands)
         let expected = BandDeviationCoach(ideal: m.coachingCurve).problemMarkers(for: bands)
         #expect(m.problemMarkers == expected)
         #expect(m.problemMarkers.map(\.band) == m.coaching.compactMap(\.band))
@@ -625,20 +809,22 @@ private func speechOverAPadFeatures(levelDb: Double = -47) -> ProgramFeatures {
     @Test func problemMarkersDoNotChangeWithinTheCoachingGate() async throws {
         let m = model()
         await m.appear()
-        try deliver(reading(levels([.lowMid: -22])))
+        try sustain(levels([.lowMid: -22]))
         let first = m.problemMarkers
+        #expect(first.map(\.band) == [.lowMid])
         clock.advance(AnalyzeModel.coachingRefreshSeconds / 2)
-        try deliver(reading(levels([.presence: -38])))
+        try deliver(reading(levels([.lowMid: -26])))
         #expect(m.problemMarkers == first, "too soon — keep the current markers")
         clock.advance(AnalyzeModel.coachingRefreshSeconds)
-        try deliver(reading(levels([.presence: -38])))
-        #expect(m.problemMarkers.map(\.band) == [.presence])
+        try deliver(reading(levels([.lowMid: -26])))
+        #expect(m.problemMarkers.map(\.band) == [.lowMid], "the tip holds its minimum time")
+        #expect(m.problemMarkers != first, "its severity updates on the next refresh")
     }
 
     @Test func disappearingClearsProblemMarkers() async throws {
         let m = model()
         await m.appear()
-        try deliver(reading(levels([.lowMid: -22])))
+        try sustain(levels([.lowMid: -22]))
         #expect(!m.problemMarkers.isEmpty)
         m.disappear()
         #expect(m.problemMarkers.isEmpty)
@@ -647,7 +833,7 @@ private func speechOverAPadFeatures(levelDb: Double = -47) -> ProgramFeatures {
     @Test func backgroundingClearsProblemMarkers() async throws {
         let m = model()
         await m.appear()
-        try deliver(reading(levels([.lowMid: -22])))
+        try sustain(levels([.lowMid: -22]))
         #expect(!m.problemMarkers.isEmpty)
         m.enterBackground()
         #expect(m.problemMarkers.isEmpty)
@@ -659,7 +845,7 @@ private func speechOverAPadFeatures(levelDb: Double = -47) -> ProgramFeatures {
     @Test func editModeHidesProblemMarkersViaAnalyzeLayout() async throws {
         let m = model()
         await m.appear()
-        try deliver(reading(levels([.lowMid: -22])))
+        try sustain(levels([.lowMid: -22]))
         let before = m.problemMarkers
         #expect(!before.isEmpty)
         #expect(AnalyzeLayout.landscape.showsProblemMarkers(isEditingTarget: m.isEditingTarget))
@@ -690,7 +876,7 @@ private func speechOverAPadFeatures(levelDb: Double = -47) -> ProgramFeatures {
         m.beginTargetEdit()
         #expect(m.isEditingTarget)
         #expect(m.target == curve)
-        #expect(m.targetLegendText == "Target · Worship service (auto)")
+        #expect(m.targetLegendText == "Target · Worship – Classic (auto)")
     }
 
     @Test func cancelRestoresThePreEditCurveAfterADraftChange() throws {
@@ -704,7 +890,7 @@ private func speechOverAPadFeatures(levelDb: Double = -47) -> ProgramFeatures {
         #expect(!m.isEditingTarget)
         #expect(m.target == .flat)
         #expect(m.coachingCurve == .flat)
-        #expect(m.targetLegendText == "Target · Flat / neutral (auto)")
+        #expect(m.targetLegendText == "Target · Flat (auto)")
     }
 
     @Test func commitKeepsTheDraftAndClearsAuto() throws {
@@ -716,7 +902,7 @@ private func speechOverAPadFeatures(levelDb: Double = -47) -> ProgramFeatures {
         #expect(!m.isEditingTarget)
         #expect(m.target == worship)
         #expect(!m.targetIsAuto)
-        #expect(m.targetLegendText == "Target · Worship service")
+        #expect(m.targetLegendText == "Target · Worship – Classic")
     }
 
     @Test func commitWithNoChangeLeavesTheTargetAndAutoFlagUnchanged() {
@@ -726,7 +912,7 @@ private func speechOverAPadFeatures(levelDb: Double = -47) -> ProgramFeatures {
         #expect(!m.isEditingTarget)
         #expect(m.target == .flat)
         #expect(m.targetIsAuto)
-        #expect(m.targetLegendText == "Target · Flat / neutral (auto)")
+        #expect(m.targetLegendText == "Target · Flat (auto)")
     }
 
     @Test func editTransitionsAreNoOpsWhenNotEditing() throws {
@@ -782,10 +968,11 @@ private func speechOverAPadFeatures(levelDb: Double = -47) -> ProgramFeatures {
         #expect(m.target.id == TargetCurveHandles.customId)
 
         let bands = levels([.presence: -18])
-        try deliver(reading(bands))
-        let expectedCoach = BandDeviationCoach(ideal: m.target)
-        #expect(m.coaching == expectedCoach.events(for: bands, sessionTime: 0))
-        #expect(m.problemMarkers == expectedCoach.problemMarkers(for: bands))
+        try sustain(bands)
+        let expected = settledCoaching(BandDeviationCoach(ideal: m.target), bands)
+        #expect(!expected.events.isEmpty)
+        #expect(content(m.coaching) == content(expected.events))
+        #expect(m.problemMarkers == expected.markers)
     }
 
     @Test func cancelResumesCoachingAgainstTheOriginalCurve() async throws {
@@ -798,9 +985,10 @@ private func speechOverAPadFeatures(levelDb: Double = -47) -> ProgramFeatures {
         #expect(m.coachingCurve == .flat)
 
         let bands = levels([.presence: -18])
-        try deliver(reading(bands))
-        let expectedCoach = BandDeviationCoach(ideal: .flat)
-        #expect(m.coaching == expectedCoach.events(for: bands, sessionTime: 0))
+        try sustain(bands)
+        let expected = settledCoaching(BandDeviationCoach(ideal: .flat), bands)
+        #expect(!expected.events.isEmpty)
+        #expect(content(m.coaching) == content(expected.events))
     }
 
     @Test func doneRecordsTheSessionCustomTarget() async throws {
@@ -907,7 +1095,8 @@ private func speechOverAPadFeatures(levelDb: Double = -47) -> ProgramFeatures {
         #expect(handles.count == TargetCurveHandles.handleCount)
         let shift = try #require(RTATarget.levelShift(offsets: RTATarget.resample(worship, onto: RTALayout.standard), measured: m.rta.levels))
         for entry in handles {
-            #expect(abs(entry.displayDb - (entry.handle.offsetDb + shift)) < 1e-6)
+            let corrected = RTATarget.displayOffsetDb(entry.handle.offsetDb, atHz: entry.handle.hz)
+            #expect(abs(entry.displayDb - (corrected + shift)) < 1e-6, "handles sit on the bandwidth-corrected line (#1726)")
         }
     }
 
@@ -967,8 +1156,10 @@ private func speechOverAPadFeatures(levelDb: Double = -47) -> ProgramFeatures {
         m.dragTargetHandle(translationFraction: fraction)
 
         let expectedOffset = fraction * m.rtaScale.spanDb
-        let handleDisplayDb = try #require(m.rtaTargetHandles.first { $0.handle.ordinal == 3 }?.displayDb)
-        #expect(abs(handleDisplayDb - (expectedOffset + shiftBeforeDrag)) < 1e-6)
+        let handle3 = try #require(m.rtaTargetHandles.first { $0.handle.ordinal == 3 })
+        let handleDisplayDb = handle3.displayDb
+        let correction = RTATarget.bandwidthCorrectionDb(atHz: handle3.handle.hz)
+        #expect(abs(handleDisplayDb - (expectedOffset + correction + shiftBeforeDrag)) < 1e-6)
 
         // Delivering a new reading mid-drag does not move the frozen shift.
         let count = RTALayout.standard.bands.count
@@ -989,6 +1180,31 @@ private func speechOverAPadFeatures(levelDb: Double = -47) -> ProgramFeatures {
         m.dragTargetHandle(translationFraction: -1000)
         let loweredEntry = try #require(m.rtaTargetHandles.first { $0.handle.ordinal == 3 })
         #expect(abs(loweredEntry.displayDb - m.rtaScale.floorDb) < 1e-6)
+    }
+
+    /// #1726 round trip: a +2 dB drag on the handle nearest 4 kHz moves the
+    /// drawn handle by 2 dB and stores exactly +2 dB at that grid point, with
+    /// no bandwidth term baked into the saved dbOffsets.
+    @Test func aPlusTwoDbDragAtFourKilohertzStoresPlusTwoDbUncorrected() async throws {
+        let m = try await liveModelWithFullReading()
+        m.beginTargetEdit()
+        let handles = m.rtaTargetHandles
+        let nearest = try #require(handles.min { abs(log2($0.handle.hz / 4000)) < abs(log2($1.handle.hz / 4000)) })
+        #expect(abs(log2(nearest.handle.hz / 4000)) < 0.5, "a handle sits within half an octave of 4 kHz")
+        let ordinal = nearest.handle.ordinal
+        let gridIndex = TargetCurveHandles.gridIndices[ordinal]
+        let storedBefore = m.target.dbOffsets[gridIndex]
+
+        #expect(m.beginTargetHandleDrag(ordinal))
+        m.dragTargetHandle(translationFraction: 2 / m.rtaScale.spanDb)
+        let moved = try #require(m.rtaTargetHandles.first { $0.handle.ordinal == ordinal })
+        #expect(abs(moved.displayDb - (nearest.displayDb + 2)) < 1e-6)
+        m.endTargetHandleDrag()
+        m.commitTargetEdit()
+
+        #expect(abs(m.target.dbOffsets[gridIndex] - (storedBefore + 2)) < 1e-9)
+        #expect(abs(m.target.dbOffsets[gridIndex] - 2) < 1e-9, "flat start: exactly +2 dB stored, no 10*log10(fc/1k) term")
+        #expect(m.target.dbOffsets.first == 0 && m.target.dbOffsets.last == 0, "untouched grid points keep their stored offsets")
     }
 
     @Test func dragTargetHandleWithoutABeginIsANoOp() async throws {
@@ -1146,6 +1362,111 @@ private func speechOverAPadFeatures(levelDb: Double = -47) -> ProgramFeatures {
         #expect(m.activeTargetPresetId == nil, "not editing after commit")
     }
 
+    // MARK: Target tray: pick a target outside edit mode (#1745)
+
+    @Test func selectingABuiltInOutsideEditModeAppliesItAsAUserChoice() async throws {
+        let worship = try IdealCurveLibrary.builtIn(id: IdealCurveLibrary.worshipServiceId)
+        let m = model(target: IdealCurveLibrary.liveDefault(), targetIsAuto: true)
+        await m.appear()
+
+        #expect(m.selectTarget(id: IdealCurveLibrary.worshipServiceId))
+        #expect(m.target == worship)
+        #expect(!m.targetIsAuto)
+        #expect(m.coachingCurve == worship, "the coach is rebuilt immediately, no edit mode needed")
+        #expect(!m.isEditingTarget)
+        #expect(m.targetLegendText == "Target · Worship – Classic")
+        #expect(m.selectedTargetTrayId == IdealCurveLibrary.worshipServiceId)
+    }
+
+    @Test func coachingUsesThePickedCurveOnTheNextReadings() async throws {
+        let m = model()
+        await m.appear()
+        try deliver(reading(levels(base: -30)))
+        #expect(m.coaching.isEmpty, "flat levels are on a flat target")
+
+        #expect(m.selectTarget(id: IdealCurveLibrary.worshipServiceId))
+        #expect(m.coaching.isEmpty, "the switch clears the cards; the next readings judge the new curve")
+        try sustain(levels(base: -30))
+        #expect(m.coaching.count == BandDeviationCoach.maxEvents)
+        #expect(m.coaching.first?.message.contains("gentle cut") == true)
+    }
+
+    @Test func aPickedTargetIsNotSwitchedBySpeech() async throws {
+        let m = model(target: IdealCurveLibrary.liveDefault(), targetIsAuto: true)
+        await m.appear()
+        #expect(m.selectTarget(id: IdealCurveLibrary.worshipServiceId))
+
+        try deliverSustained(speechOverAPadFeatures(), bands: levels(base: -40), count: 130)
+        #expect(m.programMode == .speech)
+        #expect(m.target.id == IdealCurveLibrary.worshipServiceId)
+    }
+
+    @Test func pickingAutoRestoresTheProgramModeTarget() async throws {
+        let m = model(target: IdealCurveLibrary.liveDefault(), targetIsAuto: true)
+        await m.appear()
+        #expect(m.selectTarget(id: IdealCurveLibrary.worshipServiceId))
+        try deliverSustained(speechOverAPadFeatures(), bands: levels(base: -40), count: 130)
+        #expect(m.programMode == .speech)
+
+        #expect(m.selectAutoTarget())
+        #expect(m.targetIsAuto)
+        #expect(m.target.id == IdealCurveLibrary.speechPodcastId, "Auto in speech mode is the speech curve, right away")
+        #expect(m.coachingCurve.id == IdealCurveLibrary.speechPodcastId)
+        #expect(m.targetLegendText == "Target · Speech – Clear Voice (auto)")
+        #expect(m.selectedTargetTrayId == AnalyzeModel.autoTargetTrayId)
+    }
+
+    @Test func pickingAutoInMusicModeRestoresTheInitialAutoTarget() async throws {
+        let m = model(target: IdealCurveLibrary.liveDefault(), targetIsAuto: true)
+        await m.appear()
+        #expect(m.selectTarget(id: IdealCurveLibrary.flatId))
+        #expect(m.target.id == IdealCurveLibrary.flatId)
+
+        #expect(m.selectAutoTarget())
+        #expect(m.target.id == IdealCurveLibrary.worshipRoomId)
+        #expect(m.targetIsAuto)
+    }
+
+    @Test func trayPicksAreIgnoredWhileEditing() async throws {
+        let m = model(target: IdealCurveLibrary.liveDefault(), targetIsAuto: true)
+        await m.appear()
+        m.beginTargetEdit()
+        #expect(!m.selectTarget(id: IdealCurveLibrary.worshipServiceId))
+        #expect(!m.selectAutoTarget())
+        #expect(m.target.id == IdealCurveLibrary.worshipRoomId)
+        #expect(m.isEditingTarget)
+    }
+
+    @Test func anUnknownOrUnloadableTargetIsANoOp() async throws {
+        struct LoaderFailure: Error {}
+        let m = model(target: .flat, targetIsAuto: true, presetLoader: { _ in throw LoaderFailure() })
+        await m.appear()
+        #expect(!m.selectTarget(id: IdealCurveLibrary.worshipServiceId))
+        #expect(m.target == .flat)
+        #expect(m.targetIsAuto)
+    }
+
+    @Test func trayOptionsAreAutoThenTheBuiltIns() {
+        let m = model()
+        let options = m.targetTrayOptions
+        #expect(options.first?.id == AnalyzeModel.autoTargetTrayId)
+        #expect(options.first?.title == "Auto")
+        #expect(options.dropFirst().map(\.id) == TargetCurvePreset.all.map(\.id))
+        #expect(options.dropFirst().map(\.title) == TargetCurvePreset.all.map(\.title))
+        #expect(m.selectedTargetTrayId == AnalyzeModel.autoTargetTrayId)
+    }
+
+    @Test func theTrayEditButtonEntersTheSameEditModeAsTheLegend() async throws {
+        let m = model(target: IdealCurveLibrary.liveDefault(), targetIsAuto: true)
+        await m.appear()
+        m.beginTargetEdit()
+        #expect(m.isEditingTarget)
+        m.cancelTargetEdit()
+        #expect(!m.isEditingTarget)
+        #expect(m.target.id == IdealCurveLibrary.worshipRoomId)
+        #expect(m.targetIsAuto)
+    }
+
     // MARK: Copy
 
     @Test func coachingPlaceholderNeverAsksForATap() async {
@@ -1231,10 +1552,10 @@ private func speechOverAPadFeatures(levelDb: Double = -47) -> ProgramFeatures {
 @MainActor
 @Suite struct FormatTargetLegendTests {
     @Test func autoSuffixIsAppendedWhenAuto() {
-        #expect(AnalyzeModel.formatTargetLegend(label: "Worship service", isAuto: true) == "Target · Worship service (auto)")
+        #expect(AnalyzeModel.formatTargetLegend(label: "Worship – Classic", isAuto: true) == "Target · Worship – Classic (auto)")
     }
 
     @Test func noSuffixWhenNotAuto() {
-        #expect(AnalyzeModel.formatTargetLegend(label: "Worship service", isAuto: false) == "Target · Worship service")
+        #expect(AnalyzeModel.formatTargetLegend(label: "Worship – Classic", isAuto: false) == "Target · Worship – Classic")
     }
 }
