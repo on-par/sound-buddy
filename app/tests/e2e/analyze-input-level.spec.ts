@@ -2,7 +2,7 @@ import { test, expect, type ElectronApplication, type Page } from '@playwright/t
 import { launchApp } from './e2e-helpers';
 
 // Input level control in Analyze's Live view, in a shipped build
-// (SOUND_BUDDY_FEATURES unset, so the flagged Session tab is hidden). The
+// (SOUND_BUDDY_FEATURES unset: the Session tab shows, default-on since ADR-0173). The
 // control sits inline on the Live/File row, drives the room stream's
 // software trim for an input with no settable volume, and meters the room
 // stream's peak. launchApp() stubs get/set-input-level and set-input-trim
@@ -41,8 +41,8 @@ test.describe('Input level control in Analyze Live (shipped build, no feature fl
     await electronApp.close();
   });
 
-  test('the Session tab is hidden, and the control shows inline to the right of the Live/File toggle', async () => {
-    await expect(window.locator('.mode-tab[data-mode="live"]')).toBeHidden();
+  test('the Session tab shows, and the control shows inline to the right of the Live/File toggle', async () => {
+    await expect(window.locator('.mode-tab[data-mode="live"]')).toBeVisible();
     const row = window.locator('#analyze-live-island .il-row');
     await expect(row.locator('#input-level')).toBeVisible();
     const toggle = (await row.locator('.analyze-mode-toggle').boundingBox())!;

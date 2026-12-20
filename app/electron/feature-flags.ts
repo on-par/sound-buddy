@@ -3,9 +3,11 @@
 
 // #1520: the single registry of feature flags gating the non-hedgehog
 // workspaces. Every flag defaults to OFF in every build (packaged and
-// unpackaged alike) — the only way to turn one on is the SOUND_BUDDY_FEATURES
-// env var at launch. Flags are never persisted to settings.json and have no
-// UI toggle, with one exception: `record` is also on while the persisted
+// unpackaged alike) except `session`, promoted to default-on by ADR-0173 when
+// the Session mixer shipped (DEFAULT_FEATURE_FLAGS). The SOUND_BUDDY_FEATURES
+// env var at launch turns flags on (an id, or `all`) and off (`-id`, e.g.
+// `-session`). Flags are never persisted to settings.json and have no UI
+// toggle, with one exception: `record` is also on while the persisted
 // multitrackRecordEnabled setting is (resolveAppFeatureFlags). See
 // mode-switch.ts's switchMode and ModeTabs.tsx for the two enforcement points
 // that read the resolved FeatureFlags (the Record tab reads it through
@@ -14,7 +16,7 @@
 // Each id gates one workspace surface:
 //   reportCard — the full Report Card workspace (mode-switch.ts's 'reportcard')
 //   directory  — the Directory batch-analysis workspace ('dir')
-//   session    — the Session live DAW chrome ('live')
+//   session    — the Session live DAW chrome ('live'); default ON (ADR-0173)
 //   console    — the M32/X32 Console workspace ('console')
 //   buildGuide — the Build Guide workspace ('guide')
 //   ringOut    — the Ring Out workspace ('ringout')
@@ -38,11 +40,13 @@ export type FeatureFlagId = (typeof FEATURE_FLAG_IDS)[number];
 
 export type FeatureFlags = Readonly<Record<FeatureFlagId, boolean>>;
 
-/** The only env var that can turn a flag on — see resolveFeatureFlags. */
+/** The only env var that can change a flag — see resolveFeatureFlags. */
 export const FEATURE_FLAGS_ENV = 'SOUND_BUDDY_FEATURES';
 
 /** Turns every flag on when present as a token (case-insensitive). */
 const ALL_TOKEN = 'all';
+/** Prefix that turns a flag off, e.g. `-session`. */
+const OFF_PREFIX = '-';
 
 export const ALL_FEATURE_FLAGS_OFF: FeatureFlags = Object.freeze({
   reportCard: false,
@@ -59,24 +63,31 @@ export const ALL_FEATURE_FLAGS_OFF: FeatureFlags = Object.freeze({
   record: false,
 });
 
+/** The launch defaults: everything off except the promoted `session` flag. */
+export const DEFAULT_FEATURE_FLAGS: FeatureFlags = Object.freeze({ ...ALL_FEATURE_FLAGS_OFF, session: true });
+
 /**
  * Resolves the launch-time feature-flag set from `env[FEATURE_FLAGS_ENV]`.
- * A missing/empty value returns every flag off. The value is split on
+ * A missing/empty value returns DEFAULT_FEATURE_FLAGS. The value is split on
  * whitespace/commas, trimmed, and lowercased; the special `all` token turns
- * every flag on, otherwise a flag is on only when its lowercased id appears
- * in the token set. Unknown tokens are ignored. Always returns a fresh
+ * every flag on, an id turns that flag on, and `-id` turns it off — an
+ * explicit off always wins. Unknown tokens are ignored. Always returns a fresh
  * frozen object — never a shared mutable instance.
  */
 export function resolveFeatureFlags(env: Readonly<Record<string, string | undefined>>): FeatureFlags {
   const raw = env[FEATURE_FLAGS_ENV]?.trim();
-  if (!raw) return Object.freeze({ ...ALL_FEATURE_FLAGS_OFF });
+  if (!raw) return Object.freeze({ ...DEFAULT_FEATURE_FLAGS });
 
   const tokens = new Set(raw.split(/[\s,]+/).map((t) => t.trim().toLowerCase()).filter((t) => t !== ''));
   const allOn = tokens.has(ALL_TOKEN);
 
   return Object.freeze(
     Object.fromEntries(
-      FEATURE_FLAG_IDS.map((id) => [id, allOn || tokens.has(id.toLowerCase())]),
+      FEATURE_FLAG_IDS.map((id) => {
+        const key = id.toLowerCase();
+        if (tokens.has(OFF_PREFIX + key)) return [id, false];
+        return [id, allOn || tokens.has(key) || DEFAULT_FEATURE_FLAGS[id]];
+      }),
     ) as Record<FeatureFlagId, boolean>,
   );
 }

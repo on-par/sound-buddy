@@ -177,7 +177,7 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
-      - name: Python audio-engine tests (stream.py + playback.py + spectrum.py)
+      - name: Python audio-engine tests (stream.py + playback.py + mix_engine.py + bounce.py + spectrum.py)
         # sounddevice is stubbed by the tests, so PortAudio isn't needed here.
         # scipy is intentionally absent (numpy-only DSP, #665) — the
         # scipy-parity drift tests skip here and run in the dev venv instead,
@@ -185,6 +185,8 @@ jobs:
         run: |
           python packages/audio-engine/scripts/test_stream.py
           python packages/audio-engine/scripts/test_playback.py
+          python packages/audio-engine/scripts/test_mix_engine.py
+          python packages/audio-engine/scripts/test_bounce.py
           python packages/audio-engine/scripts/test_waveform_peaks.py
           python packages/audio-engine/scripts/test_spectrum.py
           python packages/audio-engine/scripts/test_spike_1826_label_harness.py

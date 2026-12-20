@@ -12,6 +12,15 @@ export interface PlaybackOptions {
   startOffsetSecs?: number;
   // Force the stereo master mixdown fold even on a big-enough device.
   master?: boolean;
+  // Render this SessionMix (mix.json, ADR-0173) instead of `route`. Omitted ⇒
+  // playback.py uses the session's own mix.json when it exists, else `route`.
+  mix?: string;
+}
+
+export interface BounceOptions {
+  sessionDir: string;
+  // mix.json to render; omitted ⇒ bounce.py uses the session's own mix.json.
+  mix?: string;
 }
 
 // Map playback options to playback.py's CLI argv. Pure (no spawn) so the arg
@@ -33,6 +42,18 @@ export function buildPlaybackArgs(opts: PlaybackOptions): string[] {
   }
   if (opts.master) {
     args.push("--master");
+  }
+  if (opts.mix) {
+    args.push("--mix", opts.mix);
+  }
+  return args;
+}
+
+// Map bounce options to bounce.py's CLI argv (offline mix render, ADR-0173).
+export function buildBounceArgs(opts: BounceOptions): string[] {
+  const args: string[] = [opts.sessionDir];
+  if (opts.mix) {
+    args.push("--mix", opts.mix);
   }
   return args;
 }

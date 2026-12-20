@@ -13,6 +13,8 @@
 import type { SoundcheckBus } from '../../electron/ipc/api';
 
 export interface SessionManifestTrack {
+  /** session.json's track id — what a session mix's strips key on (ADR-0173). */
+  id?: string;
   label?: string;
   /** Stem file path within the session (session.json's per-track `file`), so
    *  a saved bus can match on the stem basename when the label is blank (#756). */

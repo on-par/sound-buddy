@@ -26,9 +26,26 @@ export interface ProgressEvent {
 }
 
 // Emitted every --interval: per-track meter feed (RMS/peak in dBFS + clipping).
+// In mix mode (ADR-0173) `buses` adds main first, then every bus, post-fader.
 export interface PlaybackLevelEvent {
   type: "level";
   tracks: PlaybackTrackLevel[];
+  buses?: PlaybackBusLevel[];
+}
+
+export interface PlaybackBusLevel {
+  id: string;
+  name: string;
+  rms: number;
+  peak: number;
+  clipping: boolean;
+}
+
+// Emitted once when a loaded mix has Audio Unit inserts the Python engine skips.
+export interface PlaybackWarningEvent {
+  type: "warning";
+  code: "inserts-need-native-engine";
+  message: string;
 }
 
 export interface PlaybackTrackLevel {
@@ -52,5 +69,21 @@ export type PlaybackEvent =
   | MixdownEvent
   | ProgressEvent
   | PlaybackLevelEvent
+  | PlaybackWarningEvent
   | EndedEvent
   | PlaybackErrorEvent;
+
+// bounce.py's JSON-line events (offline render of main + printed buses).
+export interface BounceFile {
+  busId: string;
+  name: string;
+  path: string;
+}
+
+export type BounceEvent =
+  | { type: "start"; outDir: string; totalFrames: number; files: BounceFile[] }
+  | PlaybackWarningEvent
+  | { type: "progress"; frames: number; totalFrames: number; fraction: number }
+  | { type: "done"; outDir: string; files: BounceFile[] }
+  | { type: "cancelled" }
+  | { error: string };

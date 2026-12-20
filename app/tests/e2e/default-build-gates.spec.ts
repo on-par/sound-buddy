@@ -1,8 +1,9 @@
 import { test, expect, type ElectronApplication, type Page } from '@playwright/test';
 import { launchApp } from './e2e-helpers';
 
-// The default build (SOUND_BUDDY_FEATURES unset, every feature flag off) is the
-// v0.9.17 Analyze experience: no Mixer tab and no Record tab. Mixer is behind
+// The default build (SOUND_BUDDY_FEATURES unset) is the v0.9.17 Analyze
+// experience plus the Session tab (its `session` flag is default-on since
+// ADR-0173): no Mixer tab and no Record tab. Mixer is behind
 // the `mixer` flag, and record (the Record tab, Settings ▸ Audio ▸ Record, and
 // the record / monitor / take playback IPC) is behind the `record` flag. The
 // title bar has no Record button at all (ADR-0170), and Analyze renders no
@@ -42,6 +43,10 @@ test.describe('Default build: Mixer and record stay behind their flags', () => {
     await expect(window.locator('#record-button')).toHaveCount(0);
     await expect(window.locator('#record-button-island')).toHaveCount(0);
     await expect(window.locator('#header-center')).toHaveCount(0);
+  });
+
+  test('the Session tab is on by default (ADR-0173 promoted the session flag)', async () => {
+    await expect(window.locator('.mode-tab[data-mode="live"]')).toBeVisible();
   });
 
   for (const mode of ['mixer', 'record']) {

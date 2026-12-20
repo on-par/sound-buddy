@@ -317,6 +317,89 @@ export interface StartPlaybackOpts {
   startOffsetSecs?: number;
   // Force the stereo master mixdown fold even on a big-enough device.
   master?: boolean;
+  // Play through this session mix (ADR-0173) instead of `route`: the main
+  // process validates it, saves it as the session's mix.json, and starts
+  // playback.py with --mix on it.
+  mix?: SessionMixDto;
+}
+
+// ─── Session mix DTOs (ADR-0168, ADR-0173) ──────────────────────────────────
+// Mirror @sound-buddy/shared's SessionMix (packages/shared/src/mix-model.ts).
+// Deliberately duplicated rather than imported: this file must stay
+// dependency-free (see the file header). Kept in sync by the bidirectional
+// drift guard in api.contract.test.ts.
+
+export interface MixSendDto {
+  busId: string;
+  levelDb: number;
+  timing: 'pre' | 'post';
+}
+
+export interface MixInsertDto {
+  kind: 'au';
+  componentId: string;
+  name: string;
+  bypass: boolean;
+  state?: string;
+}
+
+export interface MixTrackStripDto {
+  trackId: string;
+  gainDb: number;
+  pan: number;
+  mute: boolean;
+  solo: boolean;
+  destination: string;
+  sends: MixSendDto[];
+  inserts: MixInsertDto[];
+  directOut: number[] | null;
+}
+
+export interface MixBusDto {
+  id: string;
+  name: string;
+  kind: 'group' | 'aux';
+  gainDb: number;
+  mute: boolean;
+  output: 'main' | number[];
+  inserts: MixInsertDto[];
+  print: boolean;
+}
+
+export interface MixMainDto {
+  gainDb: number;
+  mute: boolean;
+  output: number[];
+  inserts: MixInsertDto[];
+}
+
+export interface SessionMixDto {
+  version: 1;
+  tracks: MixTrackStripDto[];
+  buses: MixBusDto[];
+  main: MixMainDto;
+}
+
+/** load-session-mix: the saved mix.json, or (saved: false) the default mix
+ *  for the session's tracks when the session has no mix yet. */
+export type LoadSessionMixResult =
+  | { success: true; saved: boolean; mix: SessionMixDto }
+  | { success: false; error: string };
+
+export interface SaveSessionMixOpts {
+  sessionDir: string;
+  // null turns the mixer off for this session (removes mix.json).
+  mix: SessionMixDto | null;
+}
+
+export interface SetPlaybackMixOpts {
+  sessionDir: string;
+  mix: SessionMixDto;
+}
+
+export interface StartBounceOpts {
+  sessionDir: string;
+  mix: SessionMixDto;
 }
 
 export interface SetPlaybackRoutesOpts {
@@ -1507,6 +1590,17 @@ export interface PlaybackApi {
   generateSessionPeaks(sessionDir: string): Promise<GenerateSessionPeaksResult>;
   onPlaybackEvent(cb: (data: unknown) => void): void;
   revealPath(targetPath: string): Promise<OperationResult>;
+  // Session mixer (ADR-0173). Read/write the session's mix.json (validated).
+  loadSessionMix(sessionDir: string): Promise<LoadSessionMixResult>;
+  saveSessionMix(opts: SaveSessionMixOpts): Promise<OperationResult>;
+  // Live mix hot-swap while playing — validated, then pushed whole to the
+  // running playback.py's stdin as a set-mix command.
+  setPlaybackMix(opts: SetPlaybackMixOpts): Promise<OperationResult>;
+  // Offline bounce of main + every printed bus (bounce.py). Events
+  // (start/progress/done/cancelled/error) arrive via onBounceEvent.
+  startBounce(opts: StartBounceOpts): Promise<OperationResult>;
+  cancelBounce(): Promise<OperationResult>;
+  onBounceEvent(cb: (data: unknown) => void): void;
 }
 
 // ─── Native mix engine (new — #1936, ADR-0171) ───────────────────────────────

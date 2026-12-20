@@ -24,6 +24,7 @@ import type {
   GenerateSessionPeaksResult,
   RecordedSessionSummary,
   SessionPeaksDto,
+  SessionMixDto,
 } from '../../../electron/ipc/api';
 import {
   outputDeviceListView,
@@ -35,6 +36,16 @@ import {
   type SoundcheckOutputDevice,
 } from '../soundcheck-panel';
 import { useSettingsStore } from './settingsStore';
+import { useSessionMixStore } from './sessionMixStore';
+
+/** The slice of the session mixer (ADR-0173) the transport needs: which mix
+ *  to play (undefined = mixer off, route mode) and loading a session's mix. */
+export interface SoundcheckMixer {
+  playbackMix(): SessionMixDto | undefined;
+  load(sessionDir: string): Promise<void>;
+}
+
+const defaultMixer = (): SoundcheckMixer => useSessionMixStore.getState();
 
 export const STOP_BEFORE_LOAD_MESSAGE = 'Stop playback before loading a different session.';
 export const READ_SESSION_FAILED_MESSAGE = 'Could not read that session.';
@@ -110,7 +121,12 @@ interface PlaybackEventData {
   outputChannels?: number;
 }
 
-export function createSoundcheckStore(getApi: () => SoundcheckApi) {
+export function createSoundcheckStore(getApi: () => SoundcheckApi, getMixer: () => SoundcheckMixer = defaultMixer) {
+  function withMix(): { mix?: SessionMixDto } {
+    const mix = getMixer().playbackMix();
+    return mix ? { mix } : {};
+  }
+
   return create<SoundcheckState>()((set, get) => ({
     manifest: null,
     sessionDir: null,
@@ -204,6 +220,9 @@ export function createSoundcheckStore(getApi: () => SoundcheckApi) {
         lastElapsedTick: { elapsed: 0, duration: 0 },
         looping: false,
       });
+      // The session's mix.json (ADR-0173) loads beside the manifest; it never
+      // blocks or fails the session load (load() reports its own errors).
+      void getMixer().load(dir);
 
       // #734: trigger background per-track waveform-peak generation after a
       // successful read-session. The manifest/routes are already set above, so
@@ -239,7 +258,9 @@ export function createSoundcheckStore(getApi: () => SoundcheckApi) {
       // zustand `set` is synchronous, so `get().playing` reflects the new
       // state here. Nothing is sent while stopped — the next play() already
       // sends the full spec via startPlayback.
-      if (get().playing) {
+      // While the session mixer drives playback, routes don't apply live —
+      // playback.py would reject them; the mixer's outputs are the routing.
+      if (get().playing && !getMixer().playbackMix()) {
         void getApi().setPlaybackRoutes({ route: getPlaybackRouting().routeSpec(routes) });
       }
     },
@@ -260,6 +281,7 @@ export function createSoundcheckStore(getApi: () => SoundcheckApi) {
         route: getPlaybackRouting().routeSpec(state.routes),
         master: state.master || undefined,
         ...(startOffsetSecs > 0 ? { startOffsetSecs } : {}),
+        ...withMix(),
       })) as { success?: boolean; error?: string } | undefined;
       if (result?.success === false) {
         set({ statusMessage: result.error || START_PLAYBACK_FAILED_MESSAGE });
@@ -301,6 +323,7 @@ export function createSoundcheckStore(getApi: () => SoundcheckApi) {
         route: getPlaybackRouting().routeSpec(state.routes),
         master: state.master || undefined,
         startOffsetSecs,
+        ...withMix(),
       })) as { success?: boolean; error?: string } | undefined;
       if (result?.success === false) {
         set({ statusMessage: result.error || START_PLAYBACK_FAILED_MESSAGE });
