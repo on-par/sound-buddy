@@ -14,8 +14,8 @@ export { AnalysisError, isAnalysisError, ANALYSIS_ERROR_CODES } from "./analyze/
 export type { AnalysisErrorCode, AnalysisErrorDetails } from "./analyze/errors.js";
 
 // Multitrack session playback (output path) — #45.
-export { buildPlaybackArgs } from "./playback/index.js";
-export type { PlaybackOptions } from "./playback/index.js";
+export { buildPlaybackArgs, buildBounceArgs } from "./playback/index.js";
+export type { PlaybackOptions, BounceOptions } from "./playback/index.js";
 
 // Live capture argv mapping — the single source of truth for stream.py's CLI
 // contract (#743).
@@ -27,8 +27,12 @@ export type {
   ProgressEvent,
   PlaybackLevelEvent,
   PlaybackTrackLevel,
+  PlaybackBusLevel,
+  PlaybackWarningEvent,
   EndedEvent,
   PlaybackErrorEvent,
+  BounceEvent,
+  BounceFile,
 } from "./playback/types.js";
 
 // Ideal EQ profiles + level-invariant comparison (PRD 05).

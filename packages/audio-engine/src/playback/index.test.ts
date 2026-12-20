@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { buildPlaybackArgs, type PlaybackOptions } from "./index.js";
+import { buildPlaybackArgs, buildBounceArgs, type PlaybackOptions } from "./index.js";
 
 const base: PlaybackOptions = { sessionDir: "/tmp/session-1" };
 
@@ -76,5 +76,31 @@ describe("buildPlaybackArgs", () => {
       "5",
       "--master",
     ]);
+  });
+});
+
+describe("buildPlaybackArgs --mix (ADR-0173)", () => {
+  it("passes the mix path after the session dir", () => {
+    expect(buildPlaybackArgs({ ...base, device: "2", mix: "/tmp/session-1/mix.json" })).toEqual([
+      "/tmp/session-1",
+      "--device",
+      "2",
+      "--mix",
+      "/tmp/session-1/mix.json",
+    ]);
+  });
+
+  it("omits --mix for an empty path", () => {
+    expect(buildPlaybackArgs({ ...base, mix: "" })).toEqual(["/tmp/session-1"]);
+  });
+});
+
+describe("buildBounceArgs", () => {
+  it("is the session dir alone by default (bounce.py reads its mix.json)", () => {
+    expect(buildBounceArgs({ sessionDir: "/s" })).toEqual(["/s"]);
+  });
+
+  it("adds --mix when given", () => {
+    expect(buildBounceArgs({ sessionDir: "/s", mix: "/s/mix.json" })).toEqual(["/s", "--mix", "/s/mix.json"]);
   });
 });
