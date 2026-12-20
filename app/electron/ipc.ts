@@ -12,6 +12,7 @@
 //   ipc/licensing.ts     — license get/activate/remove
 //   ipc/settings.ts      — app settings, capture rigs, native dialogs
 //   ipc/console.ts        — console scan + identity reads (#884)
+//   ipc/console-eq-write-ipc.ts — vocal EQ apply/undo, the one console write (#1940)
 //
 // Re-exports below preserve the surface other modules import from './ipc':
 // main.ts (registerIpcHandlers), the parser drift-guard test (runSox/
@@ -28,6 +29,7 @@ import { registerPlaybackHandlers } from './ipc/playback';
 import { registerLicensingHandlers } from './ipc/licensing';
 import { registerSettingsHandlers } from './ipc/settings';
 import { registerConsoleHandlers } from './ipc/console';
+import { registerConsoleEqWriteHandlers } from './ipc/console-eq-write-ipc';
 import { registerMixerAssistHandlers } from './ipc/mixer-assist';
 
 export { runSox, runFfprobe, runSpectrum, runEbur128 } from './ipc/analysis';
@@ -44,5 +46,6 @@ export function registerIpcHandlers(): void {
   registerLicensingHandlers();
   registerSettingsHandlers();
   registerConsoleHandlers();
+  registerConsoleEqWriteHandlers();
   registerMixerAssistHandlers();
 }

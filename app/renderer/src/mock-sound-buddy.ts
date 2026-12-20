@@ -222,6 +222,8 @@ export function createMockSoundBuddy(overrides: Partial<SoundBuddyApi> = {}): Mo
     }),
     cancelConsoleSceneCapture: invoke('cancelConsoleSceneCapture', { success: true }),
     onConsoleSceneCaptureProgress: listen<[{ done: number; total: number }]>('onConsoleSceneCaptureProgress'),
+    applyVocalEqToConsole: invoke('applyVocalEqToConsole', { success: true as const, mismatches: [], undoAvailable: true }),
+    undoVocalEqOnConsole: invoke('undoVocalEqOnConsole', { success: true as const, mismatches: [], undoAvailable: false }),
     getMixerAssistStatus: invoke('getMixerAssistStatus', DEFAULT_MIXER_ASSIST_STATUS),
     setMixerAssistToken: invoke('setMixerAssistToken', { ok: true as const, status: DEFAULT_MIXER_ASSIST_STATUS }),
     clearMixerAssistToken: invoke('clearMixerAssistToken', DEFAULT_MIXER_ASSIST_STATUS),

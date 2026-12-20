@@ -19,6 +19,7 @@ const mocks = vi.hoisted(() => ({
   registerLicensingHandlers: vi.fn(),
   registerSettingsHandlers: vi.fn(),
   registerConsoleHandlers: vi.fn(),
+  registerConsoleEqWriteHandlers: vi.fn(),
   registerMixerAssistHandlers: vi.fn(),
 }));
 
@@ -57,6 +58,9 @@ vi.mock('./ipc/settings', () => ({
 vi.mock('./ipc/console', () => ({
   registerConsoleHandlers: mocks.registerConsoleHandlers,
 }));
+vi.mock('./ipc/console-eq-write-ipc', () => ({
+  registerConsoleEqWriteHandlers: mocks.registerConsoleEqWriteHandlers,
+}));
 vi.mock('./ipc/mixer-assist', () => ({
   registerMixerAssistHandlers: mocks.registerMixerAssistHandlers,
 }));
@@ -92,6 +96,7 @@ describe('registerIpcHandlers', () => {
     mocks.registerLicensingHandlers.mockName('registerLicensingHandlers');
     mocks.registerSettingsHandlers.mockName('registerSettingsHandlers');
     mocks.registerConsoleHandlers.mockName('registerConsoleHandlers');
+    mocks.registerConsoleEqWriteHandlers.mockName('registerConsoleEqWriteHandlers');
     mocks.registerMixerAssistHandlers.mockName('registerMixerAssistHandlers');
 
     registerIpcHandlers();
@@ -107,6 +112,7 @@ describe('registerIpcHandlers', () => {
       'registerLicensingHandlers',
       'registerSettingsHandlers',
       'registerConsoleHandlers',
+      'registerConsoleEqWriteHandlers',
       'registerMixerAssistHandlers',
     ]);
   });

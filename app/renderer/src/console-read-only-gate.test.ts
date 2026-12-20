@@ -8,6 +8,12 @@
 // a completed `.local.scn` file under app-managed storage. A future slice that
 // needs a console write path must delete/rewrite this gate in the same PR — a
 // visible, reviewable decision instead of a silent one.
+//
+// #1940 (ADR-0171) is that decision for exactly one write: the vocal EQ
+// coach's channel EQ/HPF apply + undo. It lives in its own two files
+// (console-eq-write.ts, console-eq-write-ipc.ts), encodes only through the
+// package's encodeEqWriteMessage allowlist, and the read-only surface below
+// stays exactly as it was. The last describe block pins that boundary.
 
 import { describe, it, expect } from 'vitest';
 import * as fs from 'node:fs';
@@ -122,6 +128,36 @@ describe('Console IPC surface is read-only by construction (#884 ADR, #977 ADR, 
     expect(block).toContain('console-channel-meter');
     for (const forbidden of ['<button', '<input', 'onClick', 'onChange']) {
       expect(block).not.toContain(forbidden);
+    }
+  });
+});
+
+describe('The one console write path is fenced off (#1940, ADR-0171)', () => {
+  const electronIpcDir = fileURLToPath(new URL('../../electron/ipc/', import.meta.url));
+  const read = (name: string) => fs.readFileSync(`${electronIpcDir}${name}`, 'utf8');
+  const eqWriteTs = read('console-eq-write.ts');
+  const eqWriteIpcTs = read('console-eq-write-ipc.ts');
+
+  it('registers only apply and undo, outside console.ts', () => {
+    const channels = [...eqWriteIpcTs.matchAll(/ipcMain\.handle\(\s*'([^']+)'/g)].map((m) => m[1]);
+    expect(channels).toEqual(['apply-vocal-eq-to-console', 'undo-vocal-eq-on-console']);
+    expect(consoleIpcTs).not.toContain('apply-vocal-eq-to-console');
+  });
+
+  it('encodes writes only through encodeEqWriteMessage, never the read-only encoder', () => {
+    expect(eqWriteTs).toContain('encodeEqWriteMessage');
+    expect(eqWriteTs).not.toContain('encodeOscMessage');
+    expect(eqWriteIpcTs).not.toContain('encodeOscMessage');
+  });
+
+  it('no other main-process file reaches the write encoder or the channel EQ builder', () => {
+    const others = fs
+      .readdirSync(electronIpcDir)
+      .filter((f) => f.endsWith('.ts') && !f.endsWith('.test.ts') && !f.startsWith('console-eq-write'));
+    for (const file of others) {
+      const src = read(file);
+      expect(src, file).not.toContain('encodeEqWriteMessage');
+      expect(src, file).not.toContain('buildChannelEqWrite');
     }
   });
 });
