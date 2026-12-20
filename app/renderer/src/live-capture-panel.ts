@@ -49,7 +49,13 @@ export type { LiveEvent, MeterData, WindowData, ChannelWindowData, ChannelKind }
 export interface LiveDevice { index: number; name: string; channels: number; default_sr: number }
 export type MicAccess = 'granted' | 'denied' | 'restricted' | 'not-determined';
 export interface ListDevicesResult { success: boolean; error?: string; micAccess?: MicAccess; devices?: LiveDevice[] }
-export interface StripConfig { kind: ChannelKind; a: number; b: number; armed?: boolean; label?: string }
+export interface StripConfig {
+  kind: ChannelKind; a: number; b: number; armed?: boolean; label?: string;
+  /** Set when the label came from the console's card map (#1942): routed or
+   *  assumed. Cleared by a hand edit, so the automatic fill never overwrites
+   *  a typed label. */
+  labelFrom?: 'console-routed' | 'console-assumed';
+}
 export interface ChannelGroup { name: string; members: number[]; collapsed?: boolean }
 
 // A live tick channel as the renderer actually receives it: stream.py sends

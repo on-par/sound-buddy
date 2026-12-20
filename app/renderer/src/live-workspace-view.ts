@@ -69,6 +69,7 @@ import {
 import { mainsHumBadgeText, mainsHumWarningText, type MainsHumFrequencyHz, type MainsHumTracker, type MainsHumWarningMap } from './mains-hum-warnings';
 import { trackChannelPickerView, trackChannelPickerHTML, type TrackChannelPickerView } from './track-channel-picker';
 import { lineCheckIndicatorLabel } from './line-check-indicator';
+import { consoleNameMarkTitle, type ConsoleNameResolution } from './console-card-names';
 
 export type { DawShellRuntime } from './daw-shell-runtime';
 
@@ -123,6 +124,15 @@ export interface LiveWorkspaceViewState {
    *  sessionRoutingDrawerOpen above — survives a board rebuild so an open
    *  popover is not destroyed by the next store write. */
   channelPickerIndex: number | null;
+  /** #1942: the connected console's card-map read, for the toolbar's Name
+   *  from console action. null/absent = no console connected, no button. */
+  consoleNaming?: ConsoleNamingView | null;
+}
+
+/** #1942: the card-map read the Name from console button reflects. */
+export interface ConsoleNamingView {
+  status: 'idle' | 'loading' | 'ready' | 'error';
+  error: string | null;
 }
 
 // The slice of liveCaptureStore's state that liveWorkspaceViewState() reads —
@@ -196,6 +206,7 @@ export function liveWorkspaceViewState(
   timelineZoom: TimelineZoomControlsView | null = null,
   timelineFollow: TimelineFollowView | null = null,
   channelPickerIndex: number | null = null,
+  consoleNaming: ConsoleNamingView | null = null,
 ): LiveWorkspaceViewState {
   return {
     channelConfig: lc.channelConfig,
@@ -226,6 +237,7 @@ export function liveWorkspaceViewState(
     timelineZoom,
     timelineFollow,
     channelPickerIndex,
+    consoleNaming,
   };
 }
 
@@ -502,11 +514,17 @@ export function liveWorkspaceToolbarHTML(state: LiveWorkspaceViewState): string 
       + `<button type="button" class="ghost-btn sm" id="live-ws-disarm-all"${state.isCapturing && state.liveMode === 'record' ? ' disabled' : ''} title="Disarm every track">Disarm all</button>`
       + `</span>`
     : '';
+  const naming = state.consoleNaming;
+  const consoleHTML = naming
+    ? `<button type="button" class="ghost-btn sm" id="live-ws-name-from-console"${naming.status === 'loading' ? ' disabled' : ''} title="Name tracks from the console's channel strips, following its routing to the recorder channels">Name from console</button>`
+      + (naming.status === 'error' && naming.error ? `<span class="live-ws-console-error" role="status">${escapeHtml(naming.error)}</span>` : '')
+    : '';
   return `<div class="live-meters-toolbar">`
     + `<button type="button" class="ghost-btn" id="live-ws-add"${addDisabled ? ' disabled' : ''}>+ Add track</button>`
     + (advanced ? `<button type="button" class="ghost-btn" id="live-ws-new-group"${state.isCapturing ? ' disabled' : ''} title="Create a named channel group">+ New group</button>` : '')
     + `<span class="cap" id="live-ws-cap">${used} / ${total} used</span>`
     + armHTML
+    + consoleHTML
     + `</div>`;
 }
 
@@ -564,6 +582,8 @@ export interface DawTrackRow {
    *  by dawTrackRows; optional here only so hand-built DawTrackRow fixtures
    *  (existing dawTrackHeaderHTML unit tests) don't have to carry one. */
   channelPicker?: TrackChannelPickerView;
+  /** #1942: set when the label came from the console's card map. */
+  consoleNamed?: ConsoleNameResolution;
 }
 
 // The single ordered per-track list both arrangement columns render from
@@ -599,6 +619,7 @@ export function dawTrackRows(state: LiveWorkspaceViewState): DawTrackRow[] {
       configDisabled: state.isCapturing,
       removeDisabled: state.isCapturing,
       channelPicker: trackChannelPickerView(idx, strip, deviceChannels, state.channelPickerIndex, armDisabled),
+      ...(strip.labelFrom ? { consoleNamed: strip.labelFrom === 'console-routed' ? 'routed' as const : 'assumed' as const } : {}),
       muted,
       soloed,
       monitorActive: !muted && (!hasSoloedChannel || soloed),
@@ -677,7 +698,9 @@ export function dawTrackHeaderHTML(row: DawTrackRow): string {
     ? `<button type="button" class="daw-track-head-drag" draggable="true" aria-label="Reorder track within group — drag, or press Arrow Up/Down" title="Drag to reorder track"${row.configDisabled ? ' disabled' : ''}>⋮⋮</button>`
     : '';
   return dragHTML
-    + `<span class="daw-track-head-index">${row.index + 1}</span>`
+    // #1942: the console-name mark rides in the index cell — the head is a
+    // fixed grid, so a new sibling would add an unplaced cell and grow the row.
+    + `<span class="daw-track-head-index">${row.index + 1}${row.consoleNamed ? consoleNameMarkHTML(row.consoleNamed) : ''}</span>`
     + `<span class="daw-track-head-name${row.clipping ? ' clip' : ''}" contenteditable="true" spellcheck="false" role="textbox" aria-label="Channel name — click to rename" title="Click to rename">${row.name}</span>`
     + `<span class="daw-track-head-controls">`
     + (row.channelPicker ? trackChannelPickerHTML(row.channelPicker) : '')
@@ -690,6 +713,13 @@ export function dawTrackHeaderHTML(row: DawTrackRow): string {
       ? `<span class="daw-track-head-meta daw-track-head-meta-warn" role="status" title="${mainsHumWarningText(row.name, row.mainsHumHz)}">${mainsHumBadgeText(row.mainsHumHz)}</span>`
       : `<span class="daw-track-head-meta">${row.idle ? 'Idle' : 'Live'}</span>`)
     + `<button type="button" class="daw-track-head-remove" title="Remove track" aria-label="Remove track"${row.removeDisabled ? ' disabled' : ''}>×</button>`;
+}
+
+// A subtle mark beside a console-named label: solid = followed the routing,
+// hollow = assumed card N = strip N.
+function consoleNameMarkHTML(resolution: ConsoleNameResolution): string {
+  const title = escapeHtml(consoleNameMarkTitle(resolution));
+  return `<span class="daw-track-head-console-mark${resolution === 'assumed' ? ' assumed' : ''}" title="${title}" aria-label="${title}">${resolution === 'assumed' ? '◦' : '•'}</span>`;
 }
 
 function dawTrackHeadHTML(row: DawTrackRow): string {

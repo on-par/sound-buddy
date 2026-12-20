@@ -45,6 +45,7 @@ import {
   disarmInput,
   renameArmed,
   trackName,
+  defaultTrackName,
   type RecordTake,
   type RecordTakePhase,
   type TakePlaybackPhase,
@@ -66,6 +67,9 @@ import { captureOptsFromCadence } from '../measurement-device-state';
 import { getSoundBuddy } from '../useElectron';
 import { useLiveCaptureStore } from './liveCaptureStore';
 import { useSettingsStore } from './settingsStore';
+import { useConsoleStore } from './consoleStore';
+import { useConsoleCardMapStore } from './consoleCardMapStore';
+import { consoleNameForDevice, type ConsoleNameResolution, type ConsoleTrackName } from '../console-card-names';
 
 export const RECORD_TAKE_START_FAILED_ERROR = 'Could not start recording. Check both inputs in Settings ▸ Audio, then press Record again.';
 export const RECORD_TAKE_STOP_FAILED_ERROR = 'Could not stop the recording. Press Stop again. If it keeps running, quit and reopen Sound Buddy.';
@@ -128,6 +132,9 @@ export interface RecordTakeDeps {
   saveRecordRigs(rigs: RecordRig[]): Promise<Pick<AppSettings, 'recordRigs'>>;
   updateSettings(patch: { recordTracks: RecordTrackSet }): Promise<void>;
   getSettings(): RecordSettings | null;
+  /** #1942: the connected console's name for a device + channel token, or
+   *  null (no console, not the console's card, or not nameable). */
+  consoleName?(device: string, channels: string): ConsoleTrackName | null;
   newId(): string;
   startRecordMonitor(opts: StartRecordMonitorOpts): Promise<StartRecordTakeResult>;
   stopRecordMonitor(): Promise<unknown>;
@@ -154,6 +161,10 @@ export interface RecordTakeState {
   // Latest level per armed input (armedKey). Meter rate — components patch the
   // DOM from a subscription instead of selecting this (ADR-0005).
   levels: Record<string, ArmedLevel>;
+  // #1942: names this store wrote from the console, by armedKey. A mark
+  // counts only while the track still carries that exact label, so a rename,
+  // a rig recall or a removal drops it (see consoleMarkFor).
+  armedConsoleNamed: Record<string, { label: string; resolution: ConsoleNameResolution }>;
   monitorError: string | null;
   playback: TakePlaybackPhase;
   playbackError: string | null;
@@ -177,6 +188,10 @@ export interface RecordTakeState {
   disarm(key: string): Promise<void>;
   armAll(device: string): Promise<void>;
   renameTrack(key: string, name: string): void;
+  /** #1942: name tracks from the console. `onlyBlank` (the automatic fill)
+   *  touches only default "Ch N" names and names it wrote itself, never a
+   *  typed one. Returns how many tracks were renamed. */
+  applyConsoleNames(opts: { onlyBlank: boolean }): number;
   setHear(on: boolean): Promise<void>;
   playTake(): Promise<void>;
   stopPlayback(): Promise<void>;
@@ -235,6 +250,16 @@ async function haltPlayback(deps: RecordTakeDeps, set: SetState, get: GetState):
   await deps.stopTakePlayback();
 }
 
+/** #1942: 'routed'/'assumed' when this track's label is the console name the
+ *  store wrote, else null (typed, default, or changed since). */
+export function consoleMarkFor(
+  state: Pick<RecordTakeState, 'armedConsoleNamed'>,
+  track: RecordTrack,
+): ConsoleNameResolution | null {
+  const mark = state.armedConsoleNamed[armedKey(track)];
+  return mark && mark.label === track.label ? mark.resolution : null;
+}
+
 export function createRecordTakeStore(deps: RecordTakeDeps): UseBoundStore<StoreApi<RecordTakeState>> {
   const store = create<RecordTakeState>()((set, get) => ({
     phase: 'idle',
@@ -247,6 +272,7 @@ export function createRecordTakeStore(deps: RecordTakeDeps): UseBoundStore<Store
     armed: [],
     hear: false,
     levels: {},
+    armedConsoleNamed: {},
     monitorError: null,
     playback: 'stopped',
     playbackError: null,
@@ -390,6 +416,34 @@ export function createRecordTakeStore(deps: RecordTakeDeps): UseBoundStore<Store
       userEdited();
       set({ armed });
       void persistTracks();
+    },
+
+    applyConsoleNames(opts) {
+      if (get().phase !== 'idle' || !deps.consoleName) return 0;
+      const state = get();
+      const marks: RecordTakeState['armedConsoleNamed'] = {};
+      let changed = 0;
+      const armed = state.armed.map((track) => {
+        const key = armedKey(track);
+        const ours = consoleMarkFor(state, track) !== null;
+        const name = deps.consoleName?.(track.device ?? '', track.channels) ?? null;
+        const typed = track.label !== defaultTrackName(track.channels) && !ours;
+        if (!name || (opts.onlyBlank && typed)) {
+          if (ours) marks[key] = state.armedConsoleNamed[key];
+          return track;
+        }
+        const label = trackName(name.label, defaultTrackName(track.channels));
+        marks[key] = { label, resolution: name.resolution };
+        if (label === track.label) return track;
+        changed++;
+        return { ...track, label };
+      });
+      set({ armed, armedConsoleNamed: marks });
+      if (changed > 0) {
+        userEdited();
+        void persistTracks();
+      }
+      return changed;
     },
 
     async disarm(key) {
@@ -637,7 +691,9 @@ export function createRecordTakeStore(deps: RecordTakeDeps): UseBoundStore<Store
   // point the monitor at the new list.
   async function applyEdit(tracks: RecordTrack[]): Promise<void> {
     userEdited();
-    store.setState({ armed: tracks, levels: keptLevels(store.getState().levels, tracks) });
+    const keys = new Set(tracks.map((t) => armedKey(t)));
+    const marks = Object.fromEntries(Object.entries(store.getState().armedConsoleNamed).filter(([key]) => keys.has(key)));
+    store.setState({ armed: tracks, levels: keptLevels(store.getState().levels, tracks), armedConsoleNamed: marks });
     await Promise.all([persistTracks(), syncMonitor()]);
   }
 
@@ -705,6 +761,12 @@ export const useRecordTakeStore = createRecordTakeStore({
   startTakePlayback: (takeDir) => getSoundBuddy().startTakePlayback(takeDir),
   stopTakePlayback: () => getSoundBuddy().stopTakePlayback(),
   onTakePlaybackEvent: (cb) => getSoundBuddy().onTakePlaybackEvent(cb),
+  consoleName: (device, channels) => {
+    const map = useConsoleCardMapStore.getState();
+    if (map.ip === null || map.ip !== useConsoleStore.getState().selectedIp) return null;
+    const deviceName = useLiveCaptureStore.getState().devices.find((d) => String(d.index) === device)?.name ?? '';
+    return consoleNameForDevice(map.channels, deviceName, channels);
+  },
 });
 
 // A launch restore waits for the device list (hydrate can run before the

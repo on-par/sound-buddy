@@ -15,8 +15,11 @@
 
 import { useEffect, useRef, useState, type CSSProperties, type JSX } from 'react';
 import { useStoreShallow } from './stores/useStoreShallow';
+import { useConsoleStore } from './stores/consoleStore';
+import { useConsoleCardMapStore } from './stores/consoleCardMapStore';
+import { cardMapToLoad, consoleNameMarkTitle, consoleNamingView, type ConsoleNameResolution } from './console-card-names';
 import { useLiveCaptureStore } from './stores/liveCaptureStore';
-import { useRecordTakeStore } from './stores/recordTakeStore';
+import { consoleMarkFor, useRecordTakeStore, type RecordTakeState } from './stores/recordTakeStore';
 import { iconSvg } from './report-card';
 import { armedKey, recordSurfacePhase, RECORD_INPUTS_IDLE_STATUS } from './record-take';
 import {
@@ -71,7 +74,12 @@ export default function RecordTrackList(): JSX.Element {
     notice: s.notice,
     monitorError: s.monitorError,
     playback: s.playback,
+    armedConsoleNamed: s.armedConsoleNamed,
   }));
+  // #1942: the connected console's card map names tracks.
+  const consoleConn = useStoreShallow(useConsoleStore, (s) => ({ selectedIp: s.selectedIp, identityStatus: s.identityStatus }));
+  const cardMap = useStoreShallow(useConsoleCardMapStore, (s) => ({ ip: s.ip, status: s.status, error: s.error, channels: s.channels }));
+  const naming = consoleNamingView(consoleConn, cardMap);
   const [deviceChoice, setDeviceChoice] = useState('');
   const [channelChoice, setChannelChoice] = useState<string | null>(null);
   const listRef = useRef<HTMLUListElement>(null);
@@ -125,6 +133,20 @@ export default function RecordTrackList(): JSX.Element {
       if (frame) cancelAnimationFrame(frame);
     };
   }, []);
+  /* c8 ignore stop */
+
+  /* c8 ignore start -- effect wiring onto the real stores, no jsdom; the read
+     is consoleCardMapStore.test.ts, the fill rules are recordTakeStore.test.ts
+     (applyConsoleNames) and consoleNameForDevice (console-card-names.test.ts). */
+  useEffect(() => {
+    const ip = cardMapToLoad(consoleConn, cardMap);
+    if (ip) void useConsoleCardMapStore.getState().load(ip);
+  }, [consoleConn.selectedIp, consoleConn.identityStatus, cardMap.ip]);
+
+  useEffect(() => {
+    if (cardMap.status !== 'ready' || cardMap.ip !== consoleConn.selectedIp) return;
+    useRecordTakeStore.getState().applyConsoleNames({ onlyBlank: true });
+  }, [cardMap.status, cardMap.channels, cardMap.ip, consoleConn.selectedIp, take.armed]);
   /* c8 ignore stop */
 
   const add = addBarView({ devices, tracks: take.armed, deviceChoice, channelChoice, takePhase: take.phase });
@@ -194,6 +216,19 @@ export default function RecordTrackList(): JSX.Element {
         )}
         <span className="record-tracks-spacer" />
         {status !== null && <span id="record-tracks-status" className="record-tracks-status" role="status">{status}</span>}
+        {naming && (
+          <button
+            type="button"
+            id="record-name-from-console"
+            className="btn btn-secondary sm"
+            disabled={take.phase !== 'idle' || naming.status === 'loading' || take.armed.length === 0}
+            title={naming.status === 'error' && naming.error ? naming.error : NAME_FROM_CONSOLE_TITLE}
+            /* c8 ignore next -- click dispatch, no jsdom; the read is consoleCardMapStore.test.ts, the rename applyConsoleNames() */
+            onClick={() => { void nameTracksFromConsole(consoleConn.selectedIp); }}
+          >
+            Name from console
+          </button>
+        )}
         <button
           type="button"
           id="record-hear"
@@ -252,14 +287,30 @@ export default function RecordTrackList(): JSX.Element {
         <ul id="record-track-list" className="record-track-list" ref={listRef}>
           {rows.length === 0
             ? <li className="record-track-empty">{RECORD_INPUTS_IDLE_STATUS}</li>
-            : rows.map((r) => <TrackRow key={r.key} row={r} />)}
+            : rows.map((r) => <TrackRow key={r.key} row={r} consoleMark={trackConsoleMark(take, r.key)} />)}
         </ul>
       </div>
     </section>
   );
 }
 
-function TrackRow({ row }: { row: TrackRowView }): JSX.Element {
+function trackConsoleMark(take: Pick<RecordTakeState, 'armed' | 'armedConsoleNamed'>, key: string): ConsoleNameResolution | null {
+  const track = take.armed.find((t) => armedKey(t) === key);
+  return track ? consoleMarkFor(take, track) : null;
+}
+
+const NAME_FROM_CONSOLE_TITLE = "Name the tracks from the console's channel strips, following its routing to the recorder channels";
+
+/* c8 ignore start -- click handler onto the real stores; the read is
+   consoleCardMapStore.test.ts and the rename is recordTakeStore.test.ts. */
+async function nameTracksFromConsole(ip: string | null): Promise<void> {
+  if (!ip) return;
+  await useConsoleCardMapStore.getState().load(ip);
+  useRecordTakeStore.getState().applyConsoleNames({ onlyBlank: false });
+}
+/* c8 ignore stop */
+
+function TrackRow({ row, consoleMark }: { row: TrackRowView; consoleMark: ConsoleNameResolution | null }): JSX.Element {
   const store = useRecordTakeStore.getState;
 
   /* c8 ignore start -- click dispatch, no jsdom; flipWidth() is recordTakeStore.test.ts and the enable rules are trackRows */
@@ -279,7 +330,18 @@ function TrackRow({ row }: { row: TrackRowView }): JSX.Element {
           aria-label={TRACK_STATUS_TITLE[row.status]}
           title={TRACK_STATUS_TITLE[row.status]}
         />
-        <span className="record-track-num">{row.number}</span>
+        <span className="record-track-num">
+          {row.number}
+          {consoleMark && (
+            <span
+              className={`record-track-console-mark${consoleMark === 'assumed' ? ' assumed' : ''}`}
+              title={consoleNameMarkTitle(consoleMark)}
+              aria-label={consoleNameMarkTitle(consoleMark)}
+            >
+              {consoleMark === 'assumed' ? '◦' : '•'}
+            </span>
+          )}
+        </span>
         <input
           // Remounts when the stored name changes (a recall), so defaultValue follows it.
           key={row.name}

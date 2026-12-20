@@ -28,6 +28,7 @@ import { fetchConsoleIdentity, startConsoleHeartbeat } from './console-connectio
 import { startChannelStateSubscription, type ChannelStateSubscriptionHandle } from './console-channel-state';
 import { startMeterSubscription, type MeterSubscriptionHandle } from './console-meters';
 import { captureSceneToFile } from './console-scene-capture';
+import { readCardChannelMap } from './console-card-map';
 import { createManualEqTracker, advanceManualEqTracker, type ManualEqTracker } from './console-eq-signals';
 import { recordTelemetryEvent } from '../telemetry';
 import { reduceConsoleLink, INITIAL_CONSOLE_LINK_STATE, type ConsoleLinkState, type ConsoleLinkInput } from './console-link';
@@ -36,6 +37,7 @@ import type {
   FetchConsoleIdentityResult,
   StartConsoleLiveStateResult,
   StartConsoleSceneCaptureResult,
+  ReadConsoleCardMapResult,
   OperationResult,
   AppSettings,
 } from './api';
@@ -132,6 +134,29 @@ export function registerConsoleHandlers(): void {
         "Couldn't read the console's identity. Check the IP is correct and the console is powered on and reachable on the network."
       );
       logWarn(`fetch-console-identity failed: ${error}`);
+      return { success: false, error };
+    }
+  });
+
+  // #1942: a one-shot /node read of the routing, strip names and output
+  // sources, resolved in @sound-buddy/console to what each card channel
+  // carries. Read-only; consent is asserted inside readCardChannelMap.
+  ipcMain.handle('read-console-card-map', async (_e, ip: unknown): Promise<ReadConsoleCardMapResult> => {
+    if (!isValidConsoleIp(ip)) {
+      return {
+        success: false,
+        error: 'Enter the console IP as four numbers separated by dots, for example 192.168.1.50.',
+      };
+    }
+    try {
+      const channels = await readCardChannelMap({ log }, getSettings(), ip);
+      return { success: true, channels };
+    } catch (err) {
+      const error = actionableError(
+        err,
+        "Couldn't read the console's routing. Check the console is powered on and reachable on the network, then try again."
+      );
+      logWarn(`read-console-card-map failed: ${error}`);
       return { success: false, error };
     }
   });

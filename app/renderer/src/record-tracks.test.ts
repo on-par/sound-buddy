@@ -334,6 +334,39 @@ describe('addTrackPicker', () => {
     expect(addTrackPicker([DANTE], [track('5')], '4', '5').channels).toBe('0');
   });
 
+  describe('device order', () => {
+    const IPHONE = { index: 0, name: "Pat's iPhone Microphone", channels: 1, default_sr: 48000 };
+    const BLACKHOLE = { index: 1, name: 'BlackHole 2ch', channels: 2, default_sr: 48000 };
+    const MACBOOK = { index: 2, name: 'MacBook Pro Microphone', channels: 1, default_sr: 48000 };
+    const LIST = [IPHONE, BLACKHOLE, MACBOOK, X32];
+
+    it('puts the built in MacBook microphone first and selects it with no tracks', () => {
+      const picker = addTrackPicker(LIST, [], '', null);
+      expect(picker.deviceOptions.map((o) => o.label)).toEqual([MACBOOK.name, IPHONE.name, BLACKHOLE.name, X32.name]);
+      expect(picker.device).toBe(String(MACBOOK.index));
+    });
+
+    it('recognizes the older Built-in Microphone name too', () => {
+      const BUILT_IN = { ...MACBOOK, name: 'Built-in Microphone' };
+      expect(addTrackPicker([IPHONE, BUILT_IN], [], '', null).device).toBe(String(BUILT_IN.index));
+    });
+
+    it('puts the last used device (the newest track) first, ahead of the MacBook mic', () => {
+      const picker = addTrackPicker(LIST, [track('0', 'Ch 1', IPHONE), track('0', 'Ch 1', X32)], '', null);
+      expect(picker.deviceOptions.map((o) => o.label)).toEqual([X32.name, MACBOOK.name, IPHONE.name, BLACKHOLE.name]);
+      expect(picker.device).toBe(String(X32.index));
+    });
+
+    it('keeps the device order when no MacBook mic or track device is present', () => {
+      expect(addTrackPicker([DANTE, X32], [], '', null).deviceOptions.map((o) => o.value)).toEqual(['4', '3']);
+    });
+
+    it('ignores a last used device that is no longer connected', () => {
+      const picker = addTrackPicker([IPHONE, MACBOOK], [track('0')], '', null);
+      expect(picker.device).toBe(String(MACBOOK.index));
+    });
+  });
+
   it('has nothing to offer on a full device or with no devices', () => {
     const full = addAllTracks([], '4', DANTE.name, DANTE.channels);
     expect(addTrackPicker([DANTE], full, '4', null)).toMatchObject({ channelOptions: [], channels: '' });

@@ -219,6 +219,7 @@ export function createMockSoundBuddy(overrides: Partial<SoundBuddyApi> = {}): Mo
     }),
     cancelConsoleSceneCapture: invoke('cancelConsoleSceneCapture', { success: true }),
     onConsoleSceneCaptureProgress: listen<[{ done: number; total: number }]>('onConsoleSceneCaptureProgress'),
+    readConsoleCardMap: invoke('readConsoleCardMap', { success: false as const, error: 'not mocked' }),
     getMixerAssistStatus: invoke('getMixerAssistStatus', DEFAULT_MIXER_ASSIST_STATUS),
     setMixerAssistToken: invoke('setMixerAssistToken', { ok: true as const, status: DEFAULT_MIXER_ASSIST_STATUS }),
     clearMixerAssistToken: invoke('clearMixerAssistToken', DEFAULT_MIXER_ASSIST_STATUS),
