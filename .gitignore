@@ -53,3 +53,7 @@ xcuserdata/
 # App Store Connect API keys (#1691) — never commit
 *.p8
 AuthKey_*
+
+# Native Swift helper build output (native/mix-engine, #1936)
+.build/
+.swiftpm/
