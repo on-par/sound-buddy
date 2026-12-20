@@ -25,11 +25,17 @@ const logWarnMock = vi.fn();
 vi.mock('../logger', () => ({ log: vi.fn(), logWarn: (...a: unknown[]) => logWarnMock(...a), logError: vi.fn() }));
 const isEntitledMock = vi.fn();
 vi.mock('../license', () => ({ isEntitled: (...a: unknown[]) => isEntitledMock(...a) }));
+// The configured recording folder (settings.storageDir or the platform
+// default) and the platform default itself, driven per test.
+const defaultRecordDirMock = vi.fn();
+const PLATFORM_DEFAULT_DIR = '/fake/Music/Sound Buddy';
 vi.mock('./shared', () => ({
   pythonBin: () => 'python3',
   childEnv: () => ({}),
   STREAM_SCRIPT: '/fake/stream.py',
   PLAYBACK_SCRIPT: '/fake/playback.py',
+  defaultRecordDir: () => defaultRecordDirMock(),
+  platformDefaultStorageDir: () => PLATFORM_DEFAULT_DIR,
 }));
 // The TCC gate and the take-folder naming are live-capture.ts's (reused, not
 // duplicated) — mock them so this suite drives granted/blocked and a fixed
@@ -155,8 +161,20 @@ beforeEach(async () => {
   tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'record-take-'));
   takeDir = path.join(tmp, 'sound-buddy-20261004-101500-000');
   buildSessionDirMock.mockReturnValue(takeDir);
+  defaultRecordDirMock.mockReturnValue('/configured');
   spawnMock.mockImplementation(() => fakeProc());
 });
+
+// What start-record-take returns on success: the parent folder the take is
+// written to, and whether that is the fallback default.
+function started(over: Record<string, unknown> = {}) {
+  return { success: true, recordDir: path.dirname(takeDir), usedDefaultDir: false, ...over };
+}
+
+/** An fs error the way Node throws it: a message holding the path, plus a code. */
+function fsError(code: string, p: string) {
+  return Object.assign(new Error(`${code}: permission denied, mkdir '${p}'`), { code });
+}
 
 describe('sourceStreamOptions (#1648)', () => {
   it('records ONE stem for the source into its own session folder, labeled by source', () => {
@@ -230,7 +248,7 @@ describe('record behind its flag', () => {
     mod.registerRecordTakeHandlers(() => flags);
     expect((await startTake()).success).toBe(false);
     flags = RECORD_ON;
-    expect(await startTake()).toEqual({ success: true });
+    expect(await startTake()).toEqual(started());
   });
 
   it('defaults to SOUND_BUDDY_FEATURES from the environment', async () => {
@@ -240,7 +258,7 @@ describe('record behind its flag', () => {
       mod.registerRecordTakeHandlers();
       expect(await startTake()).toEqual({ success: false, error: mod.RECORD_FLAG_OFF_ERROR });
       vi.stubEnv('SOUND_BUDDY_FEATURES', 'record');
-      expect(await startTake()).toEqual({ success: true });
+      expect(await startTake()).toEqual(started());
     } finally {
       vi.unstubAllEnvs();
     }
@@ -267,20 +285,82 @@ describe('start-record-take handler (#1648)', () => {
     expect(spawnMock).not.toHaveBeenCalled();
   });
 
-  it('reports a recording folder it cannot prepare', async () => {
-    buildSessionDirMock.mockImplementation(() => { throw new Error('EACCES'); });
+  it('records into the configured folder (storageDir) when the renderer passes none, and says so', async () => {
+    expect(await startTake()).toEqual(started({ usedDefaultDir: false }));
+    expect(buildSessionDirMock.mock.calls).toEqual([['/configured']]);
+  });
 
-    const result = await startTake();
+  it('falls back to the platform default when the configured folder cannot be created', async () => {
+    const defaultTake = path.join(tmp, 'default', 'sound-buddy-20261004-101500-000');
+    buildSessionDirMock.mockImplementation((dir: string) => {
+      if (dir === '/Volumes/Gone/Recordings') throw fsError('ENOENT', dir);
+      return defaultTake;
+    });
 
-    expect(result.success).toBe(false);
-    expect(result.error).toContain('EACCES');
+    const result = await startTake({ ...OPTS, recordDir: '/Volumes/Gone/Recordings' });
+
+    expect(result).toEqual({ success: true, recordDir: path.dirname(defaultTake), usedDefaultDir: true });
+    expect(buildSessionDirMock.mock.calls).toEqual([['/Volumes/Gone/Recordings'], [PLATFORM_DEFAULT_DIR]]);
+    expect(spawnMock).toHaveBeenCalledTimes(2);
+    expect(spawnMock.mock.calls[0][1]).toContain(path.join(defaultTake, 'main'));
+  });
+
+  it('logs the fallback once with an identifier and the error code, never the path', async () => {
+    buildSessionDirMock.mockImplementationOnce((dir: string) => { throw fsError('EACCES', dir); });
+
+    await startTake({ ...OPTS, recordDir: '/Users/someone/Private' });
+
+    expect(logWarnMock).toHaveBeenCalledTimes(1);
+    const line = String(logWarnMock.mock.calls[0][0]);
+    expect(line).toMatch(/^start-record-take/);
+    expect(line).toContain('EACCES');
+    expect(line).not.toContain('/Users/someone/Private');
+  });
+
+  it('falls back from the configured storageDir as well', async () => {
+    buildSessionDirMock.mockImplementationOnce((dir: string) => { throw fsError('EACCES', dir); });
+
+    expect((await startTake()).usedDefaultDir).toBe(true);
+    expect(buildSessionDirMock.mock.calls).toEqual([['/configured'], [PLATFORM_DEFAULT_DIR]]);
+  });
+
+  it('reports a recording folder it cannot prepare when the default fails too, without spawning', async () => {
+    buildSessionDirMock.mockImplementation((dir: string) => { throw fsError('EACCES', dir); });
+
+    const result = await startTake({ ...OPTS, recordDir: '/Users/someone/Private' });
+
+    expect(result).toEqual({ success: false, error: mod.RECORD_FOLDER_ERROR });
     expect(spawnMock).not.toHaveBeenCalled();
+    for (const [line] of logWarnMock.mock.calls) {
+      expect(String(line)).toContain('EACCES');
+      expect(String(line)).not.toContain('/Users/someone');
+    }
+    // The slot stays free: a later start is not refused as busy.
+    buildSessionDirMock.mockReturnValue(takeDir);
+    expect((await startTake()).success).toBe(true);
+  });
+
+  it('does not retry the same folder when the configured folder already is the platform default', async () => {
+    defaultRecordDirMock.mockReturnValue(PLATFORM_DEFAULT_DIR);
+    buildSessionDirMock.mockImplementation((dir: string) => { throw fsError('EROFS', dir); });
+
+    expect(await startTake()).toEqual({ success: false, error: mod.RECORD_FOLDER_ERROR });
+    expect(buildSessionDirMock).toHaveBeenCalledTimes(1);
+    expect(logWarnMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('logs an unknown code for a non fs error', async () => {
+    buildSessionDirMock.mockImplementation(() => { throw 'boom'; });
+
+    await startTake();
+
+    expect(String(logWarnMock.mock.calls[0][0])).toContain(mod.UNKNOWN_ERROR_CODE);
   });
 
   it('spawns exactly two record processes — Main into <take>/main, Measurement into <take>/measurement', async () => {
     const result = await startTake({ ...OPTS, recordDir: '/chosen' });
 
-    expect(result).toEqual({ success: true });
+    expect(result).toEqual(started());
     expect(buildSessionDirMock).toHaveBeenCalledWith('/chosen');
     expect(spawnMock).toHaveBeenCalledTimes(2);
     expect(spawnMock.mock.calls[0][1]).toEqual([
@@ -380,7 +460,7 @@ describe('stop-record-take handler (#1648)', () => {
     await startTake();
     await stopTake();
 
-    expect(await startTake()).toEqual({ success: true });
+    expect(await startTake()).toEqual(started());
     expect(spawnMock).toHaveBeenCalledTimes(4);
   });
 });
@@ -494,7 +574,7 @@ describe('buildTakeManifest (#1844)', () => {
 
 describe('start-record-take with armed inputs (#1844)', () => {
   it('records Main + Measurement plus one process per armed device into <take>/inputs-<n>', async () => {
-    expect(await startTake({ ...OPTS, armed: ARMED })).toEqual({ success: true });
+    expect(await startTake({ ...OPTS, armed: ARMED })).toEqual(started());
 
     expect(spawnMock).toHaveBeenCalledTimes(4);
     expect(spawnMock.mock.calls[2][1]).toEqual([
@@ -510,7 +590,7 @@ describe('start-record-take with armed inputs (#1844)', () => {
   it('records all 32 inputs of a 32-input device (Dante) as 32 mono stems in one process', async () => {
     const DANTE_INPUTS = 32;
     const armed = Array.from({ length: DANTE_INPUTS }, (_, i) => ({ device: '4', channels: String(i), label: `Track ${i + 1}` }));
-    expect(await startTake({ ...OPTS, armed })).toEqual({ success: true });
+    expect(await startTake({ ...OPTS, armed })).toEqual(started());
 
     expect(spawnMock).toHaveBeenCalledTimes(3);
     const argv = spawnMock.mock.calls[2][1] as string[];
@@ -644,8 +724,9 @@ describe('take playback (#1844)', () => {
       ['take-playback-event', { type: 'progress', elapsed: 1, duration: 4 }],
       ['take-playback-event', { type: 'ended' }],
       ['take-playback-event', { type: 'error', error: 'boom' }],
-      ['take-playback-event', { type: 'error', error: expect.stringContaining('code 1') }],
+      ['take-playback-event', { type: 'error', error: mod.PLAYBACK_DIED_ERROR }],
     ]);
+    expect(logWarnMock).toHaveBeenCalledWith('take-playback: playback.py ended before Stop (code 1)');
   });
 
   it('reports a clean end of the child as ended', async () => {
@@ -726,5 +807,13 @@ describe('take playback (#1844)', () => {
     await stopPlayback();
 
     expect(sender.send).not.toHaveBeenCalled();
+  });
+});
+
+describe('user facing errors', () => {
+  it('every exported error constant is dash free (copy rule)', () => {
+    const errors = Object.entries(mod).filter(([k, v]) => k.endsWith('_ERROR') && typeof v === 'string');
+    expect(errors.length).toBeGreaterThan(0);
+    for (const [, text] of errors) expect(text).not.toMatch(/[-\u2013\u2014]/);
   });
 });

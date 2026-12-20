@@ -105,7 +105,10 @@ export const MAX_RECORD_RIGS = 24;
 export const MAX_RECORD_RIG_TRACKS = 256;
 // Cap on a stored record track device name, same rationale as
 // MAX_MEASUREMENT_DEVICE_NAME_LEN.
-const MAX_RECORD_DEVICE_NAME_LEN = 128;
+export const MAX_RECORD_DEVICE_NAME_LEN = 128;
+// Cap on a saved record rig id (and the active list's rigId). The renderer
+// mints UUIDs (36 chars); the cap only guards a hand-crafted payload.
+export const MAX_RECORD_RIG_ID_LEN = 80;
 
 /** A plain, non-array, non-null object. */
 function isPlainObject(v: unknown): v is Record<string, unknown> {
@@ -548,8 +551,9 @@ export const SETTING_SPECS: { [K in keyof AppSettings]-?: SettingSpec<AppSetting
 
 // ── Record tab tracks and rigs ──────────────────────────────────────────────
 // A track channel token is one stream.py token: "N" (mono) or "N-(N+1)"
-// (stereo, any parity), 0-based.
-const RECORD_TRACK_TOKEN = /^(\d{1,3})(?:-(\d{1,3}))?$/;
+// (stereo, any parity), 0-based, canonical (no leading zeros) so the same
+// input always has one spelling and overlap checks compare like with like.
+const RECORD_TRACK_TOKEN = /^(0|[1-9]\d{0,2})(?:-(0|[1-9]\d{0,2}))?$/;
 
 /** Whether `token` is a mono "N" or adjacent stereo "N-(N+1)" channel token. */
 export function isRecordTrackToken(token: unknown): token is string {
@@ -559,6 +563,12 @@ export function isRecordTrackToken(token: unknown): token is string {
   return m[2] === undefined || Number(m[2]) === Number(m[1]) + 1;
 }
 
+// The 0-based input channels a valid track token covers.
+function trackTokenChannels(token: string): number[] {
+  return token.split('-').map(Number);
+}
+
+// An id: trimmed, non-empty, at most `maxLen`, no NUL; otherwise null.
 function boundedText(v: unknown, maxLen: number): string | null {
   if (typeof v !== 'string') return null;
   const trimmed = v.trim();
@@ -566,25 +576,50 @@ function boundedText(v: unknown, maxLen: number): string | null {
   return trimmed;
 }
 
+// A user typed name: trimmed, non-empty, no NUL, cut to `maxLen` CODE POINTS
+// (the renderer's record-take.ts caps names the same way, so an emoji is never
+// split and a name the renderer allowed is never cut or dropped here).
+function cappedName(v: unknown, maxLen: number): string | null {
+  if (typeof v !== 'string' || v.includes('\0')) return null;
+  const capped = Array.from(v.trim()).slice(0, maxLen).join('').trim();
+  return capped === '' ? null : capped;
+}
+
+// A device name is matched byte for byte at recall, so it is never trimmed.
+// '' is the system default input, a valid device name.
+function recordDeviceName(v: unknown): string | null {
+  if (typeof v !== 'string' || v.length > MAX_RECORD_DEVICE_NAME_LEN || v.includes('\0')) return null;
+  return v;
+}
+
 /** One untrusted track entry, rebuilt structurally, or null when invalid. */
 export function sanitizeRecordRigTrack(entry: unknown): RecordRigTrack | null {
   if (!isPlainObject(entry)) return null;
-  // '' is the system default input, a valid device name.
-  const deviceName = entry.deviceName === '' ? '' : boundedText(entry.deviceName, MAX_RECORD_DEVICE_NAME_LEN);
+  const deviceName = recordDeviceName(entry.deviceName);
   if (deviceName === null) return null;
   if (!isRecordTrackToken(entry.channels)) return null;
-  const label = boundedText(entry.label, MAX_RECORD_TRACK_LABEL_LEN);
+  const label = cappedName(entry.label, MAX_RECORD_TRACK_LABEL_LEN);
   if (label === null) return null;
   return { deviceName, channels: entry.channels, label };
 }
 
+// A track list: invalid entries dropped, capped, and one input channel used by
+// at most one track per device (a later overlapping track is dropped), which
+// the Record tab's mono/stereo flip rules rely on.
 function sanitizeRecordRigTracks(v: unknown): RecordRigTrack[] {
   if (!Array.isArray(v)) return [];
   const kept: RecordRigTrack[] = [];
+  const used = new Map<string, Set<number>>();
   for (const entry of v) {
     if (kept.length >= MAX_RECORD_RIG_TRACKS) break;
     const track = sanitizeRecordRigTrack(entry);
-    if (track) kept.push(track);
+    if (!track) continue;
+    const channels = trackTokenChannels(track.channels);
+    const taken = used.get(track.deviceName) ?? new Set<number>();
+    if (channels.some((c) => taken.has(c))) continue;
+    for (const c of channels) taken.add(c);
+    used.set(track.deviceName, taken);
+    kept.push(track);
   }
   return kept;
 }
@@ -592,8 +627,8 @@ function sanitizeRecordRigTracks(v: unknown): RecordRigTrack[] {
 /** One untrusted rig entry, rebuilt structurally, or null when invalid. */
 export function sanitizeRecordRig(entry: unknown): RecordRig | null {
   if (!isPlainObject(entry)) return null;
-  const id = boundedText(entry.id, MAX_RECORD_RIG_NAME_LEN * 2);
-  const name = boundedText(entry.name, MAX_RECORD_RIG_NAME_LEN);
+  const id = boundedText(entry.id, MAX_RECORD_RIG_ID_LEN);
+  const name = cappedName(entry.name, MAX_RECORD_RIG_NAME_LEN);
   if (id === null || name === null) return null;
   return {
     id,
@@ -604,14 +639,14 @@ export function sanitizeRecordRig(entry: unknown): RecordRig | null {
   };
 }
 
-/** A stored or patched rig list: invalid entries dropped, capped. */
+/** A stored or saved rig list: invalid and repeated-id entries dropped, capped. */
 export function sanitizeRecordRigs(v: unknown): RecordRig[] {
   if (!Array.isArray(v)) return [];
   const kept: RecordRig[] = [];
   for (const entry of v) {
     if (kept.length >= MAX_RECORD_RIGS) break;
     const rig = sanitizeRecordRig(entry);
-    if (rig) kept.push(rig);
+    if (rig && !kept.some((r) => r.id === rig.id)) kept.push(rig);
   }
   return kept;
 }
@@ -619,8 +654,7 @@ export function sanitizeRecordRigs(v: unknown): RecordRig[] {
 /** A stored or patched active track list, or null when not an object. */
 export function sanitizeRecordTrackSet(v: unknown): RecordTrackSet | null {
   if (!isPlainObject(v)) return null;
-  const rigId = typeof v.rigId === 'string' && v.rigId.trim() !== '' ? v.rigId : null;
-  return { tracks: sanitizeRecordRigTracks(v.tracks), rigId };
+  return { tracks: sanitizeRecordRigTracks(v.tracks), rigId: boundedText(v.rigId, MAX_RECORD_RIG_ID_LEN) };
 }
 
 function sanitizeAssistText(v: unknown, maxLen: number): string | undefined {
@@ -874,4 +908,24 @@ export function saveCustomIdealProfiles(raw: unknown): AppSettings {
     if (profile) kept.push(profile);
   }
   return updateSettings({ customIdealProfiles: kept });
+}
+
+// ── Record rigs (dedicated full list replace) ────────────────────────────────
+// Same shape as saveCustomIdealProfiles: SETTING_SPECS.recordRigs has no
+// sanitizePatch, so this is the only main side path that persists rigs. The
+// 'save-record-rigs' IPC handler checks isEntitled('saved-rigs') first; this
+// function itself is unaware of licensing.
+
+/** Thrown by saveRecordRigs when the payload is not a list. */
+export const RECORD_RIGS_NOT_A_LIST_ERROR = 'Could not save record rigs. Open the Record tab and save the rig again.';
+
+/**
+ * Replace the full stored list of record rigs. `raw` is the renderer's
+ * RecordRig[], validated and rebuilt structurally here (never trust the
+ * renderer): it must be an array, invalid entries are dropped, and the list is
+ * capped at MAX_RECORD_RIGS. Returns the merged effective settings.
+ */
+export function saveRecordRigs(raw: unknown): AppSettings {
+  if (!Array.isArray(raw)) throw new Error(RECORD_RIGS_NOT_A_LIST_ERROR);
+  return updateSettings({ recordRigs: sanitizeRecordRigs(raw) });
 }

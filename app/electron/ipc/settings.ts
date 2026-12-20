@@ -21,6 +21,7 @@ import {
   deleteRig,
   setActiveRig,
   saveCustomIdealProfiles,
+  saveRecordRigs,
   SETTING_SPECS,
   grantConsoleNetworkConsent,
   type AppSettings,
@@ -32,6 +33,10 @@ import { APP_ROOT, defaultRecordDir, platformDefaultStorageDir } from './shared'
 import { OPEN_FILE_FILTERS } from '../audio-types';
 
 const DEFAULT_EXPORT_FILENAME = 'report.png';
+
+/** Thrown by save-record-rigs without the saved-rigs entitlement. */
+export const RECORD_RIGS_NOT_ENTITLED_ERROR =
+  'Saving record rigs needs a Pro license. Start a trial or enter a license key in Settings.';
 const PNG_EXTENSION = '.png';
 
 // The per-field sanitizers moved into settings.ts with SETTING_SPECS (#747);
@@ -159,6 +164,15 @@ export function registerSettingsHandlers(): void {
       throw new Error('Saving custom EQ curves requires a Pro license — start a trial or enter a license key in Settings.');
     }
     return saveCustomIdealProfiles(profiles);
+  });
+
+  // Record tab rigs: dedicated full list replace, same reads-ungated /
+  // writes-Pro split. Saved rigs are read through get-settings (ungated, so a
+  // lapsed license keeps them); only saving goes through here. The generic
+  // update-settings path always drops recordRigs.
+  ipcMain.handle('save-record-rigs', (_event, rigs: unknown) => {
+    if (!isEntitled('saved-rigs')) throw new Error(RECORD_RIGS_NOT_ENTITLED_ERROR);
+    return saveRecordRigs(rigs);
   });
 
   // get-demo-audio lives in ipc/analysis.ts (file-analysis domain); onboarding

@@ -62,6 +62,7 @@ vi.mock('../app-version', () => ({ resolveAppVersion: (appRoot: string) => `stub
 
 import {
   registerSettingsHandlers,
+  RECORD_RIGS_NOT_ENTITLED_ERROR,
   safeExportFilename,
   sanitizeChannelLabels,
   sanitizeChannelGroups,
@@ -69,6 +70,7 @@ import {
   sanitizeShareChurchName,
 } from './settings';
 import { APP_ROOT } from './shared';
+import { RECORD_RIGS_NOT_A_LIST_ERROR } from '../settings';
 import { OPEN_FILE_FILTERS } from '../audio-types';
 
 const settingsFile = () => path.join(userDataDir, 'settings.json');
@@ -278,6 +280,59 @@ describe('save-custom-ideal-profiles Pro gating (#1523)', () => {
     expect(() => handlers.get('save-custom-ideal-profiles')!(null, [curve])).toThrow(/requires a Pro license/);
     expect(isEntitledMock).toHaveBeenCalledWith('custom-eq-curves');
     expect(fs.existsSync(settingsFile()) ? readFile().customIdealProfiles : []).toEqual([]);
+  });
+});
+
+describe('save-record-rigs Pro gating (Record tab rigs)', () => {
+  const track = { deviceName: 'Dante Virtual Soundcard', channels: '0-1', label: 'Keys' };
+  const rig = { id: 'rig-1', name: 'Sunday', tracks: [track], hear: true, savedAt: '2026-12-20T09:00:00.000Z' };
+
+  it('entitled: saves the full list, returns it, and checks the saved-rigs feature', async () => {
+    const result = (await handlers.get('save-record-rigs')!(null, [rig])) as { recordRigs: unknown[] };
+
+    expect(result.recordRigs).toEqual([rig]);
+    expect(readFile().recordRigs).toEqual([rig]);
+    expect(isEntitledMock).toHaveBeenCalledWith('saved-rigs');
+  });
+
+  it('not entitled: throws the actionable Pro error and leaves the file unchanged', () => {
+    isEntitledMock.mockReturnValue(false);
+
+    expect(() => handlers.get('save-record-rigs')!(null, [rig])).toThrow(RECORD_RIGS_NOT_ENTITLED_ERROR);
+    expect(fs.existsSync(settingsFile())).toBe(false);
+  });
+
+  it('invalid payload: a non list throws, and invalid entries in a list are filtered out', async () => {
+    expect(() => handlers.get('save-record-rigs')!(null, 'nope')).toThrow(RECORD_RIGS_NOT_A_LIST_ERROR);
+
+    const result = (await handlers.get('save-record-rigs')!(null, [rig, { id: 'x' }, null, { ...rig, id: 'rig-2', tracks: [{ ...track, channels: '0-2' }] }])) as {
+      recordRigs: { id: string; tracks: unknown[] }[];
+    };
+    expect(result.recordRigs.map((r) => r.id)).toEqual(['rig-1', 'rig-2']);
+    expect(result.recordRigs[1].tracks).toEqual([]);
+  });
+});
+
+describe('update-settings IPC whitelist: recordTracks and recordRigs', () => {
+  const set = { tracks: [{ deviceName: '', channels: '2', label: 'Kick' }], rigId: 'rig-1' };
+
+  it('accepts and persists a recordTracks patch', async () => {
+    const result = (await handlers.get('update-settings')!(null, { recordTracks: set })) as { recordTracks: unknown };
+    expect(result.recordTracks).toEqual(set);
+    expect(readFile().recordTracks).toEqual(set);
+  });
+
+  it('ignores a non object recordTracks patch, keeping the stored list', async () => {
+    await handlers.get('update-settings')!(null, { recordTracks: set });
+    await handlers.get('update-settings')!(null, { recordTracks: 'nope' });
+    expect(readFile().recordTracks).toEqual(set);
+  });
+
+  it('drops a recordRigs patch (rigs are written only through save-record-rigs)', async () => {
+    const rig = { id: 'rig-1', name: 'Sunday', tracks: [], hear: false, savedAt: '' };
+    const result = (await handlers.get('update-settings')!(null, { recordRigs: [rig] })) as { recordRigs: unknown[] };
+    expect(result.recordRigs).toEqual([]);
+    expect(readFile().recordRigs).toEqual([]);
   });
 });
 
@@ -715,6 +770,7 @@ describe('update-settings whitelist exactness (#747)', () => {
       mixerLocalAssistEndpoint: 'http://127.0.0.1:8080/v1',
       mixerLocalAssistModel: 'qwen2.5',
       mixerTabEnabled: false,
+      recordTracks: { tracks: [{ deviceName: 'Dante', channels: '0', label: 'Kick' }], rigId: null },
     };
 
     await handler!(null, patch);
@@ -731,6 +787,7 @@ describe('update-settings whitelist exactness (#747)', () => {
       customIdealProfiles: [{ id: 'x', label: 'x', description: '', freqs: [], dbOffsets: [] }],
       rigs: [{ id: 'r1', name: 'Rig' }],
       activeRigId: 'r1',
+      recordRigs: [{ id: 'r1', name: 'Rig', tracks: [], hear: false, savedAt: '' }],
       bogus: 1,
     });
 
@@ -740,6 +797,7 @@ describe('update-settings whitelist exactness (#747)', () => {
     expect(stored.customIdealProfiles).toEqual([]);
     expect(stored.rigs).toEqual([]);
     expect(stored.activeRigId).toBeNull();
+    expect(stored.recordRigs).toEqual([]);
     expect(stored.bogus).toBeUndefined();
   });
 });

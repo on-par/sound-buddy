@@ -16,7 +16,12 @@ vi.mock('electron', () => ({
 
 vi.mock('./logger', () => ({ logWarn: vi.fn() }));
 
-import { MAX_CHANNEL_LABEL_LEN, MAX_PROFILE_ID_LEN, MAX_SHARE_CHURCH_NAME_LEN } from './settings';
+import {
+  MAX_CHANNEL_LABEL_LEN,
+  MAX_PROFILE_ID_LEN,
+  MAX_SHARE_CHURCH_NAME_LEN,
+  MAX_RECORD_TRACK_LABEL_LEN,
+} from './settings';
 
 describe('main ↔ renderer length-cap drift guard (#747)', () => {
   // settings.ts owns the main-process caps (MAX_CHANNEL_LABEL_LEN /
@@ -29,6 +34,9 @@ describe('main ↔ renderer length-cap drift guard (#747)', () => {
     { main: MAX_CHANNEL_LABEL_LEN, source: '../renderer/src/stores/liveCapture/strips.ts', name: 'MAX_LABEL_LEN' },
     { main: MAX_PROFILE_ID_LEN, source: '../renderer/instrument-profiles.js', name: 'MAX_PROFILE_ID_LEN' },
     { main: MAX_SHARE_CHURCH_NAME_LEN, source: '../renderer/src/share-card.ts', name: 'MAX_CHURCH_NAME_LEN' },
+    // Record tab track names: a stored label must fit what the renderer lets
+    // the engineer type, or a saved name would be cut on the next launch.
+    { main: MAX_RECORD_TRACK_LABEL_LEN, source: '../renderer/src/record-take.ts', name: 'MAX_TRACK_NAME_LENGTH' },
   ] as const;
 
   it.each(caps)('$name ($source) equals settings.ts $main', ({ main, source, name }) => {

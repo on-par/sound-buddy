@@ -303,3 +303,11 @@ describe('stop-record-monitor (#1844)', () => {
     expect(await stopMonitor()).toEqual({ success: true });
   });
 });
+
+describe('user facing errors', () => {
+  it('every exported error constant is dash free (copy rule)', () => {
+    const errors = Object.entries(mod).filter(([k, v]) => k.endsWith('_ERROR') && typeof v === 'string');
+    expect(errors.length).toBeGreaterThan(0);
+    for (const [, text] of errors) expect(text).not.toMatch(/[-–—]/);
+  });
+});

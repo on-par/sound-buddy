@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Patrick Robinson (on-par). All rights reserved.
 // Licensed under the Sound Buddy Desktop Application License (app/LICENSE).
 
-// Monitoring the inputs armed on Analyze (#1844): see that each armed input
+// Monitoring the Record tab's track list (#1844): see that each armed input
 // is live (meters), and, when the engineer turns Hear on, hear it (stream.py
 // --monitor-out folds the armed inputs to stereo on the default output). One
 // stream.py per armed device, on slots of their own. Never --session-dir or
@@ -28,7 +28,7 @@ export const NOT_ENTITLED_ERROR = 'Live monitoring requires a Pro license.';
 const MIC_DENIED_ERROR =
   'Microphone access is not granted. Enable it in System Settings ▸ Privacy & Security ▸ Microphone, then try again.';
 export const DIED_ERROR =
-  'Monitoring stopped for a track — check the interface is connected, then remove the track and add it again.';
+  'Monitoring stopped for a track. Check that the interface is connected, then remove the track and add it again.';
 
 let running: PythonStreamSlot[] = [];
 // Bumped by every start/stop so a start overtaken while it awaited the mic
