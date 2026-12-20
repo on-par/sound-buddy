@@ -1,0 +1,292 @@
+// Copyright (c) 2026 Patrick Robinson (on-par). All rights reserved.
+// Licensed under the Sound Buddy Desktop Application License (app/LICENSE).
+
+// The Session-tab mixer (ADR-0173): a dense, console-style strip row docked
+// under the timeline. Track strips (fader, pan, mute/solo, destination, sends,
+// direct out), group/aux buses (rename, fader, mute, output, print), the main
+// strip, and Bounce. Every control carries data-* attributes and routes
+// through session-mixer-actions.ts, so the behaviour is unit-tested there and
+// this file is markup plus three lines of event glue. The Inserts area per
+// strip is deliberately empty: Audio Unit inserts arrive with the native mix
+// engine (ADR-0168), and nothing here pretends otherwise.
+
+import type { ChangeEvent, FocusEvent, KeyboardEvent, MouseEvent, ReactElement } from 'react';
+import { useStoreShallow } from './stores/useStoreShallow';
+import { useSessionMixStore, type BounceState, type BusLevel } from './stores/sessionMixStore';
+import { useSoundcheckStore } from './stores/soundcheckStore';
+import { dispatchMixerEvent } from './session-mixer-actions';
+import {
+  FADER_FLOOR_DB,
+  MAX_GAIN_DB,
+  anySolo,
+  channelsToValue,
+  destinationOptions,
+  faderValue,
+  formatDb,
+  formatPan,
+  meterPercent,
+  outputOptions,
+  sendTargets,
+  stripViews,
+  type MixerOption,
+  type MixerStripView,
+} from './session-mixer-state';
+import type { MixBusDto, MixMainDto, SessionMixDto } from '../../electron/ipc/api';
+
+const FADER_STEP_DB = 0.5;
+const PAN_MIN = -100;
+const PAN_MAX = 100;
+const PAN_SCALE = 100;
+const INSERTS_NOTE = 'Audio Unit inserts arrive with the native mix engine.';
+
+/* c8 ignore start -- React event glue (no jsdom in this harness: renderToString
+   dispatches no events). Each handler only reads the control's data-* and value
+   and hands them to dispatchMixerEvent, whose every branch is unit-tested in
+   session-mixer-actions.test.ts; the wiring itself is driven end to end by
+   renderer/src/session-mixer.e2e.spec.ts. */
+function onControl(e: ChangeEvent<HTMLInputElement | HTMLSelectElement> | MouseEvent<HTMLButtonElement>): void {
+  const el = e.currentTarget;
+  dispatchMixerEvent({ ...el.dataset }, 'value' in el ? el.value : '', useSessionMixStore.getState());
+}
+
+function onNameCommit(e: FocusEvent<HTMLInputElement>): void {
+  dispatchMixerEvent({ ...e.currentTarget.dataset }, e.currentTarget.value, useSessionMixStore.getState());
+}
+
+function onNameKey(e: KeyboardEvent<HTMLInputElement>): void {
+  if (e.key === 'Enter') e.currentTarget.blur();
+}
+/* c8 ignore stop */
+
+function Select({ label, action, value, options, track, bus }: {
+  label: string; action: string; value: string; options: MixerOption[]; track?: string; bus?: string;
+}): ReactElement {
+  return (
+    <select className="session-mixer-select" aria-label={label} data-action={action} data-track={track} data-bus={bus} value={value} onChange={onControl}>
+      {options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+    </select>
+  );
+}
+
+function Fader({ label, action, gainDb, track, bus }: { label: string; action: string; gainDb: number; track?: string; bus?: string }): ReactElement {
+  return (
+    <div className="session-mixer-fader">
+      <input
+        type="range" className="session-mixer-fader-input" aria-label={label} data-action={action} data-track={track} data-bus={bus}
+        min={FADER_FLOOR_DB} max={MAX_GAIN_DB} step={FADER_STEP_DB} value={faderValue(gainDb)} onChange={onControl}
+      />
+      <output className="session-mixer-readout">{formatDb(gainDb)}</output>
+    </div>
+  );
+}
+
+function Toggle({ label, text, action, pressed, track, bus, tone }: {
+  label: string; text: string; action: string; pressed: boolean; track?: string; bus?: string; tone: string;
+}): ReactElement {
+  return (
+    <button
+      type="button" className={`session-mixer-toggle session-mixer-${tone}`} data-action={action} data-track={track} data-bus={bus}
+      aria-label={label} aria-pressed={pressed} onClick={onControl}
+    >{text}</button>
+  );
+}
+
+function Meter({ level, playing }: { level: BusLevel | undefined; playing: boolean }): ReactElement {
+  const pct = playing ? meterPercent(level?.peak) : 0;
+  return (
+    <div className="session-mixer-meter" aria-hidden="true">
+      <div className={`session-mixer-meter-fill${playing && level?.clipping ? ' session-mixer-meter-clip' : ''}`} style={{ height: `${pct}%` }} />
+    </div>
+  );
+}
+
+function Inserts(): ReactElement {
+  return <div className="session-mixer-inserts" title={INSERTS_NOTE} aria-label={`Inserts. ${INSERTS_NOTE}`}>Inserts</div>;
+}
+
+function TrackStrip({ view, mix, deviceChannels, soloActive }: {
+  view: MixerStripView; mix: SessionMixDto; deviceChannels: number; soloActive: boolean;
+}): ReactElement {
+  const { strip, label, stereo } = view;
+  const id = strip.trackId;
+  const soloMuted = soloActive && !strip.solo;
+  const targets = sendTargets(mix, strip);
+  const busName = (busId: string) => mix.buses.find((b) => b.id === busId)?.name ?? busId;
+  return (
+    <div className={`session-mixer-strip session-mixer-track${soloMuted ? ' session-mixer-solo-muted' : ''}`} data-strip={id} aria-label={`${label} strip`}>
+      <div className="session-mixer-name" title={label}>{label}{stereo ? <span className="session-mixer-badge">ST</span> : null}</div>
+      <Inserts />
+      <div className="session-mixer-sends">
+        {strip.sends.map((send) => (
+          <div className="session-mixer-send" key={send.busId}>
+            <span className="session-mixer-send-name">{busName(send.busId)}</span>
+            <input
+              type="range" className="session-mixer-send-level" aria-label={`${label} send to ${busName(send.busId)} level`}
+              data-action="send-level" data-track={id} data-bus={send.busId}
+              min={FADER_FLOOR_DB} max={MAX_GAIN_DB} step={FADER_STEP_DB} value={faderValue(send.levelDb)} onChange={onControl}
+            />
+            <button
+              type="button" className="session-mixer-send-timing" data-action="send-timing" data-track={id} data-bus={send.busId}
+              aria-pressed={send.timing === 'pre'} aria-label={`${label} send to ${busName(send.busId)} pre-fader`} onClick={onControl}
+            >{send.timing === 'pre' ? 'Pre' : 'Post'}</button>
+            <button
+              type="button" className="session-mixer-x" data-action="send-remove" data-track={id} data-bus={send.busId}
+              aria-label={`Remove the send from ${label} to ${busName(send.busId)}`} onClick={onControl}
+            >×</button>
+          </div>
+        ))}
+        {targets.length > 0 ? (
+          <Select
+            label={`Add a send from ${label}`} action="send-add" track={id} value=""
+            options={[{ value: '', label: '+ Send' }, ...targets.map((b) => ({ value: b.id, label: b.name }))]}
+          />
+        ) : null}
+      </div>
+      <div className="session-mixer-pan">
+        <input
+          type="range" className="session-mixer-pan-input" aria-label={`${label} pan`} data-action="track-pan" data-track={id}
+          min={PAN_MIN} max={PAN_MAX} step={1} value={Math.round(strip.pan * PAN_SCALE)} onChange={onControl}
+        />
+        <output className="session-mixer-readout">{formatPan(strip.pan)}</output>
+      </div>
+      <Fader label={`${label} fader`} action="track-gain" track={id} gainDb={strip.gainDb} />
+      <div className="session-mixer-buttons">
+        <Toggle label={`Mute ${label}`} text="M" action="track-mute" track={id} pressed={strip.mute} tone="mute" />
+        <Toggle label={`Solo ${label}`} text="S" action="track-solo" track={id} pressed={strip.solo} tone="solo" />
+      </div>
+      <Select label={`${label} destination`} action="track-dest" track={id} value={strip.destination} options={destinationOptions(mix)} />
+      <Select
+        label={`${label} direct out`} action="track-direct" track={id} value={channelsToValue(strip.directOut)}
+        options={outputOptions(deviceChannels, { none: true }, strip.directOut)}
+      />
+    </div>
+  );
+}
+
+function BusStrip({ bus, deviceChannels, level, playing }: { bus: MixBusDto; deviceChannels: number; level: BusLevel | undefined; playing: boolean }): ReactElement {
+  const routed = bus.output === 'main' ? null : bus.output;
+  return (
+    <div className={`session-mixer-strip session-mixer-bus session-mixer-bus-${bus.kind}`} data-strip={bus.id} aria-label={`${bus.name} bus`}>
+      <div className="session-mixer-bus-head">
+        <input
+          key={bus.name} className="session-mixer-bus-name" aria-label={`Rename ${bus.name}`} data-action="bus-name" data-bus={bus.id}
+          defaultValue={bus.name} onBlur={onNameCommit} onKeyDown={onNameKey}
+        />
+        <button type="button" className="session-mixer-x" data-action="bus-remove" data-bus={bus.id} aria-label={`Remove ${bus.name}`} onClick={onControl}>×</button>
+      </div>
+      <span className="session-mixer-kind">{bus.kind === 'group' ? 'Group' : 'Aux'}</span>
+      <Inserts />
+      <div className="session-mixer-fader-row">
+        <Fader label={`${bus.name} fader`} action="bus-gain" bus={bus.id} gainDb={bus.gainDb} />
+        <Meter level={level} playing={playing} />
+      </div>
+      <div className="session-mixer-buttons">
+        <Toggle label={`Mute ${bus.name}`} text="M" action="bus-mute" bus={bus.id} pressed={bus.mute} tone="mute" />
+        <Toggle label={`Print ${bus.name} to its own WAV`} text="Print" action="bus-print" bus={bus.id} pressed={bus.print} tone="print" />
+      </div>
+      <Select
+        label={`${bus.name} output`} action="bus-output" bus={bus.id} value={channelsToValue(bus.output)}
+        options={outputOptions(deviceChannels, { main: true }, routed)}
+      />
+    </div>
+  );
+}
+
+function MainStrip({ main, deviceChannels, level, playing }: { main: MixMainDto; deviceChannels: number; level: BusLevel | undefined; playing: boolean }): ReactElement {
+  return (
+    <div className="session-mixer-strip session-mixer-main" data-strip="main" aria-label="Main">
+      <div className="session-mixer-name">Main</div>
+      <Inserts />
+      <div className="session-mixer-fader-row">
+        <Fader label="Main fader" action="main-gain" gainDb={main.gainDb} />
+        <Meter level={level} playing={playing} />
+      </div>
+      <div className="session-mixer-buttons">
+        <Toggle label="Mute Main" text="M" action="main-mute" pressed={main.mute} tone="mute" />
+      </div>
+      <Select label="Main output" action="main-output" value={channelsToValue(main.output)} options={outputOptions(deviceChannels, {}, main.output)} />
+    </div>
+  );
+}
+
+function plural(n: number, word: string): string {
+  return `${n} ${word}${n === 1 ? '' : 's'}`;
+}
+
+function BounceControls({ state, canBounce }: { state: BounceState; canBounce: boolean }): ReactElement {
+  const running = state.phase === 'running';
+  return (
+    <span className="session-mixer-bounce" role="group" aria-label="Bounce">
+      <button type="button" className="session-mixer-btn" data-command="bounce" disabled={running || !canBounce} onClick={onControl}>Bounce</button>
+      {running ? (
+        <>
+          <progress className="session-mixer-progress" max={1} value={state.fraction} aria-label="Bounce progress" />
+          <button type="button" className="session-mixer-btn" data-command="cancel-bounce" onClick={onControl}>Cancel</button>
+        </>
+      ) : null}
+      {state.phase === 'done' ? (
+        <>
+          <span className="session-mixer-status">{`Bounced ${plural(state.fileCount, 'file')}`}</span>
+          <button type="button" className="session-mixer-link" data-command="reveal-bounce" onClick={onControl}>Show files</button>
+        </>
+      ) : null}
+      {state.phase === 'cancelled' ? <span className="session-mixer-status">Bounce cancelled</span> : null}
+      {state.phase === 'error' ? <span className="session-mixer-status session-mixer-status-error">{state.error}</span> : null}
+    </span>
+  );
+}
+
+export default function SessionMixerPanel(): ReactElement | null {
+  const sc = useStoreShallow(useSoundcheckStore, (s) => ({ manifest: s.manifest, playing: s.playing, deviceChannels: s.deviceChannels }));
+  const m = useStoreShallow(useSessionMixStore, (s) => ({
+    mix: s.mix, enabled: s.enabled, error: s.error, warning: s.warning, bounceState: s.bounceState, busLevels: s.busLevels, collapsed: s.collapsed,
+  }));
+  if (!sc.manifest) return null;
+  const mix = m.mix;
+  const showStrips = mix !== null && m.enabled && !m.collapsed;
+
+  return (
+    <section className="session-mixer" aria-label="Session mixer">
+      <header className="session-mixer-bar">
+        <button
+          type="button" className="session-mixer-collapse" data-command="toggle-collapse" aria-expanded={!m.collapsed}
+          aria-label={m.collapsed ? 'Show the mixer' : 'Hide the mixer'} onClick={onControl}
+        >{m.collapsed ? '▸' : '▾'}</button>
+        <span className="session-mixer-title">Mixer</span>
+        {mix === null ? (
+          <button type="button" className="session-mixer-btn" data-command="disable" onClick={onControl}>Start a fresh mix</button>
+        ) : m.enabled ? (
+          <>
+            <button
+              type="button" className="session-mixer-btn session-mixer-on" data-command="disable" aria-pressed="true" disabled={sc.playing}
+              title={sc.playing ? 'Stop playback to turn the mixer off.' : 'Turn the mixer off and go back to Routing.'} onClick={onControl}
+            >Mixer on</button>
+            <span className="session-mixer-hint">{sc.playing ? 'Changes play live.' : 'Play to hear the mix.'}</span>
+            <button type="button" className="session-mixer-btn" data-action="bus-add" data-kind="group" onClick={onControl}>+ Group</button>
+            <button type="button" className="session-mixer-btn" data-action="bus-add" data-kind="aux" onClick={onControl}>+ Aux</button>
+          </>
+        ) : (
+          <>
+            <button type="button" className="session-mixer-btn" data-command="enable" onClick={onControl}>Mix this session</button>
+            <span className="session-mixer-hint">Playback uses Routing. Turn the mixer on to set faders, groups, sends and outputs.</span>
+          </>
+        )}
+        <BounceControls state={m.bounceState} canBounce={mix !== null} />
+      </header>
+      {m.error ? <p className="session-mixer-error" role="alert">{m.error}</p> : null}
+      {m.warning ? <p className="session-mixer-warning">{m.warning}</p> : null}
+      {showStrips ? (
+        <div className="session-mixer-strips">
+          {stripViews(mix, sc.manifest).map((view) => (
+            <TrackStrip key={view.strip.trackId} view={view} mix={mix} deviceChannels={sc.deviceChannels} soloActive={anySolo(mix)} />
+          ))}
+          <div className="session-mixer-divider" aria-hidden="true" />
+          {mix.buses.map((bus) => (
+            <BusStrip key={bus.id} bus={bus} deviceChannels={sc.deviceChannels} level={m.busLevels[bus.id]} playing={sc.playing} />
+          ))}
+          <MainStrip main={mix.main} deviceChannels={sc.deviceChannels} level={m.busLevels.main} playing={sc.playing} />
+        </div>
+      ) : null}
+    </section>
+  );
+}

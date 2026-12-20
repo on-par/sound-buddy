@@ -12,60 +12,93 @@ describe('FOUNDING_COUNT_ENDPOINT', () => {
 });
 
 describe('parseFoundingCount', () => {
-  it('returns the parsed object for a valid body', () => {
-    expect(parseFoundingCount({ sold: 142, cap: 300, remaining: 158 })).toEqual({
-      sold: 142,
-      cap: 300,
-      remaining: 158,
+  it('accepts both statuses the Worker sends', () => {
+    expect(parseFoundingCount({ status: 'some_left' })).toEqual({ status: 'some_left' });
+    expect(parseFoundingCount({ status: 'sold_out' })).toEqual({ status: 'sold_out' });
+  });
+
+  it('keeps only the status: no cap, sold, or remaining fields survive parsing', () => {
+    const parsed = parseFoundingCount({ status: 'some_left', sold: 3, cap: 10, remaining: 7 });
+    expect(parsed).toEqual({ status: 'some_left' });
+    expect(Object.keys(parsed!)).toEqual(['status']);
+  });
+
+  // Deploy-order safety: the site and the Worker deploy separately, in either
+  // order. Until the status-only Worker is live, the old Worker still sends
+  // { sold, cap, remaining }; the reader maps it to a status and keeps no count.
+  describe('old Worker numeric shape (deploy-order safety)', () => {
+    it('maps remaining > 0 to some_left and keeps no count', () => {
+      const parsed = parseFoundingCount({ sold: 3, cap: 10, remaining: 7 });
+      expect(parsed).toEqual({ status: 'some_left' });
+      expect(Object.keys(parsed!)).toEqual(['status']);
+    });
+
+    it('maps the last seat (remaining 1) to some_left', () => {
+      expect(parseFoundingCount({ sold: 9, cap: 10, remaining: 1 })).toEqual({ status: 'some_left' });
+    });
+
+    it('maps remaining 0 to sold_out', () => {
+      expect(parseFoundingCount({ sold: 10, cap: 10, remaining: 0 })).toEqual({ status: 'sold_out' });
+    });
+
+    it('maps a negative remaining (oversold) to sold_out', () => {
+      expect(parseFoundingCount({ sold: 11, cap: 10, remaining: -1 })).toEqual({ status: 'sold_out' });
+    });
+
+    it('rejects a numeric body with a missing or non-finite field', () => {
+      expect(parseFoundingCount({ sold: 3, cap: 10 })).toBeNull();
+      expect(parseFoundingCount({ sold: 3, cap: 10, remaining: '7' })).toBeNull();
+      expect(parseFoundingCount({ sold: 3, cap: Number.NaN, remaining: 7 })).toBeNull();
+      expect(parseFoundingCount({ sold: Number.POSITIVE_INFINITY, cap: 10, remaining: 7 })).toBeNull();
+    });
+
+    it('a valid status wins over numeric fields in the same body', () => {
+      expect(parseFoundingCount({ status: 'sold_out', sold: 3, cap: 10, remaining: 7 })).toEqual({ status: 'sold_out' });
+    });
+
+    it('an unknown status falls back to valid numeric fields', () => {
+      expect(parseFoundingCount({ status: 'few_left', sold: 10, cap: 10, remaining: 0 })).toEqual({ status: 'sold_out' });
+    });
+
+    it('renders the same numberless labels from the old shape as from the new one', () => {
+      expect(foundingRemainingLabel(parseFoundingCount({ sold: 3, cap: 10, remaining: 7 })!)).toBe(
+        foundingRemainingLabel({ status: 'some_left' }),
+      );
+      expect(foundingRemainingLabel(parseFoundingCount({ sold: 10, cap: 10, remaining: 0 })!)).toBe(
+        foundingRemainingLabel({ status: 'sold_out' }),
+      );
     });
   });
 
   it('returns null for a non-object body', () => {
     expect(parseFoundingCount(null)).toBeNull();
-    expect(parseFoundingCount('142')).toBeNull();
+    expect(parseFoundingCount('some_left')).toBeNull();
     expect(parseFoundingCount(142)).toBeNull();
     expect(parseFoundingCount(undefined)).toBeNull();
   });
 
-  it('returns null when a field is missing', () => {
-    expect(parseFoundingCount({ sold: 1, cap: 300 })).toBeNull();
-  });
-
-  it('returns null when a field is non-numeric', () => {
-    expect(parseFoundingCount({ sold: '1', cap: 300, remaining: 299 })).toBeNull();
-  });
-
-  it('returns null when a field is NaN', () => {
-    expect(parseFoundingCount({ sold: Number.NaN, cap: 300, remaining: 299 })).toBeNull();
+  it('returns null for an unknown or non-string status', () => {
+    expect(parseFoundingCount({ status: 'few_left' })).toBeNull();
+    expect(parseFoundingCount({ status: '' })).toBeNull();
+    expect(parseFoundingCount({ status: 1 })).toBeNull();
+    expect(parseFoundingCount({})).toBeNull();
   });
 });
 
 describe('foundingRemainingLabel', () => {
-  const someLeft = foundingRemainingLabel({ sold: 3, cap: 10, remaining: 7 });
-  const soldOut = foundingRemainingLabel({ sold: 10, cap: 10, remaining: 0 });
+  const someLeft = foundingRemainingLabel({ status: 'some_left' });
+  const soldOut = foundingRemainingLabel({ status: 'sold_out' });
 
-  it('returns one line whenever licenses remain, whatever the count', () => {
-    expect(foundingRemainingLabel({ sold: 9, cap: 10, remaining: 1 })).toBe(someLeft);
-    expect(foundingRemainingLabel({ sold: 142, cap: 300, remaining: 158 })).toBe(someLeft);
+  it('says some are left while the Worker reports some_left', () => {
+    expect(someLeft).toBe('Some founding licenses are still left.');
   });
 
-  it('returns a different sold-out line when remaining is 0', () => {
-    expect(soldOut).not.toBe(someLeft);
+  it('says sold out when the Worker reports sold_out', () => {
+    expect(soldOut).toBe('Founding is sold out.');
   });
 
-  it('treats negative remaining (oversold) as sold out', () => {
-    expect(foundingRemainingLabel({ sold: 11, cap: 10, remaining: -1 })).toBe(soldOut);
-  });
-
-  it('never puts the remaining count or the cap into the line', () => {
-    for (const count of [
-      { sold: 3, cap: 10, remaining: 7 },
-      { sold: 142, cap: 300, remaining: 158 },
-      { sold: 10, cap: 10, remaining: 0 },
-      { sold: 300, cap: 300, remaining: 0 },
-      { sold: 11, cap: 10, remaining: -1 },
-    ]) {
-      expect(foundingRemainingLabel(count)).not.toMatch(/\d/);
-    }
+  it('makes no numbered scarcity claim in either state', () => {
+    expect(someLeft).not.toMatch(/\d/);
+    expect(soldOut).not.toMatch(/\d/);
   });
 });

@@ -44,6 +44,15 @@ describe('app/vitest.config.ts coverage thresholds', () => {
   });
 });
 
+describe('app/vitest.config.ts mock lifecycle', () => {
+  // electron/main.test.ts and electron/preload.test.ts import their module once and
+  // assert on the mock calls made at import time from later tests. Vitest 5 turned
+  // clearMocks on by default, which wipes those calls before every test.
+  it('keeps mock call history across tests (clearMocks off)', () => {
+    expect(appConfig.test?.clearMocks).toBe(false);
+  });
+});
+
 describe('UI_COVERAGE_EXCLUSIONS', () => {
   it('has not silently grown or shrunk', () => {
     expect(UI_COVERAGE_EXCLUSIONS.length).toBe(4);

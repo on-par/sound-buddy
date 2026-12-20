@@ -110,6 +110,10 @@ if [[ -n "$PYTHON" ]]; then
   "$PYTHON" packages/audio-engine/scripts/test_stream.py
   echo "==> python tests (playback.py) via $PYTHON"
   "$PYTHON" packages/audio-engine/scripts/test_playback.py
+  echo "==> python tests (mix_engine.py) via $PYTHON"
+  "$PYTHON" packages/audio-engine/scripts/test_mix_engine.py
+  echo "==> python tests (bounce.py) via $PYTHON"
+  "$PYTHON" packages/audio-engine/scripts/test_bounce.py
   echo "==> python tests (waveform_peaks.py) via $PYTHON"
   "$PYTHON" packages/audio-engine/scripts/test_waveform_peaks.py
   echo "==> python tests (spectrum.py) via $PYTHON"
@@ -141,6 +145,17 @@ if [[ -n "$PYTHON_PLAIN" ]]; then
   "$PYTHON_PLAIN" packages/audio-engine/scripts/test_spike_waveform_transport.py
 else
   echo "==> python tests (spike_dual_capture.py, spike_waveform_transport.py) skipped (no python3 interpreter found)"
+fi
+
+# Native mix helper (native/mix-engine, #1936): Swift + AVFoundation, so
+# macOS only. `swift build` first so the CLI integration tests find the
+# sb-mix-engine binary next to the test bundle. Skipped with a note elsewhere.
+if [[ "$(uname -s)" == "Darwin" ]] && command -v swift >/dev/null 2>&1; then
+  echo "==> swift test (native/mix-engine)"
+  swift build --package-path native/mix-engine
+  swift test --package-path native/mix-engine
+else
+  echo "==> swift tests (native/mix-engine) SKIPPED — needs macOS with Xcode or the Command Line Tools"
 fi
 
 # The Stripe / licensing API Worker (worker/, #107) is a standalone package like

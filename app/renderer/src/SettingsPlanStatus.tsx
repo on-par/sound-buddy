@@ -12,6 +12,7 @@ import { useStoreShallow } from './stores/useStoreShallow';
 import { useLicensingStore } from './stores/licensingStore';
 import { getSoundBuddy } from './useElectron';
 import type { LicenseState } from '../../electron/ipc/api';
+import { testerStatusLabel } from './tester-access';
 
 interface PlanStatusView {
   label: string;
@@ -33,11 +34,14 @@ function getUpgradePrompt(): UpgradePromptApi {
 export default function SettingsPlanStatus(): JSX.Element {
   const licenseStatus = useStoreShallow(useLicensingStore, (s) => s.licenseStatus);
   const up = getUpgradePrompt();
-  const view = up.planStatusView(licenseStatus ?? { tier: 'free', status: 'none' }, new Date());
+  const now = new Date();
+  const view = up.planStatusView(licenseStatus ?? { tier: 'free', status: 'none' }, now);
+  // TL-9: a tester key (active or ended) shows its own line from tester-copy.ts.
+  const label = testerStatusLabel(licenseStatus, now) ?? view.label;
 
   return (
     <div id="settings-plan-status" className="settings-plan-status">
-      <span id="settings-plan-label">{view.label}</span>
+      <span id="settings-plan-label">{label}</span>
       {view.showUpgrade && (
         <button
           type="button"

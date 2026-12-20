@@ -119,7 +119,8 @@ On a `v*` tag, `.github/workflows/release.yml`:
    prefix), while `afterPack.js` receives the full string via
    `SOUND_BUDDY_SIGNING_IDENTITY`.
 3. `app/build/afterPack.js` signs every bundled Mach-O (sox, ffmpeg, ffprobe,
-   their dylibs, the Python runtime) with the Developer ID identity, batching
+   their dylibs, the native mix helper `sb-mix-engine` it builds with SwiftPM
+   (#1936, ADR-0171), the Python runtime) with the Developer ID identity, batching
    the `codesign` calls so ~262 binaries take a handful of invocations instead
    of one each; electron-builder's own sign phase then signs the frameworks,
    helpers, and outer `.app`. That phase is scoped by `mac.signIgnore` in
@@ -129,7 +130,10 @@ On a `v*` tag, `.github/workflows/release.yml`:
    trees (`.py`, `.pyc`, `.json`, `.txt`, …) are Mach-O or carry a signature of
    their own — walking them individually is what made a signed build take
    ~45 minutes (#620).
-4. Verifies the signature (`codesign --verify --deep --strict`).
+4. Verifies the signature (`codesign --verify --deep --strict`), and that
+   `bin/sb-mix-engine` carries the hardened runtime and the Developer ID and
+   still runs. It needs no entitlements of its own: Audio Units load out of
+   process, never into the helper.
 5. electron-builder submits the signed `.app` to Apple's notary service and
    staples the returned ticket itself (`mac.notarize`, credentials passed as
    `APPLE_ID`/`APPLE_TEAM_ID`/`APPLE_APP_SPECIFIC_PASSWORD` on the CI route) —

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { TELEMETRY_EVENT_PROPS, validateUsageProps } from "./usage-signals";
+import { LICENSE_PLANS, TELEMETRY_EVENT_PROPS, validateUsageProps } from "./usage-signals";
 
 describe("validateUsageProps", () => {
   it("an event with no prop schema and no props → ok, no props", () => {
@@ -84,6 +84,29 @@ describe("validateUsageProps", () => {
       error: "unknown_prop",
       field: "props.toString",
     });
+  });
+
+  it("license_activated accepts each plan and rejects junk, extra or identifying props", () => {
+    for (const plan of LICENSE_PLANS) {
+      expect(validateUsageProps("license_activated", { plan })).toEqual({ ok: true, props: { plan } });
+    }
+    expect(validateUsageProps("license_activated", { plan: "trial" })).toEqual({
+      ok: false,
+      error: "invalid_field",
+      field: "props",
+    });
+    expect(validateUsageProps("license_activated", undefined)).toEqual({
+      ok: false,
+      error: "invalid_field",
+      field: "props",
+    });
+    for (const extra of ["email", "key", "jti", "hash"]) {
+      expect(validateUsageProps("license_activated", { plan: "tester", [extra]: "x" })).toEqual({
+        ok: false,
+        error: "unknown_prop",
+        field: `props.${extra}`,
+      });
+    }
   });
 
   it("an unlisted event name is treated as carrying no props", () => {

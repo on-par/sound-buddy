@@ -7,6 +7,7 @@ import { renderToString } from 'react-dom/server';
 import RecordTrackList from './RecordTrackList';
 import { useLiveCaptureStore } from './stores/liveCaptureStore';
 import { useRecordTakeStore } from './stores/recordTakeStore';
+import { useConsoleStore } from './stores/consoleStore';
 import { defaultTrackName, RECORD_INPUTS_IDLE_STATUS, recordSurfaceStatus } from './record-take';
 import { flipStereoBlockedError, FLIP_LAST_INPUT_ERROR, type RecordTrack } from './record-tracks';
 import {
@@ -22,6 +23,7 @@ import { meterGradientStops, scaleTicks, SILENT_READOUT } from './record-meter';
 
 const INITIAL_LIVE = useLiveCaptureStore.getInitialState();
 const INITIAL_TAKE = useRecordTakeStore.getInitialState();
+const INITIAL_CONSOLE = useConsoleStore.getInitialState();
 const DANTE = { index: 2, name: 'Dante Virtual Soundcard', channels: 32, default_sr: 48000 };
 const BOARD = { index: 0, name: 'Board USB', channels: 8, default_sr: 48000 };
 
@@ -32,6 +34,7 @@ function track(channels: string, label = defaultTrackName(channels), dev = DANTE
 afterEach(() => {
   useLiveCaptureStore.setState({ devices: INITIAL_LIVE.devices });
   useRecordTakeStore.setState(INITIAL_TAKE);
+  useConsoleStore.setState(INITIAL_CONSOLE);
 });
 
 function render(devices = [BOARD, DANTE]): string {
@@ -47,6 +50,24 @@ function row(html: string, key: string): string {
 const flip = (r: string, width: 'mono' | 'stereo') => r.match(new RegExp(`<button[^>]*data-width="${width}"[^>]*>`))?.[0] ?? '';
 
 describe('RecordTrackList', () => {
+  it('offers Name from console only with a connected console (#1942)', () => {
+    useRecordTakeStore.setState({ armed: [track('0')] });
+    expect(render()).not.toContain('record-name-from-console');
+
+    useConsoleStore.setState({ selectedIp: '10.0.0.5', identityStatus: 'loaded' });
+    expect(render()).toMatch(/<button[^>]*id="record-name-from-console"[^>]*>Name from console<\/button>/);
+  });
+
+  it('marks a console-named track routed or assumed, and not once it is renamed (#1942)', () => {
+    useRecordTakeStore.setState({
+      armed: [track('0', 'Kick'), track('1', 'Typed')],
+      armedConsoleNamed: { '2|0': { label: 'Kick', resolution: 'assumed' }, '2|1': { label: 'Snare', resolution: 'routed' } },
+    });
+    const html = render();
+    expect(row(html, '2|0')).toMatch(/class="record-track-console-mark assumed"[^>]*title="Named from the console, assumed/);
+    expect(row(html, '2|1')).not.toContain('record-track-console-mark');
+  });
+
   it('idle and empty: the list with an empty state, the add bar, and no rows', () => {
     const html = render();
     expect(html).toContain('id="record-track-list"');

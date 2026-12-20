@@ -25,6 +25,7 @@ import type {
   StartRecordMonitorOpts,
   StartPlaybackOpts,
   SetPlaybackRoutesOpts,
+  SessionMixDto,
   FeedbackSubmission,
   DiffScenesOpts,
   FilePathResolver,
@@ -48,6 +49,13 @@ type BridgeKey = keyof ReturnType<typeof createBridge>;
 
 // Every method backed by `ipc.invoke`, paired with its real channel name and
 // a sample argument list. Kept exhaustive by the completeness guard below.
+const MIX: SessionMixDto = {
+  version: 1,
+  tracks: [],
+  buses: [],
+  main: { gainDb: 0, mute: false, output: [0, 1], inserts: [] },
+};
+
 const INVOKE_TABLE: Array<{ method: BridgeKey; channel: string; args: unknown[] }> = [
   { method: 'getAppVersion', channel: 'get-app-version', args: [] },
   { method: 'getSettings', channel: 'get-settings', args: [] },
@@ -123,6 +131,7 @@ const INVOKE_TABLE: Array<{ method: BridgeKey; channel: string; args: unknown[] 
   { method: 'stopConsoleLiveState', channel: 'stop-console-live-state', args: [] },
   { method: 'startConsoleSceneCapture', channel: 'start-console-scene-capture', args: ['192.168.1.50'] },
   { method: 'cancelConsoleSceneCapture', channel: 'cancel-console-scene-capture', args: [] },
+  { method: 'readConsoleCardMap', channel: 'read-console-card-map', args: ['192.168.1.50'] },
   {
     method: 'applyVocalEqToConsole',
     channel: 'apply-vocal-eq-to-console',
@@ -186,8 +195,16 @@ const INVOKE_TABLE: Array<{ method: BridgeKey; channel: string; args: unknown[] 
     args: [{ route: '0:1,1:2-3' } satisfies SetPlaybackRoutesOpts],
   },
   { method: 'readSession', channel: 'read-session', args: ['/tmp/session'] },
+  { method: 'loadSessionMix', channel: 'load-session-mix', args: ['/tmp/session'] },
+  { method: 'saveSessionMix', channel: 'save-session-mix', args: [{ sessionDir: '/tmp/session', mix: null }] },
+  { method: 'setPlaybackMix', channel: 'set-playback-mix', args: [{ sessionDir: '/tmp/session', mix: MIX }] },
+  { method: 'startBounce', channel: 'start-bounce', args: [{ sessionDir: '/tmp/session', mix: MIX }] },
+  { method: 'cancelBounce', channel: 'cancel-bounce', args: [] },
   { method: 'listRecordedSessions', channel: 'list-recorded-sessions', args: [] },
   { method: 'generateSessionPeaks', channel: 'generate-session-peaks', args: ['/tmp/session'] },
+  { method: 'listMixPlugins', channel: 'list-mix-plugins', args: [] },
+  { method: 'renderMixNative', channel: 'render-mix-native', args: [{ sessionDir: '/tmp/session' }] },
+  { method: 'cancelRenderMixNative', channel: 'cancel-render-mix-native', args: [] },
   { method: 'checkForUpdates', channel: 'check-for-updates', args: [] },
   { method: 'openReleasePage', channel: 'open-release-page', args: ['https://example.com'] },
   { method: 'downloadUpdate', channel: 'download-update', args: [] },
@@ -214,6 +231,8 @@ const LISTENERS: BridgeKey[] = [
   'onOpenSkillTreeDialog',
   'onAnalysisProgress',
   'onPlaybackEvent',
+  'onMixRenderEvent',
+  'onBounceEvent',
   'onLiveEvent',
   'onMeasurementEvent',
   'onRecordMonitorEvent',
@@ -300,6 +319,7 @@ describe('createBridge — event listeners', () => {
     { method: 'onOpenSkillTreeDialog', channel: 'open-skill-tree-dialog', payload: undefined, expectsPayload: false },
     { method: 'onAnalysisProgress', channel: 'analysis-progress', payload: { status: 'running' }, expectsPayload: true },
     { method: 'onPlaybackEvent', channel: 'playback-event', payload: { kind: 'level' }, expectsPayload: true },
+    { method: 'onBounceEvent', channel: 'bounce-event', payload: { type: 'progress' }, expectsPayload: true },
     { method: 'onLiveEvent', channel: 'live-event', payload: { kind: 'meter' }, expectsPayload: true },
     { method: 'onMeasurementEvent', channel: 'measurement-event', payload: { kind: 'meter' }, expectsPayload: true },
     { method: 'onRecordMonitorEvent', channel: 'record-monitor-event', payload: { type: 'levels', levels: [] }, expectsPayload: true },

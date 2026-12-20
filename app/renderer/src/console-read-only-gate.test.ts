@@ -5,7 +5,9 @@
 // criterion, widened by #977's ADR to cover the live channel-state poll: the
 // console IPC surface is read-only by construction. #889 adds local scene
 // capture: the console walk is still read-only (/node), and the only write is
-// a completed `.local.scn` file under app-managed storage. A future slice that
+// a completed `.local.scn` file under app-managed storage. #1942 adds one more
+// read, read-console-card-map: a one-shot /node walk resolved to what each
+// card channel carries (ADR-0172). A future slice that
 // needs a console write path must delete/rewrite this gate in the same PR — a
 // visible, reviewable decision instead of a silent one.
 //
@@ -35,6 +37,10 @@ const consoleSubscriptionTs = fs.readFileSync(
   'utf8'
 );
 const consoleLinkTs = fs.readFileSync(fileURLToPath(new URL('../../electron/ipc/console-link.ts', import.meta.url)), 'utf8');
+const consoleCardMapTs = fs.readFileSync(
+  fileURLToPath(new URL('../../electron/ipc/console-card-map.ts', import.meta.url)),
+  'utf8'
+);
 const consoleSceneCaptureTs = fs.readFileSync(
   fileURLToPath(new URL('../../electron/ipc/console-scene-capture.ts', import.meta.url)),
   'utf8'
@@ -54,6 +60,7 @@ describe('Console IPC surface is read-only by construction (#884 ADR, #977 ADR, 
     expect(matches).toEqual([
       'scan-consoles',
       'fetch-console-identity',
+      'read-console-card-map',
       'start-console-live-state',
       'stop-console-live-state',
       'start-console-scene-capture',
@@ -68,6 +75,7 @@ describe('Console IPC surface is read-only by construction (#884 ADR, #977 ADR, 
     ['app/electron/ipc/console-subscription.ts', () => consoleSubscriptionTs],
     ['app/electron/ipc/console-link.ts', () => consoleLinkTs],
     ['app/electron/ipc/console-scene-capture.ts', () => consoleSceneCaptureTs],
+    ['app/electron/ipc/console-card-map.ts', () => consoleCardMapTs],
     ['app/renderer/src/ConsolePanel.tsx', () => consolePanelTsx],
     ['app/renderer/src/stores/consoleStore.ts', () => consoleStoreTs],
   ])('%s contains no console write-verb vocabulary', (_label, getSrc) => {
@@ -77,6 +85,7 @@ describe('Console IPC surface is read-only by construction (#884 ADR, #977 ADR, 
   it.each([
     ['app/electron/ipc/console.ts', () => consoleIpcTs],
     ['app/electron/ipc/console-channel-state.ts', () => consoleChannelStateTs],
+    ['app/electron/ipc/console-card-map.ts', () => consoleCardMapTs],
     ['app/renderer/src/ConsolePanel.tsx', () => consolePanelTsx],
     ['app/renderer/src/stores/consoleStore.ts', () => consoleStoreTs],
   ])('%s never calls encodeOscMessage directly (writes stay inside the read-only delegated modules)', (_label, getSrc) => {
@@ -86,6 +95,12 @@ describe('Console IPC surface is read-only by construction (#884 ADR, #977 ADR, 
   it('console-channel-state.ts sends only /node requests', () => {
     const addresses = [...consoleChannelStateTs.matchAll(/queryConsole\([\s\S]{0,200}?'(\/[^']+)'/g)].map((m) => m[1]);
     expect(addresses).toEqual(['/node']);
+  });
+
+  it('console-card-map.ts sends only /node requests and writes nothing', () => {
+    const addresses = [...consoleCardMapTs.matchAll(/queryConsole\([\s\S]{0,200}?'(\/[^']+)'/g)].map((m) => m[1]);
+    expect(addresses).toEqual(['/node']);
+    expect(consoleCardMapTs).not.toMatch(/writeFile|fs\./);
   });
 
   it('console-scene-capture.ts sends only /node requests and writes only after the complete read succeeds', () => {

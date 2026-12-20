@@ -24,6 +24,7 @@ import type {
   VocalEqConsoleApi,
   MixerAssistApi,
   PlaybackApi,
+  MixEngineApi,
   DialogApi,
   UpdateApi,
   FeedbackApi,
@@ -46,6 +47,8 @@ import type {
   MixerAssistStatusDto,
   SetMixerAssistTokenResult,
   MixerAssistAnswer,
+  SessionMixDto,
+  LoadSessionMixResult,
 } from './api';
 import { createMockSoundBuddy, DEFAULT_MIXER_ASSIST_STATUS } from '../../renderer/src/mock-sound-buddy';
 
@@ -60,6 +63,8 @@ import type { ConsoleIdentity } from './console-discovery';
 import type { ConsoleChannelState } from './console-channel-state';
 import type { Meters1Snapshot } from '@sound-buddy/console/dist-cjs/index.js';
 import type { MixerAssistService } from './mixer-assist';
+import type { SessionMix } from '@sound-buddy/shared';
+import type { loadSessionMix } from './session-mix';
 
 // ─── Composition coverage ────────────────────────────────────────────────────
 // The intersection of every domain sub-interface must describe exactly the
@@ -78,6 +83,7 @@ type SubInterfaceIntersection = AppInfoApi &
   VocalEqConsoleApi &
   MixerAssistApi &
   PlaybackApi &
+  MixEngineApi &
   DialogApi &
   UpdateApi &
   FeedbackApi &
@@ -100,6 +106,9 @@ const compositionBackward: AssertBackward = true;
 
 const settingsDrift: AppSettings = null as unknown as ReturnType<typeof getSettings>;
 const licenseDrift: LicenseState = null as unknown as ReturnType<typeof getLicenseState>;
+// …and the reverse, so a field added to the DTO (e.g. typ, TL-9) must exist
+// on license.ts's LicenseState too.
+const licenseDriftBack: ReturnType<typeof getLicenseState> = null as unknown as LicenseState;
 const diagnosticsDrift: RevealDiagnosticsResult = null as unknown as ReturnType<
   typeof revealDiagnosticLog
 >;
@@ -131,6 +140,14 @@ type _ConsoleDtoMatches = ConsoleIdentity extends ConsoleIdentityDto ? true : ne
 type _ConsoleDtoMatchesBack = ConsoleIdentityDto extends ConsoleIdentity ? true : never;
 const consoleDtoForward: _ConsoleDtoMatches = true;
 const consoleDtoBackward: _ConsoleDtoMatchesBack = true;
+
+// SessionMixDto (ADR-0173) mirrors @sound-buddy/shared's SessionMix — the
+// contract every mix engine reads — in both directions.
+type _SessionMixDtoMatches = SessionMix extends SessionMixDto ? true : never;
+type _SessionMixDtoMatchesBack = SessionMixDto extends SessionMix ? true : never;
+const sessionMixDtoForward: _SessionMixDtoMatches = true;
+const sessionMixDtoBackward: _SessionMixDtoMatchesBack = true;
+const loadSessionMixDrift: LoadSessionMixResult = null as unknown as ReturnType<typeof loadSessionMix>;
 
 // ConsoleChannelStateDto (#977) must stay structurally identical to what
 // console-channel-state.ts's readChannelStates actually returns.
@@ -251,6 +268,7 @@ describe('SoundBuddyApi composition (TD-011, #405)', () => {
     const consoleSlice: ConsoleApi = api;
     const mixerAssistSlice: MixerAssistApi = api;
     const playbackSlice: PlaybackApi = api;
+    const mixEngineSlice: MixEngineApi = api;
     const dialogSlice: DialogApi = api;
     const updateSlice: UpdateApi = api;
     const feedbackSlice: FeedbackApi = api;
@@ -268,6 +286,7 @@ describe('SoundBuddyApi composition (TD-011, #405)', () => {
       consoleSlice,
       mixerAssistSlice,
       playbackSlice,
+      mixEngineSlice,
       dialogSlice,
       updateSlice,
       feedbackSlice,
@@ -275,7 +294,7 @@ describe('SoundBuddyApi composition (TD-011, #405)', () => {
       listenerSlice,
     ];
 
-    expect(slices).toHaveLength(15);
+    expect(slices).toHaveLength(16);
     for (const slice of slices) expect(slice).toBeTruthy();
   });
 
@@ -289,6 +308,7 @@ describe('SoundBuddyApi composition (TD-011, #405)', () => {
     expect(compositionBackward).toBe(true);
     expect(settingsDrift).toBeNull();
     expect(licenseDrift).toBeNull();
+    expect(licenseDriftBack).toBeNull();
     expect(diagnosticsDrift).toBeNull();
     expect(submitFeedbackDrift).toBeNull();
     expect(storageUsageDrift.path).toBe('/tmp/sound-buddy');
@@ -306,6 +326,9 @@ describe('SoundBuddyApi composition (TD-011, #405)', () => {
     expect(listSummariesDrift.summaries).toEqual([]);
     expect(listFolderAudioDrift.files).toEqual([]);
     expect(cancelAnalysisDrift.success).toBe(true);
+    expect(sessionMixDtoForward).toBe(true);
+    expect(sessionMixDtoBackward).toBe(true);
+    expect(loadSessionMixDrift).toBeNull();
   });
 });
 

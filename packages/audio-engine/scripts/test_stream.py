@@ -750,6 +750,12 @@ class Slugify(unittest.TestCase):
     def test_empty_falls_back(self):
         self.assertEqual(stream.slugify("+++"), "strip")
 
+    def test_caps_length_with_no_trailing_hyphen(self):
+        slug = stream.slugify("a" * (stream.MAX_SLUG_LEN - 1) + " " + "b" * 500)
+        self.assertLessEqual(len(slug), stream.MAX_SLUG_LEN)
+        self.assertFalse(slug.endswith("-"))
+        self.assertEqual(slug, "a" * (stream.MAX_SLUG_LEN - 1))
+
 
 class UniqueStemName(unittest.TestCase):
     def test_appends_counter_on_collision(self):
@@ -1035,6 +1041,16 @@ class SessionRecordingWithLabels(unittest.TestCase):
         # "../.." has no alphanumeric content, so the channel identity (CH01)
         # is used instead of a slug of the (traversal-looking) label.
         self.assertTrue(os.path.exists(os.path.join(self.dir, "01-ch01.wav")))
+
+    def test_an_overlong_label_still_records_with_a_capped_stem_name(self):
+        # The main process passes track labels through unchecked; a label far
+        # past the OS file-name limit must not fail the take.
+        groups = stream.parse_channel_groups("0", 1)
+        stream.apply_strip_labels(groups, json.dumps(["k" * 1000]))
+        rec = stream.SessionRecorder(self.dir, groups, self.sr)
+        rec.finalize()
+        wavs = [f for f in os.listdir(self.dir) if f.endswith(".wav")]
+        self.assertEqual(wavs, [f"01-{'k' * stream.MAX_SLUG_LEN}.wav"])
 
     def test_two_strips_with_the_same_label_get_unique_stem_names(self):
         # The idx prefix ("01-"/"02-") already disambiguates same-labeled

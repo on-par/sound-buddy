@@ -77,6 +77,13 @@ extraResources:
     to: scene-inspector
     filter:
       - "**/*"
+  # Compiled CommonJS build of the shared SessionMix model (ADR-0168/0173) —
+  # validateSessionMix and the gain/pan laws the main process needs at
+  # runtime. Loaded via electron/mix-model-loader.ts from Contents/Resources/shared.
+  - from: ../packages/shared/dist-cjs
+    to: shared
+    filter:
+      - "**/*"
   # First-run onboarding demo recording (#69). Ships outside the asar so the
   # external sox/ffprobe processes can read it (same rationale as scripts).
   - from: assets
@@ -165,6 +172,7 @@ mac:
     - "Contents/Resources/console/"
     - "Contents/Resources/license-policy/"
     - "Contents/Resources/scene-inspector/"
+    - "Contents/Resources/shared/"
     - "Contents/Resources/assets/"
 dmg:
   # Without this, mac.artifactName above would apply here too and rename the

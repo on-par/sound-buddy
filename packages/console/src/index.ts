@@ -199,6 +199,15 @@ export {
   buildSceneInventoryPath,
   parseStoredSceneLine,
 } from './scene-inventory.js'
+export type { CardChannelSource, CardChannelKind, CardChannelResolution } from './card-channel-map.js'
+export {
+  CARD_CHANNEL_COUNT,
+  CARD_CHANNEL_MAP_NODE_PATHS,
+  CARD_CHANNEL_MAP_OPTIONAL_NODE_PATHS,
+  resolveCardChannelMap,
+  decodeOutputSource,
+  pairCardChannelLabel,
+} from './card-channel-map.js'
 export type {
   ConsoleEqBandToken,
   ConsoleHpfSlope,

@@ -8,6 +8,7 @@ import {
   READ_SESSION_FAILED_MESSAGE,
   START_PLAYBACK_FAILED_MESSAGE,
   type SoundcheckApi,
+  type SoundcheckMixer,
 } from './soundcheckStore';
 import { useLiveCaptureStore } from './liveCaptureStore';
 import { useSpectrumStore } from './spectrumStore';
@@ -15,7 +16,7 @@ import { useSettingsStore } from './settingsStore';
 import { createMockSoundBuddy } from '../mock-sound-buddy';
 import { recordButtonView } from '../record-transport';
 import type { SessionManifest } from '../soundcheck-panel';
-import type { AppSettings, SessionPeaksDto } from '../../../electron/ipc/api';
+import type { AppSettings, SessionPeaksDto, SessionMixDto } from '../../../electron/ipc/api';
 
 // playback-routing.js is a real, pure classic-script module — same
 // convention as liveCaptureStore.test.ts's armState/groupState requires.
@@ -41,11 +42,24 @@ const SEED_SETTINGS: AppSettings = {
   gradingProfile: 'casual', gradingRubric: {}, consoleNetworkConsentGranted: false, soundcheckBuses: [], splCalibrationOffsetDb: null, mixerAttentionCap: 3, mixerCloudAssistEnabled: false, mixerLocalAssistEnabled: false, mixerCloudAssistBinaryPath: '', mixerLocalAssistEndpoint: '', mixerLocalAssistModel: '', mixerTabEnabled: true, multitrackRecordEnabled: false, recordRigs: [], recordTracks: { tracks: [], rigId: null }, lastAppMode: '',
 };
 
-function makeStore(overrides: Partial<Parameters<typeof createMockSoundBuddy>[0]> = {}) {
+function makeStore(overrides: Partial<Parameters<typeof createMockSoundBuddy>[0]> = {}, mixer: Partial<SoundcheckMixer> = {}) {
   const mock = createMockSoundBuddy(overrides);
-  const store = createSoundcheckStore(() => mock.api as unknown as SoundcheckApi);
-  return { store, mock };
+  const mixerCalls: string[] = [];
+  const stubMixer: SoundcheckMixer = {
+    playbackMix: () => undefined,
+    load: async (dir) => { mixerCalls.push(dir); },
+    ...mixer,
+  };
+  const store = createSoundcheckStore(() => mock.api as unknown as SoundcheckApi, () => stubMixer);
+  return { store, mock, mixerCalls };
 }
+
+const MIX: SessionMixDto = {
+  version: 1,
+  tracks: [{ trackId: 't1', gainDb: -6, pan: 0, mute: false, solo: false, destination: 'main', sends: [], inserts: [], directOut: null }],
+  buses: [],
+  main: { gainDb: 0, mute: false, output: [0, 1], inserts: [] },
+};
 
 const MANIFEST: SessionManifest = {
   tracks: [{ kind: 'mono', label: 'Vocal' }, { kind: 'stereo' }],
@@ -238,6 +252,15 @@ describe('createSoundcheckStore', () => {
       expect(s.routes).toEqual([[0], [1, 2]]);
     });
 
+    it('loads the session mix alongside the manifest, and not on a failed read', async () => {
+      const ok = makeStore({ readSession: async () => ({ success: true, manifest: MANIFEST }) });
+      await ok.store.getState().loadSession('/tmp/mixed');
+      expect(ok.mixerCalls).toEqual(['/tmp/mixed']);
+      const bad = makeStore({ readSession: async () => ({ success: false, error: 'nope' }) });
+      await bad.store.getState().loadSession('/tmp/broken');
+      expect(bad.mixerCalls).toEqual([]);
+    });
+
     it('preserves previously-set routes when re-importing the same session', async () => {
       const { store } = makeStore({
         openDirDialog: async () => '/tmp/session',
@@ -424,6 +447,14 @@ describe('createSoundcheckStore', () => {
       });
     });
 
+    it('does not hot-swap routes while the session mixer drives playback (ADR-0173)', () => {
+      const { store, mock } = makeStore({}, { playbackMix: () => MIX });
+      store.setState({ manifest: MANIFEST, routes: [[0], [1, 2]], playing: true });
+      store.getState().setRoute(0, 3);
+      expect(store.getState().routes[0]).toEqual([3]);
+      expect(mock.calls.filter((c) => c.method === 'setPlaybackRoutes')).toEqual([]);
+    });
+
     it('sends nothing while stopped (the next play() resends the full spec)', () => {
       const { store, mock } = makeStore();
       store.setState({ manifest: MANIFEST, routes: [[0], [1, 2]], playing: false });
@@ -488,6 +519,20 @@ describe('createSoundcheckStore', () => {
       await store.getState().play();
 
       expect(mock.calls).toContainEqual({ method: 'startPlayback', args: [{ sessionDir: '/tmp/s', route: '0:0' }] });
+    });
+
+    it('plays through the session mix when the mixer is on (ADR-0173)', async () => {
+      const { store, mock } = makeStore({
+        startPlayback: async (opts) => {
+          mock.calls.push({ method: 'startPlayback', args: [opts] });
+          return { success: true };
+        },
+      }, { playbackMix: () => MIX });
+      store.setState({ manifest: MANIFEST, sessionDir: '/tmp/s', routes: [[0]] });
+      await store.getState().play();
+      await store.getState().seekTo(4);
+      expect(mock.calls).toContainEqual({ method: 'startPlayback', args: [{ sessionDir: '/tmp/s', route: '0:0', mix: MIX }] });
+      expect(mock.calls).toContainEqual({ method: 'startPlayback', args: [{ sessionDir: '/tmp/s', route: '0:0', startOffsetSecs: 4, mix: MIX }] });
     });
 
     it('passes the enabled master mixdown to playback', async () => {
@@ -756,5 +801,21 @@ describe('createSoundcheckStore', () => {
       expect(useLiveCaptureStore.getState().promoting).toBe(false);
       expect(useLiveCaptureStore.getState().stopping).toBe(false);
     });
+  });
+});
+
+describe('default session-mixer seam (ADR-0173)', () => {
+  it('loads the mix through the real session mixer store', async () => {
+    const { useSessionMixStore } = await import('./sessionMixStore');
+    const mock = createMockSoundBuddy({
+      readSession: async () => ({ success: true, manifest: MANIFEST }),
+      loadSessionMix: async () => ({ success: true as const, saved: true, mix: MIX }),
+    });
+    (globalThis as { window?: unknown }).window = { playbackRouting, soundBuddy: mock.api };
+    const store = createSoundcheckStore(() => mock.api as unknown as SoundcheckApi);
+    await store.getState().loadSession('/tmp/default-seam');
+    await vi.waitFor(() => expect(useSessionMixStore.getState().mix).toEqual(MIX));
+    expect(useSessionMixStore.getState().playbackMix()).toEqual(MIX);
+    useSessionMixStore.setState({ sessionDir: null, mix: null, enabled: false });
   });
 });

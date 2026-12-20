@@ -318,6 +318,89 @@ export interface StartPlaybackOpts {
   startOffsetSecs?: number;
   // Force the stereo master mixdown fold even on a big-enough device.
   master?: boolean;
+  // Play through this session mix (ADR-0173) instead of `route`: the main
+  // process validates it, saves it as the session's mix.json, and starts
+  // playback.py with --mix on it.
+  mix?: SessionMixDto;
+}
+
+// ─── Session mix DTOs (ADR-0168, ADR-0173) ──────────────────────────────────
+// Mirror @sound-buddy/shared's SessionMix (packages/shared/src/mix-model.ts).
+// Deliberately duplicated rather than imported: this file must stay
+// dependency-free (see the file header). Kept in sync by the bidirectional
+// drift guard in api.contract.test.ts.
+
+export interface MixSendDto {
+  busId: string;
+  levelDb: number;
+  timing: 'pre' | 'post';
+}
+
+export interface MixInsertDto {
+  kind: 'au';
+  componentId: string;
+  name: string;
+  bypass: boolean;
+  state?: string;
+}
+
+export interface MixTrackStripDto {
+  trackId: string;
+  gainDb: number;
+  pan: number;
+  mute: boolean;
+  solo: boolean;
+  destination: string;
+  sends: MixSendDto[];
+  inserts: MixInsertDto[];
+  directOut: number[] | null;
+}
+
+export interface MixBusDto {
+  id: string;
+  name: string;
+  kind: 'group' | 'aux';
+  gainDb: number;
+  mute: boolean;
+  output: 'main' | number[];
+  inserts: MixInsertDto[];
+  print: boolean;
+}
+
+export interface MixMainDto {
+  gainDb: number;
+  mute: boolean;
+  output: number[];
+  inserts: MixInsertDto[];
+}
+
+export interface SessionMixDto {
+  version: 1;
+  tracks: MixTrackStripDto[];
+  buses: MixBusDto[];
+  main: MixMainDto;
+}
+
+/** load-session-mix: the saved mix.json, or (saved: false) the default mix
+ *  for the session's tracks when the session has no mix yet. */
+export type LoadSessionMixResult =
+  | { success: true; saved: boolean; mix: SessionMixDto }
+  | { success: false; error: string };
+
+export interface SaveSessionMixOpts {
+  sessionDir: string;
+  // null turns the mixer off for this session (removes mix.json).
+  mix: SessionMixDto | null;
+}
+
+export interface SetPlaybackMixOpts {
+  sessionDir: string;
+  mix: SessionMixDto;
+}
+
+export interface StartBounceOpts {
+  sessionDir: string;
+  mix: SessionMixDto;
 }
 
 export interface SetPlaybackRoutesOpts {
@@ -978,6 +1061,8 @@ export interface LicenseState {
   trialEndsAt?: string;
   /** Human-readable reason when status === 'invalid'. */
   error?: string;
+  /** `'tester'` for an admin-issued tester key (TL-9), active, ended or revoked. */
+  typ?: 'tester';
 }
 
 // ─── Misc new mirrored DTOs ──────────────────────────────────────────────────
@@ -1159,6 +1244,22 @@ export type StartConsoleSceneCaptureResult =
   | { success: true; filePath: string }
   | { success: false; cancelled?: boolean; error: string };
 
+/** What one recorder (card/USB) output channel carries, resolved from the
+ *  console's routing (#1942, ADR-0172). Mirrors @sound-buddy/console's
+ *  CardChannelSource. `resolution: 'assumed'` = the routing could not be
+ *  followed, so card N is taken to carry strip N. */
+export interface ConsoleCardChannelDto {
+  cardChannel: number;
+  label: string;
+  kind: 'channel' | 'main-l' | 'main-r' | 'bus' | 'matrix' | 'aux' | 'input' | 'off' | 'unknown';
+  stripIndex?: number;
+  resolution: 'routed' | 'assumed';
+}
+
+export type ReadConsoleCardMapResult =
+  | { success: true; channels: ConsoleCardChannelDto[] }
+  | { success: false; error: string };
+
 /** Console network reads (#884, #848, #977). READ-ONLY BY CONSTRUCTION — see
  *  the ADR: no channel in this slice may write to the console. */
 export interface ConsoleApi {
@@ -1175,6 +1276,9 @@ export interface ConsoleApi {
   startConsoleSceneCapture(ip: string): Promise<StartConsoleSceneCaptureResult>;
   cancelConsoleSceneCapture(): Promise<OperationResult>;
   onConsoleSceneCaptureProgress(cb: (data: ConsoleSceneCaptureProgressDto) => void): void;
+  // Card channel map (#1942): a one-shot /node read of the routing, strip
+  // names and output sources, resolved to what each card channel carries.
+  readConsoleCardMap(ip: string): Promise<ReadConsoleCardMapResult>;
 }
 
 // Vocal EQ coach "Apply to console" (#1940, ADR-0171). The ONLY console write
@@ -1536,6 +1640,76 @@ export interface PlaybackApi {
   generateSessionPeaks(sessionDir: string): Promise<GenerateSessionPeaksResult>;
   onPlaybackEvent(cb: (data: unknown) => void): void;
   revealPath(targetPath: string): Promise<OperationResult>;
+  // Session mixer (ADR-0173). Read/write the session's mix.json (validated).
+  loadSessionMix(sessionDir: string): Promise<LoadSessionMixResult>;
+  saveSessionMix(opts: SaveSessionMixOpts): Promise<OperationResult>;
+  // Live mix hot-swap while playing — validated, then pushed whole to the
+  // running playback.py's stdin as a set-mix command.
+  setPlaybackMix(opts: SetPlaybackMixOpts): Promise<OperationResult>;
+  // Offline bounce of main + every printed bus (bounce.py). Events
+  // (start/progress/done/cancelled/error) arrive via onBounceEvent.
+  startBounce(opts: StartBounceOpts): Promise<OperationResult>;
+  cancelBounce(): Promise<OperationResult>;
+  onBounceEvent(cb: (data: unknown) => void): void;
+}
+
+// ─── Native mix engine (new — #1936, ADR-0171) ───────────────────────────────
+// DTOs for sb-mix-engine, the signed Swift helper that hosts Audio Units and
+// renders a session's mix.json offline. Produced by electron/mix-engine.ts
+// (which imports them back from here). No renderer UI consumes them yet.
+
+/** One installed Audio Unit effect. `componentId` is "type:subtype:manufacturer". */
+export interface MixPluginDto {
+  componentId: string;
+  name: string;
+  manufacturer: string;
+  hasCustomView: boolean;
+}
+
+export interface RenderedFileDto {
+  /** "main" or the printed bus id. */
+  id: string;
+  path: string;
+}
+
+/** Events forwarded on the `mix-render-event` channel while a render runs. */
+export type MixEngineEvent =
+  | { type: 'plugins'; plugins: MixPluginDto[] }
+  | { type: 'start'; durationSeconds: number; sampleRate: number; outputs: string[] }
+  | { type: 'progress'; fraction: number; renderedSeconds: number }
+  | { type: 'warning'; message: string }
+  | { type: 'done'; outputs: RenderedFileDto[]; seconds: number }
+  | { type: 'cancelled' }
+  | { type: 'error'; code: string; message: string };
+
+export interface RenderMixNativeOpts {
+  sessionDir: string;
+  /** Defaults to <sessionDir>/mix.json. */
+  mixPath?: string;
+  /** Defaults to <sessionDir>/mixdown. */
+  outDir?: string;
+  /** Extra seconds rendered after the longest stem (reverb/delay tails). */
+  tailSeconds?: number;
+}
+
+export type ListMixPluginsResult =
+  | { success: true; plugins: MixPluginDto[] }
+  | { success: false; error: string };
+
+export type RenderMixNativeResult =
+  | { success: true; outputs: RenderedFileDto[]; seconds: number }
+  | { success: false; error: string; code?: string; cancelled?: true };
+
+export type CancelRenderMixNativeResult = { success: true } | { success: false; error: string };
+
+export interface MixEngineApi {
+  // Installed AU effects (aufx + aumf). Free: discovery is local data.
+  listMixPlugins(): Promise<ListMixPluginsResult>;
+  // Offline render of mix.json -> main.wav + one WAV per printed bus. Pro,
+  // like virtual-soundcheck playback. One render at a time.
+  renderMixNative(opts: RenderMixNativeOpts): Promise<RenderMixNativeResult>;
+  cancelRenderMixNative(): Promise<CancelRenderMixNativeResult>;
+  onMixRenderEvent(cb: (event: MixEngineEvent) => void): void;
 }
 
 export interface DialogApi {
@@ -1618,6 +1792,7 @@ export interface SoundBuddyApi
     VocalEqConsoleApi,
     MixerAssistApi,
     PlaybackApi,
+    MixEngineApi,
     DialogApi,
     UpdateApi,
     FeedbackApi,

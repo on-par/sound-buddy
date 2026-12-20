@@ -14,6 +14,9 @@ import type {
   TakePlaybackEvent,
   StartPlaybackOpts,
   SetPlaybackRoutesOpts,
+  SaveSessionMixOpts,
+  SetPlaybackMixOpts,
+  StartBounceOpts,
   UpdateSettingsPatch,
   AnalysisSummaryInput,
   SetSummaryNoteInput,
@@ -31,6 +34,8 @@ import type {
   VocalEqUndoRequest,
   MixerAssistRequest,
   RecordRig,
+  RenderMixNativeOpts,
+  MixEngineEvent,
 } from './ipc/api';
 
 // The slice of Electron's IpcRenderer the bridge actually uses. Injected so
@@ -179,6 +184,8 @@ export function createBridge(ipc: IpcRendererLike, fileUtils: FilePathResolver) 
     cancelConsoleSceneCapture: () => ipc.invoke('cancel-console-scene-capture'),
     onConsoleSceneCaptureProgress: (cb: (data: ConsoleSceneCaptureProgressDto) => void) =>
       ipc.on('console-scene-capture-progress', (_event, d) => cb(d)),
+    // Card channel map (#1942) — READ-ONLY: what each recorder channel carries.
+    readConsoleCardMap: (ip: string) => ipc.invoke('read-console-card-map', ip),
 
     // Vocal EQ coach "Apply to console" (#1940, ADR-0171) — the one console
     // WRITE. Main re-checks consent + the Labs opt-in, validates the payload,
@@ -289,6 +296,25 @@ export function createBridge(ipc: IpcRendererLike, fileUtils: FilePathResolver) 
 
     onPlaybackEvent: (cb: (data: unknown) => void) =>
       ipc.on('playback-event', (_event, d) => cb(d)),
+
+    // Native mix engine (#1936): installed AU effects, and an offline render
+    // of mix.json through the sb-mix-engine helper. Render events (start/
+    // progress/done/…) arrive on `mix-render-event`.
+    listMixPlugins: () => ipc.invoke('list-mix-plugins'),
+    renderMixNative: (opts: RenderMixNativeOpts) => ipc.invoke('render-mix-native', opts),
+    cancelRenderMixNative: () => ipc.invoke('cancel-render-mix-native'),
+    onMixRenderEvent: (cb: (event: MixEngineEvent) => void) =>
+      ipc.on('mix-render-event', (_event, d) => cb(d as MixEngineEvent)),
+
+    // Session mixer (ADR-0173): mix.json load/save, live hot-swap, and the
+    // offline bounce (events on `bounce-event`).
+    loadSessionMix: (sessionDir: string) => ipc.invoke('load-session-mix', sessionDir),
+    saveSessionMix: (opts: SaveSessionMixOpts) => ipc.invoke('save-session-mix', opts),
+    setPlaybackMix: (opts: SetPlaybackMixOpts) => ipc.invoke('set-playback-mix', opts),
+    startBounce: (opts: StartBounceOpts) => ipc.invoke('start-bounce', opts),
+    cancelBounce: () => ipc.invoke('cancel-bounce'),
+    onBounceEvent: (cb: (data: unknown) => void) =>
+      ipc.on('bounce-event', (_event, d) => cb(d)),
 
     onLiveEvent: (cb: (data: unknown) => void) =>
       ipc.on('live-event', (_event, d) => cb(d)),

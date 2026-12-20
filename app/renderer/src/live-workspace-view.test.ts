@@ -133,6 +133,7 @@ function makeState(overrides: Partial<LiveWorkspaceViewState> = {}): LiveWorkspa
     timelineZoom: overrides.timelineZoom ?? null,
     timelineFollow: overrides.timelineFollow ?? null,
     channelPickerIndex: overrides.channelPickerIndex ?? null,
+    consoleNaming: overrides.consoleNaming ?? null,
   };
 }
 
@@ -495,6 +496,40 @@ describe('monitorRestartAllowed', () => {
 
   it('is false while idle', () => {
     expect(monitorRestartAllowed({ ...base, isCapturing: false })).toBe(false);
+  });
+});
+
+describe('#1942: Name from console', () => {
+  it('shows no Name from console button without a connected console', () => {
+    expect(liveWorkspaceToolbarHTML(makeState())).not.toContain('live-ws-name-from-console');
+  });
+
+  it('shows the button once a console is connected, disabled while the routing is read', () => {
+    const ready = liveWorkspaceToolbarHTML(makeState({ consoleNaming: { status: 'ready', error: null } }));
+    expect(ready).toMatch(/<button[^>]*id="live-ws-name-from-console"[^>]*>Name from console<\/button>/);
+    expect(ready).not.toMatch(/id="live-ws-name-from-console"[^>]*disabled/);
+    const loading = liveWorkspaceToolbarHTML(makeState({ consoleNaming: { status: 'loading', error: null } }));
+    expect(loading).toMatch(/id="live-ws-name-from-console"[^>]*disabled/);
+  });
+
+  it('shows a failed routing read as an escaped status message', () => {
+    const html = liveWorkspaceToolbarHTML(makeState({ consoleNaming: { status: 'error', error: 'Check <the> console' } }));
+    expect(html).toContain('<span class="live-ws-console-error" role="status">Check &lt;the&gt; console</span>');
+  });
+
+  it('marks console-named track heads routed or assumed, and leaves typed names unmarked', () => {
+    const base = { index: 0, name: 'Kick', armed: true, armDisabled: false, muted: false, soloed: false, monitorActive: true, levelPercent: 0, takeClip: null };
+    const routed = dawTrackHeaderHTML({ ...base, consoleNamed: 'routed' });
+    expect(routed).toMatch(/class="daw-track-head-console-mark"[^>]*title="Named from the console&#39;s routing"/);
+    const assumed = dawTrackHeaderHTML({ ...base, consoleNamed: 'assumed' });
+    expect(assumed).toContain('daw-track-head-console-mark assumed');
+    expect(dawTrackHeaderHTML(base)).not.toContain('daw-track-head-console-mark');
+  });
+
+  it('carries the strip label source onto the track row', () => {
+    const rows = dawTrackRows(makeState({ channelConfig: [{ kind: 'mono', a: 0, b: 1, label: 'Kick', labelFrom: 'console-assumed' }, { kind: 'mono', a: 1, b: 2, label: 'Typed' }] }));
+    expect(rows[0].consoleNamed).toBe('assumed');
+    expect(rows[1].consoleNamed).toBeUndefined();
   });
 });
 

@@ -193,12 +193,19 @@ Rules (normative):
 
 ## 8. Wire the live URLs (site + app build env)
 
-All three live site links are committed in `site/.env.production`. Keep
-`PLACEHOLDER_FOUNDING_URL` in `site/src/lib/founding-urgency.ts`: the
-`isCheckoutLive()` gate (#560) compares the configured URL against it.
+All three live site checkout URLs are committed in `site/.env.production`. Founding
+moves to the Worker route `https://soundbuddy.online/api/stripe/founding-checkout`
+(ADR-0170): the route checks our own seat count before it opens Stripe Checkout, so a
+refund gives the seat back. The site switch ships in a follow-up PR after the Worker
+is deployed. Until then `site/.env.production` keeps the live Founding Payment Link.
+Merge the switch only after `GET /api/stripe/founding-checkout` answers 303 in
+production. Keep `PLACEHOLDER_FOUNDING_URL` in
+`site/src/lib/founding-urgency.ts`: the `isCheckoutLive()` gate (#560) compares the
+configured URL against it.
 `app/electron/checkout.ts` reads its URLs from the app build environment.
 
-- **Site build env:** The committed production env supplies `PUBLIC_SITE_MODE=live` and all three Payment Links; process environment values override them. Live builds fail closed if any of the three links is missing, a placeholder, or not an `https://buy.stripe.com/…` link.
+- **Site build env:** The committed production env supplies `PUBLIC_SITE_MODE=live`, the Founding checkout URL, and both Pro Payment Links; process environment values override them. Live builds fail closed if `PUBLIC_FOUNDING_CHECKOUT_URL` is missing, the placeholder, or neither the Founding route nor an `https://buy.stripe.com/…` link, or if either Pro link is missing, a placeholder, or not an `https://buy.stripe.com/…` link. The follow-up switch PR can then make a live Founding Payment Link fail the build.
+- **Worker vars:** `FOUNDING_CAP` (the only Founding cap) and `FOUNDING_PRICE_ID` (the Founding price the route sells) in `worker/wrangler.jsonc`. Without `FOUNDING_PRICE_ID` the route returns 503.
 - **App release build env:** `SOUND_BUDDY_CHECKOUT_MONTHLY_URL` /
   `SOUND_BUDDY_CHECKOUT_ANNUAL_URL` / `SOUND_BUDDY_CHECKOUT_FOUNDING_URL` = the
   three Payment Links from section 2. Set these as GitHub repository variables;
@@ -319,7 +326,8 @@ to do it.
 - [ ] `STRIPE_SECRET_KEY`, `LICENSE_SIGNING_PRIVATE_KEY`, `RESEND_API_KEY` set via `wrangler secret put` (§6)
 - [ ] Routes confirmed for `/api/stripe/*`, `/api/license`, `/api/license/refresh`, `/activate`; `npm run deploy` (§6)
 - [ ] Resend live key; `hello@` and `support@soundbuddy.online` domains verified (§7)
-- [ ] `PUBLIC_FOUNDING_CHECKOUT_URL` = live Founding link; `PUBLIC_SITE_MODE=live` (§8)
+- [ ] `PUBLIC_FOUNDING_CHECKOUT_URL` = `https://soundbuddy.online/api/stripe/founding-checkout` (ADR-0170; follow-up PR, after the Worker deploy); `PUBLIC_SITE_MODE=live` (§8)
+- [ ] `FOUNDING_PRICE_ID` = live Founding price and `FOUNDING_CAP` = `10` in `worker/wrangler.jsonc` (§8)
 - [ ] `SOUND_BUDDY_CHECKOUT_MONTHLY_URL` / `SOUND_BUDDY_CHECKOUT_ANNUAL_URL` / `SOUND_BUDDY_CHECKOUT_FOUNDING_URL` = live Payment Links in the app release build (§8)
 - [ ] Site Payment Links are set in the production env; app Payment-Link URLs remain env-driven (§8)
 - [ ] Founding Payment Link created ($199, cap 10), wired, and verified end-to-end (purchase → webhook → email → app unlock) (§8a)

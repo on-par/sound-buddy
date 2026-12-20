@@ -24,6 +24,9 @@ Options:
                 the producer starts, so audio begins at that position.
   --master      force the stereo master mixdown fold even if the device is big
                 enough for discrete routing.
+  --mix PATH    render this SessionMix (mix.json, ADR-0168/0173) instead of a
+                route map. Default: <session_dir>/mix.json when it exists;
+                otherwise the --route behaviour below, unchanged.
 
 Routing-spec grammar (comma-separated "track:channels" entries), reusing the
 "N" / "N-M" token idea from stream.py's parse_channel_groups:
@@ -55,6 +58,18 @@ thread while playing (#759). Each line is a full command:
      map with `spec` (same grammar as --route) between audio blocks, without
      stopping or reopening the output stream. A malformed/unknown command is
      logged to stderr and the previous routes stay in effect.
+  {"type":"set-mix","mix":{...}}             — mix mode only: atomically replace
+     the whole SessionMix between blocks. The fold decision made at startup
+     stands (a folded stream stays folded); outputs past the open stream's
+     width are dropped. A mix the engine cannot render is logged to stderr
+     ("mix update rejected") and the previous mix stays in effect.
+
+Mix mode adds to the output:
+  {"type":"level","tracks":[…],"buses":[{id,name,rms,peak,clipping},…]}
+     — `buses` lists main first, then every bus (post-fader).
+  {"type":"warning","code":"inserts-need-native-engine","message":…}
+     — once, the first time a loaded mix has Audio Unit inserts. This engine
+       plays the mix without them (ADR-0015: numpy only).
 
 Dependencies: pip install sounddevice numpy soundfile
 """
@@ -67,6 +82,12 @@ import queue
 import signal
 import threading
 import numpy as np
+
+# mix_engine.py sits beside this script (bundled together in
+# Contents/Resources/scripts). Put the script's own folder on the path
+# explicitly so the import also works under `python -P` / isolated mode.
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import mix_engine  # noqa: E402
 
 try:
     import sounddevice as sd
@@ -87,6 +108,14 @@ QUEUE_BLOCKS = 20
 # Master-mixdown headroom target. The fold scales the summed mix so its
 # worst-case peak lands here (≈ -1 dBFS), leaving margin below full scale.
 TARGET_PEAK = 10 ** (-1.0 / 20.0)  # ≈ 0.8913
+
+MIX_FILENAME = "mix.json"
+INSERTS_WARNING = {
+    "type": "warning",
+    "code": "inserts-need-native-engine",
+    "message": "This mix has Audio Unit inserts. Playback here skips them; "
+               "the native mix engine plays them.",
+}
 
 
 def flush_and_exit(code: int, exit_fn=os._exit) -> None:
@@ -167,7 +196,9 @@ def load_manifest(session_dir: str) -> dict:
         kind = t["kind"]
         if kind not in ("mono", "stereo"):
             raise ValueError(f"track {i} has unknown kind {kind!r}")
-        tracks.append({"label": t["label"], "kind": kind, "file": t["file"]})
+        # `id` matches mix.json strips; pre-#42 manifests get stream.py's t<N>.
+        tracks.append({"id": t.get("id") or f"t{i + 1}", "label": t["label"],
+                       "kind": kind, "file": t["file"]})
 
     return {"sampleRate": sample_rate, "tracks": tracks}
 
@@ -230,6 +261,37 @@ def parse_route_spec(spec: str, tracks: list[dict]) -> list[list[int]]:
     return [routes[i] for i in range(len(tracks))]
 
 
+def resolve_mix_path(session_dir: str, mix_arg: str):
+    """The mix to play: --mix when given, else the session's own mix.json when
+    it exists, else None (route mode)."""
+    if mix_arg:
+        return mix_arg
+    default = os.path.join(session_dir, MIX_FILENAME)
+    return default if os.path.isfile(default) else None
+
+
+def command_from_line(line: str) -> dict:
+    """
+    Parse one NDJSON stdin command into a dict whose "type" is "set-routes" or
+    "set-mix". A set-mix command must carry a "mix" object. Raises ValueError
+    on an empty line, non-JSON, a non-object, an unknown type, or a set-mix
+    without an object.
+    """
+    if not line or not line.strip():
+        raise ValueError("empty command line")
+    try:
+        cmd = json.loads(line)
+    except ValueError:
+        raise ValueError("command is not JSON")
+    if not isinstance(cmd, dict):
+        raise ValueError("command is not an object")
+    if cmd.get("type") not in ("set-routes", "set-mix"):
+        raise ValueError(f"unknown command type: {cmd.get('type')!r}")
+    if cmd["type"] == "set-mix" and not isinstance(cmd.get("mix"), dict):
+        raise ValueError("set-mix requires a mix object")
+    return cmd
+
+
 def route_update_from_line(line: str, tracks: list[dict]) -> list[list[int]]:
     """
     Parse one NDJSON stdin command into a full route map (#759).
@@ -241,16 +303,9 @@ def route_update_from_line(line: str, tracks: list[dict]) -> list[list[int]]:
     non-object command, an unknown "type", or an absent/non-string "spec" — so
     the stdin listener can reject the command and keep the previous routes.
     """
-    if not line or not line.strip():
-        raise ValueError("empty command line")
-    try:
-        cmd = json.loads(line)
-    except ValueError:
-        raise ValueError("command is not JSON")
-    if not isinstance(cmd, dict):
-        raise ValueError("command is not an object")
-    if cmd.get("type") != "set-routes":
-        raise ValueError(f"unknown command type: {cmd.get('type')!r}")
+    cmd = command_from_line(line)
+    if cmd["type"] != "set-routes":
+        raise ValueError(f"unknown command type: {cmd['type']!r}")
     spec = cmd.get("spec")
     if not isinstance(spec, str):
         raise ValueError("set-routes requires a string spec")
@@ -377,7 +432,8 @@ def find_output_device(name_or_index: str):
 
 
 def play_session(session_dir: str, device_index, route_spec: str,
-                 interval_secs: float, force_master: bool, start_secs: float = 0.0):
+                 interval_secs: float, force_master: bool, start_secs: float = 0.0,
+                 mix_path=None):
     manifest = load_manifest(session_dir)
     sample_rate = manifest["sampleRate"]
     tracks = manifest["tracks"]
@@ -412,15 +468,20 @@ def play_session(session_dir: str, device_index, route_spec: str,
         raise
 
     try:
-        routes = parse_route_spec(route_spec, tracks) if route_spec else None
-        if routes is None:
+        mix = None
+        if mix_path is not None:
+            mix = mix_engine.compile_mix(mix_engine.load_mix_file(mix_path), tracks)
+            routes = [[0] if t["kind"] == "mono" else [0, 1] for t in tracks]
+            required = mix_engine.required_channels(mix)
+        elif route_spec:
+            routes = parse_route_spec(route_spec, tracks)
+            required = required_output_channels(routes)
+        else:
             # --master with no route: fold everything, no discrete map needed.
             if not force_master:
                 raise ValueError("a --route spec is required unless --master is set")
             routes = [[0] if t["kind"] == "mono" else [0, 1] for t in tracks]
             required = 2
-        else:
-            required = required_output_channels(routes)
 
         dev_info = sd.query_devices(device_index)
         device_channels = dev_info["max_output_channels"]
@@ -428,7 +489,14 @@ def play_session(session_dir: str, device_index, route_spec: str,
             raise ValueError(f"device {device_index} has no output channels")
 
         master, reason = decide_mixdown(required, device_channels, force_master)
-        if master:
+        if mix is not None:
+            # Mix mode: the engineer's faders set the level, so no automatic
+            # headroom gain — a fold only re-routes everything to main on 0-1.
+            n_out = 2 if master else device_channels
+            gain = 1.0
+            if master:
+                mix = mix_engine.fold_to_stereo(mix)
+        elif master:
             n_out = 2
             gain = master_gain(len(tracks))
         else:
@@ -458,10 +526,12 @@ def play_session(session_dir: str, device_index, route_spec: str,
             "deviceChannels": device_channels,
             "reason": reason,
         }), flush=True)
+        if mix is not None and mix["hasInserts"]:
+            print(json.dumps(INSERTS_WARNING), flush=True)
 
         _run_output_stream(
             handles, tracks, routes, n_out, master, gain,
-            device_index, sample_rate, duration, interval_secs, start_secs,
+            device_index, sample_rate, duration, interval_secs, start_secs, mix,
         )
     finally:
         for h in handles:
@@ -470,7 +540,8 @@ def play_session(session_dir: str, device_index, route_spec: str,
 
 
 def _run_output_stream(handles, tracks, routes, n_out, master, gain,
-                       device_index, sample_rate, duration, interval_secs, start_secs):
+                       device_index, sample_rate, duration, interval_secs, start_secs,
+                       mix=None):
     """Drive the OutputStream: a producer thread reads+mixes blocks onto a
     bounded queue, the RT callback drains it into the device, and the main loop
     emits progress/level ticks until playback ends or a stop signal arrives."""
@@ -484,9 +555,12 @@ def _run_output_stream(handles, tracks, routes, n_out, master, gain,
     # the next block with no stream reopen.
     routes_lock = threading.Lock()
     shared_routes = [list(r) for r in routes]
+    # The live SessionMix (mix mode only), swapped whole under the same lock.
+    shared_mix = {"mix": mix, "warned": bool(mix and mix["hasInserts"])}
 
     meter_lock = threading.Lock()
     latest_levels: list[dict] = [track_level(t["label"], np.zeros((0, 1), np.float32)) for t in tracks]
+    latest_bus_levels: list[dict] = []
     played = {"frames": 0}
 
     def producer():
@@ -498,10 +572,17 @@ def _run_output_stream(handles, tracks, routes, n_out, master, gain,
                     break
                 with routes_lock:
                     routes_now = [list(r) for r in shared_routes]
-                mixed = mix_block(blocks, routes_now, n_out, master, gain)
+                    mix_now = shared_mix["mix"]
+                if mix_now is not None:
+                    mixed, meters = mix_engine.render_block(mix_now, blocks, n_out)
+                    bus_now = mix_engine.bus_levels(mix_now, meters)
+                else:
+                    mixed = mix_block(blocks, routes_now, n_out, master, gain)
+                    bus_now = []
                 with meter_lock:
                     latest_levels[:] = [track_level(t["label"], b)
                                         for t, b in zip(tracks, blocks)]
+                    latest_bus_levels[:] = bus_now
                 while not stop.is_set():
                     try:
                         block_q.put(mixed, timeout=0.1)
@@ -521,10 +602,37 @@ def _run_output_stream(handles, tracks, routes, n_out, master, gain,
             except queue.Full:
                 pass
 
+    def apply_mix(raw_mix):
+        try:
+            new_mix = mix_engine.compile_mix(raw_mix, tracks)
+        except (ValueError, TypeError, KeyError) as e:
+            print(f"playback: mix update rejected: {e}", file=sys.stderr, flush=True)
+            return
+        if master:
+            new_mix = mix_engine.fold_to_stereo(new_mix)
+        with routes_lock:
+            shared_mix["mix"] = new_mix
+            warn = new_mix["hasInserts"] and not shared_mix["warned"]
+            shared_mix["warned"] = shared_mix["warned"] or warn
+        if warn:
+            print(json.dumps(INSERTS_WARNING), flush=True)
+
     def apply_command(line):
         # Best-effort push (#759): a malformed/unknown command is logged to
         # stderr and leaves the current routing in effect — playback never dies
         # on a bad command, and the renderer gets no error surface for it.
+        if shared_mix["mix"] is not None:
+            try:
+                cmd = command_from_line(line)
+            except ValueError as e:
+                print(f"playback: mix update rejected: {e}", file=sys.stderr, flush=True)
+                return
+            if cmd["type"] != "set-mix":
+                print("playback: mix update rejected: set-routes does not apply while a mix plays",
+                      file=sys.stderr, flush=True)
+                return
+            apply_mix(cmd["mix"])
+            return
         try:
             new_routes = route_update_from_line(line, tracks)
         except ValueError as e:
@@ -611,7 +719,11 @@ def _run_output_stream(handles, tracks, routes, n_out, master, gain,
             }), flush=True)
             with meter_lock:
                 levels = [dict(l) for l in latest_levels]
-            print(json.dumps({"type": "level", "tracks": levels}), flush=True)
+                bus_levels = [dict(l) for l in latest_bus_levels]
+            level_event = {"type": "level", "tracks": levels}
+            if mix is not None:
+                level_event["buses"] = bus_levels
+            print(json.dumps(level_event), flush=True)
 
     # A natural end (playback drained, no stop signal) gets the terminal marker;
     # a SIGTERM/SIGINT stop sets `stop` first, so it stays silent.
@@ -635,6 +747,7 @@ def main():
     interval_secs = 0.1
     start_secs = 0.0
     force_master = False
+    mix_arg = ""
     positional: list[str] = []
 
     i = 0
@@ -648,6 +761,8 @@ def main():
             interval_secs = float(args[i + 1]); i += 2
         elif a == "--start-at" and i + 1 < len(args):
             start_secs = max(0.0, float(args[i + 1])); i += 2
+        elif a == "--mix" and i + 1 < len(args):
+            mix_arg = args[i + 1]; i += 2
         elif a == "--master":
             force_master = True; i += 1
         else:
@@ -678,7 +793,8 @@ def main():
                 flush_and_exit(1)
 
     try:
-        play_session(session_dir, device_index, route_spec, interval_secs, force_master, start_secs)
+        play_session(session_dir, device_index, route_spec, interval_secs, force_master, start_secs,
+                     resolve_mix_path(session_dir, mix_arg))
     except ValueError as e:
         print(json.dumps({"error": str(e)}), flush=True)
         flush_and_exit(1)

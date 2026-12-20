@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { checkFoundingCheckoutConfig as checkConfig, FOUNDING_CHECKOUT_ENV_VAR } from './founding-checkout-config.mjs';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { parseEnv } from 'node:util';
+import {
+  checkFoundingCheckoutConfig as checkConfig,
+  FOUNDING_CHECKOUT_ENV_VAR,
+  FOUNDING_CHECKOUT_ROUTE_URL,
+} from './founding-checkout-config.mjs';
 import { PLACEHOLDER_FOUNDING_URL } from './live-parity.mjs';
 
 const checkFoundingCheckoutConfig = (env) => checkConfig({ PUBLIC_PRO_MONTHLY_CHECKOUT_URL: 'https://buy.stripe.com/test_monthly', PUBLIC_PRO_ANNUAL_CHECKOUT_URL: 'https://buy.stripe.com/test_annual', ...env });
@@ -73,12 +80,46 @@ describe('checkFoundingCheckoutConfig', () => {
     expect(problems[0]).toContain(FOUNDING_CHECKOUT_ENV_VAR);
   });
 
-  it('passes for a trimmed real https buy.stripe.com link', () => {
+  it('passes for the Worker founding-checkout route (trimmed)', () => {
     const problems = checkFoundingCheckoutConfig({
       PUBLIC_SITE_MODE: 'live',
-      PUBLIC_FOUNDING_CHECKOUT_URL: ' https://buy.stripe.com/abc123 ',
+      PUBLIC_FOUNDING_CHECKOUT_URL: ` ${FOUNDING_CHECKOUT_ROUTE_URL} `,
     });
     expect(problems).toEqual([]);
+  });
+
+  it('the route is the Worker endpoint on the production origin', () => {
+    expect(FOUNDING_CHECKOUT_ROUTE_URL).toBe('https://soundbuddy.online/api/stripe/founding-checkout');
+  });
+
+  it('passes for the live Founding Payment Link: the site keeps it until the follow-up switch PR (ADR 0170)', () => {
+    const problems = checkFoundingCheckoutConfig({
+      PUBLIC_SITE_MODE: 'live',
+      PUBLIC_FOUNDING_CHECKOUT_URL: 'https://buy.stripe.com/eVq28refH1f46VadbYawo00',
+    });
+    expect(problems).toEqual([]);
+  });
+
+  for (const value of [
+    'http://soundbuddy.online/api/stripe/founding-checkout',
+    'https://evil.example/api/stripe/founding-checkout',
+    'https://soundbuddy.online/api/stripe/founding-count',
+    'https://soundbuddy.online/api/stripe/founding-checkout?x=1',
+    'https://user:pw@soundbuddy.online/api/stripe/founding-checkout',
+    '/api/stripe/founding-checkout',
+  ]) {
+    it(`flags a near-miss of the route: ${value}`, () => {
+      const problems = checkFoundingCheckoutConfig({ PUBLIC_SITE_MODE: 'live', PUBLIC_FOUNDING_CHECKOUT_URL: value });
+      expect(problems).toHaveLength(1);
+      expect(problems[0]).toContain(FOUNDING_CHECKOUT_ENV_VAR);
+    });
+  }
+
+  it('the committed production env still points Founding at the live Payment Link and passes the live check', () => {
+    const envPath = fileURLToPath(new URL('../../.env.production', import.meta.url));
+    const env = parseEnv(readFileSync(envPath, 'utf8'));
+    expect(env.PUBLIC_FOUNDING_CHECKOUT_URL).toBe('https://buy.stripe.com/eVq28refH1f46VadbYawo00');
+    expect(checkConfig(env)).toEqual([]);
   });
 
   it('passes for a test-mode buy.stripe.com link (AC1 + CI need test links to pass)', () => {
