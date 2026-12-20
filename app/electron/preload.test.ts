@@ -120,6 +120,7 @@ const INVOKE_TABLE: Array<{ method: BridgeKey; channel: string; args: unknown[] 
   { method: 'stopConsoleLiveState', channel: 'stop-console-live-state', args: [] },
   { method: 'startConsoleSceneCapture', channel: 'start-console-scene-capture', args: ['192.168.1.50'] },
   { method: 'cancelConsoleSceneCapture', channel: 'cancel-console-scene-capture', args: [] },
+  { method: 'readConsoleCardMap', channel: 'read-console-card-map', args: ['192.168.1.50'] },
   { method: 'isOnboardingDisabled', channel: 'onboarding-disabled', args: [] },
   { method: 'areTestHooksEnabled', channel: 'test-hooks-enabled', args: [] },
   { method: 'listDevices', channel: 'list-devices', args: [] },

@@ -1111,6 +1111,22 @@ export type StartConsoleSceneCaptureResult =
   | { success: true; filePath: string }
   | { success: false; cancelled?: boolean; error: string };
 
+/** What one recorder (card/USB) output channel carries, resolved from the
+ *  console's routing (#1942, ADR-0169). Mirrors @sound-buddy/console's
+ *  CardChannelSource. `resolution: 'assumed'` = the routing could not be
+ *  followed, so card N is taken to carry strip N. */
+export interface ConsoleCardChannelDto {
+  cardChannel: number;
+  label: string;
+  kind: 'channel' | 'main-l' | 'main-r' | 'bus' | 'matrix' | 'aux' | 'input' | 'off' | 'unknown';
+  stripIndex?: number;
+  resolution: 'routed' | 'assumed';
+}
+
+export type ReadConsoleCardMapResult =
+  | { success: true; channels: ConsoleCardChannelDto[] }
+  | { success: false; error: string };
+
 /** Console network reads (#884, #848, #977). READ-ONLY BY CONSTRUCTION — see
  *  the ADR: no channel in this slice may write to the console. */
 export interface ConsoleApi {
@@ -1127,6 +1143,9 @@ export interface ConsoleApi {
   startConsoleSceneCapture(ip: string): Promise<StartConsoleSceneCaptureResult>;
   cancelConsoleSceneCapture(): Promise<OperationResult>;
   onConsoleSceneCaptureProgress(cb: (data: ConsoleSceneCaptureProgressDto) => void): void;
+  // Card channel map (#1942): a one-shot /node read of the routing, strip
+  // names and output sources, resolved to what each card channel carries.
+  readConsoleCardMap(ip: string): Promise<ReadConsoleCardMapResult>;
 }
 
 export type MixerAssistSource = 'cloud' | 'local';
