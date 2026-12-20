@@ -29,6 +29,9 @@ describe('sb-mix-engine build plan (#1936)', () => {
   it('joins the reported bin path with the product name', () => {
     expect(mixEngineBuiltBinary('/p/.build/arm64-apple-macosx/release\n')).toBe('/p/.build/arm64-apple-macosx/release/sb-mix-engine');
     expect(mixEngineBuiltBinary('/p/.build/out/Products/Release/')).toBe('/p/.build/out/Products/Release/sb-mix-engine');
+    expect(mixEngineBuiltBinary('/p/r///\n')).toBe('/p/r/sb-mix-engine');
+    // Linear-time trailing-slash strip: a pathological run of slashes stays fast (CodeQL js/polynomial-redos).
+    expect(mixEngineBuiltBinary('/' + '/'.repeat(100_000) + 'x')).toBe('/' + '/'.repeat(100_000) + 'x/sb-mix-engine');
   });
 });
 

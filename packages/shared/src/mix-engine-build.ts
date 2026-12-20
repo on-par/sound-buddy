@@ -28,14 +28,18 @@ export function mixEngineBinPathArgs(packageDir: string): string[] {
 
 /** The helper inside the directory `--show-bin-path` printed. */
 export function mixEngineBuiltBinary(binPath: string): string {
-  return `${binPath.trim().replace(/\/+$/, '')}/${MIX_ENGINE_BINARY}`;
+  let dir = binPath.trim();
+  // Strip trailing slashes with a loop, not /\/+$/ (polynomial ReDoS on long slash runs).
+  while (dir.endsWith('/')) dir = dir.slice(0, -1);
+  return `${dir}/${MIX_ENGINE_BINARY}`;
 }
 
 export type MixEngineSmokeVerdict = { ok: true; count: number } | { ok: false; reason: string };
 
 /** Checks `sb-mix-engine list-plugins` stdout (one NDJSON `plugins` event). */
 export function checkMixEngineListPlugins(stdout: string): MixEngineSmokeVerdict {
-  const line = stdout.trim().split('\n').pop() ?? '';
+  const lines = stdout.trim().split('\n');
+  const line = lines[lines.length - 1]; // split always yields ≥1 element
   if (!line) return { ok: false, reason: 'sb-mix-engine list-plugins printed no output' };
   let event: { type?: unknown; plugins?: unknown };
   try {
