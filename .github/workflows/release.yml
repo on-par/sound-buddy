@@ -123,6 +123,15 @@ jobs:
 
           codesign --verify --deep --strict "$APP_BUNDLE"
 
+          # Native mix helper (#1936, ADR-0171): afterPack signed it with the rest
+          # of bin/. It must carry the Developer ID and hardened runtime (or
+          # notarization rejects the app), and it must still run once signed.
+          HELPER="$APP_BUNDLE/Contents/Resources/bin/sb-mix-engine"
+          HELPER_SIG="$(codesign -dv --verbose=4 "$HELPER" 2>&1)"
+          echo "$HELPER_SIG" | grep -q 'flags=0x10000(runtime)' || { echo "error: sb-mix-engine lacks hardened runtime" >&2; exit 1; }
+          echo "$HELPER_SIG" | grep -q 'Authority=Developer ID Application' || { echo "error: sb-mix-engine is not Developer ID signed" >&2; exit 1; }
+          "$HELPER" list-plugins | grep -q '"componentId":"aufx:nbeq:appl"' || { echo "error: signed sb-mix-engine did not list Apple Audio Units" >&2; exit 1; }
+
           # Advertised macOS floor (#1840): the plist gate must be 15.0, and no
           # bundled Mach-O may need a newer macOS than that gate (probe exits 1).
           GATE="$(/usr/libexec/PlistBuddy -c 'Print :LSMinimumSystemVersion' "$APP_BUNDLE/Contents/Info.plist")"

@@ -108,3 +108,48 @@ describe('build/entitlements.mac.plist', () => {
     expect(plist, `${key} should be followed by <true/>`).toMatch(pattern);
   });
 });
+
+// The native mix helper (#1936, ADR-0171) ships as Contents/Resources/bin/
+// sb-mix-engine. It is signed by afterPack's batched Developer ID pass over
+// bin/ (hardened runtime, no extra entitlements — Audio Units load out of
+// process), which signIgnore then keeps electron-builder from re-walking.
+describe('afterPack bundles and signs sb-mix-engine (#1936)', () => {
+  const afterPack = fs.readFileSync(path.join(appRoot, 'build', 'afterPack.js'), 'utf8');
+
+  it('builds the Swift helper with the shared build plan and copies it into bin/', () => {
+    expect(afterPack).toContain('shared.mixEngineBuildArgs(');
+    expect(afterPack).toContain('shared.mixEngineBinPathArgs(');
+    expect(afterPack).toContain('shared.mixEngineBuiltBinary(');
+    expect(afterPack).toMatch(/path\.join\(binDir, shared\.MIX_ENGINE_BINARY\)/);
+  });
+
+  it('gates the build on the bundled helper listing an Apple Audio Unit', () => {
+    expect(afterPack).toContain('shared.checkMixEngineListPlugins(');
+  });
+
+  it('bundles the helper before the signing pass that covers bin/ with hardened runtime', () => {
+    const bundleAt = afterPack.indexOf('bundleMixEngine(binDir, shared)');
+    const signAt = afterPack.indexOf('signing bundled native binaries with Developer ID');
+    const resealAt = afterPack.indexOf("re-signing app bundle (ad-hoc, deep)");
+    expect(bundleAt).toBeGreaterThan(-1);
+    expect(bundleAt).toBeLessThan(signAt);
+    expect(bundleAt).toBeLessThan(resealAt);
+    expect(afterPack).toMatch(/const machO = \[binDir,/);
+    expect(afterPack).toMatch(/'--options', 'runtime'/);
+  });
+});
+
+describe('release.yml verifies the signed sb-mix-engine (#1936)', () => {
+  const release = fs.readFileSync(path.join(appRoot, '..', '.github', 'workflows', 'release.yml'), 'utf8');
+
+  it('checks the shipped helper carries hardened runtime and the Developer ID before publishing', () => {
+    const verifyAt = release.indexOf('- name: Verify the signed artifact');
+    const helperAt = release.indexOf('Contents/Resources/bin/sb-mix-engine');
+    expect(verifyAt).toBeGreaterThan(-1);
+    expect(helperAt).toBeGreaterThan(verifyAt);
+    expect(release).toMatch(/codesign -dv --verbose=4 "\$HELPER"/);
+    expect(release).toContain('flags=0x10000(runtime)');
+    expect(release).toContain('Authority=Developer ID Application');
+    expect(release).toMatch(/"\$HELPER" list-plugins/);
+  });
+});

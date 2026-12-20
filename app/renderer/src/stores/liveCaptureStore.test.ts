@@ -553,6 +553,48 @@ describe('createLiveCaptureStore', () => {
       expect(updateSettingsSpy).toHaveBeenCalledWith({ channelLabels: {} });
     });
 
+    describe('#1942: applyConsoleNames', () => {
+      const MAP = [
+        { cardChannel: 1, label: 'Kick', kind: 'channel' as const, stripIndex: 1, resolution: 'routed' as const },
+        { cardChannel: 2, label: 'Snare', kind: 'channel' as const, stripIndex: 2, resolution: 'assumed' as const },
+      ];
+
+      it('fills blank labels, marks them console-named, persists them, and leaves typed labels alone', () => {
+        const updateSettingsSpy = vi.fn().mockResolvedValue(undefined);
+        useSettingsStore.setState({ settings: { channelLabels: {} } as never, updateSettings: updateSettingsSpy });
+        const { store } = makeStore();
+        store.setState({
+          devices: DEVICES,
+          selectedDevice: '0',
+          channelConfig: [{ kind: 'mono', a: 0, b: 1 }, { kind: 'mono', a: 1, b: 2, label: 'Typed' }],
+        });
+
+        expect(store.getState().applyConsoleNames(MAP, { onlyBlank: true })).toBe(1);
+
+        expect(store.getState().channelConfig[0]).toMatchObject({ label: 'Kick', labelFrom: 'console-routed' });
+        expect(store.getState().channelConfig[1]).toEqual({ kind: 'mono', a: 1, b: 2, label: 'Typed' });
+        expect(updateSettingsSpy).toHaveBeenCalledWith({ channelLabels: { 'Scarlett 18i20': { '0': 'Kick' } } });
+      });
+
+      it('overwrites every nameable label when asked explicitly, marking assumed names', () => {
+        const { store } = makeStore();
+        store.setState({ channelConfig: [{ kind: 'mono', a: 1, b: 2, label: 'Typed' }] });
+
+        store.getState().applyConsoleNames(MAP, { onlyBlank: false });
+
+        expect(store.getState().channelConfig[0]).toMatchObject({ label: 'Snare', labelFrom: 'console-assumed' });
+      });
+
+      it('a hand edit clears the console mark', () => {
+        const { store } = makeStore();
+        store.setState({ channelConfig: [{ kind: 'mono', a: 0, b: 1, label: 'Kick', labelFrom: 'console-routed' }] });
+
+        store.getState().setStripLabel(0, 'Kick In');
+
+        expect(store.getState().channelConfig[0].labelFrom).toBeUndefined();
+      });
+    });
+
     it('toggleArm flips the armed flag, defaulting an unset flag to armed', () => {
       const { store } = makeStore();
       store.setState({ channelConfig: [{ kind: 'mono', a: 0, b: 1 }] });

@@ -28,6 +28,8 @@ import type {
   CustomIdealProfile,
   MixerAssistRequest,
   RecordRig,
+  RenderMixNativeOpts,
+  MixEngineEvent,
 } from './ipc/api';
 
 // The slice of Electron's IpcRenderer the bridge actually uses. Injected so
@@ -173,6 +175,8 @@ export function createBridge(ipc: IpcRendererLike, fileUtils: FilePathResolver) 
     cancelConsoleSceneCapture: () => ipc.invoke('cancel-console-scene-capture'),
     onConsoleSceneCaptureProgress: (cb: (data: ConsoleSceneCaptureProgressDto) => void) =>
       ipc.on('console-scene-capture-progress', (_event, d) => cb(d)),
+    // Card channel map (#1942) — READ-ONLY: what each recorder channel carries.
+    readConsoleCardMap: (ip: string) => ipc.invoke('read-console-card-map', ip),
 
     getMixerAssistStatus: (recheck?: boolean) => ipc.invoke('get-mixer-assist-status', recheck === true),
     setMixerAssistToken: (token: string) => ipc.invoke('set-mixer-assist-token', token),
@@ -277,6 +281,15 @@ export function createBridge(ipc: IpcRendererLike, fileUtils: FilePathResolver) 
 
     onPlaybackEvent: (cb: (data: unknown) => void) =>
       ipc.on('playback-event', (_event, d) => cb(d)),
+
+    // Native mix engine (#1936): installed AU effects, and an offline render
+    // of mix.json through the sb-mix-engine helper. Render events (start/
+    // progress/done/…) arrive on `mix-render-event`.
+    listMixPlugins: () => ipc.invoke('list-mix-plugins'),
+    renderMixNative: (opts: RenderMixNativeOpts) => ipc.invoke('render-mix-native', opts),
+    cancelRenderMixNative: () => ipc.invoke('cancel-render-mix-native'),
+    onMixRenderEvent: (cb: (event: MixEngineEvent) => void) =>
+      ipc.on('mix-render-event', (_event, d) => cb(d as MixEngineEvent)),
 
     onLiveEvent: (cb: (data: unknown) => void) =>
       ipc.on('live-event', (_event, d) => cb(d)),

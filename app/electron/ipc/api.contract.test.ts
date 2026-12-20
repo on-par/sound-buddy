@@ -23,6 +23,7 @@ import type {
   ConsoleApi,
   MixerAssistApi,
   PlaybackApi,
+  MixEngineApi,
   DialogApi,
   UpdateApi,
   FeedbackApi,
@@ -76,6 +77,7 @@ type SubInterfaceIntersection = AppInfoApi &
   ConsoleApi &
   MixerAssistApi &
   PlaybackApi &
+  MixEngineApi &
   DialogApi &
   UpdateApi &
   FeedbackApi &
@@ -98,6 +100,9 @@ const compositionBackward: AssertBackward = true;
 
 const settingsDrift: AppSettings = null as unknown as ReturnType<typeof getSettings>;
 const licenseDrift: LicenseState = null as unknown as ReturnType<typeof getLicenseState>;
+// …and the reverse, so a field added to the DTO (e.g. typ, TL-9) must exist
+// on license.ts's LicenseState too.
+const licenseDriftBack: ReturnType<typeof getLicenseState> = null as unknown as LicenseState;
 const diagnosticsDrift: RevealDiagnosticsResult = null as unknown as ReturnType<
   typeof revealDiagnosticLog
 >;
@@ -249,6 +254,7 @@ describe('SoundBuddyApi composition (TD-011, #405)', () => {
     const consoleSlice: ConsoleApi = api;
     const mixerAssistSlice: MixerAssistApi = api;
     const playbackSlice: PlaybackApi = api;
+    const mixEngineSlice: MixEngineApi = api;
     const dialogSlice: DialogApi = api;
     const updateSlice: UpdateApi = api;
     const feedbackSlice: FeedbackApi = api;
@@ -266,6 +272,7 @@ describe('SoundBuddyApi composition (TD-011, #405)', () => {
       consoleSlice,
       mixerAssistSlice,
       playbackSlice,
+      mixEngineSlice,
       dialogSlice,
       updateSlice,
       feedbackSlice,
@@ -273,7 +280,7 @@ describe('SoundBuddyApi composition (TD-011, #405)', () => {
       listenerSlice,
     ];
 
-    expect(slices).toHaveLength(15);
+    expect(slices).toHaveLength(16);
     for (const slice of slices) expect(slice).toBeTruthy();
   });
 
@@ -287,6 +294,7 @@ describe('SoundBuddyApi composition (TD-011, #405)', () => {
     expect(compositionBackward).toBe(true);
     expect(settingsDrift).toBeNull();
     expect(licenseDrift).toBeNull();
+    expect(licenseDriftBack).toBeNull();
     expect(diagnosticsDrift).toBeNull();
     expect(submitFeedbackDrift).toBeNull();
     expect(storageUsageDrift.path).toBe('/tmp/sound-buddy');

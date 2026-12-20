@@ -40,6 +40,11 @@ vi.mock('./console-scene-capture', () => ({
   captureSceneToFile: (...a: unknown[]) => captureSceneToFileMock(...a),
 }));
 
+const readCardChannelMapMock = vi.fn();
+vi.mock('./console-card-map', () => ({
+  readCardChannelMap: (...a: unknown[]) => readCardChannelMapMock(...a),
+}));
+
 const recordTelemetryEventMock = vi.fn();
 vi.mock('../telemetry', () => ({
   recordTelemetryEvent: (...a: unknown[]) => recordTelemetryEventMock(...a),
@@ -96,6 +101,10 @@ function startSceneCapture(event: unknown, ip: unknown) {
   return (handlers.get('start-console-scene-capture') as Handler)(event, ip);
 }
 
+function readCardMap(ip: unknown) {
+  return (handlers.get('read-console-card-map') as Handler)(undefined, ip);
+}
+
 function cancelSceneCapture() {
   return (handlers.get('cancel-console-scene-capture') as Handler)();
 }
@@ -114,6 +123,7 @@ beforeEach(() => {
   startMeterSubscriptionMock.mockReturnValue({ stop: vi.fn() });
   startConsoleHeartbeatMock.mockReset();
   startConsoleHeartbeatMock.mockReturnValue(vi.fn());
+  readCardChannelMapMock.mockReset();
   captureSceneToFileMock.mockReset();
   captureSceneToFileMock.mockResolvedValue('scene text');
   registerConsoleHandlers();
@@ -243,6 +253,45 @@ describe('fetch-console-identity', () => {
 
     expect(result).toEqual({ success: false, error: 'No reply from a console at 10.0.0.5:10023' });
     expect(logWarnMock).toHaveBeenCalled();
+  });
+});
+
+describe('read-console-card-map (#1942)', () => {
+  it('delegates to readCardChannelMap for a valid IP and returns the channels', async () => {
+    const channels = [{ cardChannel: 1, label: 'Vox', kind: 'channel', stripIndex: 1, resolution: 'routed' }];
+    readCardChannelMapMock.mockResolvedValue(channels);
+
+    const result = await readCardMap('10.0.0.5');
+
+    expect(result).toEqual({ success: true, channels });
+    expect(readCardChannelMapMock).toHaveBeenCalledWith(expect.anything(), DEFAULT_TEST_SETTINGS, '10.0.0.5');
+  });
+
+  it('rejects an invalid IP before touching the network', async () => {
+    const result = await readCardMap('1.2.3');
+
+    expect(result).toEqual({
+      success: false,
+      error: 'Enter the console IP as four numbers separated by dots, for example 192.168.1.50.',
+    });
+    expect(readCardChannelMapMock).not.toHaveBeenCalled();
+  });
+
+  it('maps a thrown error to an actionable failure, without rethrowing', async () => {
+    readCardChannelMapMock.mockRejectedValue(new Error('the console at 10.0.0.5 did not answer'));
+
+    const result = await readCardMap('10.0.0.5');
+
+    expect(result).toEqual({ success: false, error: 'the console at 10.0.0.5 did not answer' });
+    expect(logWarnMock).toHaveBeenCalled();
+  });
+
+  it('falls back to a generic actionable message for a non-Error rejection', async () => {
+    readCardChannelMapMock.mockRejectedValue('boom');
+
+    const result = await readCardMap('10.0.0.5');
+
+    expect(result).toMatchObject({ success: false, error: expect.stringContaining('Check the console is powered on') });
   });
 });
 

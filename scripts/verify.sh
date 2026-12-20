@@ -143,6 +143,17 @@ else
   echo "==> python tests (spike_dual_capture.py, spike_waveform_transport.py) skipped (no python3 interpreter found)"
 fi
 
+# Native mix helper (native/mix-engine, #1936): Swift + AVFoundation, so
+# macOS only. `swift build` first so the CLI integration tests find the
+# sb-mix-engine binary next to the test bundle. Skipped with a note elsewhere.
+if [[ "$(uname -s)" == "Darwin" ]] && command -v swift >/dev/null 2>&1; then
+  echo "==> swift test (native/mix-engine)"
+  swift build --package-path native/mix-engine
+  swift test --package-path native/mix-engine
+else
+  echo "==> swift tests (native/mix-engine) SKIPPED — needs macOS with Xcode or the Command Line Tools"
+fi
+
 # The Stripe / licensing API Worker (worker/, #107) is a standalone package like
 # site/ — not an npm workspace. It verifies independently (typecheck + vitest).
 # Skipped with a note if its deps aren't installed (e.g. a --fast run).

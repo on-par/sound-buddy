@@ -18,10 +18,19 @@ vi.mock('electron', () => ({
 const getLicenseStateMock = vi.fn();
 const activateLicenseMock = vi.fn();
 const removeLicenseMock = vi.fn();
+const licenseActivatedPlanMock = vi.fn();
+const getStoredKeyMock = vi.fn();
 vi.mock('../license', () => ({
+  getStoredKey: (...a: unknown[]) => getStoredKeyMock(...a),
   getLicenseState: (...a: unknown[]) => getLicenseStateMock(...a),
   activateLicense: (...a: unknown[]) => activateLicenseMock(...a),
   removeLicense: (...a: unknown[]) => removeLicenseMock(...a),
+  licenseActivatedPlan: (...a: unknown[]) => licenseActivatedPlanMock(...a),
+}));
+
+const recordTelemetryEventMock = vi.fn();
+vi.mock('../telemetry', () => ({
+  recordTelemetryEvent: (...a: unknown[]) => recordTelemetryEventMock(...a),
 }));
 
 const maybeRefreshLicenseMock = vi.fn();
@@ -42,6 +51,9 @@ beforeEach(() => {
   getLicenseStateMock.mockReset();
   activateLicenseMock.mockReset();
   removeLicenseMock.mockReset();
+  licenseActivatedPlanMock.mockReset();
+  getStoredKeyMock.mockReset();
+  recordTelemetryEventMock.mockReset();
   maybeRefreshLicenseMock.mockReset();
   registerLicensingHandlers();
 });
@@ -75,6 +87,35 @@ describe('registerLicensingHandlers', () => {
 
     handler('activate-license')(undefined, 123);
     expect(activateLicenseMock).toHaveBeenCalledWith('123');
+  });
+
+  it('activate-license records license_activated with the plan of a saved key (TL-9)', () => {
+    const state = { tier: 'pro' as const, status: 'valid' as const, kind: 'subscription' as const, typ: 'tester' as const };
+    activateLicenseMock.mockReturnValue(state);
+    licenseActivatedPlanMock.mockReturnValue('tester');
+    getStoredKeyMock.mockReturnValueOnce(undefined).mockReturnValueOnce('SB1.abc.def');
+
+    expect(handler('activate-license')(undefined, 'SB1.abc.def')).toBe(state);
+    expect(licenseActivatedPlanMock).toHaveBeenCalledWith(state);
+    expect(recordTelemetryEventMock).toHaveBeenCalledTimes(1);
+    expect(recordTelemetryEventMock).toHaveBeenCalledWith('license_activated', { props: { plan: 'tester' } });
+  });
+
+  it('activate-license records nothing when the same key is pasted again', () => {
+    activateLicenseMock.mockReturnValue({ tier: 'pro' as const, status: 'valid' as const, kind: 'lifetime' as const });
+    licenseActivatedPlanMock.mockReturnValue('lifetime');
+    getStoredKeyMock.mockReturnValue('SB1.same.key');
+
+    handler('activate-license')(undefined, ' SB1.same.key ');
+    expect(recordTelemetryEventMock).not.toHaveBeenCalled();
+  });
+
+  it('activate-license records nothing when the key was not saved', () => {
+    activateLicenseMock.mockReturnValue({ tier: 'free' as const, status: 'invalid' as const, error: 'nope' });
+    licenseActivatedPlanMock.mockReturnValue(null);
+
+    handler('activate-license')(undefined, 'SB1.bad.key');
+    expect(recordTelemetryEventMock).not.toHaveBeenCalled();
   });
 
   it('remove-license returns removeLicense()', () => {
