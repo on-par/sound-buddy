@@ -19,6 +19,9 @@ import {
   confirmDeleteRig,
   takeElapsedMs,
   trackListStatus,
+  trackInputCount,
+  deviceBadgeLabels,
+  devicesMixed,
   METER_HOT_DB,
   SESSION_RECORDING_TITLE,
   STEREO_HINT,
@@ -37,6 +40,7 @@ import { formatRecordElapsed as formatElapsedForTest } from './analyze-record';
 import { flipStereoBlockedError, FLIP_DEVICE_GONE_ERROR, FLIP_LAST_INPUT_ERROR, type RecordTrack } from './record-tracks';
 import { RIG_NAME_REQUIRED_NOTICE, RIG_NO_TRACKS_NOTICE } from './stores/recordTakeStore';
 import type { RecordRig } from '../../electron/ipc/api';
+import { dbToPercent } from './record-meter';
 
 const DANTE = { index: 2, name: 'Dante Virtual Soundcard', channels: 32, default_sr: 48000 };
 const BOARD = { index: 0, name: 'Board USB', channels: 8, default_sr: 48000 };
@@ -136,6 +140,18 @@ describe('trackRows', () => {
     expect(rows[1]).toMatchObject({ key: '2|2-3', inputLabel: defaultTrackName('2-3'), width: 'stereo' });
   });
 
+  it('carries the short device badge with the full name, and flags default Ch N names', () => {
+    const rows = trackRows({ tracks: [track('0', 'Kick'), track('1'), track('2-3')], devices: DEVICES, takePhase: 'idle' });
+    expect(rows.map((r) => r.deviceBadge)).toEqual(['Dante', 'Dante', 'Dante']);
+    expect(rows.map((r) => r.deviceName)).toEqual([DANTE.name, DANTE.name, DANTE.name]);
+    expect(rows.map((r) => r.defaultName)).toEqual([false, true, true]);
+  });
+
+  it('mixed devices get distinct badges', () => {
+    const rows = trackRows({ tracks: [track('0'), track('0', 'Kick', BOARD)], devices: DEVICES, takePhase: 'idle' });
+    expect(rows.map((r) => r.deviceBadge)).toEqual(['Dante', 'Board']);
+  });
+
   it('a 32 input device gives 32 rows', () => {
     const tracks = Array.from({ length: DANTE.channels }, (_, i) => track(String(i)));
     expect(trackRows({ tracks, devices: DEVICES, takePhase: 'idle' })).toHaveLength(DANTE.channels);
@@ -203,10 +219,54 @@ describe('trackListStatus', () => {
     expect(trackListStatus('playback', 3, false)).toBe(recordSurfaceStatus('playback', 3, false));
   });
 
-  it('is empty while idle (the list shows the empty state) and while a take runs (the transport says it)', () => {
+  it('keeps the monitor status while a take runs: the monitor keeps going under the take', () => {
+    for (const phase of ['recording', 'stopping'] as const) {
+      expect(trackListStatus(phase, 32, false)).toBe(recordSurfaceStatus('monitoring', 32, false));
+    }
+  });
+
+  it('is empty while idle (the list shows the empty state)', () => {
     expect(trackListStatus('idle', 0, false)).toBeNull();
-    expect(trackListStatus('recording', 3, false)).toBeNull();
-    expect(trackListStatus('stopping', 3, false)).toBeNull();
+  });
+});
+
+describe('trackInputCount', () => {
+  it('counts inputs, not tracks: a stereo track monitors two', () => {
+    expect(trackInputCount([])).toBe(0);
+    expect(trackInputCount([track('0'), track('8-9'), track('10')])).toBe(4);
+  });
+});
+
+describe('deviceBadgeLabels', () => {
+  it('shortens a device to its first word, the full name stays the key', () => {
+    expect(deviceBadgeLabels([DANTE.name, DANTE.name]).get(DANTE.name)).toBe('Dante');
+    expect(deviceBadgeLabels([BOARD.name]).get(BOARD.name)).toBe('Board');
+  });
+
+  it('keeps mixed devices distinct when they share a first word', () => {
+    const labels = deviceBadgeLabels(['Focusrite 2i2', 'Focusrite 18i20', DANTE.name]);
+    expect(labels.get('Focusrite 2i2')).toBe('2i2');
+    expect(labels.get('Focusrite 18i20')).toBe('18i20');
+    expect(labels.get(DANTE.name)).toBe('Dante');
+  });
+
+  it('falls back to the full name when no single word tells two devices apart', () => {
+    const labels = deviceBadgeLabels(['Mic', 'Mic 2', 'Mic 2 Pro']);
+    expect(labels.get('Mic')).toBe('Mic');
+    expect(labels.get('Mic 2')).toBe('Mic 2');
+    expect(labels.get('Mic 2 Pro')).toBe('Pro');
+  });
+
+  it('a name with no words keeps the name', () => {
+    expect(deviceBadgeLabels(['  ']).get('  ')).toBe('  ');
+  });
+});
+
+describe('devicesMixed', () => {
+  it('is false for no tracks or tracks on one device, true for two devices', () => {
+    expect(devicesMixed([])).toBe(false);
+    expect(devicesMixed([track('0'), track('1')])).toBe(false);
+    expect(devicesMixed([track('0'), track('1', 'Kick', BOARD)])).toBe(true);
   });
 });
 
@@ -374,8 +434,9 @@ describe('meterLevel', () => {
     expect(meterLevel({ rms: -50, peak: 0, clipping: true }).state).toBe('clip');
   });
 
-  it('scales the fill like the other track meters', () => {
+  it('scales the fill on the calibrated lane scale', () => {
     expect(meterLevel({ rms: 0, peak: 0, clipping: false }).percent).toBeCloseTo(100);
+    expect(meterLevel({ rms: -12, peak: 0, clipping: false }).percent).toBeCloseTo(dbToPercent(-12));
     expect(meterLevel({ rms: -120, peak: 0, clipping: false }).percent).toBeCloseTo(0);
   });
 });

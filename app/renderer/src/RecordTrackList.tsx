@@ -1,16 +1,19 @@
 // Copyright (c) 2026 Patrick Robinson (on-par). All rights reserved.
 // Licensed under the Sound Buddy Desktop Application License (app/LICENSE).
 
-// The Record tab track list: one dense row per track (number, editable name,
-// device, input, a Mono | Stereo flip, an armed / recording status dot, a
-// live meter, Remove), the add bar (device + free mono input, Add track, Add
-// all inputs), Hear, and the store's notice and monitor error. Every track
-// in the list records; the status dot is an indicator, not a record enable
-// toggle. Editing is locked while a take runs. Meter fills are patched on the
-// DOM from a recordTakeStore subscription, never React state (ADR-0005).
-// Rules live in record-panel-view.ts / record-tracks.ts.
+// The Record tab track list in Pixel's DAW layout (PR #1930): the input
+// strip (device + free mono input, Add track, Add all inputs, the monitor
+// status, Hear), the store's notice and monitor error, then a sticky scale row
+// over the tracks. Each row is a fixed width Track Header (accent, armed /
+// recording LED, number, editable name, input pill, short device badge, a
+// Mono | Stereo flip) and a fluid meter lane on a calibrated dB ruler (fill,
+// peak hold tick, clip flag, PEAK readout, Remove). Every track in the list
+// records; the LED is an indicator, not a record enable toggle. Editing is
+// locked while a take runs. Meter frames are patched on the DOM from a
+// recordTakeStore subscription, never React state (ADR-0005). Rules live in
+// record-panel-view.ts / record-tracks.ts / record-meter.ts.
 
-import { useEffect, useRef, useState, type JSX } from 'react';
+import { useEffect, useRef, useState, type CSSProperties, type JSX } from 'react';
 import { useStoreShallow } from './stores/useStoreShallow';
 import { useLiveCaptureStore } from './stores/liveCaptureStore';
 import { useRecordTakeStore } from './stores/recordTakeStore';
@@ -18,19 +21,23 @@ import { iconSvg } from './report-card';
 import { armedKey, recordSurfacePhase, RECORD_INPUTS_IDLE_STATUS } from './record-take';
 import {
   addBarView,
+  devicesMixed,
   meterLevel,
   removeTrackLabel,
+  trackInputCount,
   trackListStatus,
   trackNameLabel,
   trackRows,
   ADD_ALL_INPUTS_LABEL,
   ADD_DEVICE_LABEL,
   ADD_INPUT_LABEL,
+  ADD_INPUT_PLACEHOLDER,
   ADD_TRACK_LABEL,
-  COLUMN_DEVICE,
-  COLUMN_INPUT,
-  COLUMN_LEVEL,
+  COLUMN_DEV,
+  COLUMN_IN,
+  COLUMN_MODE,
   COLUMN_NUMBER,
+  COLUMN_PEAK,
   COLUMN_TRACK,
   DISMISS_LABEL,
   FLIP_GROUP_LABEL,
@@ -38,6 +45,7 @@ import {
   HEAR_TITLE,
   MONO_LABEL,
   NO_DEVICES_HINT,
+  PEAK_READOUT_TITLE,
   REMOVE_LABEL,
   STEREO_LABEL,
   TRACK_LIST_LABEL,
@@ -45,8 +53,14 @@ import {
   type TrackRowView,
 } from './record-panel-view';
 import type { TrackWidth } from './record-tracks';
+import { meterFillStyle, meterFrame, meterGradientStops, peakReadout, scaleTicks, type PeakHold, type ScaleTick } from './record-meter';
 
 const ICON_SIZE = 14;
+const TICKS: readonly ScaleTick[] = scaleTicks();
+const STOPS = meterGradientStops();
+// The gradient stops reach CSS from the same dB helper as the ruler.
+const LIST_STYLE = { '--record-meter-amber-at': STOPS.amber, '--record-meter-red-at': STOPS.red } as CSSProperties;
+const SILENT = peakReadout(null, false);
 
 export default function RecordTrackList(): JSX.Element {
   const devices = useStoreShallow(useLiveCaptureStore, (s) => s.devices);
@@ -63,22 +77,44 @@ export default function RecordTrackList(): JSX.Element {
   const listRef = useRef<HTMLUListElement>(null);
 
   /* c8 ignore start -- meter rate DOM patch from a store subscription (ADR-0005:
-     never re-render at meter rate); no jsdom here. The level math is
-     meterLevel (record-panel-view.test.ts) and the level bookkeeping is
-     recordTakeStore.onMonitorEvent (recordTakeStore.test.ts). The cleanup
-     only unsubscribes; it never stops the monitor. */
+     never re-render at meter rate); no jsdom here. The frame math (fill,
+     peak hold, clip latch, PEAK readout) is meterFrame / meterFillStyle
+     (record-meter.test.ts), the colour state is meterLevel
+     (record-panel-view.test.ts) and the level bookkeeping is
+     recordTakeStore.onMonitorEvent (recordTakeStore.test.ts). A stereo
+     track's L and R tracks both draw its one strip level (stream.py meters a
+     stereo strip as one entry). The cleanup only unsubscribes; it never
+     stops the monitor. */
   useEffect(() => {
     let frame = 0;
+    const holds = new Map<string, PeakHold | null>();
     const unsubscribe = useRecordTakeStore.subscribe((state, prev) => {
       if (state.levels === prev.levels || frame) return;
       frame = requestAnimationFrame(() => {
         frame = 0;
         const levels = useRecordTakeStore.getState().levels;
+        const now = performance.now();
         listRef.current?.querySelectorAll<HTMLElement>('.record-track-row[data-key]').forEach((rowEl) => {
-          const level = meterLevel(levels[rowEl.dataset.key ?? '']);
-          const bar = rowEl.querySelector<HTMLElement>('.record-track-meter-fill');
-          if (bar) bar.style.width = `${level.percent}%`;
-          rowEl.dataset.level = level.state;
+          const key = rowEl.dataset.key ?? '';
+          const level = levels[key];
+          const f = meterFrame(level, holds.get(key) ?? null, now);
+          holds.set(key, f.hold);
+          const fill = meterFillStyle(f.fill);
+          rowEl.querySelectorAll<HTMLElement>('.record-track-meter-fill').forEach((bar) => {
+            bar.style.width = fill.width;
+            bar.style.backgroundSize = fill.backgroundSize;
+          });
+          rowEl.querySelectorAll<HTMLElement>('.record-track-meter-peak').forEach((tick) => {
+            tick.hidden = f.peak === null;
+            if (f.peak !== null) tick.style.left = `${f.peak}%`;
+          });
+          const readout = rowEl.querySelector<HTMLElement>('.record-track-peak');
+          if (readout) {
+            readout.textContent = f.readout.text;
+            readout.dataset.readout = f.readout.state;
+          }
+          rowEl.dataset.clip = String(f.clip);
+          rowEl.dataset.level = meterLevel(level).state;
         });
       });
     });
@@ -92,11 +128,12 @@ export default function RecordTrackList(): JSX.Element {
   const add = addBarView({ devices, tracks: take.armed, deviceChoice, channelChoice, takePhase: take.phase });
   const rows = trackRows({ tracks: take.armed, devices, takePhase: take.phase });
   const surface = recordSurfacePhase({ takePhase: take.phase, armedCount: take.armed.length, playback: take.playback });
-  const status = trackListStatus(surface, take.armed.length, take.hear);
+  const status = trackListStatus(surface, trackInputCount(take.armed), take.hear);
+  const mixed = devicesMixed(take.armed);
   const store = useRecordTakeStore.getState;
 
   return (
-    <section className="record-tracks" aria-label={TRACK_LIST_LABEL} data-phase={surface}>
+    <section className="record-tracks" aria-label={TRACK_LIST_LABEL} data-phase={surface} data-devices={mixed ? 'mixed' : 'single'} style={LIST_STYLE}>
       <div className="record-tracks-toolbar">
         {add.hasDevices ? (
           <div className="record-add-bar">
@@ -124,7 +161,7 @@ export default function RecordTrackList(): JSX.Element {
               >
                 {add.picker.channelOptions.length > 0
                   ? add.picker.channelOptions.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)
-                  : <option value="">{COLUMN_INPUT}</option>}
+                  : <option value="">{ADD_INPUT_PLACEHOLDER}</option>}
               </select>
               <span className="select-caret" dangerouslySetInnerHTML={{ __html: iconSvg('chevron-down', ICON_SIZE) }} />
             </div>
@@ -182,21 +219,40 @@ export default function RecordTrackList(): JSX.Element {
         </div>
       )}
       {take.monitorError !== null && <div className="record-error record-monitor-error" role="alert">{take.monitorError}</div>}
-      <div className="record-track-head" aria-hidden="true">
-        <span />
-        <span className="record-track-num">{COLUMN_NUMBER}</span>
-        <span>{COLUMN_TRACK}</span>
-        <span>{COLUMN_DEVICE}</span>
-        <span>{COLUMN_INPUT}</span>
-        <span />
-        <span>{COLUMN_LEVEL}</span>
-        <span />
+      <div className="record-track-scroll">
+        <div className="record-track-scale" aria-hidden="true">
+          <div className="record-track-header record-scale-header">
+            <span />
+            <span />
+            <span className="record-scale-num">{COLUMN_NUMBER}</span>
+            <span>{COLUMN_TRACK}</span>
+            <span>{COLUMN_IN}</span>
+            <span className="record-scale-dev">{COLUMN_DEV}</span>
+            <span className="record-scale-mode">{COLUMN_MODE}</span>
+          </div>
+          <div className="record-track-lane">
+            <div className="record-meterbox">
+              {TICKS.map((t) => (
+                <span
+                  key={t.db}
+                  className="record-scale-tick"
+                  data-align={t.align}
+                  data-compact-hidden={t.compactHidden ? 'true' : undefined}
+                  style={{ left: `${t.percent}%` }}
+                >
+                  {t.label}
+                </span>
+              ))}
+            </div>
+            <span className="record-scale-peak">{COLUMN_PEAK}</span>
+          </div>
+        </div>
+        <ul id="record-track-list" className="record-track-list" ref={listRef}>
+          {rows.length === 0
+            ? <li className="record-track-empty">{RECORD_INPUTS_IDLE_STATUS}</li>
+            : rows.map((r) => <TrackRow key={r.key} row={r} />)}
+        </ul>
       </div>
-      <ul id="record-track-list" className="record-track-list" ref={listRef}>
-        {rows.length === 0
-          ? <li className="record-track-empty">{RECORD_INPUTS_IDLE_STATUS}</li>
-          : rows.map((r) => <TrackRow key={r.key} row={r} />)}
-      </ul>
     </section>
   );
 }
@@ -211,74 +267,91 @@ function TrackRow({ row }: { row: TrackRowView }): JSX.Element {
   /* c8 ignore stop */
 
   return (
-    <li className="record-track-row" data-key={row.key} data-width={row.width} data-status={row.status} data-level="off">
-      <span
-        className="record-track-status"
-        data-status={row.status}
-        role="img"
-        aria-label={TRACK_STATUS_TITLE[row.status]}
-        title={TRACK_STATUS_TITLE[row.status]}
-      />
-      <span className="record-track-num">{row.number}</span>
-      <input
-        // Remounts when the stored name changes (a recall), so defaultValue follows it.
-        key={row.name}
-        type="text"
-        className="record-track-name"
-        aria-label={trackNameLabel(row)}
-        defaultValue={row.name}
-        disabled={row.locked}
-        spellCheck={false}
-        autoComplete="off"
-        /* c8 ignore start -- commit on blur / Enter, revert on Escape, no jsdom; renameTrack() is recordTakeStore.test.ts */
-        onBlur={(e) => {
-          store().renameTrack(row.key, e.target.value);
-          e.target.value = store().armed.find((t) => armedKey(t) === row.key)?.label ?? row.name;
-        }}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter') e.currentTarget.blur();
-          else if (e.key === 'Escape') { e.currentTarget.value = row.name; e.currentTarget.blur(); }
-        }}
-        /* c8 ignore stop */
-      />
-      <span className="record-track-device" title={row.deviceName}>{row.deviceName}</span>
-      <span className="record-track-input">{row.inputLabel}</span>
-      <div className="record-track-flip" role="group" aria-label={FLIP_GROUP_LABEL}>
-        <button
-          type="button"
-          data-width="mono"
-          aria-pressed={row.width === 'mono'}
-          disabled={row.mono.disabled}
-          /* c8 ignore next -- click dispatch, no jsdom */
-          onClick={() => onFlip('mono')}
-        >
-          {MONO_LABEL}
-        </button>
-        <button
-          type="button"
-          data-width="stereo"
-          aria-pressed={row.width === 'stereo'}
-          disabled={row.stereo.disabled}
-          title={row.stereo.title}
-          /* c8 ignore next -- click dispatch, no jsdom */
-          onClick={() => onFlip('stereo')}
-        >
-          {STEREO_LABEL}
-        </button>
+    <li className="record-track-row" data-key={row.key} data-width={row.width} data-status={row.status} data-level="off" data-clip="false">
+      <div className="record-track-header">
+        <span className="record-track-accent" aria-hidden="true" />
+        <span
+          className="record-track-status"
+          data-status={row.status}
+          role="img"
+          aria-label={TRACK_STATUS_TITLE[row.status]}
+          title={TRACK_STATUS_TITLE[row.status]}
+        />
+        <span className="record-track-num">{row.number}</span>
+        <input
+          // Remounts when the stored name changes (a recall), so defaultValue follows it.
+          key={row.name}
+          type="text"
+          className="record-track-name"
+          data-default={row.defaultName ? 'true' : 'false'}
+          title={row.name}
+          aria-label={trackNameLabel(row)}
+          defaultValue={row.name}
+          disabled={row.locked}
+          spellCheck={false}
+          autoComplete="off"
+          /* c8 ignore start -- commit on blur / Enter, revert on Escape, no jsdom; renameTrack() is recordTakeStore.test.ts */
+          onBlur={(e) => {
+            store().renameTrack(row.key, e.target.value);
+            e.target.value = store().armed.find((t) => armedKey(t) === row.key)?.label ?? row.name;
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') e.currentTarget.blur();
+            else if (e.key === 'Escape') { e.currentTarget.value = row.name; e.currentTarget.blur(); }
+          }}
+          /* c8 ignore stop */
+        />
+        <span className="record-track-input">{row.inputLabel}</span>
+        <span className="record-track-device" title={row.deviceName}>{row.deviceBadge}</span>
+        <div className="record-track-flip" role="group" aria-label={FLIP_GROUP_LABEL}>
+          <button
+            type="button"
+            data-width="mono"
+            aria-pressed={row.width === 'mono'}
+            disabled={row.mono.disabled}
+            /* c8 ignore next -- click dispatch, no jsdom */
+            onClick={() => onFlip('mono')}
+          >
+            {MONO_LABEL}
+          </button>
+          <button
+            type="button"
+            data-width="stereo"
+            aria-pressed={row.width === 'stereo'}
+            disabled={row.stereo.disabled}
+            title={row.stereo.title}
+            /* c8 ignore next -- click dispatch, no jsdom */
+            onClick={() => onFlip('stereo')}
+          >
+            {STEREO_LABEL}
+          </button>
+        </div>
       </div>
-      <span className="record-track-meter" aria-hidden="true">
-        <span className="record-track-meter-fill" style={{ width: '0%' }} />
-      </span>
-      <button
-        type="button"
-        className="record-track-remove"
-        aria-label={removeTrackLabel(row)}
-        title={REMOVE_LABEL}
-        disabled={row.locked}
-        /* c8 ignore next -- click dispatch, no jsdom; disarm() is recordTakeStore.test.ts */
-        onClick={() => { void store().disarm(row.key); }}
-        dangerouslySetInnerHTML={{ __html: iconSvg('x', ICON_SIZE) }}
-      />
+      <div className="record-track-lane">
+        <div className="record-meterbox" aria-hidden="true">
+          {TICKS.map((t) => (
+            <span key={t.db} className={`record-gridline${t.major ? ' major' : ''}`} data-align={t.align} style={{ left: `${t.percent}%` }} />
+          ))}
+          {(row.width === 'stereo' ? (['l', 'r'] as const) : ([null] as const)).map((leg) => (
+            <span key={leg ?? 'mono'} className="record-track-meter" data-leg={leg ?? undefined}>
+              <span className="record-track-meter-fill" style={{ width: '0%' }} />
+              <span className="record-track-meter-peak" hidden />
+              <span className="record-track-meter-clip" />
+            </span>
+          ))}
+        </div>
+        <span className="record-track-peak" data-readout={SILENT.state} title={PEAK_READOUT_TITLE}>{SILENT.text}</span>
+        <button
+          type="button"
+          className="record-track-remove"
+          aria-label={removeTrackLabel(row)}
+          title={REMOVE_LABEL}
+          disabled={row.locked}
+          /* c8 ignore next -- click dispatch, no jsdom; disarm() is recordTakeStore.test.ts */
+          onClick={() => { void store().disarm(row.key); }}
+          dangerouslySetInnerHTML={{ __html: iconSvg('x', ICON_SIZE) }}
+        />
+      </div>
     </li>
   );
 }

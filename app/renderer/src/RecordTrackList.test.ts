@@ -9,7 +9,16 @@ import { useLiveCaptureStore } from './stores/liveCaptureStore';
 import { useRecordTakeStore } from './stores/recordTakeStore';
 import { defaultTrackName, RECORD_INPUTS_IDLE_STATUS, recordSurfaceStatus } from './record-take';
 import { flipStereoBlockedError, FLIP_LAST_INPUT_ERROR, type RecordTrack } from './record-tracks';
-import { STEREO_HINT } from './record-panel-view';
+import {
+  COLUMN_DEV,
+  COLUMN_IN,
+  COLUMN_MODE,
+  COLUMN_NUMBER,
+  COLUMN_PEAK,
+  COLUMN_TRACK,
+  STEREO_HINT,
+} from './record-panel-view';
+import { meterGradientStops, scaleTicks, SILENT_READOUT } from './record-meter';
 
 const INITIAL_LIVE = useLiveCaptureStore.getInitialState();
 const INITIAL_TAKE = useRecordTakeStore.getInitialState();
@@ -69,6 +78,70 @@ describe('RecordTrackList', () => {
     expect(input).toMatch(/<option value=""/);
   });
 
+  it('the sticky scale row: Track Header labels on the left, the dB ruler and PEAK on the right', () => {
+    useRecordTakeStore.setState({ armed: [track('0')] });
+    const html = render();
+    const scale = html.slice(html.indexOf('class="record-track-scale"'), html.indexOf('id="record-track-list"'));
+    for (const label of [COLUMN_NUMBER, COLUMN_TRACK, COLUMN_IN, COLUMN_DEV, COLUMN_MODE, COLUMN_PEAK]) expect(scale).toContain(`>${label}<`);
+    for (const t of scaleTicks()) {
+      expect(scale).toContain(`>${t.label}<`);
+      expect(scale).toContain(`left:${t.percent}%`);
+    }
+    expect(scale).toMatch(/class="record-scale-dev"/);
+  });
+
+  it('pins the meter gradient stops to their dB from the shared helper', () => {
+    const html = render();
+    const stops = meterGradientStops();
+    expect(html).toContain(`--record-meter-amber-at:${stops.amber}`);
+    expect(html).toContain(`--record-meter-red-at:${stops.red}`);
+  });
+
+  it('marks one device as single and two devices as mixed (the badge then never hides)', () => {
+    useRecordTakeStore.setState({ armed: [track('0'), track('1')] });
+    expect(render()).toMatch(/class="record-tracks"[^>]*data-devices="single"/);
+    useRecordTakeStore.setState({ armed: [track('0'), track('1', 'Kick', BOARD)] });
+    expect(render()).toMatch(/class="record-tracks"[^>]*data-devices="mixed"/);
+  });
+
+  it('a row is a Track Header and a meter lane with the ruler gridlines, a PEAK readout and Remove', () => {
+    useRecordTakeStore.setState({ armed: [track('0', 'Kick')] });
+    const r = row(render(), '2|0');
+    const header = r.slice(r.indexOf('class="record-track-header"'), r.indexOf('class="record-track-lane"'));
+    const lane = r.slice(r.indexOf('class="record-track-lane"'));
+    expect(header).toContain('class="record-track-accent"');
+    expect(header).toContain('class="record-track-status"');
+    expect(header).toContain('class="record-track-name"');
+    expect(header).toMatch(/class="record-track-input"[^>]*>Ch 1</);
+    expect(header).toContain('class="record-track-flip"');
+    expect(lane).toContain('class="record-meterbox"');
+    expect(lane.match(/class="record-gridline/g)).toHaveLength(scaleTicks().length);
+    expect(lane.match(/class="record-track-meter"/g)).toHaveLength(1);
+    expect(lane).toMatch(new RegExp(`class="record-track-peak"[^>]*data-readout="inf"[^>]*>${SILENT_READOUT}<`));
+    expect(lane).toContain('record-track-remove');
+  });
+
+  it('the device is a short badge with the full name as tooltip, never a full device column', () => {
+    useRecordTakeStore.setState({ armed: [track('0', 'Kick')] });
+    const r = row(render(), '2|0');
+    expect(r).toMatch(new RegExp(`class="record-track-device"[^>]*title="${DANTE.name}"[^>]*>Dante<`));
+    expect(r).not.toContain(`>${DANTE.name}<`);
+  });
+
+  it('default Ch N names are flagged for the muted style; every name carries its tooltip', () => {
+    useRecordTakeStore.setState({ armed: [track('0', 'Kick'), track('1')] });
+    const html = render();
+    expect(row(html, '2|0')).toMatch(/class="record-track-name"[^>]*data-default="false"[^>]*title="Kick"/);
+    expect(row(html, '2|1')).toMatch(new RegExp(`class="record-track-name"[^>]*data-default="true"[^>]*title="${defaultTrackName('1')}"`));
+  });
+
+  it('a stereo row stacks two meter tracks, L over R', () => {
+    useRecordTakeStore.setState({ armed: [track('8-9')] });
+    const r = row(render(), '2|8-9');
+    expect(r.match(/class="record-track-meter"/g)).toHaveLength(2);
+    expect(r).toMatch(/data-leg="l"[\s\S]*data-leg="r"/);
+  });
+
   it('a mono row and a stereo row: number, name, device, input, width, flip state', () => {
     useRecordTakeStore.setState({ armed: [track('4', 'Kick'), track('8-9')] });
     const html = render();
@@ -77,7 +150,7 @@ describe('RecordTrackList', () => {
     expect(mono).toContain('data-width="mono"');
     expect(mono).toMatch(/class="record-track-num"[^>]*>1</);
     expect(mono).toMatch(/class="record-track-name"[^>]*value="Kick"/);
-    expect(mono).toContain(DANTE.name);
+    expect(mono).toContain(`title="${DANTE.name}"`);
     expect(mono).toContain(`>${defaultTrackName('4')}<`);
     expect(flip(mono, 'mono')).toContain('aria-pressed="true"');
     expect(flip(mono, 'stereo')).toContain('aria-pressed="false"');
@@ -120,13 +193,14 @@ describe('RecordTrackList', () => {
     expect(html).toMatch(/id="record-add-all"[^>]*disabled=""/);
     expect(html).toMatch(/id="record-add-device"[^>]*disabled=""/);
     expect(html).not.toMatch(/id="record-hear"[^>]*disabled=""/);
-    expect(html).not.toContain('id="record-tracks-status"');
+    // The monitor keeps running under the take, so its status stays.
+    expect(html).toContain(recordSurfaceStatus('monitoring', 1, false));
   });
 
-  it('shows the monitor status with Hear on, and the Hear toggle pressed', () => {
-    useRecordTakeStore.setState({ armed: [track('0'), track('1')], hear: true });
+  it('shows the monitor status with Hear on, counting inputs, and the Hear toggle pressed', () => {
+    useRecordTakeStore.setState({ armed: [track('0'), track('2-3')], hear: true });
     const html = render();
-    expect(html).toContain(recordSurfaceStatus('monitoring', 2, true));
+    expect(html).toContain(recordSurfaceStatus('monitoring', 3, true));
     expect(html).toMatch(/id="record-hear"[^>]*aria-pressed="true"/);
   });
 

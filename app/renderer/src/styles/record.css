@@ -1,57 +1,144 @@
 /* Copyright (c) 2026 Patrick Robinson (on-par). All rights reserved. */
 /* Licensed under the Sound Buddy Desktop Application License (app/LICENSE). */
 
-/* Record tab (RecordPanel.tsx and its transport, rig bar and track list).
-   Ableton style density: flat dark rows, 1px hairlines, monospace numbers,
-   colour only as signal (red for record, meter states for level, gold for
-   focus and the pressed state). The top bar, notes and toolbar stay put; only
-   the track list scrolls inside the tab. Tokens: tokens.css. */
+/* Record tab (RecordPanel.tsx and its transport, rig bar and track list), in
+   Pixel's DAW layout (PR #1930): a transport and rig bar, an input and
+   monitor strip, then the tracks. Every track row (and the sticky scale row
+   over them) is one grid: a fixed width Track Header with the controls
+   packed tight, and a fluid meter lane on a calibrated dB ruler. The ruler,
+   the meter tracks and the gridlines all live in one .record-meterbox with
+   the same insets in the scale row and every lane, and are placed as
+   percentages of it (record-meter.ts), so they line up at any width. Colour
+   only as signal: crimson for record, the meter gradient for level, gold for
+   focus. The bars stay put; only the track list scrolls inside the tab.
+   Surfaces follow tokens.css plus the Record tab brief. */
 
 .record-panel {
-  --record-row-h: 34px;
-  --record-gutter: 16px;
-  --record-meter-h: 8px;
-  --record-dot: 8px;
-  --record-flip-h: 22px;
-  --record-cols: 14px 28px minmax(120px, 1.5fr) minmax(96px, 1fr) 64px 108px minmax(80px, 1.2fr) 24px;
+  /* Record tab surfaces (Pixel's brief) */
+  --rec-app: #111316;
+  --rec-window: #0E1014;
+  --rec-row: #14171E;
+  --rec-row-alt: #12151B;
+  --rec-row-hover: #1A1E27;
+  --rec-scale-bg: #10131A;
+  --rec-ctl: #1B1F28;
+  --rec-ctl-hover: #222733;
+  --rec-inset: #0F1116;
+  --rec-lcd: #0A0B0E;
+  --rec-border: #262C38;
+  --rec-border-soft: rgba(255, 255, 255, 0.07);
+  --rec-row-line: rgba(255, 255, 255, 0.045);
+  --rec-text: #E6E9EE;
+  --rec-text-2: #A2AAB6;
+  --rec-text-3: #7A828F;
+  --rec-text-4: #565D6B;
+  --rec-gold-ring: rgba(234, 179, 8, 0.55);
+  --rec-gold-halo: rgba(234, 179, 8, 0.14);
+  --rec-green: #22C55E;
+  --rec-amber: #F59E0B;
+  --rec-red: #EF4444;
+  --rec-record: #E5484D;
+  --rec-record-text: #F26D71;
+  --rec-record-ring: #C2454A;
+  --rec-blue-tint: rgba(76, 147, 240, 0.22);
+  --rec-blue-ring: rgba(76, 147, 240, 0.45);
+  --rec-blue-text: #7FB2F7;
+  --rec-slate: #3A4354;
+  --rec-mode-on: #2A303C;
+  --rec-tick: #E8ECF2;
+  --rec-remove: #4B5260;
+  --rec-remove-hover: #C9CFD8;
+  --rec-readout-hot: #FBBF24;
+  --rec-readout-clip: #FF5A5F;
+
+  /* Track Header: accent | LED | # | name | input pill | device badge | mode.
+     The name column takes what is left of the fixed header width. */
+  --rec-hdr-w: 358px;
+  --rec-cols: 3px 14px 22px minmax(0, 1fr) 62px 40px 86px;
+  --rec-col-gap: 5px;
+  --rec-hdr-pad-r: 10px;
+  --rec-row-h: 36px;
+  --rec-scale-h: 24px;
+  /* Meter lane: | pad | meterbox | readout | gap | remove | pad | (scrollbar gutter) */
+  --rec-lane-pad-l: 10px;
+  --rec-lane-pad-r: 8px;
+  --rec-remove-w: 26px;
+  --rec-remove-hit: 24px;
+  --rec-readout-w: 44px;
+  --rec-readout-gap: 8px;
+  --rec-readout-right: calc(var(--rec-lane-pad-r) + var(--rec-remove-w) + var(--rec-readout-gap));
+  --rec-meter-right: calc(var(--rec-readout-right) + var(--rec-readout-w));
+  --rec-meter-h: 8px;
+  --rec-meter-stereo-h: 6px;
+  /* Half the stereo track height plus half the 3px gap between L and R. */
+  --rec-meter-stereo-shift: 4.5px;
+
+  --rec-topbar-h: 58px;
+  --rec-strip-h: 44px;
+  --rec-pad-x: 16px;
+  --rec-pad-y: 12px;
+  --rec-gap: 8px;
+  --rec-card-radius: 10px;
+
   display: flex;
   flex-direction: column;
+  gap: var(--rec-gap);
   flex: 1;
   min-width: 0;
   min-height: 0;
-  background: var(--bg-app);
-  color: var(--text-primary);
+  padding: var(--rec-pad-y) var(--rec-pad-x);
+  background: var(--rec-app);
+  color: var(--rec-text);
   font: var(--fw-regular) var(--fs-body-sm)/1.2 var(--font-sans);
+  font-variant-numeric: tabular-nums;
 }
 
 /* Compact controls everywhere on the tab. */
 .record-panel .select-wrap select {
-  height: var(--control-h-sm);
-  padding: 0 28px 0 10px;
-  font: var(--fw-medium) var(--fs-label)/1 var(--font-sans);
+  height: 30px;
+  padding: 0 28px 0 11px;
+  background: var(--rec-ctl);
+  border-color: var(--rec-border);
+  font: var(--fw-medium) 12.5px/1 var(--font-sans);
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
-.record-panel .select-wrap select { text-overflow: ellipsis; white-space: nowrap; }
-.record-panel .select-caret { right: 8px; }
-.record-panel .btn.sm { padding: 0 10px; }
+.record-panel .select-caret { right: 9px; color: var(--rec-text-3); }
+/* A picker with nothing to pick (no free input, no rigs, a take running)
+   stays legible, just muted, like Pixel's idle strip. */
+.record-panel .select-wrap select:disabled { opacity: 1; color: var(--rec-text-3); }
+.record-panel .select-wrap:has(select:disabled) .select-caret { color: var(--rec-text-4); }
+.record-panel .btn.sm { height: 30px; padding: 0 11px; font-size: 12.5px; }
 .record-panel .btn.sm svg { display: block; }
+.record-panel .btn-secondary { background: var(--rec-ctl); border-color: var(--rec-border); }
+.record-panel .btn-secondary:hover:not(:disabled) { background: var(--rec-ctl-hover); }
 
-/* ── Top bar: transport left, rigs right ───────────────────────────────── */
-.record-topbar {
+/* The bars are cards on the tab background. */
+.record-topbar,
+.record-tracks-toolbar,
+.record-messages,
+.record-take-strip {
   flex: none;
+  background: var(--rec-row);
+  border: 1px solid var(--rec-border-soft);
+  border-radius: var(--rec-card-radius);
+}
+
+/* ── Row 1: transport left, rig strip right ────────────────────────────── */
+.record-topbar {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 12px 24px;
-  padding: 12px var(--record-gutter);
-  background: var(--bg-panel);
-  border-bottom: 1px solid var(--border-default);
+  gap: 8px 14px;
+  min-height: var(--rec-topbar-h);
+  padding: 8px 10px;
 }
 
 .record-transport {
   display: flex;
   align-items: center;
-  gap: 16px;
+  gap: 14px;
   min-width: 0;
 }
 
@@ -60,40 +147,39 @@
   display: inline-flex;
   align-items: center;
   gap: 10px;
-  height: var(--control-h-lg);
-  padding: 0 16px 0 14px;
-  background: var(--surface-raised);
-  color: var(--text-primary);
-  border: 1px solid var(--border-default);
+  height: 40px;
+  padding: 0 16px 0 13px;
+  background: var(--rec-ctl);
+  color: var(--rec-text);
+  border: 1px solid var(--rec-border);
   border-radius: var(--radius-md);
-  box-shadow: var(--highlight-top);
-  font: var(--fw-semibold) var(--fs-body-sm)/1 var(--font-sans);
-  letter-spacing: var(--tracking-label);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
+  font: var(--fw-semibold) 13.5px/1 var(--font-sans);
   white-space: nowrap;
   cursor: pointer;
   transition: var(--transition-control);
 }
-.record-transport-toggle:hover:not(:disabled) { background: var(--surface-hover); border-color: var(--border-strong); }
+.record-transport-toggle:hover:not(:disabled) { background: var(--rec-ctl-hover); }
 .record-transport-toggle:active:not(:disabled) { transform: scale(0.975); }
 .record-transport-toggle:disabled { opacity: 0.45; cursor: not-allowed; }
 .record-transport-toggle[aria-pressed="true"] {
-  background: var(--issue-tint);
-  border-color: var(--issue-border);
-  color: var(--issue-text);
+  color: var(--rec-record-text);
+  border-color: rgba(229, 72, 77, 0.35);
 }
 
 .record-transport-glyph {
   flex: none;
-  width: 16px;
-  height: 16px;
+  width: 15px;
+  height: 15px;
   border-radius: 50%;
-  background: var(--issue-500);
-  box-shadow: 0 0 0 2px rgba(229, 72, 77, 0.22);
+  background: var(--rec-record);
+  box-shadow: 0 0 8px rgba(229, 72, 77, 0.55);
 }
 .record-transport-toggle[data-glyph="square"] .record-transport-glyph {
-  width: 14px;
-  height: 14px;
-  border-radius: 2px;
+  width: 12px;
+  height: 12px;
+  margin: 0 1.5px;
+  border-radius: 2.5px;
   box-shadow: none;
 }
 .record-transport[data-phase="recording"] .record-transport-glyph {
@@ -104,46 +190,92 @@
 .record-transport-readout {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 3px;
   min-width: 0;
 }
+/* LCD style elapsed timer; red glow while recording. */
 .record-elapsed {
-  font: var(--fw-medium) var(--fs-data-lg)/1 var(--font-mono);
-  font-variant-numeric: tabular-nums;
-  color: var(--text-primary);
+  align-self: flex-start;
   min-width: 5ch;
+  padding: 3px 7px 3px 6px;
+  background: var(--rec-lcd);
+  border: 1px solid rgba(255, 255, 255, 0.05);
+  border-radius: 5px;
+  font: var(--fw-medium) 24px/1 var(--font-mono);
+  letter-spacing: 0.01em;
+  font-variant-numeric: tabular-nums;
+  color: var(--rec-text);
 }
-.record-transport[data-phase="recording"] .record-elapsed { color: var(--issue-text); }
+.record-transport[data-phase="recording"] .record-elapsed {
+  color: var(--rec-readout-clip);
+  text-shadow: 0 0 10px rgba(239, 68, 68, 0.65);
+  border-color: rgba(229, 72, 77, 0.28);
+}
 .record-transport-subject {
-  font: var(--fw-medium) var(--fs-micro)/1.2 var(--font-sans);
-  color: var(--text-tertiary);
+  padding-left: 2px;
+  font: var(--fw-regular) 11px/1 var(--font-sans);
+  color: var(--rec-text-3);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 .record-transport-status {
-  font: var(--fw-medium) var(--fs-label)/1.3 var(--font-sans);
-  color: var(--text-secondary);
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 26px;
+  padding: 0 11px;
+  border-radius: var(--radius-pill);
+  background: var(--rec-inset);
+  border: 1px solid var(--rec-border);
+  color: var(--rec-text-2);
+  font: var(--fw-medium) var(--fs-label)/1 var(--font-sans);
   white-space: nowrap;
 }
+.record-transport[data-phase="recording"] .record-transport-status {
+  background: rgba(229, 72, 77, 0.12);
+  border-color: rgba(229, 72, 77, 0.32);
+  color: #F4A0A3;
+}
+.record-transport[data-phase="recording"] .record-transport-status::before {
+  content: "";
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--rec-record);
+  box-shadow: 0 0 6px rgba(229, 72, 77, 0.8);
+}
 
+/* Saved rigs, Recall Rig, Save Rig, Delete Rig in one strip. */
 .record-rig-bar {
+  /* Stays on the right when a narrow window wraps it under the transport. */
+  margin-left: auto;
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
   min-width: 0;
+  padding: 4px;
+  background: var(--rec-inset);
+  border: 1px solid var(--rec-border-soft);
+  border-radius: 9px;
 }
-.record-rig-select-wrap { width: 180px; min-width: 120px; }
+.record-rig-select-wrap { width: 150px; min-width: 120px; }
+.record-panel .record-rig-select-wrap select { background: #14171D; }
+.record-panel .record-rig-bar .btn:disabled {
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+  color: var(--rec-text-4);
+  opacity: 1;
+}
 
 /* ── Notes, errors, the last take ──────────────────────────────────────── */
 .record-messages {
-  flex: none;
   display: flex;
   flex-direction: column;
   gap: 6px;
-  padding: 8px var(--record-gutter);
-  background: var(--bg-panel);
-  border-bottom: 1px solid var(--border-subtle);
+  padding: 8px 10px;
 }
 .record-note,
 .record-error,
@@ -157,62 +289,70 @@
 .record-error { color: var(--issue-text); background: var(--issue-tint); border-color: var(--issue-border); }
 
 .record-take-strip {
-  flex: none;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 6px 12px;
-  padding: 8px var(--record-gutter);
-  background: var(--bg-panel-2);
-  border-bottom: 1px solid var(--border-subtle);
+  padding: 8px 10px;
 }
 .record-take-name {
   font: var(--fw-medium) var(--fs-label)/1.2 var(--font-mono);
-  color: var(--text-primary);
+  color: var(--rec-text);
   white-space: nowrap;
 }
 .record-take-files {
   flex: 1;
   min-width: 0;
   font: var(--fw-regular) var(--fs-micro)/1.2 var(--font-mono);
-  color: var(--text-tertiary);
+  color: var(--rec-text-3);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 .record-take-actions { display: flex; gap: 6px; flex: none; }
-.record-take-note { flex-basis: 100%; font: var(--fw-medium) var(--fs-micro)/1.3 var(--font-sans); color: var(--text-tertiary); }
+.record-take-note { flex-basis: 100%; font: var(--fw-medium) var(--fs-micro)/1.3 var(--font-sans); color: var(--rec-text-3); }
 
-/* ── Track list ────────────────────────────────────────────────────────── */
+/* ── Row 2: input and monitor strip ────────────────────────────────────── */
 .record-tracks {
   flex: 1;
   display: flex;
   flex-direction: column;
+  gap: var(--rec-gap);
   min-height: 0;
   min-width: 0;
 }
 
 .record-tracks-toolbar {
-  flex: none;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
-  padding: 8px var(--record-gutter);
-  border-bottom: 1px solid var(--border-subtle);
+  gap: 6px;
+  min-height: var(--rec-strip-h);
+  padding: 6px 10px;
 }
 .record-add-bar { display: flex; align-items: center; gap: 6px; min-width: 0; }
-.record-add-device-wrap { width: 210px; min-width: 120px; }
+.record-add-device-wrap { width: 196px; min-width: 120px; }
 .record-add-input-wrap { width: 92px; flex: none; }
+/* Add track and Add all inputs read as quiet text buttons. */
+.record-panel .record-add-bar .btn {
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+  color: var(--rec-text-2);
+}
+.record-panel .record-add-bar .btn:hover:not(:disabled) { background: var(--rec-ctl); color: var(--rec-text); }
+.record-panel .record-add-bar .btn:disabled { color: var(--rec-text-3); opacity: 1; }
 .record-tracks-spacer { flex: 1; }
 .record-tracks-hint,
 .record-tracks-status {
-  font: var(--fw-medium) var(--fs-label)/1.2 var(--font-sans);
-  color: var(--text-tertiary);
+  margin-right: 6px;
+  font: var(--fw-regular) 12.5px/1 var(--font-sans);
+  color: var(--rec-text-3);
   white-space: nowrap;
 }
-.record-hear.active,
-.record-hear[aria-pressed="true"] {
+.record-hear { min-width: 52px; justify-content: center; }
+.record-panel .record-hear.active,
+.record-panel .record-hear[aria-pressed="true"] {
   background: var(--gold-tint);
   border-color: var(--gold-600);
   color: var(--gold-text);
@@ -223,14 +363,12 @@
   display: flex;
   align-items: center;
   gap: 10px;
-  margin: 8px var(--record-gutter) 0;
   color: var(--info-text);
   background: var(--info-tint);
   border-color: var(--info-border);
 }
 .record-notice-text { flex: 1; min-width: 0; }
-.record-notice-dismiss,
-.record-track-remove {
+.record-notice-dismiss {
   flex: none;
   display: inline-flex;
   align-items: center;
@@ -239,185 +377,391 @@
   height: 22px;
   padding: 0;
   background: transparent;
-  color: var(--text-tertiary);
+  color: inherit;
   border: 1px solid transparent;
   border-radius: var(--radius-xs);
   cursor: pointer;
   transition: var(--transition-control);
 }
-.record-notice-dismiss { color: inherit; }
-.record-notice-dismiss:hover,
-.record-track-remove:hover:not(:disabled) { color: var(--text-primary); background: var(--surface-hover); border-color: var(--border-default); }
-.record-track-remove:disabled { opacity: 0.3; cursor: not-allowed; }
-.record-monitor-error { flex: none; margin: 8px var(--record-gutter) 0; }
+.record-notice-dismiss:hover { color: var(--rec-text); background: var(--surface-hover); border-color: var(--border-default); }
+.record-monitor-error { flex: none; }
 
-.record-track-head,
-.record-track-row {
-  display: grid;
-  grid-template-columns: var(--record-cols);
-  align-items: center;
-  column-gap: 10px;
-  padding: 0 var(--record-gutter);
-}
-.record-track-head {
-  flex: none;
-  height: 26px;
-  margin-top: 8px;
-  border-bottom: 1px solid var(--border-default);
-  font: var(--fw-semibold) var(--fs-micro)/1 var(--font-sans);
-  letter-spacing: var(--tracking-caps);
-  text-transform: uppercase;
-  color: var(--text-muted);
-}
-.record-track-head > span { white-space: nowrap; overflow: hidden; }
-/* The head sits outside the scrolling list: both reserve the scrollbar's
-   gutter so the head's columns line up with the rows'. */
-.record-track-head,
-.record-track-list { scrollbar-gutter: stable; }
-.record-track-head { overflow: hidden; }
-
-.record-track-list {
+/* ── Track list: sticky scale row, then the rows ───────────────────────── */
+/* The scroller reserves the scrollbar's gutter (app.css draws an 8px
+   scrollbar), so the scrollbar never covers Remove, and the scale row and
+   the rows share the same width whether or not the list overflows. */
+.record-track-scroll {
   flex: 1;
   min-height: 0;
+  position: relative;
+  overflow-x: hidden;
   overflow-y: auto;
+  scrollbar-gutter: stable;
+  background: var(--rec-window);
+  border: 1px solid var(--rec-border-soft);
+  border-radius: var(--rec-card-radius);
+}
+
+.record-track-scale,
+.record-track-row {
+  display: grid;
+  grid-template-columns: var(--rec-hdr-w) minmax(0, 1fr);
+}
+
+.record-track-header {
+  display: grid;
+  grid-template-columns: var(--rec-cols);
+  column-gap: var(--rec-col-gap);
+  align-items: center;
+  height: 100%;
+  min-width: 0;
+  padding-right: var(--rec-hdr-pad-r);
+  border-right: 1px solid var(--rec-border);
+}
+
+.record-track-lane {
+  position: relative;
+  height: 100%;
+  min-width: 0;
+}
+
+.record-meterbox {
+  position: absolute;
+  left: var(--rec-lane-pad-l);
+  right: var(--rec-meter-right);
+  top: 0;
+  bottom: 0;
+}
+
+/* Sticky scale row */
+.record-track-scale {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  height: var(--rec-scale-h);
+  background: var(--rec-scale-bg);
+  border-bottom: 1px solid var(--rec-border);
+}
+.record-scale-header > span,
+.record-scale-peak {
+  font: var(--fw-semibold) 10px/1 var(--font-sans);
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: var(--rec-text-3);
+  white-space: nowrap;
+  overflow: hidden;
+}
+.record-scale-num { text-align: right; }
+.record-scale-mode { text-align: center; }
+.record-scale-tick {
+  position: absolute;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  font: var(--fw-medium) 10px/1 var(--font-mono);
+  color: var(--rec-text-3);
+  white-space: nowrap;
+}
+.record-scale-tick[data-align="start"] { transform: translate(0, -50%); }
+.record-scale-tick[data-align="end"] { transform: translate(-100%, -50%); color: var(--rec-text-2); }
+.record-scale-peak {
+  position: absolute;
+  right: var(--rec-readout-right);
+  top: 50%;
+  width: var(--rec-readout-w);
+  transform: translateY(-50%);
+  text-align: right;
+}
+
+.record-track-list {
   margin: 0;
-  padding: 0 0 12px;
+  padding: 0;
   list-style: none;
 }
 .record-track-empty {
-  padding: 24px var(--record-gutter);
+  padding: 24px var(--rec-pad-x);
   font: var(--fw-medium) var(--fs-label)/1.4 var(--font-sans);
-  color: var(--text-tertiary);
+  color: var(--rec-text-3);
 }
 
+/* Track rows */
 .record-track-row {
-  height: var(--record-row-h);
-  background: var(--bg-panel);
-  border-bottom: 1px solid var(--border-subtle);
+  position: relative;
+  height: var(--rec-row-h);
+  background: var(--rec-row);
+  border-bottom: 1px solid var(--rec-row-line);
   transition: background-color var(--dur-fast) var(--ease-out);
 }
-.record-track-row:nth-child(even) { background: var(--bg-panel-2); }
+.record-track-row:nth-child(even) { background: var(--rec-row-alt); }
 .record-track-row:hover,
-.record-track-row:focus-within { background: var(--surface); }
+.record-track-row:focus-within { background: var(--rec-row-hover); }
+
+/* Track Header cells */
+.record-track-accent {
+  align-self: stretch;
+  width: 3px;
+  background: var(--rec-slate);
+  opacity: 0.85;
+}
+.record-track-row[data-status="recording"] .record-track-accent { background: var(--rec-record); opacity: 1; }
 
 .record-track-status {
   justify-self: center;
-  width: var(--record-dot);
-  height: var(--record-dot);
+  width: 11px;
+  height: 11px;
+  box-sizing: border-box;
   border-radius: 50%;
-  border: 1.5px solid var(--issue-500);
-  opacity: 0.8;
+  border: 1.6px solid var(--rec-record-ring);
 }
 .record-track-status[data-status="recording"] {
-  background: var(--issue-500);
-  opacity: 1;
-  box-shadow: 0 0 6px rgba(229, 72, 77, 0.6);
-  animation: sbrecglyph var(--dur-pulse) var(--ease-in-out) infinite;
+  background: var(--rec-record);
+  border-color: var(--rec-record);
+  box-shadow: 0 0 7px rgba(229, 72, 77, 0.85);
 }
 
 .record-track-num {
-  font: var(--fw-medium) var(--fs-label)/1 var(--font-mono);
+  font: var(--fw-medium) 11.5px/1 var(--font-mono);
   font-variant-numeric: tabular-nums;
-  color: var(--text-muted);
+  color: var(--rec-text-4);
   text-align: right;
 }
 
 .record-track-name {
   min-width: 0;
-  width: 100%;
+  width: calc(100% + 6px);
   height: 24px;
   padding: 0 6px;
   margin-left: -6px;
   background: transparent;
-  color: var(--text-primary);
+  color: var(--rec-text);
   border: 1px solid transparent;
-  border-radius: var(--radius-xs);
-  font: var(--fw-medium) var(--fs-body-sm)/1 var(--font-sans);
+  border-radius: 5px;
+  font: var(--fw-medium) 13px/1 var(--font-sans);
   text-overflow: ellipsis;
+  white-space: nowrap;
   outline: none;
   transition: var(--transition-control);
 }
+.record-track-name[data-default="true"] { color: var(--rec-text-2); font-weight: var(--fw-regular); }
 .record-track-name:hover:not(:disabled) { border-color: var(--border-default); }
-.record-track-name:focus { background: var(--surface-inset); border-color: var(--gold-500); box-shadow: var(--glow-focus); }
-.record-track-name:disabled { color: var(--text-secondary); cursor: default; }
+.record-track-name:focus {
+  color: var(--rec-text);
+  background: #0C0E12;
+  border-color: var(--rec-gold-ring);
+  box-shadow: 0 0 0 2px var(--rec-gold-halo);
+}
+.record-track-name:disabled { cursor: default; }
 
+.record-track-input {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 20px;
+  min-width: 0;
+  overflow: hidden;
+  background: var(--rec-row-hover);
+  border: 1px solid var(--rec-border);
+  border-radius: 5px;
+  font: var(--fw-medium) 11px/1 var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  color: var(--rec-text-2);
+  white-space: nowrap;
+}
+
+/* The short device badge ("Dante"): a quiet confirmation, full name on hover. */
 .record-track-device {
   min-width: 0;
-  font: var(--fw-regular) var(--fs-label)/1 var(--font-sans);
-  color: var(--text-tertiary);
+  padding-left: 1px;
+  font: var(--fw-medium) 9.5px/1 var(--font-sans);
+  letter-spacing: 0.03em;
+  color: var(--rec-text-4);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.record-track-input {
-  font: var(--fw-medium) var(--fs-label)/1 var(--font-mono);
-  font-variant-numeric: tabular-nums;
-  color: var(--text-secondary);
-  white-space: nowrap;
-}
 
+/* Segmented Mono | Stereo pill */
 .record-track-flip {
   display: inline-flex;
-  height: var(--record-flip-h);
-  border: 1px solid var(--border-default);
-  border-radius: var(--radius-sm);
-  overflow: hidden;
-  background: var(--surface-inset);
+  gap: 1px;
+  height: 22px;
+  min-width: 0;
+  padding: 2px;
+  background: var(--rec-inset);
+  border: 1px solid var(--rec-border);
+  border-radius: 6px;
 }
 .record-track-flip button {
   flex: 1;
   min-width: 0;
-  padding: 0 6px;
+  padding: 0 2px;
   background: transparent;
-  color: var(--text-tertiary);
+  color: var(--rec-text-4);
   border: none;
-  font: var(--fw-medium) var(--fs-micro)/1 var(--font-sans);
-  letter-spacing: var(--tracking-label);
+  border-radius: 4px;
+  font: var(--fw-medium) 10.5px/1 var(--font-sans);
   cursor: pointer;
   transition: var(--transition-control);
 }
-.record-track-flip button + button { border-left: 1px solid var(--border-default); }
-.record-track-flip button:hover:not(:disabled):not([aria-pressed="true"]) { color: var(--text-primary); background: var(--surface-hover); }
-.record-track-flip button[aria-pressed="true"] { background: var(--surface-active); color: var(--text-primary); font-weight: var(--fw-semibold); cursor: default; }
-/* Stereo is the exception worth seeing down a long list. */
-.record-track-row[data-width="stereo"] .record-track-flip button[aria-pressed="true"] { color: var(--azure-text); }
-.record-track-flip button:disabled { opacity: 0.4; cursor: not-allowed; }
-.record-track-flip button[aria-pressed="true"]:disabled { opacity: 0.7; }
+.record-track-flip button:hover:not(:disabled):not([aria-pressed="true"]) { color: var(--rec-text); background: var(--rec-ctl-hover); }
+.record-track-flip button[aria-pressed="true"] { background: var(--rec-mode-on); color: var(--rec-text); font-weight: var(--fw-semibold); cursor: default; }
+/* Stereo is the exception worth seeing down a long list: blue tint. */
+.record-track-row[data-width="stereo"] .record-track-flip button[aria-pressed="true"] {
+  background: var(--rec-blue-tint);
+  color: var(--rec-blue-text);
+  box-shadow: inset 0 0 0 1px var(--rec-blue-ring);
+}
+.record-track-flip button:disabled { cursor: not-allowed; }
+/* A blocked flip (last input, next input taken, device gone) fades; a take
+   locks every row but the rows keep their look, as in Pixel's recording mockup. */
+.record-track-row:not([data-status="recording"]) .record-track-flip button:disabled:not([aria-pressed="true"]) { opacity: 0.45; }
+
+/* Meter lane */
+.record-track-row[data-status="recording"] .record-track-lane { background: rgba(229, 72, 77, 0.045); }
+
+/* Gridlines run through the row's bottom hairline so the ruler reads as one
+   continuous line down the list. */
+.record-gridline {
+  position: absolute;
+  top: 0;
+  bottom: -1px;
+  width: 1px;
+  background: rgba(255, 255, 255, 0.05);
+}
+.record-gridline.major { background: rgba(255, 255, 255, 0.075); }
+/* The 0 dB line sits inside the meterbox, on its right edge. */
+.record-gridline[data-align="end"] { margin-left: -1px; }
 
 .record-track-meter {
-  position: relative;
-  height: var(--record-meter-h);
-  min-width: 0;
-  background: var(--meter-track);
-  border: 1px solid var(--border-subtle);
-  border-radius: 2px;
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 50%;
+  height: var(--rec-meter-h);
+  transform: translateY(-50%);
   overflow: hidden;
+  background: var(--rec-lcd);
+  border-radius: 2px;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.05);
 }
+.record-track-meter[data-leg] { height: var(--rec-meter-stereo-h); }
+.record-track-meter[data-leg="l"] { transform: translateY(calc(-50% - var(--rec-meter-stereo-shift))); }
+.record-track-meter[data-leg="r"] { transform: translateY(calc(-50% + var(--rec-meter-stereo-shift))); }
+
+/* The gradient spans the whole meter (background-size from meterFillStyle)
+   and is clipped to the fill, so each colour stays on its dB. The stops come
+   from record-meter.ts through the list's inline custom properties. */
 .record-track-meter-fill {
-  display: block;
-  height: 100%;
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
   width: 0%;
-  background: var(--meter-idle);
-  transition: width var(--dur-instant) linear, background-color var(--dur-fast) var(--ease-out);
+  border-radius: 2px 0 0 2px;
+  background-image: linear-gradient(
+    to right,
+    var(--rec-green) 0,
+    var(--rec-green) var(--record-meter-amber-at),
+    var(--rec-amber) var(--record-meter-amber-at),
+    var(--rec-amber) var(--record-meter-red-at),
+    var(--rec-red) var(--record-meter-red-at),
+    var(--rec-red) 100%
+  );
+  background-repeat: no-repeat;
+  background-size: 100% 100%;
+  transition: width var(--dur-instant) linear;
 }
-.record-track-row[data-level="good"] .record-track-meter-fill { background: var(--meter-good); }
-.record-track-row[data-level="hot"] .record-track-meter-fill { background: var(--meter-hot); }
-.record-track-row[data-level="clip"] .record-track-meter-fill { background: var(--meter-clip); }
+.record-track-meter-peak {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  margin-left: -1px;
+  background: var(--rec-tick);
+  opacity: 0.85;
+  border-radius: 1px;
+}
+.record-track-meter-peak[hidden] { display: none; }
+.record-track-meter-clip {
+  display: none;
+  position: absolute;
+  right: 0;
+  top: 0;
+  bottom: 0;
+  width: 4px;
+  background: var(--rec-red);
+  box-shadow: 0 0 6px rgba(239, 68, 68, 0.9);
+}
+.record-track-row[data-clip="true"] .record-track-meter-clip { display: block; }
 
-.record-track-remove { justify-self: end; }
+.record-track-peak {
+  position: absolute;
+  right: var(--rec-readout-right);
+  top: 0;
+  bottom: 0;
+  width: var(--rec-readout-w);
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  font: var(--fw-medium) 11.5px/1 var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  color: var(--rec-text-2);
+  white-space: nowrap;
+}
+.record-track-peak[data-readout="hot"] { color: var(--rec-readout-hot); }
+.record-track-peak[data-readout="clip"] { color: var(--rec-readout-clip); font-weight: var(--fw-bold); letter-spacing: 0.02em; }
+.record-track-peak[data-readout="inf"] { color: var(--rec-text-4); }
 
-/* Narrow windows: tighter gutters, the device column gives way first. */
-@media (max-width: 1000px) {
+.record-track-remove {
+  position: absolute;
+  right: calc(var(--rec-lane-pad-r) + (var(--rec-remove-w) - var(--rec-remove-hit)) / 2);
+  top: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--rec-remove-hit);
+  height: var(--rec-remove-hit);
+  padding: 0;
+  transform: translateY(-50%);
+  background: transparent;
+  color: var(--rec-remove);
+  border: none;
+  border-radius: 5px;
+  cursor: pointer;
+  transition: var(--transition-control);
+}
+.record-track-row:hover .record-track-remove:not(:disabled) { color: var(--rec-remove-hover); background: rgba(255, 255, 255, 0.06); }
+.record-track-remove:hover:not(:disabled) { color: var(--rec-text); background: rgba(255, 255, 255, 0.1); }
+.record-track-remove:disabled { cursor: not-allowed; }
+
+/* ── Compact window (960px and below) ──────────────────────────────────── */
+@media (max-width: 960px) {
   .record-panel {
-    --record-gutter: 12px;
-    --record-cols: 12px 24px minmax(110px, 1.5fr) minmax(72px, 0.8fr) 58px 104px minmax(64px, 1fr) 22px;
+    --rec-hdr-w: 300px;
+    --rec-cols: 3px 12px 20px minmax(0, 1fr) 62px 80px;
+    --rec-col-gap: 6px;
+    --rec-row-h: 34px;
+    --rec-readout-w: 40px;
+    --rec-topbar-h: 52px;
+    --rec-strip-h: 40px;
+    --rec-pad-x: 12px;
+    --rec-pad-y: 10px;
+    --rec-gap: 7px;
   }
-  .record-add-device-wrap { width: 190px; }
-  .record-rig-select-wrap { width: 150px; }
+  .record-track-name { font-size: 12.5px; }
+  /* One device: the badge is only a confirmation, so the name gets its room.
+     Mixed devices keep the badge at every width (a wider header). */
+  .record-tracks[data-devices="single"] .record-track-device,
+  .record-tracks[data-devices="single"] .record-scale-dev { display: none; }
+  .record-tracks[data-devices="mixed"] {
+    --rec-hdr-w: 340px;
+    --rec-cols: 3px 12px 20px minmax(0, 1fr) 62px 40px 80px;
+  }
+  /* -3 would sit under the 0 dB label here; its gridline stays. */
+  .record-scale-tick[data-compact-hidden="true"] { display: none; }
+  .record-rig-select-wrap { width: 130px; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .record-transport[data-phase="recording"] .record-transport-glyph,
-  .record-track-status[data-status="recording"] { animation: none; }
+  .record-transport[data-phase="recording"] .record-transport-glyph { animation: none; }
   .record-track-meter-fill { transition: none; }
 }

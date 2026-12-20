@@ -210,7 +210,8 @@ interface RowSnapshot { device: string; channels: string; name: string; width: s
 // Every row in order, by device NAME (indexes shift on replug).
 async function rowSnapshot(window: Page): Promise<RowSnapshot[]> {
   return rows(window).evaluateAll((els) => els.map((el) => ({
-    device: el.querySelector('.record-track-device')?.textContent ?? '',
+    // The badge is short ("Dante"); its tooltip is the full device name.
+    device: el.querySelector('.record-track-device')?.getAttribute('title') ?? '',
     channels: (el.getAttribute('data-key') ?? '').split('|')[1] ?? '',
     name: (el.querySelector('.record-track-name') as HTMLInputElement | null)?.value ?? '',
     width: el.getAttribute('data-width') ?? '',

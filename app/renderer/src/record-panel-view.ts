@@ -14,11 +14,12 @@ import { RIG_NAME_REQUIRED_NOTICE, RIG_NO_TRACKS_NOTICE } from './stores/recordT
 import { formatRecordElapsed } from './analyze-record';
 import { secondaryDeviceLabel } from './measurement-device-state';
 import { recordButtonGlyph, type RecordButtonGlyph, type RecordButtonPhase } from './record-transport';
+import { dbToPercent } from './record-meter';
 import {
   armedKey,
   defaultTrackName,
-  meterPercent,
   recordSurfaceStatus,
+  tokenChannels,
   recordTakeView,
   RECORD_SAVING_STATUS,
   RECORD_STARTING_STATUS,
@@ -57,11 +58,18 @@ export const DISMISS_LABEL = 'Dismiss';
 export const FLIP_GROUP_LABEL = 'Mono or stereo';
 export const NO_DEVICES_HINT = 'Connect an interface to add tracks.';
 export const TRACK_STATUS_TITLE: Record<TrackStatus, string> = { armed: 'Armed', recording: 'Recording' };
+// The sticky scale row over the Track Headers and the meter lane (shown in
+// capitals by CSS). The ruler values and the CLIP / minus inf readouts live
+// in record-meter.ts.
 export const COLUMN_NUMBER = '#';
 export const COLUMN_TRACK = 'Track';
-export const COLUMN_DEVICE = 'Device';
-export const COLUMN_INPUT = 'Input';
-export const COLUMN_LEVEL = 'Level';
+export const COLUMN_IN = 'In';
+export const COLUMN_DEV = 'Dev';
+export const COLUMN_MODE = 'Mode';
+export const COLUMN_PEAK = 'Peak';
+export const PEAK_READOUT_TITLE = 'Peak level in dB';
+// The input picker's placeholder while the device has no free input.
+export const ADD_INPUT_PLACEHOLDER = 'Input';
 
 export const SAVE_RIG_LABEL = 'Save Rig';
 export const RECALL_RIG_LABEL = 'Recall Rig';
@@ -163,7 +171,11 @@ export interface TrackRowView {
   key: string;
   number: number;
   name: string;
+  // The name is still the default "Ch N" (shown muted).
+  defaultName: boolean;
   deviceName: string;
+  // The short device badge ("Dante"); deviceName is its tooltip.
+  deviceBadge: string;
   inputLabel: string;
   width: TrackWidth;
   status: TrackStatus;
@@ -174,18 +186,59 @@ export interface TrackRowView {
 }
 
 
+function words(name: string): string[] {
+  return name.split(/\s+/).filter((w) => w !== '');
+}
+
+/**
+ * Short device badges for the Track Header, keyed by full device name: the
+ * first word ("Dante"), or, when two devices share it, the first word only
+ * this one has ("2i2" vs "18i20"), else the full name. CSS ellipsizes a long
+ * badge; the full name is always the tooltip.
+ */
+export function deviceBadgeLabels(names: readonly string[]): Map<string, string> {
+  const distinct = [...new Set(names)];
+  const first = (n: string) => words(n)[0] ?? n;
+  const out = new Map<string, string>();
+  for (const name of distinct) {
+    const clash = distinct.filter((o) => o !== name && first(o) === first(name));
+    if (clash.length === 0) {
+      out.set(name, first(name));
+      continue;
+    }
+    const own = words(name).slice(1).find((w) => clash.every((o) => !words(o).includes(w)));
+    out.set(name, own ?? name);
+  }
+  return out;
+}
+
+/** True when the tracks span more than one device (the badge then shows at every width). */
+export function devicesMixed(tracks: readonly RecordTrack[]): boolean {
+  return new Set(tracks.map((t) => t.device ?? '')).size > 1;
+}
+
+/** How many inputs the tracks monitor: a stereo track is two. */
+export function trackInputCount(tracks: readonly RecordTrack[]): number {
+  return tracks.reduce((n, t) => n + tokenChannels(t.channels).length, 0);
+}
+
 export function trackRows(input: { tracks: readonly RecordTrack[]; devices: readonly LiveDevice[]; takePhase: RecordTakePhase }): TrackRowView[] {
   const locked = input.takePhase !== 'idle';
+  const names = input.tracks.map((t) => secondaryDeviceLabel(t.deviceName));
+  const badges = deviceBadgeLabels(names);
   return input.tracks.map((t, i) => {
     const key = armedKey(t);
     const width = trackWidth(t.channels);
     // Only mono to stereo can be refused; a flip to mono always succeeds.
     const blocked = width === 'mono' ? flipBlocker(input.tracks, key, trackDeviceInputs(input.devices, t.device)) : null;
+    const deviceName = names[i];
     return {
       key,
       number: i + 1,
       name: t.label,
-      deviceName: secondaryDeviceLabel(t.deviceName),
+      defaultName: t.label === defaultTrackName(t.channels),
+      deviceName,
+      deviceBadge: badges.get(deviceName) ?? deviceName,
       inputLabel: defaultTrackName(t.channels),
       width,
       status: locked ? 'recording' : 'armed',
@@ -196,12 +249,15 @@ export function trackRows(input: { tracks: readonly RecordTrack[]; devices: read
   });
 }
 
-// The track list toolbar status: what the monitor is doing. Idle shows the
-// list's empty state instead, and a running take is the transport's to say.
-const LIST_STATUS_PHASES: ReadonlySet<RecordSurfacePhase> = new Set<RecordSurfacePhase>(['monitoring', 'playback']);
+// The input strip's status: what the monitor is doing, in every phase with
+// tracks (the monitor keeps running under a take, so it stays visible while
+// recording; the transport says the take is rolling). Idle shows the list's
+// empty state instead. inputCount counts inputs (trackInputCount).
+const TAKE_PHASES: ReadonlySet<RecordSurfacePhase> = new Set<RecordSurfacePhase>(['recording', 'stopping']);
 
-export function trackListStatus(phase: RecordSurfacePhase, trackCount: number, hear: boolean): string | null {
-  return LIST_STATUS_PHASES.has(phase) ? recordSurfaceStatus(phase, trackCount, hear) : null;
+export function trackListStatus(phase: RecordSurfacePhase, inputCount: number, hear: boolean): string | null {
+  if (phase === 'idle') return null;
+  return recordSurfaceStatus(TAKE_PHASES.has(phase) ? 'monitoring' : phase, inputCount, hear);
 }
 
 export function trackNameLabel(row: TrackRowView): string {
@@ -242,7 +298,7 @@ export function meterLevel(level: ArmedLevel | undefined): { percent: number; st
   let state: MeterState = 'good';
   if (level.clipping) state = 'clip';
   else if (level.rms >= METER_HOT_DB) state = 'hot';
-  return { percent: meterPercent(level.rms), state };
+  return { percent: dbToPercent(level.rms), state };
 }
 
 // ─── Rig bar ─────────────────────────────────────────────────────────────────

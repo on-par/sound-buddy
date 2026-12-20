@@ -78,6 +78,15 @@ A flip only changes what the next take records when the user makes it; nothing i
 without a user action. Tracks remember their device by name. The IPC payload
 is unchanged: `{ device, channels, label }`.
 
+The list is Pixel's DAW layout: each row is a fixed width Track Header (358px, 300px at 960px
+and below; 340px there when tracks span devices) and a fluid meter lane under one sticky scale
+row. The device shows as a short badge with the full name as tooltip, hidden in a compact window
+when every track shares one device; there is no device column. The lane is linear in dB from
+-48 to 0 (`record-meter.ts`): the ruler, gridlines, fill gradient, peak hold tick and clip flag
+all come from one dB to percent helper. A stereo track draws L and R tracks from its one strip
+level, because stream.py meters a stereo strip as one entry. The input strip's monitor status
+counts inputs, not tracks, and stays visible while a take runs (the monitor keeps going).
+
 ### 5. Record rigs are separate from capture rigs
 
 A record rig is not a `CaptureRig` (the Session capture rig): it has a different shape and a

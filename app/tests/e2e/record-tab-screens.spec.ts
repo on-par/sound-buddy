@@ -5,6 +5,7 @@ import { test, expect, type ElectronApplication, type Page } from '@playwright/t
 import * as fs from 'fs';
 import * as path from 'path';
 import { launchApp, withRetry } from './e2e-helpers';
+import { CLIP_READOUT, METER_TICKS_DB, SILENT_READOUT, peakReadout } from '../../renderer/src/record-meter';
 
 // Record tab screens (PR proof): the DAW style track list on a 32 input
 // Dante Virtual Soundcard fixture, idle, full, a mono to stereo flip,
@@ -116,25 +117,82 @@ async function shot(name: string): Promise<void> {
   await window.screenshot({ path: path.join(SHOTS_DIR, name) });
 }
 
-// Every row's box sits inside the list horizontally and no two cells in a row
-// overlap (no clipped or colliding text at this window size).
-async function expectRowsFit(): Promise<void> {
-  const problems = await window.evaluate(() => {
-    const out: string[] = [];
-    const list = document.querySelector('#record-track-list')!.getBoundingClientRect();
-    document.querySelectorAll<HTMLElement>('.record-track-row').forEach((row, i) => {
-      if (i > 3) return;
-      const r = row.getBoundingClientRect();
-      if (r.right > list.right + 1) out.push(`row ${i} overflows the list`);
-      const cells = [...row.children].map((c) => c.getBoundingClientRect()).filter((b) => b.width > 0);
-      for (let c = 1; c < cells.length; c++) if (cells[c].left < cells[c - 1].right - 1) out.push(`row ${i} cell ${c} overlaps`);
-    });
+// Pixel's DAW layout at this window size: a fixed width Track Header (358px,
+// 300px at 960px and below with one device), a fluid meter lane, no
+// horizontal scroll anywhere, header cells that neither overlap nor spill,
+// and one ruler: the scale row's meterbox, every row's meterbox and their
+// gridlines and ticks share x positions (within half a pixel).
+interface Layout { header: number; lane: number; badgeShown: boolean; problems: string[] }
+
+async function daw(): Promise<Layout> {
+  return window.evaluate((tickCount) => {
+    const problems: string[] = [];
+    const near = (a: number, b: number) => Math.abs(a - b) <= 0.5;
     const page = document.documentElement;
-    if (page.scrollWidth > page.clientWidth + 1) out.push('page scrolls sideways');
-    return out;
-  });
-  expect(problems).toEqual([]);
+    if (page.scrollWidth > page.clientWidth) problems.push('page scrolls sideways');
+    const scroller = document.querySelector<HTMLElement>('.record-track-scroll')!;
+    if (scroller.scrollWidth !== scroller.clientWidth) problems.push(`track list scrolls sideways (${scroller.scrollWidth} > ${scroller.clientWidth})`);
+    const scale = document.querySelector<HTMLElement>('.record-track-scale')!;
+    const scaleBox = scale.querySelector<HTMLElement>('.record-meterbox')!.getBoundingClientRect();
+    const ticks = [...scale.querySelectorAll<HTMLElement>('.record-scale-tick')];
+    if (ticks.length !== tickCount) problems.push(`scale has ${ticks.length} ticks`);
+    const rowsEls = [...document.querySelectorAll<HTMLElement>('.record-track-row')];
+    const header = rowsEls[0]?.querySelector<HTMLElement>('.record-track-header')!.getBoundingClientRect();
+    const lane = rowsEls[0]?.querySelector<HTMLElement>('.record-track-lane')!.getBoundingClientRect();
+    rowsEls.slice(0, 4).forEach((row, i) => {
+      const r = row.getBoundingClientRect();
+      const list = scroller.getBoundingClientRect();
+      if (r.right > list.right) problems.push(`row ${i} overflows the list`);
+      const head = row.querySelector<HTMLElement>('.record-track-header')!;
+      const hb = head.getBoundingClientRect();
+      const cells = [...head.children].map((c) => c.getBoundingClientRect()).filter((b) => b.width > 0);
+      for (let c = 1; c < cells.length; c++) if (cells[c].left < cells[c - 1].right - 1) problems.push(`row ${i} header cell ${c} overlaps`);
+      if (cells.some((b) => b.right > hb.right + 0.5)) problems.push(`row ${i} header spills into the lane`);
+      const box = row.querySelector<HTMLElement>('.record-meterbox')!.getBoundingClientRect();
+      if (!near(box.left, scaleBox.left) || !near(box.right, scaleBox.right)) problems.push(`row ${i} meterbox is off the ruler`);
+      const lines = [...row.querySelectorAll<HTMLElement>('.record-gridline')];
+      if (lines.length !== tickCount) problems.push(`row ${i} has ${lines.length} gridlines`);
+      lines.forEach((line, t) => {
+        const x = line.getBoundingClientRect();
+        const align = line.dataset.align;
+        const lineX = align === 'end' ? x.right : x.left;
+        const tick = ticks[t]?.getBoundingClientRect();
+        if (!tick || tick.width === 0) return;
+        let tickX = (tick.left + tick.right) / 2;
+        if (align === 'start') tickX = tick.left;
+        else if (align === 'end') tickX = tick.right;
+        if (Math.abs(lineX - tickX) > 1) problems.push(`row ${i} gridline ${t} is ${lineX - tickX}px off its tick`);
+      });
+      const peak = row.querySelector<HTMLElement>('.record-track-peak')!.getBoundingClientRect();
+      const remove = row.querySelector<HTMLElement>('.record-track-remove')!.getBoundingClientRect();
+      const l = row.querySelector<HTMLElement>('.record-track-lane')!.getBoundingClientRect();
+      if (peak.left < box.right - 0.5) problems.push(`row ${i} readout overlaps the meter`);
+      if (remove.left < peak.right) problems.push(`row ${i} remove overlaps the readout`);
+      if (remove.right > l.right - 8) problems.push(`row ${i} remove has no gutter to its right`);
+      if (Math.round(remove.width) !== 24 || Math.round(remove.height) !== 24) problems.push(`row ${i} remove is not 24x24`);
+    });
+    const badge = rowsEls[0]?.querySelector<HTMLElement>('.record-track-device');
+    return {
+      header: header ? Math.round(header.width) : 0,
+      lane: lane ? Math.round(lane.width) : 0,
+      badgeShown: badge ? badge.getBoundingClientRect().width > 0 : false,
+      problems,
+    };
+  }, METER_TICKS_DB.length);
 }
+
+async function expectDaw(expected: { header: number; badgeShown: boolean }): Promise<Layout> {
+  const layout = await daw();
+  expect(layout.problems).toEqual([]);
+  expect(layout.header).toBe(expected.header);
+  expect(layout.badgeShown).toBe(expected.badgeShown);
+  expect(layout.lane).toBeGreaterThan(layout.header);
+  return layout;
+}
+
+const HEADER_WIDE = 358;
+const HEADER_COMPACT = 300;
+const HEADER_COMPACT_MIXED = 340;
 
 const rows = () => window.locator('#record-track-list .record-track-row');
 const row = (key: string) => window.locator(`.record-track-row[data-key="${key}"]`);
@@ -188,13 +246,36 @@ test.describe('Record tab screens (32 input Dante fixture)', () => {
     await expect(row('2|1')).toHaveAttribute('data-level', 'hot');
     await expect(row('2|5')).toHaveAttribute('data-level', 'clip');
     await expect(row('2|0')).toHaveAttribute('data-level', 'good');
-    await expect(window.locator('#record-track-list')).toHaveCSS('overflow-y', 'auto');
-    await expectRowsFit();
+    // PEAK readouts: the fixture's peak is rms + 9 dB.
+    await expect(row('2|0').locator('.record-track-peak')).toHaveText(peakReadout(-5, false).text);
+    await expect(row('2|0').locator('.record-track-peak')).toHaveAttribute('data-readout', 'hot');
+    await expect(row('2|3').locator('.record-track-peak')).toHaveText(peakReadout(-31, false).text);
+    await expect(row('2|5').locator('.record-track-peak')).toHaveText(CLIP_READOUT);
+    await expect(row('2|5')).toHaveAttribute('data-clip', 'true');
+    await expect(row('2|5').locator('.record-track-meter-clip')).toBeVisible();
+    await expect(row('2|20').locator('.record-track-peak')).toHaveText(SILENT_READOUT);
+    await expect(row('2|0').locator('.record-track-meter-peak')).toBeVisible();
+    await expect(row('2|20').locator('.record-track-meter-peak')).toBeHidden();
+    // Default Ch N names are muted; edited names are not.
+    await expect(row('2|20').locator('.record-track-name')).toHaveAttribute('data-default', 'true');
+    await expect(row('2|0').locator('.record-track-name')).toHaveAttribute('data-default', 'false');
+    await expect(row('2|0').locator('.record-track-device')).toHaveText('Dante');
+    await expect(row('2|0').locator('.record-track-device')).toHaveAttribute('title', DANTE.name);
+    await expect(window.locator('.record-track-scroll')).toHaveCSS('overflow-y', 'auto');
+    await expect(window.locator('.record-track-scale')).toHaveCSS('position', 'sticky');
+    await expectDaw({ header: HEADER_WIDE, badgeShown: true });
     await shot('record-32-tracks.png');
     await setSize(NARROW);
-    await expectRowsFit();
+    await expectDaw({ header: HEADER_COMPACT, badgeShown: false });
+    await expect(window.locator('.record-scale-dev')).toBeHidden();
     await shot('record-32-tracks-900x600.png');
     await setSize(WIDE);
+
+    // The scale row stays put while the list scrolls.
+    const scaleTop = await window.locator('.record-track-scale').evaluate((el) => el.getBoundingClientRect().top);
+    await window.locator('.record-track-scroll').evaluate((el) => { el.scrollTop = 300; });
+    expect(await window.locator('.record-track-scale').evaluate((el) => el.getBoundingClientRect().top)).toBe(scaleTop);
+    await window.locator('.record-track-scroll').evaluate((el) => { el.scrollTop = 0; });
   });
 
   test('a row flips mono to stereo in place, and the last input cannot', async () => {
@@ -209,6 +290,9 @@ test.describe('Record tab screens (32 input Dante fixture)', () => {
     await expect(rows()).toHaveCount(DANTE_INPUTS - 1);
     // Same row position: still the ninth row.
     await expect(rows().nth(8)).toHaveAttribute('data-key', '2|8-9');
+    // A stereo row stacks two meter tracks, L over R.
+    await expect(row('2|8-9').locator('.record-track-meter')).toHaveCount(2);
+    await expect(row('2|8-9').locator('.record-track-input')).toHaveText('Ch 9+10');
     expect((await log()).monitorStarts.length).toBe(before + 1);
     const last = row(`2|${DANTE_INPUTS - 1}`).locator('.record-track-flip [data-width="stereo"]');
     await expect(last).toBeDisabled();
@@ -249,10 +333,14 @@ test.describe('Record tab screens (32 input Dante fixture)', () => {
     expect(started.monitorStops).toBe(before.monitorStops);
     const elapsed = await window.locator('#record-elapsed').textContent();
     await expect(window.locator('#record-elapsed')).not.toHaveText(elapsed ?? '', { timeout: 3_000 });
-    await levels([{ channels: '0', rms: -16 }, { channels: '1', rms: -10 }, { channels: '2', rms: -28 }]);
+    await levels([{ channels: '0', rms: -16 }, { channels: '1', rms: -10 }, { channels: '2', rms: -28 }, { channels: '8-9', rms: -21 }]);
+    // The monitor status stays up under the take, counting inputs (31 tracks, 32 inputs).
+    await expect(window.locator('#record-tracks-status')).toBeVisible();
+    await expect(window.locator('#record-tracks-status')).toContainText(String(DANTE_INPUTS));
+    await expectDaw({ header: HEADER_WIDE, badgeShown: true });
     await shot('record-recording.png');
     await setSize(NARROW);
-    await expectRowsFit();
+    await expectDaw({ header: HEADER_COMPACT, badgeShown: false });
     await shot('record-recording-900x600.png');
     await setSize(WIDE);
 
@@ -286,6 +374,13 @@ test.describe('Record tab screens (32 input Dante fixture)', () => {
     await expect(window.locator('#record-rig-select option')).toHaveCount(1);
     await expect(window.locator('#record-rig-select')).toBeEnabled();
     await expect(window.locator('#record-rig-recall')).toBeEnabled();
+    // Mixed devices: the badge tells them apart at every width.
+    await expect(window.locator('.record-tracks')).toHaveAttribute('data-devices', 'mixed');
+    await expect(row(`${BOARD.index}|0`).locator('.record-track-device')).toHaveText('Board');
+    await expectDaw({ header: HEADER_WIDE, badgeShown: true });
+    await setSize(NARROW);
+    await expectDaw({ header: HEADER_COMPACT_MIXED, badgeShown: true });
+    await setSize(WIDE);
     await shot('record-rig-saved.png');
   });
 

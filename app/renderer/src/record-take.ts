@@ -343,16 +343,6 @@ export function recordSurfacePhase(input: {
   return input.armedCount > 0 ? 'monitoring' : 'idle';
 }
 
-// Armed-input meter range: METER_FLOOR_DB → 0 %, 0 dBFS → 100 %.
-const METER_FLOOR_DB = -60;
-const PERCENT = 100;
-
-export function meterPercent(rmsDb: number): number {
-  if (!Number.isFinite(rmsDb)) return 0;
-  const clamped = Math.min(0, Math.max(METER_FLOOR_DB, rmsDb));
-  return ((clamped - METER_FLOOR_DB) / -METER_FLOOR_DB) * PERCENT;
-}
-
 export interface TakePlaybackView {
   visible: boolean;
   canPlay: boolean;

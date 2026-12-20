@@ -20,7 +20,6 @@ import {
   disarmInput,
   armedKey,
   recordSurfacePhase,
-  meterPercent,
   takePlaybackView,
   recordSurfaceStatus,
   ARM_LIMIT_ERROR,
@@ -401,21 +400,6 @@ describe('recordSurfacePhase (#1844)', () => {
   it('is playback while the finished take plays, armed or not', () => {
     expect(recordSurfacePhase({ ...base, playback: 'playing', armedCount: 3 })).toBe('playback');
     expect(recordSurfacePhase({ ...base, playback: 'starting' })).toBe('playback');
-  });
-});
-
-describe('meterPercent (#1844)', () => {
-  it('maps the meter floor to 0 and 0 dBFS to 100, clamped', () => {
-    expect(meterPercent(-60)).toBe(0);
-    expect(meterPercent(-90)).toBe(0);
-    expect(meterPercent(0)).toBe(100);
-    expect(meterPercent(6)).toBe(100);
-    expect(meterPercent(-30)).toBeCloseTo(50, 6);
-  });
-
-  it('treats a non-finite level as silence', () => {
-    expect(meterPercent(Number.NEGATIVE_INFINITY)).toBe(0);
-    expect(meterPercent(Number.NaN)).toBe(0);
   });
 });
 
