@@ -21,6 +21,11 @@ import type { SessionPeaksDto } from './api';
 
 export type { SessionPeaksDto, TrackPeaksDto } from './api';
 
+/** Prefix of the error returned when session.json cannot be read or has no tracks; the cause follows it. */
+export const SESSION_READ_ERROR_PREFIX = 'Could not read session.json: ';
+/** Prefix of the error returned when the generated peaks cache cannot be read back; the cause follows it. */
+export const PEAKS_READ_ERROR_PREFIX = 'Could not read generated peaks: ';
+
 /** The IPC envelope the renderer receives. `cached` distinguishes a fresh
  *  on-disk cache hit from a freshly generated document. */
 export type WaveformPeaksOutcome =
@@ -99,7 +104,7 @@ export async function runWaveformPeaks(
     }
     tracks = manifest.tracks;
   } catch (err) {
-    return { success: false, error: `Could not read session.json: ${(err as Error).message}` };
+    return { success: false, error: `${SESSION_READ_ERROR_PREFIX}${(err as Error).message}` };
   }
 
   const cacheMtime = opts.stat(cachePath);
@@ -138,6 +143,6 @@ export async function runWaveformPeaks(
     const peaks = JSON.parse(opts.readFile(cachePath)) as SessionPeaksDto;
     return { success: true, cached: false, peaks };
   } catch (err) {
-    return { success: false, error: `Could not read generated peaks: ${(err as Error).message}` };
+    return { success: false, error: `${PEAKS_READ_ERROR_PREFIX}${(err as Error).message}` };
   }
 }

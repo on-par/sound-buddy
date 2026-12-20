@@ -23,6 +23,8 @@ import { createPythonStreamSlot } from './python-stream';
 import { createStreamTrim } from './input-trim';
 import type { StartMeasurementOpts } from './api';
 
+export const LIVE_MONITORING_NOT_ENTITLED_ERROR = 'Live monitoring requires a Pro license.';
+
 const measurementSlot = createPythonStreamSlot({
   log,
   logWarn,
@@ -61,7 +63,7 @@ export function registerMeasurementSourceHandlers(): void {
     // the gate holds even if the renderer's CSS gating is bypassed. Same gate
     // and message pattern as start-live.
     if (!isEntitled('live-monitoring')) {
-      return { success: false, error: 'Live monitoring requires a Pro license.' };
+      return { success: false, error: LIVE_MONITORING_NOT_ENTITLED_ERROR };
     }
 
     // The user actively started a measurement source, so prompt if the mic

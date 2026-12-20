@@ -63,8 +63,10 @@ export interface SceneCaptureDeps extends SceneCaptureWalkDeps {
   writeFile: (filePath: string, contents: string) => Promise<void>;
 }
 
+export const SCENE_CAPTURE_CANCELLED_ERROR = 'Scene capture cancelled. Nothing was saved.';
+
 function throwIfAborted(signal: AbortSignal | undefined): void {
-  if (signal?.aborted) throw new Error('Scene capture cancelled. Nothing was saved.');
+  if (signal?.aborted) throw new Error(SCENE_CAPTURE_CANCELLED_ERROR);
 }
 
 function defaultWait(ms: number): Promise<void> {

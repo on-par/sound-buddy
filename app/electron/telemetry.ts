@@ -22,6 +22,7 @@ export const TELEMETRY_EVENTS = [
   'coaching_shown',    // renderer: a live coaching card becomes the active suggestion
   'eq_change',         // renderer: "I tried this" on a tonal card (source coaching); main: a console EQ band gain changed (source manual)
   'eq_moved_toward_target', // renderer: the "I tried this" observation window ends with a usable before/after reading
+  'license_activated', // activate-license handler, after a pasted key is saved (plan: tester | subscription | lifetime)
 ] as const;
 export type TelemetryEventName = (typeof TELEMETRY_EVENTS)[number];
 
@@ -34,6 +35,8 @@ export type UsageSignalBand = (typeof USAGE_SIGNAL_BANDS)[number];
 export const COACHING_BANDS = [...USAGE_SIGNAL_BANDS, 'broadband'] as const;
 export const COACHING_CATEGORIES = ['tonal', 'clipping'] as const;
 export const EQ_CHANGE_SOURCES = ['coaching', 'manual'] as const;
+/** TL-9: a tester activation is its own plan so it never counts as a sale. */
+export const LICENSE_PLANS = ['tester', 'subscription', 'lifetime'] as const;
 
 export type TelemetryPropRule = { kind: 'enum'; values: readonly string[] } | { kind: 'boolean' };
 export type TelemetryProps = Record<string, string | boolean>;
@@ -52,6 +55,7 @@ export const TELEMETRY_EVENT_PROPS: Readonly<Record<TelemetryEventName, Readonly
   coaching_shown: { category: enumOf(COACHING_CATEGORIES), band: enumOf(COACHING_BANDS) },
   eq_change: { band: enumOf(USAGE_SIGNAL_BANDS), source: enumOf(EQ_CHANGE_SOURCES) },
   eq_moved_toward_target: { band: enumOf(USAGE_SIGNAL_BANDS), value: BOOLEAN_PROP },
+  license_activated: { plan: enumOf(LICENSE_PLANS) },
 };
 
 // SECURITY (normative, mirrors ingest.ts/crash-reporting.ts/feedback.ts):

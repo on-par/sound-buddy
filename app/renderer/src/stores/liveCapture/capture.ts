@@ -22,6 +22,8 @@ import type { LiveCaptureApi, LiveCaptureGet, LiveCaptureSet, LiveCaptureState }
 // > 10) liveWindows.shift()` (#208's report-card source).
 export const LIVE_WINDOWS_CAP = 10;
 
+export const STOP_CAPTURE_FAILED_ERROR = 'Could not stop live capture. Press Stop again; if the meters keep running, quit and reopen Sound Buddy.';
+
 export interface StartCaptureResult {
   success: boolean;
   error?: string;
@@ -50,7 +52,7 @@ export interface CaptureSlice {
   promoting: boolean;
   // Transient: true only for the duration of stopLiveCapture's stopCapture()
   // await (#729) — mirrors `promoting` for the same reason, giving the
-  // top-bar RecordButton (and #live-stop-btn) a genuine "Stopping…" state
+  // Session toolbar's #daw-session-record a genuine "Stopping…" state
   // instead of jumping straight from recording to idle. Cleared in a
   // `finally` by runStopCeremony (#1383) so a rejected stop-live IPC or a
   // throwing bridge hook can never wedge the transport in this phase.
@@ -197,7 +199,7 @@ export function createCaptureSlice(
         if (!result?.success) {
           set({
             isCapturing: wasCapturing,
-            lastError: 'Could not stop live capture. Press Stop again; if the meters keep running, quit and reopen Sound Buddy.',
+            lastError: STOP_CAPTURE_FAILED_ERROR,
           });
           return { success: false, sessionDir: null };
         }

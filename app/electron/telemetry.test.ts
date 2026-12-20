@@ -5,6 +5,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import * as fs from 'fs';
 import {
   TELEMETRY_EVENTS,
+  LICENSE_PLANS,
   isApprovedTelemetryEvent,
   coarseTimestamp,
   getOrCreateInstallId,
@@ -147,6 +148,19 @@ describe('telemetry', () => {
       expect(sanitizeTelemetryProps('eq_moved_toward_target', { band: 'bass', value: 'true' })).toBeNull();
     });
 
+    it('license_activated carries exactly one plan from tester, subscription or lifetime', () => {
+      for (const plan of LICENSE_PLANS) {
+        expect(sanitizeTelemetryProps('license_activated', { plan })).toEqual({ plan });
+      }
+      expect([...LICENSE_PLANS].sort()).toEqual(['lifetime', 'subscription', 'tester']);
+      // Identifying fields are stripped; only the plan survives.
+      expect(sanitizeTelemetryProps('license_activated', { plan: 'tester', email: 'a@b.c', jti: 'j', key: 'SB1.x' })).toEqual({
+        plan: 'tester',
+      });
+      expect(sanitizeTelemetryProps('license_activated', { plan: 'trial' })).toBeNull();
+      expect(sanitizeTelemetryProps('license_activated', {})).toBeNull();
+    });
+
     it('returns null for non-object props on an event that needs props', () => {
       expect(sanitizeTelemetryProps('eq_change', undefined)).toBeNull();
       expect(sanitizeTelemetryProps('eq_change', null)).toBeNull();
@@ -283,6 +297,7 @@ describe('telemetry', () => {
         coaching_shown: { category: 'tonal', band: 'bass' },
         eq_change: { band: 'bass', source: 'coaching' },
         eq_moved_toward_target: { band: 'bass', value: true },
+        license_activated: { plan: 'tester' },
       };
       for (const name of TELEMETRY_EVENTS) recordTelemetryEvent(name, { now, props: sampleProps[name] });
       const fetchFn = vi.fn().mockResolvedValue({ ok: true, status: 202 });

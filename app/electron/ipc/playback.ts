@@ -13,8 +13,12 @@ import { isEntitled } from '../license';
 import { pythonBin, childEnv, PLAYBACK_SCRIPT, WAVEFORM_PEAKS_SCRIPT, defaultRecordDir } from './shared';
 import { loadEngineParsers, loadEngineUtils } from './engine-loader';
 import { createPythonStreamSlot } from './python-stream';
-import { runWaveformPeaks, peaksSlot } from './waveform-peaks';
+import { runWaveformPeaks, peaksSlot, SESSION_READ_ERROR_PREFIX } from './waveform-peaks';
 import type { RecordedSessionSummary, StartPlaybackOpts, SetPlaybackRoutesOpts } from './api';
+
+export const NO_SESSION_DIR_ERROR = 'No session directory provided.';
+export const SESSION_NO_TRACKS_ERROR = 'session.json has no tracks.';
+export const SOUNDCHECK_NOT_ENTITLED_ERROR = 'Virtual soundcheck requires a Pro license.';
 
 type SessionReadResult =
   | { success: true; manifest: Record<string, unknown> }
@@ -25,11 +29,11 @@ function readSessionManifest(sessionDir: string): SessionReadResult {
     const raw = fs.readFileSync(path.join(sessionDir, 'session.json'), 'utf8');
     const manifest: unknown = JSON.parse(raw);
     if (!manifest || typeof manifest !== 'object' || !Array.isArray((manifest as { tracks?: unknown }).tracks)) {
-      return { success: false, error: 'session.json has no tracks.' };
+      return { success: false, error: SESSION_NO_TRACKS_ERROR };
     }
     return { success: true, manifest: manifest as Record<string, unknown> };
   } catch (err) {
-    return { success: false, error: `Could not read session.json: ${(err as Error).message}` };
+    return { success: false, error: `${SESSION_READ_ERROR_PREFIX}${(err as Error).message}` };
   }
 }
 
@@ -90,9 +94,9 @@ export function registerPlaybackHandlers(): void {
   // read-session — load a captured session's session.json manifest so the
   // Virtual Soundcheck UI (#46) can list its tracks. Read-only, renderer-driven.
   ipcMain.handle('read-session', async (_event, sessionDir: string) => {
-    if (!sessionDir || typeof sessionDir !== 'string') return { success: false, error: 'No session directory provided.' };
+    if (!sessionDir || typeof sessionDir !== 'string') return { success: false, error: NO_SESSION_DIR_ERROR };
     const result = readSessionManifest(sessionDir);
-    if (!result.success && result.error.startsWith('Could not read session.json:')) logWarn(`read-session: ${result.error.slice('Could not read session.json: '.length)}`);
+    if (!result.success && result.error.startsWith(SESSION_READ_ERROR_PREFIX)) logWarn(`read-session: ${result.error.slice(SESSION_READ_ERROR_PREFIX.length)}`);
     return result;
   });
 
@@ -113,10 +117,10 @@ export function registerPlaybackHandlers(): void {
     // Virtual soundcheck is a Pro feature (#54) — enforced here as well as in
     // the renderer. Reading a session manifest stays free (data never locks).
     if (!isEntitled('virtual-soundcheck')) {
-      return { success: false, error: 'Virtual soundcheck requires a Pro license.' };
+      return { success: false, error: SOUNDCHECK_NOT_ENTITLED_ERROR };
     }
     if (!opts.sessionDir) {
-      return { success: false, error: 'No session directory provided.' };
+      return { success: false, error: NO_SESSION_DIR_ERROR };
     }
 
     const args = loadEngineParsers().buildPlaybackArgs({
@@ -166,7 +170,7 @@ export function registerPlaybackHandlers(): void {
   // renderer.
   ipcMain.handle('generate-session-peaks', async (_event, sessionDir: string) => {
     if (!sessionDir || typeof sessionDir !== 'string') {
-      return { success: false, error: 'No session directory provided.' };
+      return { success: false, error: NO_SESSION_DIR_ERROR };
     }
     return runWaveformPeaks(sessionDir, {
       python: pythonBin(),

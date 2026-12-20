@@ -45,7 +45,16 @@ vi.mock('../telemetry', () => ({
   recordTelemetryEvent: (...a: unknown[]) => recordTelemetryEventMock(...a),
 }));
 
-import { registerConsoleHandlers, isValidConsoleIp, CONSOLE_METER_TIME_FACTOR, shouldReadMixerDetail } from './console';
+import {
+  registerConsoleHandlers,
+  isValidConsoleIp,
+  CONSOLE_METER_TIME_FACTOR,
+  shouldReadMixerDetail,
+  INVALID_CONSOLE_IP_ERROR,
+  SCAN_CONSOLES_FAILED_ERROR,
+  SCENE_CAPTURE_BUSY_ERROR,
+  SCENE_CAPTURE_CANCELLED_ERROR,
+} from './console';
 import { ALL_FEATURE_FLAGS_OFF, resolveFeatureFlags } from '../feature-flags';
 
 type Handler = (...args: unknown[]) => Promise<Record<string, unknown>>;
@@ -198,7 +207,7 @@ describe('scan-consoles', () => {
 
     expect(result).toEqual({
       success: false,
-      error: "Couldn't scan for a console. Check this Mac is on the same network as the console, then try again.",
+      error: SCAN_CONSOLES_FAILED_ERROR,
     });
   });
 });
@@ -221,7 +230,7 @@ describe('fetch-console-identity', () => {
 
       expect(result).toEqual({
         success: false,
-        error: 'Enter the console IP as four numbers separated by dots, for example 192.168.1.50.',
+        error: INVALID_CONSOLE_IP_ERROR,
       });
       expect(fetchConsoleIdentityMock).not.toHaveBeenCalled();
     }
@@ -245,7 +254,7 @@ describe('start-console-live-state / stop-console-live-state', () => {
 
     expect(result).toEqual({
       success: false,
-      error: 'Enter the console IP as four numbers separated by dots, for example 192.168.1.50.',
+      error: INVALID_CONSOLE_IP_ERROR,
     });
     expect(startChannelStateSubscriptionMock).not.toHaveBeenCalled();
   });
@@ -749,7 +758,7 @@ describe('start-console-scene-capture / cancel-console-scene-capture', () => {
 
     expect(result).toEqual({
       success: false,
-      error: 'Enter the console IP as four numbers separated by dots, for example 192.168.1.50.',
+      error: INVALID_CONSOLE_IP_ERROR,
     });
     expect(captureSceneToFileMock).not.toHaveBeenCalled();
   });
@@ -815,12 +824,12 @@ describe('start-console-scene-capture / cancel-console-scene-capture', () => {
     await vi.waitFor(() => expect(captureSceneToFileMock).toHaveBeenCalled());
     await cancelSceneCapture();
     expect(signal.aborted).toBe(true);
-    rejectCapture(new Error('Scene capture cancelled. Nothing was saved.'));
+    rejectCapture(new Error(SCENE_CAPTURE_CANCELLED_ERROR));
 
     await expect(pending).resolves.toEqual({
       success: false,
       cancelled: true,
-      error: 'Scene capture cancelled. Nothing was saved.',
+      error: SCENE_CAPTURE_CANCELLED_ERROR,
     });
   });
 
@@ -838,7 +847,7 @@ describe('start-console-scene-capture / cancel-console-scene-capture', () => {
 
     await expect(startSceneCapture(event, '10.0.0.5')).resolves.toEqual({
       success: false,
-      error: 'A console scene capture is already running.',
+      error: SCENE_CAPTURE_BUSY_ERROR,
     });
 
     resolveCapture('scene text');

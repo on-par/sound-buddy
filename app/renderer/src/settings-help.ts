@@ -62,6 +62,11 @@ export const SETTINGS_HELP_ENTRIES: readonly SettingsHelpEntry[] = [
     text: 'Optional. Leave blank (default) and shared images contain no identifying information.',
   },
   {
+    control: 'recordingFolder',
+    noteId: 'recording-folder-note',
+    text: 'New multitrack takes are saved here. This is the same folder as Recording folder in Storage, so a change in either place changes both. Takes you already recorded stay where they are.',
+  },
+  {
     control: 'storageDir',
     noteId: 'storage-note',
     text: "Record and analyze as much as you want — no limits on any tier. New recordings are saved here; anything you've already recorded stays in its current folder.",

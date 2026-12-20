@@ -30,6 +30,8 @@ export type ConsoleLiveStateStatus = 'idle' | 'starting' | 'watching' | 'error';
 export type ConsoleCaptureStatus = 'idle' | 'capturing' | 'done' | 'cancelled' | 'error';
 export type ConsoleSceneDiffStatus = 'idle' | 'diffing' | 'done' | 'error';
 
+export const SCAN_FAILED_MESSAGE =
+  "Couldn't scan for a console. Check this Mac is on the same network as the console, then try again.";
 export const CONSENT_DECLINED_MESSAGE =
   'Console access is off. Choose "Allow read-only access" when Sound Buddy asks, then scan again.';
 export const NO_CONSOLE_SELECTED_MESSAGE =
@@ -187,7 +189,7 @@ export function createConsoleStore(
         if (myRequestId !== scanRequestId) return;
         set({
           scanStatus: 'error',
-          scanError: "Couldn't scan for a console. Check this Mac is on the same network as the console, then try again.",
+          scanError: SCAN_FAILED_MESSAGE,
           found: [],
         });
       }

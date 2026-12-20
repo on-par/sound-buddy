@@ -9,6 +9,11 @@ import {
   parsePayload,
   resolvePolicyState,
   isPolicyError,
+  TESTER_TYP,
+  EMPTY_KEY_ERROR,
+  NOT_SB1_KEY_ERROR,
+  CORRUPT_ENCODING_ERROR,
+  CORRUPT_PAYLOAD_ERROR,
 } from './index.js';
 import { GOLDEN_VECTORS } from './golden-vectors.js';
 
@@ -67,19 +72,19 @@ describe('decodeSb1Key', () => {
   });
 
   it('rejects an empty key', () => {
-    expect(decodeSb1Key('')).toEqual({ error: 'Empty license key' });
-    expect(decodeSb1Key('   ')).toEqual({ error: 'Empty license key' });
+    expect(decodeSb1Key('')).toEqual({ error: EMPTY_KEY_ERROR });
+    expect(decodeSb1Key('   ')).toEqual({ error: EMPTY_KEY_ERROR });
   });
 
   it.each(['garbage', 'SB1.only-two', 'XX9.a.b', 'SB1.a.b.c'])(
     'rejects wrong arity/prefix for %j',
     (key) => {
-      expect(decodeSb1Key(key)).toEqual({ error: 'Not a Sound Buddy license key' });
+      expect(decodeSb1Key(key)).toEqual({ error: NOT_SB1_KEY_ERROR });
     },
   );
 
   it('rejects an unparseable base64url segment as a corrupt encoding', () => {
-    expect(decodeSb1Key('SB1.not base64!!.also bad!!')).toEqual({ error: 'Corrupt license encoding' });
+    expect(decodeSb1Key('SB1.not base64!!.also bad!!')).toEqual({ error: CORRUPT_ENCODING_ERROR });
   });
 });
 
@@ -97,7 +102,7 @@ describe('parsePayload', () => {
     ['an array', '[1,2,3]'],
   ])('rejects %s as a corrupt payload', (_label, json) => {
     const bytes = new TextEncoder().encode(json);
-    expect(parsePayload(bytes)).toEqual({ error: 'Corrupt license payload' });
+    expect(parsePayload(bytes)).toEqual({ error: CORRUPT_PAYLOAD_ERROR });
   });
 });
 
@@ -113,5 +118,43 @@ describe('isPolicyError', () => {
 describe('resolvePolicyState — golden vectors', () => {
   it.each(GOLDEN_VECTORS)('$label', (vector) => {
     expect(resolvePolicyState(vector.payload, vector.now)).toEqual(vector.expected);
+  });
+});
+
+describe('resolvePolicyState — tester keys (TL-9, no grace)', () => {
+  const expiresAt = '2026-08-01T00:00:00.000Z';
+  const expiresMs = Date.parse(expiresAt);
+  const tester = { kind: 'subscription' as const, expiresAt, typ: TESTER_TYP };
+
+  it('TESTER_TYP is the tester grant claim value', () => {
+    expect(TESTER_TYP).toBe('tester');
+  });
+
+  it('a tester key never enters grace: expired from expiresAt onward', () => {
+    expect(resolvePolicyState(tester, new Date(expiresMs - 1)).status).toBe('valid');
+    for (const offset of [0, 1, DAY_MS, (GRACE_DAYS - 1) * DAY_MS]) {
+      const state = resolvePolicyState(tester, new Date(expiresMs + offset));
+      expect(state).toMatchObject({ tier: 'free', status: 'expired', typ: 'tester' });
+      expect(state.graceEndsAt).toBeUndefined();
+    }
+  });
+
+  it('a plain subscription keeps its grace window across the same instants', () => {
+    const plain = { kind: 'subscription' as const, expiresAt };
+    for (const offset of [0, 1, DAY_MS, (GRACE_DAYS - 1) * DAY_MS]) {
+      const state = resolvePolicyState(plain, new Date(expiresMs + offset));
+      expect(state).toMatchObject({ tier: 'pro', status: 'grace' });
+      expect(state.typ).toBeUndefined();
+    }
+  });
+
+  it('a lifetime key carrying typ tester is unaffected (still valid, untagged)', () => {
+    const state = resolvePolicyState({ kind: 'lifetime', typ: TESTER_TYP }, new Date(expiresMs + DAY_MS));
+    expect(state).toMatchObject({ tier: 'pro', status: 'valid', kind: 'lifetime' });
+    expect(state.typ).toBeUndefined();
+  });
+
+  it('a tester key without a valid expiry is invalid', () => {
+    expect(resolvePolicyState({ kind: 'subscription', typ: TESTER_TYP }, new Date(expiresMs)).status).toBe('invalid');
   });
 });

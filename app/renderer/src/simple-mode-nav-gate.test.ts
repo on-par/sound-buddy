@@ -34,23 +34,29 @@ function settings(overrides: Partial<AppSettings> = {}): AppSettings {
 
 describe('Simple-mode nav invariant', () => {
   it('ModeTabs keeps every workspace mounted and drives visibility from visibleTabModes', () => {
-    for (const mode of ['analyze', 'history', 'dir', 'live', 'console', 'recent', 'guide', 'ringout']) {
+    for (const mode of ['analyze', 'record', 'history', 'dir', 'live', 'console', 'recent', 'guide', 'ringout']) {
       expect(modeTabsMarkup).toContain(`data-mode="${mode}"`);
     }
     expect(modeTabsMarkup).not.toContain('data-mode="reportcard"');
     // #1520: hidden is now visibleTabModes AND the feature-flag gate —
     // isModeFlagEnabled is a no-op pass-through for every mode this
     // invariant cares about (Analyze/History/Recent are never flagged), so
-    // it doesn't change what this invariant proves.
+    // it doesn't change what this invariant proves. Record adds its own
+    // availability clause (the record flag or a take in flight), never a
+    // MODE_FLAGS entry.
     expect(modeTabsSrc).toContain(
-      'hidden={!visibleModes.includes(tab.mode) || !isModeFlagEnabled(tab.mode, featureFlags)}',
+      'hidden={!visibleModes.includes(tab.mode) || !isModeFlagEnabled(tab.mode, featureFlags) || (isRecord && !recordAvailable)}',
     );
-    expect(visibleTabModes(settings({ advancedFeaturesEnabled: false }))).toEqual(['analyze', 'history']);
+    expect(visibleTabModes(settings({ advancedFeaturesEnabled: false }))).toEqual(['analyze', 'record', 'history']);
   });
 
-  it('CSS has no bare display:none rule on mode-tab data-mode selectors', () => {
+  // Simple mode visibility is the hidden attribute, never CSS. The one
+  // allowed rule is the license gate: Free users have the Record tab hidden
+  // by body.not-pro, the same hook every other Pro surface uses.
+  it('CSS has no bare display:none rule on mode-tab data-mode selectors, apart from the Free Record tab gate', () => {
+    const licenseGate = /^\s*body\.not-pro \.mode-tab\[data-mode="record"\]/;
     for (const line of appCss.split('\n')) {
-      if (/\.mode-tab\[data-mode=/.test(line)) expect(line).not.toMatch(/display:\s*none/);
+      if (/\.mode-tab\[data-mode=/.test(line) && !licenseGate.test(line)) expect(line).not.toMatch(/display:\s*none/);
     }
   });
 

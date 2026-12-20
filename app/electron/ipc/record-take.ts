@@ -1,10 +1,10 @@
 // Copyright (c) 2026 Patrick Robinson (on-par). All rights reserved.
 // Licensed under the Sound Buddy Desktop Application License (app/LICENSE).
 
-// The header Record take (#1648): Main (the board's mix out) + Measurement
-// (the room / crowd mic) — two sources, each mono or stereo, never a
-// multitrack rig. Each source is its own stream.py record process (the
-// existing --session-dir record mode, one armed stem) writing into
+// The Record take (#1648, started from the Record tab): Main (the board's
+// mix out) + Measurement (the room / crowd mic) — two sources, each mono or
+// stereo, never a multitrack rig. Each source is its own stream.py record
+// process (the existing --session-dir record mode, one armed stem) writing into
 // `<take>/main` and `<take>/measurement`, so the two inputs can live on
 // different devices. Both run on slots of their own: start-live (Session) and
 // start-measurement (the Live RTA listen) are never touched, so recording can
@@ -12,7 +12,7 @@
 // processes are dropped — the RTA is fed only by its own stream. See ADR-0160.
 //
 // #1844 adds two things on the same dedicated slots, still with no Session:
-// - Armed inputs: extra inputs armed on Analyze. Inputs on one device share
+// - Armed inputs: the Record tab's track list. Inputs on one device share
 //   one more stream.py record process writing `<take>/inputs-<n>/`.
 // - Take playback: Stop writes a take-level session.json that lists every
 //   stem (take-relative paths), and start-take-playback plays it with
@@ -21,19 +21,25 @@
 //   stopped when a take starts, so it can never start or overlap a recording.
 // See docs/analyze-record-monitor-states.md for the state diagram.
 //
-// All of this is behind the SOUND_BUDDY_FEATURES `record` flag (default off,
-// feature-flags.ts): with it off, start-record-take and start-take-playback
-// refuse before any license / mic / folder / spawn work. The stop handlers
-// stay unconditional — with the flag off nothing can be running, so they are
-// harmless no-ops.
+// All of this is behind the `record` flag (default off; SOUND_BUDDY_FEATURES
+// or the multitrackRecordEnabled setting, feature-flags.ts): with it off,
+// start-record-take and start-take-playback refuse before any license / mic /
+// folder / spawn work. The stop handlers stay unconditional, so a take that
+// was running when the setting turned off can still be stopped.
+//
+// Recording folder: settings.storageDir (Settings ▸ General and ▸ Storage),
+// else the platform default. When the configured folder cannot be created,
+// the take falls back to the platform default and start-record-take reports
+// recordDir + usedDefaultDir so the Record tab can say where it is going.
 
 import { ipcMain } from 'electron';
 import * as fs from 'fs';
 import * as path from 'path';
 import { log, logWarn, logError } from '../logger';
 import { isEntitled } from '../license';
-import { resolveFeatureFlags, FEATURE_FLAGS_ENV, type FeatureFlags } from '../feature-flags';
-import { pythonBin, childEnv, STREAM_SCRIPT, PLAYBACK_SCRIPT } from './shared';
+import { resolveAppFeatureFlags, type FeatureFlags } from '../feature-flags';
+import { getSettings } from '../settings';
+import { pythonBin, childEnv, STREAM_SCRIPT, PLAYBACK_SCRIPT, defaultRecordDir, platformDefaultStorageDir } from './shared';
 import { buildSessionDir, ensureMicrophoneAccess } from './live-capture';
 import { loadEngineParsers, loadEngineUtils, type LiveOptions } from './engine-loader';
 import { createPythonStreamSlot, type PythonStreamSlot } from './python-stream';
@@ -42,6 +48,7 @@ import type {
   RecordTakeFiles,
   RecordTakeSource,
   StartRecordTakeOpts,
+  StartRecordTakeResult,
   StopRecordTakeResult,
   TakePlaybackEvent,
 } from './api';
@@ -55,18 +62,24 @@ const SOURCES: ReadonlyArray<{ key: SourceKey; subdir: string; label: string }> 
 ];
 
 /** Returned by every record start handler (take, take playback, monitor) while the `record` flag is off. */
-export const RECORD_FLAG_OFF_ERROR =
-  `Recording is not turned on in this build. Quit Sound Buddy and relaunch it with ${FEATURE_FLAGS_ENV}=record to use Record.`;
-/** The launch-time flags, read per call: SOUND_BUDDY_FEATURES from the environment. */
-export const envFeatureFlags = (): FeatureFlags => resolveFeatureFlags(process.env);
+export const RECORD_FLAG_OFF_ERROR = 'Turn on Multitrack recording in Settings to record.';
+/** The app flags, read per call: SOUND_BUDDY_FEATURES plus the multitrackRecordEnabled setting. */
+export const appFeatureFlags = (): FeatureFlags => resolveAppFeatureFlags(process.env, getSettings());
 
-const BUSY_ERROR = 'A recording is already running — press Stop first, then Record again.';
-const NOT_ENTITLED_ERROR = 'Recording requires a Pro license.';
-const MIC_DENIED_ERROR =
+export const BUSY_ERROR = 'A recording is already running. Stop it first, then start a new one.';
+export const NOT_ENTITLED_ERROR = 'Recording requires a Pro license.';
+export const MIC_DENIED_ERROR =
   'Microphone access is not granted. Enable it in System Settings ▸ Privacy & Security ▸ Microphone, then try again.';
-const PLAYBACK_BUSY_ERROR = 'A recording is running — press Stop first, then play the take.';
-const PLAYBACK_NOT_ENTITLED_ERROR = 'Playing back a take requires a Pro license.';
-const PLAYBACK_NO_TAKE_ERROR = 'This take has nothing to play back. Record a new take, then press Play.';
+export const PLAYBACK_BUSY_ERROR = 'A recording is running. Stop it first, then play the take.';
+export const PLAYBACK_NOT_ENTITLED_ERROR = 'Playing back a take requires a Pro license.';
+export const PLAYBACK_NO_TAKE_ERROR = 'This take has nothing to play back. Record a new take, then press Play.';
+/** Sent on take-playback-event when playback.py exits on its own with a failure code. */
+export const PLAYBACK_DIED_ERROR = 'Playback stopped unexpectedly. Press Play to try again.';
+/** Returned when neither the configured recording folder nor the platform default can be created. */
+export const RECORD_FOLDER_ERROR =
+  'Could not prepare the recording folder. Choose a folder you can write to in Settings, then start recording again.';
+/** Logged in place of an fs error code when the thrown value carries none. */
+export const UNKNOWN_ERROR_CODE = 'unknown';
 const TAKE_MANIFEST = 'session.json';
 // Armed-input processes write `<take>/inputs-1`, `<take>/inputs-2`, … in device order.
 const ARMED_SUBDIR_PREFIX = 'inputs-';
@@ -279,8 +292,40 @@ export function takePlaybackEventFromLine(line: Record<string, unknown>): TakePl
   return null;
 }
 
-export function registerRecordTakeHandlers(getFlags: () => FeatureFlags = envFeatureFlags): void {
-  ipcMain.handle('start-record-take', async (_event, opts: StartRecordTakeOpts) => {
+// The errno code of a thrown fs error (EACCES, ENOENT, EROFS, ...), for logs
+// that must never carry the message (it holds the folder path).
+function errorCode(err: unknown): string {
+  const code = (err as { code?: unknown } | null)?.code;
+  return typeof code === 'string' && code !== '' ? code : UNKNOWN_ERROR_CODE;
+}
+
+// Prepare the take folder in the configured recording folder (the renderer's
+// recordDir, else settings.storageDir, else the platform default). When that
+// folder cannot be created (an unplugged drive, a revoked permission), fall
+// back to the platform default so the take still records, and say so. Null
+// when no folder can be prepared.
+function prepareTakeDir(recordDir: string | undefined): { dir: string; usedDefaultDir: boolean } | null {
+  const configured = recordDir?.trim() || defaultRecordDir();
+  try {
+    return { dir: buildSessionDir(configured), usedDefaultDir: false };
+  } catch (err) {
+    const fallback = platformDefaultStorageDir();
+    if (configured === fallback) {
+      logWarn(`start-record-take: default recording folder unavailable (${errorCode(err)})`);
+      return null;
+    }
+    logWarn(`start-record-take: recording folder unavailable (${errorCode(err)}), trying the default folder`);
+    try {
+      return { dir: buildSessionDir(fallback), usedDefaultDir: true };
+    } catch (fallbackErr) {
+      logWarn(`start-record-take: default recording folder unavailable (${errorCode(fallbackErr)})`);
+      return null;
+    }
+  }
+}
+
+export function registerRecordTakeHandlers(getFlags: () => FeatureFlags = appFeatureFlags): void {
+  ipcMain.handle('start-record-take', async (_event, opts: StartRecordTakeOpts): Promise<StartRecordTakeResult> => {
     if (!getFlags().record) return { success: false, error: RECORD_FLAG_OFF_ERROR };
     if (takeDir !== null) return { success: false, error: BUSY_ERROR };
     // Same Pro gate as start-live — enforced here so it holds even if the
@@ -293,16 +338,9 @@ export function registerRecordTakeHandlers(getFlags: () => FeatureFlags = envFea
       return { success: false, micAccess, error: MIC_DENIED_ERROR };
     }
 
-    let dir: string;
-    try {
-      dir = buildSessionDir(opts.recordDir);
-    } catch (err) {
-      logError('start-record-take: could not prepare recording folder', err);
-      return {
-        success: false,
-        error: `Could not prepare the recording folder (${String(err)}) — pick a writable folder in Settings ▸ Storage, then press Record again.`,
-      };
-    }
+    const prepared = prepareTakeDir(opts.recordDir);
+    if (!prepared) return { success: false, error: RECORD_FOLDER_ERROR };
+    const { dir, usedDefaultDir } = prepared;
     takeDir = dir;
     // A take never overlaps playback of the previous one (#1844).
     await playbackSlot.stop();
@@ -347,7 +385,7 @@ export function registerRecordTakeHandlers(getFlags: () => FeatureFlags = envFea
       });
       return { subdir, slot };
     });
-    return { success: true };
+    return { success: true, recordDir: path.dirname(dir), usedDefaultDir };
   });
 
   ipcMain.handle('stop-record-take', async (): Promise<StopRecordTakeResult> => {
@@ -398,8 +436,12 @@ export function registerRecordTakeHandlers(getFlags: () => FeatureFlags = envFea
       },
       onExit: ({ code, expected }) => {
         if (expected) return;
-        if (code === 0) send({ type: 'ended' });
-        else send({ type: 'error', error: `Playback stopped unexpectedly (code ${code}) — press Play to try again.` });
+        if (code === 0) {
+          send({ type: 'ended' });
+          return;
+        }
+        logWarn(`take-playback: playback.py ended before Stop (code ${code})`);
+        send({ type: 'error', error: PLAYBACK_DIED_ERROR });
       },
     });
     return { success: true };

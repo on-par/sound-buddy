@@ -38,7 +38,6 @@ import { analyzeBoardOverride, analyzeLiveEqView, analyzeInputLevelVisible } fro
 import { analyzeModeOf, droppedAudioPath } from './analyze-entry';
 import { iconSvg } from './report-card';
 import AnalyzeResultsPanel from './AnalyzeResultsPanel';
-import AnalyzeRecordInputs from './AnalyzeRecordInputs';
 import FileNotice from './FileNotice';
 import AnalysisWorking from './AnalysisWorking';
 import InputLevelControl from './InputLevelControl';
@@ -199,16 +198,21 @@ export default function AnalyzeLiveEqPanel(): JSX.Element | null {
         {listening && inputCount > 1 && (
           <label className="analyze-listen-channel">
             Channel
-            <select
-              id="analyze-listen-channel"
-              value={listenChannel}
-              /* c8 ignore next -- change dispatch, no jsdom */
-              onChange={(e) => { void useAnalyzeEntryStore.getState().selectListenChannel(Number(e.target.value)); }}
-            >
-              {Array.from({ length: inputCount }, (_, i) => (
-                <option key={i} value={i}>{`Ch ${i + 1}`}</option>
-              ))}
-            </select>
+            {/* The app's dark select (app.css .select-wrap, appearance:none)
+                with its caret, as in RecordSourceSettings.tsx. */}
+            <div className="select-wrap">
+              <select
+                id="analyze-listen-channel"
+                value={listenChannel}
+                /* c8 ignore next -- change dispatch, no jsdom */
+                onChange={(e) => { void useAnalyzeEntryStore.getState().selectListenChannel(Number(e.target.value)); }}
+              >
+                {Array.from({ length: inputCount }, (_, i) => (
+                  <option key={i} value={i}>{`Ch ${i + 1}`}</option>
+                ))}
+              </select>
+              <span className="select-caret" dangerouslySetInnerHTML={{ __html: iconSvg('chevron-down', 16) }} />
+            </div>
           </label>
         )}
         {view.kind === 'room'
@@ -219,9 +223,11 @@ export default function AnalyzeLiveEqPanel(): JSX.Element | null {
             />
             {/* Names the overlay ("Target · <label>") beneath the room arc so
                 "Measured" vs "Target" is readable without hovering. cmp is null
-                — a rolling live window has no whole-file match score. */}
+                — a rolling live window has no whole-file match score. The
+                wrapper is the column's flex item, so its class carries the
+                flex-shrink:0 that keeps the legend off the band labels. */}
             {profile.idealProfile && (
-              <div dangerouslySetInnerHTML={{ __html: spectrumLegendHTML(profile.idealProfile, null, profile.isAutoProfile) }} />
+              <div className="analyze-live-legend" dangerouslySetInnerHTML={{ __html: spectrumLegendHTML(profile.idealProfile, null, profile.isAutoProfile) }} />
             )}
           </>
           : view.kind === 'file'
@@ -282,9 +288,6 @@ export default function AnalyzeLiveEqPanel(): JSX.Element | null {
             Load file…
           </button>
         </div>
-        {/* #1844: arm extra inputs, monitor them, play the finished take back.
-            Its own processes — Listen above keeps running untouched. */}
-        <AnalyzeRecordInputs live={mode === 'live'} />
       </div>
       <AnalyzeResultsPanel />
     </div>

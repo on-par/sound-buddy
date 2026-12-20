@@ -66,6 +66,12 @@ export {
 export type { MediaFixtureFormat } from './ffmpeg-audio-only.js'
 
 export {
+  MIX_ENGINE_BINARY, MIX_ENGINE_PACKAGE_DIR, MIX_ENGINE_ARCH, MIX_ENGINE_SMOKE_PLUGIN,
+  mixEngineBuildArgs, mixEngineBinPathArgs, mixEngineBuiltBinary, checkMixEngineListPlugins,
+} from './mix-engine-build.js'
+export type { MixEngineSmokeVerdict } from './mix-engine-build.js'
+
+export {
   selectDmgArtifacts, planDmgNotarization, DMG_EXTENSION, KEYCHAIN_PROFILE_VAR,
 } from './dmg-notarization.js'
 export type { DmgNotarizationStep, DmgNotarizationPlan } from './dmg-notarization.js'
@@ -90,6 +96,13 @@ export type {
   ReleaseListEntry, SelectedRelease,
   ReleaseScriptAudit, ReleaseVersionSources, ReleaseVersionVerdict,
 } from './release-publish.js'
+
+export {
+  parseReleaseCutArgs, evaluateMainCi, evaluateReleaseCutPreflight, releaseBranchName, RELEASE_CUT_REFUSALS,
+} from './release-cut.js'
+export type {
+  ReleaseCutArgs, ReleaseCutArgError, ReleaseCutRefusal, CommitRun, MainCiState, ReleaseCutState, ReleaseCutVerdict,
+} from './release-cut.js'
 
 export interface EQBand {
   type: string
@@ -176,3 +189,12 @@ export interface ChannelResult {
   dynamicRangeDb: number
   dominantBand: string
 }
+
+export {
+  MIX_MODEL_VERSION, MIX_FILENAME, MAIN_BUS_ID, MIN_GAIN_DB, MAX_GAIN_DB,
+  defaultSessionMix, validateSessionMix, effectiveTrackMutes, dbToGain, panGains,
+} from './mix-model.js'
+export type {
+  SessionMix, MixTrackStrip, MixBus, MixMain, MixSend, MixInsert, MixSendTiming, MixBusKind,
+  DeviceChannels, MixTrackRef,
+} from './mix-model.js'

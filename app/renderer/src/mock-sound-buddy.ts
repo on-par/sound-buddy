@@ -21,6 +21,7 @@ import type {
   TakePlaybackEvent,
   InputLevelResult,
   SetInputTrimResult,
+  MixEngineEvent,
 } from '../../electron/ipc/api';
 import { ALL_FEATURE_FLAGS_OFF } from '../../electron/feature-flags';
 
@@ -66,7 +67,7 @@ const DEFAULT_APP_SETTINGS: AppSettings = {
   gradingProfile: 'casual', gradingRubric: {},
   consoleNetworkConsentGranted: false,
   soundcheckBuses: [],
-  splCalibrationOffsetDb: null, mixerAttentionCap: 3, mixerCloudAssistEnabled: false, mixerLocalAssistEnabled: false, mixerCloudAssistBinaryPath: '', mixerLocalAssistEndpoint: '', mixerLocalAssistModel: '', lastAppMode: '', mixerTabEnabled: true,
+  splCalibrationOffsetDb: null, mixerAttentionCap: 3, mixerCloudAssistEnabled: false, mixerLocalAssistEnabled: false, mixerCloudAssistBinaryPath: '', mixerLocalAssistEndpoint: '', mixerLocalAssistModel: '', lastAppMode: '', mixerTabEnabled: true, multitrackRecordEnabled: false, recordRigs: [], recordTracks: { tracks: [], rigId: null },
 };
 
 const DEFAULT_LICENSE_STATE: LicenseState = { tier: 'free', status: 'none' };
@@ -177,6 +178,7 @@ export function createMockSoundBuddy(overrides: Partial<SoundBuddyApi> = {}): Mo
     grantConsoleNetworkConsent: invoke('grantConsoleNetworkConsent', DEFAULT_APP_SETTINGS),
     getFeatureFlags: invoke('getFeatureFlags', ALL_FEATURE_FLAGS_OFF),
     saveCustomIdealProfiles: invoke('saveCustomIdealProfiles', DEFAULT_APP_SETTINGS),
+    saveRecordRigs: invoke('saveRecordRigs', DEFAULT_APP_SETTINGS),
     getStorageUsage: invoke('getStorageUsage', DEFAULT_STORAGE_USAGE),
     getLicense: invoke('getLicense', DEFAULT_LICENSE_STATE),
     activateLicense: invoke('activateLicense', DEFAULT_LICENSE_STATE),
@@ -258,6 +260,10 @@ export function createMockSoundBuddy(overrides: Partial<SoundBuddyApi> = {}): Mo
     listRecordedSessions: invoke('listRecordedSessions', { success: true, sessions: [] }),
     generateSessionPeaks: invoke('generateSessionPeaks', { success: false as const, error: 'not mocked' }),
     onPlaybackEvent: listen<[unknown]>('onPlaybackEvent'),
+    listMixPlugins: invoke('listMixPlugins', { success: true as const, plugins: [] }),
+    renderMixNative: invoke('renderMixNative', { success: false as const, error: 'not mocked' }),
+    cancelRenderMixNative: invoke('cancelRenderMixNative', { success: false as const, error: 'No render is running.' }),
+    onMixRenderEvent: listen<[MixEngineEvent]>('onMixRenderEvent'),
     onLiveEvent: listen<[unknown]>('onLiveEvent'),
     onAnalysisResult: listen<[unknown]>('onAnalysisResult'),
     onMenuOpenFile: listen<[string]>('onMenuOpenFile'),
