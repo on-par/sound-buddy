@@ -188,6 +188,10 @@ above — there is no cloud relay, and console data never leaves the LAN session
    in code"). Addresses: unauthenticated/unencrypted protocol (1), untrusted input (3).
    *Amended by ADR-0161: the iOS EQ-only writer (`ConsoleEQWriter`) is the single exception;
    the read-only path still cannot produce a write.*
+   *Amended by ADR-0171: on the Mac, the vocal EQ coach's channel EQ/high-pass write
+   (`encodeEqWriteMessage`) is a second, separately encoded exception, covered in
+   "Tier 2 write surface: vocal EQ apply (Mac)" below. The read-only path still cannot
+   produce a write.*
 3. **Local-subnet-only enforcement.** Console IP must be RFC 1918 and on-link;
    public/off-subnet addresses are refused with an actionable error. Addresses:
    user-supplied console address (4).
@@ -206,6 +210,73 @@ above — there is no cloud relay, and console data never leaves the LAN session
    blast radius if console-networking code is ever compromised.
 9. **Off by default.** Tier 2 features are off by default; Tier 1 builds contain no
    reachable console-network code paths. Addresses: all surfaces above by default-deny.
+
+---
+
+## Tier 2 write surface: vocal EQ apply (Mac)
+
+Added by [ADR-0171](../adr/0171-the-mac-vocal-eq-coach-may-write-one-channels-eq-and-high-pass-through-an-allowlisted-encoder-behind-consent-and-a-separate-labs-opt-in-with-explicit-apply-caps-mute-refusal-and-main-held-undo.md)
+([#1940](https://github.com/on-par/sound-buddy/issues/1940)). The vocal EQ coach in Analyze
+can set one input channel's high-pass and four EQ bands on the console, and undo that change.
+It is off by default. It runs only when the user presses "Apply to console" or "Undo on
+console".
+
+```mermaid
+flowchart LR
+    UI["Renderer: coach result + chosen channel"] -->|"apply / undo request (untrusted)"| MAIN
+    subgraph App["Electron main process"]
+        MAIN["console-eq-write.ts: gate, validate, read, plan, snapshot"]
+        ENC["encodeEqWriteMessage (EQ/HPF allowlist)"]
+        MAIN --> ENC
+    end
+    MAIN <-->|"/node reads: mix, preamp, eq, eq/1-4"| CONSOLE["Midas M32/X32 console"]
+    ENC -->|"/ch/NN/eq/B/type,f,g,q  /ch/NN/eq/on  /ch/NN/preamp/hpon,hpf,hpslope"| CONSOLE
+```
+
+### Threats
+
+- **W1. Wrong or oversized write on a live mix.** A bug, a stale result, or a bad payload
+  could put a large boost or cut on a channel during a service, and feedback could follow.
+- **W2. A write outside EQ.** A bug or a crafted payload could reach faders, mutes, routing,
+  scenes or `/-action`.
+- **W3. A compromised or buggy renderer.** The renderer could send any values, any channel,
+  or many requests.
+- **W4. Silent write.** The user could change the console without meaning to, for example
+  through an automatic mode, a timer, or a read-only consent grant.
+- **W5. No way back.** After a bad write the engineer could not easily restore the previous
+  EQ, especially if the band types changed.
+- **W6. Write lands differently than intended.** The console could drop UDP packets, or step
+  and clamp values, so the console state differs from what the app shows.
+- **W7. Writing to a muted or wrong channel.** A muted channel gives no audible check. A
+  channel picked by mistake changes the wrong source.
+- **W8. LAN attacker.** The console has no authentication. Any device on the LAN can already
+  write to it, and it can also spoof the readback that the app trusts.
+
+### Mitigations
+
+| # | Mitigation | Threats |
+|---|------------|---------|
+| WM1 | A separate encoder, `encodeEqWriteMessage`, allows only 8 address shapes on input channels 01-32. Each needs exactly one argument of the right type and range. The read-only `encodeOscMessage` guard is unchanged. The unguarded byte encoder is not exported. Gate tests stop any other main-process file from reaching the write encoder, and keep `console.ts` and the Mixer read-only. | W2, W3 |
+| WM2 | Two gates are re-read in main on every call: console consent (ADR-0006) and a separate Labs opt-in. The opt-in defaults to off and its help text says it changes the live console. | W4 |
+| WM3 | Writes happen only on an explicit button press, only for a full-EQ (absolute) result, and only on a console channel the user picked. There is no timer, auto-apply or continuous mode. One change runs at a time. | W4, W7 |
+| WM4 | Main validates the payload: channel 1-32, at most 4 bell bands, gain −6 to +3 dB, Q 0.7 to 4, 20 Hz to 20 kHz, and an HPF of 20-400 Hz at 12, 18 or 24 dB/oct. A band may move at most 6 dB from the console's current value. Active low cuts and high cuts are never replaced. | W1, W3 |
+| WM5 | Main reads the channel before writing. It refuses a muted channel, and it refuses when a reply is missing, belongs to another channel, or does not parse. | W1, W7 |
+| WM6 | Main stores the first pre-apply reading, keyed by console IP and channel. Undo takes no values from the renderer, restores that reading exactly, and is dropped only after a readback confirms it. The console's global undo is never used. | W3, W5 |
+| WM7 | Main reads back after every write and lists each parameter that differs by more than the console's step size. Undo stays available. | W6 |
+| WM8 | All messages are encoded before the socket opens, so a refused message sends nothing. Messages are sent in order on one socket. | W2, W6 |
+| WM9 | Residual risk for W8 is unchanged: these rails stop our own mistakes, not a hostile host. A spoofed readback can only hide a mismatch or block an apply. The write itself is still bounded by WM1 and WM4. Keep the console on a management VLAN (ADR-0060). | W8 |
+
+### Residual risks
+
+- Mute detection reads only the channel's own on switch. Mute groups and DCA mutes are not seen.
+- Undo overwrites any desk change made to that channel after the Apply.
+- Snapshots are held in memory only. A restart loses Undo.
+- The consent modal copy still names reads only. The write disclosure is in the Labs opt-in.
+  If writes leave Labs, the modal and its scope list must name them.
+- Feedback detection and a dB-per-second rate cap are not built. They matter only for a
+  continuous mode, and ADR-0171 rules that mode out.
+- Enum orders and inverse scalings follow the published protocol and the iOS writer. They
+  have not yet been checked by writing to a real M32.
 
 ---
 

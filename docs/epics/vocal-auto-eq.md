@@ -1,6 +1,6 @@
 # Epic: Vocal auto-EQ (deterministic, no AI)
 
-Status: Draft plan. Not filed as GitHub issues yet.
+Status: Stages 1–3 shipped (#1938, #1939, #1940). Stage 3 is the explicit Apply/Undo only.
 
 ## Goal
 
@@ -43,6 +43,16 @@ the machine.
   from it. A flag appears for a large drift, such as a mic change.
 
 ### Stage 3: Autopilot (writes to the M32)
+
+**Status: Apply/Undo shipped behind a Labs opt-in (#1940,
+[ADR-0171](../adr/0171-the-mac-vocal-eq-coach-may-write-one-channels-eq-and-high-pass-through-an-allowlisted-encoder-behind-consent-and-a-separate-labs-opt-in-with-explicit-apply-caps-mute-refusal-and-main-held-undo.md)).**
+Built: a write allowlist for channel EQ and HPF only (`encodeEqWriteMessage`); console consent
+plus a separate Labs opt-in (`vocalAutoEqConsoleWriteEnabled`); an explicit "Apply to console"
+on absolute results; an undo snapshot held in main; a 6 dB cap on each band move; refusal on a
+muted channel; and a readback after every write. The threat model has a new section for this
+write surface. Not built: freezing when feedback is detected, a dB-per-second rate cap, and the
+slow continuous mode. ADR-0171 rules out continuous writes for now.
+
 - Prerequisites: an ADR, an update to the threat model (docs/security), and a new
   write-consent tier on top of ADR 0006.
 - The guard allows writes only to `/ch/NN/eq/*`.
