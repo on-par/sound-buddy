@@ -1,3 +1,5 @@
+import type { AnalysisPayloadClip } from "@sound-buddy/shared";
+
 // Lightweight level/spectrum update, emitted every --interval (real-time meters).
 export interface MeterData {
   type: "meter";
@@ -30,6 +32,8 @@ export interface ChannelWindowData {
   rms: number;
   peak: number;
   clipping: boolean;
+  /** Clip runs in this grade window, counted by levels.py; absent on meter ticks. */
+  clip?: AnalysisPayloadClip;
   centroid: number;
   rolloff: number;
 }

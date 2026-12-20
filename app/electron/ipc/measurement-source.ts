@@ -20,7 +20,10 @@ import { pythonBin, childEnv, STREAM_SCRIPT } from './shared';
 import { ensureMicrophoneAccess } from './live-capture';
 import { loadEngineParsers, loadEngineUtils } from './engine-loader';
 import { createPythonStreamSlot } from './python-stream';
+import { createStreamTrim } from './input-trim';
 import type { StartMeasurementOpts } from './api';
+
+export const LIVE_MONITORING_NOT_ENTITLED_ERROR = 'Live monitoring requires a Pro license.';
 
 const measurementSlot = createPythonStreamSlot({
   log,
@@ -28,6 +31,8 @@ const measurementSlot = createPythonStreamSlot({
   logError,
   readNdjsonLines: (source, onLine) => loadEngineUtils().readNdjsonLines(source, onLine),
 });
+// Input level control's software trim for the measurement stream (input-level.ts).
+export const measurementTrim = createStreamTrim(measurementSlot);
 
 // The measurement source captures the selected input as one mono strip
 // (#1524) — it's a metering source only (a single room mic), never a
@@ -58,7 +63,7 @@ export function registerMeasurementSourceHandlers(): void {
     // the gate holds even if the renderer's CSS gating is bypassed. Same gate
     // and message pattern as start-live.
     if (!isEntitled('live-monitoring')) {
-      return { success: false, error: 'Live monitoring requires a Pro license.' };
+      return { success: false, error: LIVE_MONITORING_NOT_ENTITLED_ERROR };
     }
 
     // The user actively started a measurement source, so prompt if the mic
@@ -90,7 +95,7 @@ export function registerMeasurementSourceHandlers(): void {
     const wc = event.sender;
     measurementSlot.start({
       command: pythonBin(),
-      args: [STREAM_SCRIPT, ...args],
+      args: [STREAM_SCRIPT, ...args, ...measurementTrim.args()],
       env: childEnv(),
       label: 'start-measurement',
       onLine: (data) => {

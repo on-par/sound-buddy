@@ -18,6 +18,7 @@ import { checkoutUrl } from './checkout';
 import { packagedCheckoutUrl } from './packaged-checkout';
 import { captureGuideUrl } from './capture-guide';
 import { openFeedback, revealDiagnosticLog, submitFeedback } from './feedback';
+import { OPEN_FILE_FILTERS } from './audio-types';
 import {
   captureMainError,
   flushPendingCrashReport,
@@ -92,10 +93,7 @@ export function openFileFromMenu(
   if (!win) return;
   void showOpenDialog(win, {
     properties: ['openFile'],
-    filters: [
-      { name: 'Audio Files', extensions: ['wav', 'aif', 'aiff', 'flac', 'mp3', 'ogg', 'm4a'] },
-      { name: 'All Files', extensions: ['*'] },
-    ],
+    filters: OPEN_FILE_FILTERS,
   }).then(({ filePaths }) => {
     if (filePaths.length > 0 && win) {
       win.webContents.send('menu-open-file', filePaths[0]);

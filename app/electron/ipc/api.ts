@@ -36,6 +36,7 @@ export interface UpdateSettingsPatch {
   channelLabels?: Record<string, Record<string, string>>;
   channelGroups?: Record<string, PersistedChannelGroup[]>;
   inputInstrumentProfiles?: Record<string, Record<string, string>>;
+  inputLevels?: Record<string, InputLevelSetting>;
   crashReportingEnabled?: boolean;
   liveAdjustmentsEnabled?: boolean;
   advancedFeaturesEnabled?: boolean;
@@ -58,6 +59,8 @@ export interface UpdateSettingsPatch {
   mixerLocalAssistEndpoint?: string;
   mixerLocalAssistModel?: string;
   mixerTabEnabled?: boolean;
+  multitrackRecordEnabled?: boolean;
+  recordTracks?: RecordTrackSet;
 }
 
 export const MIXER_ASSIST_BINARY_PATH_MAX_LEN = 1024;
@@ -240,6 +243,44 @@ export interface StartRecordTakeResult {
   success: boolean;
   error?: string;
   micAccess?: string;
+  // start-record-take only: the parent folder the take is being written to,
+  // and whether the configured recording folder (storageDir) could not be
+  // created so the take fell back to the platform default.
+  recordDir?: string;
+  usedDefaultDir?: boolean;
+}
+
+/**
+ * One track of a record rig or of the persisted Record tab track list. The
+ * device is matched by NAME (device indexes shift on replug, same rationale as
+ * CaptureRig.deviceName); `channels` is one stream.py token ("N" mono or
+ * "N-M" stereo, 0-based); `label` is the track name its stem is named after.
+ */
+export interface RecordRigTrack {
+  deviceName: string;
+  channels: string;
+  label: string;
+}
+
+/**
+ * A saved Record tab rig: a named, ordered track list plus the Hear choice.
+ * Separate from CaptureRig (Session capture rigs): different shape and
+ * consumer. Saved through the Pro-gated save-record-rigs IPC.
+ */
+export interface RecordRig {
+  id: string;
+  name: string;
+  tracks: RecordRigTrack[];
+  hear: boolean;
+  /** ISO 8601 save time. */
+  savedAt: string;
+}
+
+/** The Record tab's active track list, restored at launch (Hear always off). */
+export interface RecordTrackSet {
+  tracks: RecordRigTrack[];
+  /** The rig the list was last recalled from or saved as, or null. */
+  rigId: string | null;
 }
 
 /** Absolute stem WAV paths of a finalized take; null = that source wrote nothing. */
@@ -461,6 +502,14 @@ export interface AppSettings {
    */
   inputInstrumentProfiles: Record<string, Record<string, string>>;
   /**
+   * Analyze Live Input level, remembered per input device: CoreAudio device name
+   * → the hardware input volume (0..1) when the device has a settable one,
+   * or the software trim in dB when it does not. No env layer. Optional in
+   * the type only (getSettings always fills it, default {}) so existing
+   * AppSettings literals need no edit.
+   */
+  inputLevels?: Record<string, InputLevelSetting>;
+  /**
    * Opt-in crash reporting (#473). Default false (off). Unlike
    * usageSignalEnabled, this flag *does* gate real behavior — it controls
    * all capture and sending in crash-reporting.ts. No env layer: opt-in
@@ -586,6 +635,12 @@ export interface AppSettings {
    * stay behind SOUND_BUDDY_FEATURES. No env layer.
    */
   mixerTabEnabled: boolean;
+  /** Turns the `record` feature flag on, alongside SOUND_BUDDY_FEATURES. Default false. */
+  multitrackRecordEnabled: boolean;
+  /** Saved Record tab rigs. Default []. Written only through save-record-rigs. */
+  recordRigs: RecordRig[];
+  /** The Record tab's active track list. Default { tracks: [], rigId: null }. */
+  recordTracks: RecordTrackSet;
 }
 
 // ─── Analysis / storage DTOs (AnalysisSummary moved from electron/storage.ts) ─
@@ -1235,6 +1290,9 @@ export interface SettingsApi {
   // #1523: dedicated Pro-gated CRUD for custom ideal EQ curves — the generic
   // update-settings patch path always drops customIdealProfiles.
   saveCustomIdealProfiles(profiles: CustomIdealProfile[]): Promise<AppSettings>;
+  // Record rigs: dedicated Pro-gated full-list replace (validated in main);
+  // the generic update-settings patch path always drops recordRigs.
+  saveRecordRigs(rigs: RecordRig[]): Promise<AppSettings>;
 }
 
 export interface StorageApi {
@@ -1302,7 +1360,36 @@ export interface LiveApi {
   startTakePlayback(takeDir: string): Promise<OperationResult>;
   stopTakePlayback(): Promise<OperationResult>;
   onTakePlaybackEvent(cb: (data: TakePlaybackEvent) => void): void;
+  // Analyze Live Input level control: the device's CoreAudio input volume
+  // (deviceName '' = the system default input), and the software trim for a
+  // device without a settable volume, applied by the measurement stream.py child.
+  getInputLevel(deviceName: string): Promise<InputLevelResult>;
+  setInputLevel(deviceName: string, volume: number): Promise<InputLevelResult>;
+  setInputTrim(db: number): Promise<SetInputTrimResult>;
 }
+
+/** One device's remembered Input level (see AppSettings.inputLevels). */
+export interface InputLevelSetting {
+  volume?: number;
+  trimDb?: number;
+}
+
+/** One input device's hardware input volume, as input_volume.py reports it. */
+export interface InputLevelState {
+  /** CoreAudio's device name (the per-device key for the remembered setting). */
+  name: string;
+  id: number;
+  /** True when the device exposes a settable input volume scalar. */
+  settable: boolean;
+  /** 0..1, or null when the device has no input volume at all. */
+  volume: number | null;
+}
+
+export type InputLevelResult =
+  | { success: true; state: InputLevelState }
+  | { success: false; error: string; id?: number; status?: number };
+
+export type SetInputTrimResult = { success: true; db: number } | { success: false; error: string };
 
 // ─── Soundcheck waveform-peak DTOs (new — #734) ──────────────────────────────
 // Mirror the JSON document waveform_peaks.py writes: per-track min/max buckets

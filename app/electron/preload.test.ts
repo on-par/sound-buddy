@@ -62,6 +62,7 @@ const INVOKE_TABLE: Array<{ method: BridgeKey; channel: string; args: unknown[] 
   },
   { method: 'getFeatureFlags', channel: 'get-feature-flags', args: [] },
   { method: 'saveCustomIdealProfiles', channel: 'save-custom-ideal-profiles', args: [[]] },
+  { method: 'saveRecordRigs', channel: 'save-record-rigs', args: [[]] },
   { method: 'getStorageUsage', channel: 'get-storage-usage', args: [] },
   { method: 'getLicense', channel: 'get-license', args: [] },
   { method: 'activateLicense', channel: 'activate-license', args: ['SB-TEST-KEY'] },
@@ -156,6 +157,9 @@ const INVOKE_TABLE: Array<{ method: BridgeKey; channel: string; args: unknown[] 
   { method: 'stopRecordMonitor', channel: 'stop-record-monitor', args: [] },
   { method: 'startTakePlayback', channel: 'start-take-playback', args: ['/tmp/take'] },
   { method: 'stopTakePlayback', channel: 'stop-take-playback', args: [] },
+  { method: 'getInputLevel', channel: 'get-input-level', args: ['USB Audio Device'] },
+  { method: 'setInputLevel', channel: 'set-input-level', args: ['USB Audio Device', 0.5] },
+  { method: 'setInputTrim', channel: 'set-input-trim', args: [-6] },
   { method: 'revealPath', channel: 'reveal-path', args: ['/tmp/session'] },
   {
     method: 'startPlayback',

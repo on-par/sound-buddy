@@ -27,6 +27,7 @@ import type {
   ConsoleSceneCaptureProgressDto,
   CustomIdealProfile,
   MixerAssistRequest,
+  RecordRig,
 } from './ipc/api';
 
 // The slice of Electron's IpcRenderer the bridge actually uses. Injected so
@@ -71,6 +72,10 @@ export function createBridge(ipc: IpcRendererLike, fileUtils: FilePathResolver) 
     // generic update-settings patch above always drops customIdealProfiles.
     saveCustomIdealProfiles: (profiles: CustomIdealProfile[]) =>
       ipc.invoke('save-custom-ideal-profiles', profiles),
+
+    // Record rigs: dedicated Pro-gated full-list replace, validated in main;
+    // the generic update-settings patch path always drops recordRigs.
+    saveRecordRigs: (rigs: RecordRig[]) => ipc.invoke('save-record-rigs', rigs),
 
     // Storage location + disk usage (#91). Informational only — Sound Buddy caps
     // nothing; this reports where recordings live and how much disk they use.
@@ -236,6 +241,13 @@ export function createBridge(ipc: IpcRendererLike, fileUtils: FilePathResolver) 
 
     onTakePlaybackEvent: (cb: (data: TakePlaybackEvent) => void) =>
       ipc.on('take-playback-event', (_event, d) => cb(d as TakePlaybackEvent)),
+
+    // Analyze Live Input level control: CoreAudio input volume + software trim.
+    getInputLevel: (deviceName: string) => ipc.invoke('get-input-level', deviceName),
+
+    setInputLevel: (deviceName: string, volume: number) => ipc.invoke('set-input-level', deviceName, volume),
+
+    setInputTrim: (db: number) => ipc.invoke('set-input-trim', db),
 
     // Reveal a captured session folder in the OS file manager (#43). Paves the way
     // for "Open in Virtual Soundcheck" (epic #35); for now it opens the folder.

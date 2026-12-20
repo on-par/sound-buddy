@@ -20,7 +20,9 @@ const inlineApp = fs.readFileSync(fileURLToPath(new URL('./inline-app.js', impor
 // inline-app.js onto React islands / capture-lifecycle.ts — read those sources
 // for the surface assertions below.
 const lifecycleTs = fs.readFileSync(fileURLToPath(new URL('./capture-lifecycle.ts', import.meta.url)), 'utf8');
-const liveCaptureStoreTs = fs.readFileSync(fileURLToPath(new URL('./stores/liveCaptureStore.ts', import.meta.url)), 'utf8');
+// Phase 2 slice 9: the session chrome actions moved into the liveCaptureStore
+// session-chrome slice.
+const sessionChromeTs = fs.readFileSync(fileURLToPath(new URL('./stores/liveCapture/sessionChrome.ts', import.meta.url)), 'utf8');
 const liveStatusLineTsx = fs.readFileSync(fileURLToPath(new URL('./LiveStatusLine.tsx', import.meta.url)), 'utf8');
 const liveSessionOffersTsx = fs.readFileSync(fileURLToPath(new URL('./LiveSessionOffers.tsx', import.meta.url)), 'utf8');
 const windowBadgeTsx = fs.readFileSync(fileURLToPath(new URL('./WindowBadge.tsx', import.meta.url)), 'utf8');
@@ -99,7 +101,7 @@ describe('Live monitoring visibly leads to a Report Card (#488)', () => {
   });
 
   it('hides the cue while a capture runs and restores it on stop', () => {
-    expect(liveCaptureStoreTs).toContain('setLiveCueVisible(visible)');
+    expect(sessionChromeTs).toContain('setLiveCueVisible(visible)');
     // onCaptureStarting (fresh session) + promoteToRecording hide it;
     // onCaptureStopped restores it.
     expect(lifecycleTs).toContain('lc.setLiveCueVisible(false)');
@@ -164,8 +166,7 @@ describe('Always-monitoring Live tab with Session-owned transport (#757/#1112)',
     expect(markup).not.toContain('id="preflight-island"');
   });
 
-  it('keeps the header island mount points and the React-owned status/offer/window-badge islands', () => {
-    expect(markup).toContain('id="record-button-island"');
+  it('keeps the React-owned status/offer/window-badge islands', () => {
     expect(markup).toContain('id="live-status-island"');
     expect(markup).toContain('id="live-session-offers-island"');
     // TD-001 slice 6h (#711): the arm hint moved to LiveArmHint.tsx, portaled
@@ -177,11 +178,6 @@ describe('Always-monitoring Live tab with Session-owned transport (#757/#1112)',
     expect(liveSessionOffersTsx).toContain('id="rec-offer"');
     expect(liveSessionOffersTsx).toContain('id="rc-offer"');
     expect(windowBadgeTsx).toContain('id="window-badge"');
-  });
-
-  it('hides the top-bar Record button while the Session workspace is active', () => {
-    const css = fs.readFileSync(fileURLToPath(new URL('./styles/app.css', import.meta.url)), 'utf8');
-    expect(css).toContain('body.live-active #record-button-island { display:none !important; }');
   });
 
   it('collapses inactive spectrum surfaces so the Session workspace owns the panel height', () => {
@@ -197,7 +193,6 @@ describe('Always-monitoring Live tab with Session-owned transport (#757/#1112)',
     expect(appSrc).not.toContain('live-controls-island');
     expect(appSrc).not.toContain('live-transport-island');
     expect(appSrc).not.toContain('preflight-island');
-    expect(appSrc).toContain("document.getElementById('record-button-island')");
   });
 
   it('promoteToRecording consults the preflight checklist before promoting (#757 inline guard)', () => {
@@ -330,31 +325,57 @@ describe('Existing tabs stay intact under the unified Analyze picker (#543)', ()
   });
 });
 
-// #1650: Record lives in a fixed center slot of the header — not in
-// #header-right, where the elapsed / Saving / Saved / error text appearing
-// beside it pushed the settings + Pro chrome and slid the button around.
-describe('Header pins Record in a fixed center slot (#1650)', () => {
+// Recording moved out of the header onto the Record tab: the header is
+// left (logo + tabs) / right (settings, Pro badge, LIVE), with no center slot.
+describe('Header has no Record slot; Record is its own tab', () => {
   const css = fs.readFileSync(fileURLToPath(new URL('./styles/app.css', import.meta.url)), 'utf8');
   const between = (from: string, to: string) => markup.slice(markup.indexOf(from), markup.indexOf(to));
 
-  it('mounts the Record island in #header-center, between the tabs and the right-hand chrome', () => {
-    const left = between('id="header-left"', 'id="header-center"');
-    const center = between('id="header-center"', 'id="header-right"');
+  it('has no header center slot and no Record button island', () => {
+    expect(markup).not.toContain('id="header-center"');
+    expect(markup).not.toContain('id="record-button-island"');
+    expect(markup).not.toContain('id="record-button"');
+  });
+
+  it('keeps the logo and tabs on the left and the settings and Pro chrome on the right', () => {
+    const left = between('id="header-left"', 'id="header-right"');
     const right = between('id="header-right"', '<!-- ══ Stage');
     expect(left).toContain('id="logo"');
     expect(left).toContain('id="mode-tabs"');
-    expect(center).toContain('id="record-button-island"');
-    expect(right).not.toContain('id="record-button-island"');
     expect(right).toContain('id="settings-btn"');
     expect(right).toContain('id="license-badge-island"');
   });
 
-  it('lays the header out as left / center / right columns so the center slot holds still', () => {
-    expect(css).toContain('grid-template-columns:1fr auto 1fr;');
-    expect(css).toMatch(/#header-center \{[^}]*-webkit-app-region:no-drag/);
+  it('mounts #tab-record as a full stage workspace next to #tab-mixer, holding only #record-island', () => {
+    const stage = between('id="stage"', 'id="reportcard-view"');
+    const workspace = between('id="workspace"', 'id="tab-mixer"');
+    expect(stage).toContain('<div class="tab-content" id="tab-record"><div id="record-island"></div></div>');
+    expect(workspace).not.toContain('id="tab-record"');
+    expect(markup.indexOf('id="tab-mixer"')).toBeLessThan(markup.indexOf('id="tab-record"'));
+    expect(markup.match(/id="record-island"/g)).toHaveLength(1);
   });
 
-  it('collapses the wordmark, not the tabs, so a wider tab bar (the Mixer tab) keeps Record centered', () => {
+  it('puts no Pro gate card on the Record tab (Free users have the tab hidden instead)', () => {
+    const tabRecord = between('id="tab-record"', '<!-- ══ Report Card');
+    expect(tabRecord).not.toContain('pro-gate');
+  });
+
+  it('portals RecordPanel onto #record-island once at boot, not per mode, and no longer mounts RecordButton', () => {
+    const appSrc = fs.readFileSync(fileURLToPath(new URL('./App.tsx', import.meta.url)), 'utf8');
+    expect(appSrc).toContain("{booted && createPortal(<RecordPanel />, document.getElementById('record-island')!)}");
+    expect(appSrc).not.toContain('RecordButton');
+    expect(appSrc).not.toContain('record-button-island');
+    expect(appSrc).toContain('modeSwitch.installRecordTabGuard()');
+    expect(appSrc).toContain('modeSwitch.installRecordHydration(');
+  });
+
+  it('imports the Record tab stylesheet', () => {
+    const mainSrc = fs.readFileSync(fileURLToPath(new URL('./main.tsx', import.meta.url)), 'utf8');
+    expect(mainSrc).toContain("import './styles/record.css';");
+    expect(fs.existsSync(fileURLToPath(new URL('./styles/record.css', import.meta.url)))).toBe(true);
+  });
+
+  it('collapses the wordmark, not the tabs, so a wider tab bar (the Mixer tab) still fits', () => {
     // The 1fr tracks grow to #header-left's min-content. #logo contributes
     // only the 22px mark to it and grows back up to its natural width when
     // there is room; the wordmark wraps onto a clipped second line (all or
@@ -367,23 +388,10 @@ describe('Header pins Record in a fixed center slot (#1650)', () => {
     expect(css).toMatch(/#logo \{[^}]*overflow:clip;/);
   });
 
-  it('keeps the header padding symmetric so the center slot is the middle of the window', () => {
-    // The traffic-light clearance moved from #header onto #header-left; on
-    // #header it would offset the grid's center by half of it.
+  it('keeps the traffic-light clearance on #header-left, with symmetric #header padding', () => {
+    // The traffic-light clearance lives on #header-left, not on #header.
     expect(css).toMatch(/#header \{[^}]*padding:0 16px;/);
     expect(css).not.toMatch(/#header \{[^}]*padding-left:var\(--titlebar-safe-left\)/);
     expect(css).toMatch(/#header-left \{[^}]*padding-left:calc\(var\(--titlebar-safe-left\) - 16px\)/);
-  });
-
-  it('does not lay out status text or Show in Finder beside the button', () => {
-    expect(css).toMatch(/#record-button-island \{[^}]*position:relative/);
-    expect(css).not.toContain('.record-meta');
-    expect(css).not.toContain('.record-status');
-    expect(css).not.toContain('.record-saved');
-    expect(css).not.toContain('.record-error');
-  });
-
-  it('fills the stop square so recording reads as the standard stop glyph', () => {
-    expect(css).toMatch(/\.record-btn\[aria-pressed="true"\] svg path \{[^}]*fill:currentColor/);
   });
 });

@@ -68,6 +68,16 @@ describe('analyzeResultsView (#1487)', () => {
     expect(view).toEqual({ kind: 'empty', state: 'listening' });
   });
 
+  it('is a noSignal view, never graded, for a live source with no signal in Live and File mode', () => {
+    const liveSource: ReportCardSource = { ...makeLiveSource('Live capture'), rms: -240, peak: -240, noSignal: true };
+    for (const mode of ['live', 'file'] as const) {
+      const grading = fakeGrading();
+      expect(analyzeResultsView(null, liveSource, null, mode, grading)).toEqual({ kind: 'noSignal' });
+      expect(grading.computeGrade).not.toHaveBeenCalled();
+      expect(grading.computeScore).not.toHaveBeenCalled();
+    }
+  });
+
   it('never touches the grading API in the empty branch', () => {
     const grading = fakeGrading();
     analyzeResultsView(null, null, null, 'file', grading);

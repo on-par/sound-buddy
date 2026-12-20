@@ -17,7 +17,13 @@ import { fileURLToPath } from 'node:url';
 // no inline-app.js listener owns the lap- surfaces anymore.
 
 const inlineApp = fs.readFileSync(fileURLToPath(new URL('./inline-app.js', import.meta.url)), 'utf8');
-const liveCaptureStoreTs = fs.readFileSync(fileURLToPath(new URL('./stores/liveCaptureStore.ts', import.meta.url)), 'utf8');
+// Phase 2 slice 9: liveCaptureStore is composed from per-context slices under
+// stores/liveCapture/ — read the composition root plus every slice as one store source.
+const liveCaptureDir = fileURLToPath(new URL('./stores/liveCapture/', import.meta.url));
+const liveCaptureStoreTs = [
+  fileURLToPath(new URL('./stores/liveCaptureStore.ts', import.meta.url)),
+  ...fs.readdirSync(liveCaptureDir).filter((f) => f.endsWith('.ts') && !f.endsWith('.test.ts')).sort().map((f) => liveCaptureDir + f),
+].map((file) => fs.readFileSync(file, 'utf8')).join('\n');
 const liveCapturePanelTsx = fs.readFileSync(fileURLToPath(new URL('./LiveCapturePanel.tsx', import.meta.url)), 'utf8');
 // #1411: liveAdjustmentsPanelHTML moved off LiveCapturePanel onto its own leaf,
 // LiveAdjustmentsPanel — see that file's assertion below.

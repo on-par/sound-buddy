@@ -39,6 +39,9 @@ import {
   recordLifetimeCheck,
   markKeyRevoked,
   isKeyRevokedLocally,
+  isTesterKey,
+  getTesterCheckedAt,
+  recordTesterCheck,
   GRACE_DAYS,
   TRIAL_DAYS,
   LIFETIME_OFFLINE_GRACE_DAYS,
@@ -554,5 +557,80 @@ describe('lifetime revocation + offline window (refund revocation)', () => {
       JSON.stringify({ key: makeKey({ kind: 'lifetime' }), revokedKeyHashes: 'nope' }),
     );
     expect(getLicenseState(NOW).tier).toBe('pro');
+  });
+});
+
+describe('tester key revocation (TL-9 slice 2)', () => {
+  const readFile = () => JSON.parse(fs.readFileSync(licenseFile(), 'utf8'));
+  const testerKey = (extra: Record<string, unknown> = {}) =>
+    makeKey({ kind: 'subscription', expiresAt: future, typ: 'tester', jti: 'j-1', email: 't@b.co', ...extra });
+
+  it('isTesterKey is true only for a verified typ tester key', () => {
+    expect(isTesterKey(testerKey())).toBe(true);
+    expect(isTesterKey(makeKey({ kind: 'subscription', expiresAt: future }))).toBe(false);
+    expect(isTesterKey(makeKey({ kind: 'lifetime' }))).toBe(false);
+    expect(isTesterKey('SB1.garbage')).toBe(false);
+    const { privateKey: otherPriv } = generateKeyPairSync('ed25519');
+    expect(isTesterKey(signLicenseKey({ kind: 'subscription', expiresAt: future, typ: 'tester' }, otherPriv))).toBe(false);
+  });
+
+  it('a revoked tester key drops Pro, records only its hash, and stays off offline', () => {
+    const key = testerKey();
+    expect(activateLicense(key, NOW).tier).toBe('pro');
+
+    markKeyRevoked(key);
+
+    const state = getLicenseState(NOW);
+    expect(state).toMatchObject({ tier: 'free', status: 'invalid', kind: 'subscription' });
+    expect(state.error).toBeUndefined(); // the lifetime refund message is never shown for a tester key
+    expect(isEntitled('saved-rigs', NOW)).toBe(false);
+    expect(readFile().revokedKeyHashes).toHaveLength(1);
+    expect(JSON.stringify(readFile().revokedKeyHashes)).not.toContain('SB1.');
+    expect(getLicenseState(new Date(NOW.getTime() + DAY_MS)).tier).toBe('free');
+  });
+
+  it('a revoked tester key cannot be re-pasted, but a different key still activates', () => {
+    const key = testerKey();
+    activateLicense(key, NOW);
+    markKeyRevoked(key);
+    removeLicense(NOW);
+
+    const again = activateLicense(key, NOW);
+    expect(again).toMatchObject({ tier: 'free', status: 'invalid', kind: 'subscription' });
+    expect(again.error).toBeUndefined();
+    expect(getStoredKey()).toBeUndefined();
+
+    expect(activateLicense(testerKey({ jti: 'j-2' }), NOW).tier).toBe('pro');
+  });
+
+  it('a revoked tester key falls back to an active trial', () => {
+    ensureTrialStarted(NOW);
+    const key = testerKey();
+    activateLicense(key, NOW);
+    markKeyRevoked(key);
+    expect(getLicenseState(NOW)).toMatchObject({ tier: 'pro', status: 'trial' });
+  });
+
+  it('records the last tester check, and a new activation clears it', () => {
+    activateLicense(testerKey(), NOW);
+    expect(getTesterCheckedAt()).toBeUndefined();
+    recordTesterCheck(NOW);
+    expect(getTesterCheckedAt()).toBe(NOW.toISOString());
+    activateLicense(testerKey({ jti: 'j-2' }), NOW);
+    expect(getTesterCheckedAt()).toBeUndefined();
+  });
+
+  it('ignores a malformed testerCheckedAt field', () => {
+    fs.writeFileSync(licenseFile(), JSON.stringify({ key: testerKey(), testerCheckedAt: 42 }));
+    expect(getTesterCheckedAt()).toBeUndefined();
+    expect(getLicenseState(NOW).tier).toBe('pro');
+  });
+
+  it('recordTesterCheck swallows a write failure', () => {
+    activateLicense(testerKey(), NOW);
+    vi.mocked(fs.writeFileSync).mockImplementationOnce(() => {
+      throw new Error('EACCES');
+    });
+    expect(() => recordTesterCheck(NOW)).not.toThrow();
   });
 });

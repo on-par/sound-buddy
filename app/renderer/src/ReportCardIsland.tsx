@@ -33,6 +33,10 @@ import ReportCard, { type GradeResult } from './ReportCard';
 import { historySummaryCardBody } from './HistorySummaryCard';
 import SceneChanges from './SceneChanges';
 import { topSceneChanges } from '../../electron/scene-diff-format';
+import { ACCEPTED_TYPES_SUMMARY, fileNameOf } from '../../electron/audio-types';
+import { droppedAudioPath } from './analyze-entry';
+import FileNotice from './FileNotice';
+import AnalysisWorking from './AnalysisWorking';
 import {
   iconSvg,
   buildMetricRows,
@@ -49,6 +53,8 @@ import {
   noteSubmitPayload,
   commitReportCardNote,
   isStrongGrade,
+  NO_SIGNAL_TITLE,
+  NO_SIGNAL_NOTE,
   type ReportCardSource,
   type ProfileComparison,
   type RecordingType,
@@ -129,7 +135,7 @@ interface EmptyStateProps {
 // toggles `display` rather than conditionally mounting/unmounting, matching
 // today's behavior (architecture decision 4) and keeping local drag-state
 // intact across a source/live-source flicker.
-function EmptyState({ visible, selectedFilePath, status }: EmptyStateProps) {
+export function EmptyState({ visible, selectedFilePath, status }: EmptyStateProps) {
   const sb = useElectron();
   const [dragOver, setDragOver] = useState(false);
   const [sceneDragOver, setSceneDragOver] = useState(false);
@@ -141,11 +147,11 @@ function EmptyState({ visible, selectedFilePath, status }: EmptyStateProps) {
   if (status === 'done') everAnalyzedRef.current = true;
 
   const loaded = !!selectedFilePath;
-  const name = selectedFilePath ? selectedFilePath.split('/').pop() || selectedFilePath : '';
+  const name = selectedFilePath ? fileNameOf(selectedFilePath) : '';
 
   const pickFile = async () => {
     const fp = await sb.openFileDialog();
-    if (fp) useAnalysisStore.getState().selectFile(fp);
+    if (fp) useAnalysisStore.getState().acceptFile(fp);
   };
 
   // Scene-file diff (#264) — the extension check lives in computeSceneDiff
@@ -168,8 +174,8 @@ function EmptyState({ visible, selectedFilePath, status }: EmptyStateProps) {
           onDrop={(e) => {
             e.preventDefault();
             setDragOver(false);
-            const file = e.dataTransfer?.files?.[0] as (File & { path?: string }) | undefined;
-            if (file?.path) useAnalysisStore.getState().selectFile(file.path);
+            const fp = droppedAudioPath(e.dataTransfer?.files, sb.getPathForFile);
+            useAnalysisStore.getState().acceptFile(fp);
           }}
         >
           <div className="dz-icon" dangerouslySetInnerHTML={{ __html: iconSvg('file-audio', 16) }} />
@@ -186,8 +192,10 @@ function EmptyState({ visible, selectedFilePath, status }: EmptyStateProps) {
           )}
         </div>
         <p className="dz-hint" style={{ textAlign: 'center' }}>
-          Supports wav · aif · aiff · flac · mp3 · ogg · m4a · mp4 · mov · mkv · webm (video: audio track is extracted)
+          Drop {ACCEPTED_TYPES_SUMMARY}. Sound Buddy grades the audio in a video.
         </p>
+        <AnalysisWorking />
+        {visible && <FileNotice includeAnalysisError={false} />}
         <button
           className="btn btn-primary full"
           id="analyze-btn"
@@ -334,7 +342,10 @@ export default function ReportCardIsland() {
   let saveTargetSaved = false;
   let troubleshooting: TroubleshootingItem[] | null = null;
 
-  if (!isHistoryCard && source) {
+  // A live source with no signal shows "No signal" and is never graded.
+  const noSignal = !isHistoryCard && !!source?.noSignal;
+
+  if (!isHistoryCard && source && !noSignal) {
     const grading = getGrading();
     grade = {
       letter: grading.computeGrade(source),
@@ -401,8 +412,9 @@ export default function ReportCardIsland() {
   });
   /* c8 ignore stop */
 
-  const showEmpty = !isHistoryCard && !(source && grade);
-  const cardVisible = !showEmpty || isHistoryCard;
+  const showEmpty = !isHistoryCard && !noSignal && !(source && grade);
+  // The No signal state is not a report, so it never counts as report_viewed.
+  const cardVisible = isHistoryCard || !!(source && grade);
 
   // report_viewed telemetry (#474): fires once per false→true visibility
   // transition, not on every render the card stays visible. Main-process
@@ -424,9 +436,16 @@ export default function ReportCardIsland() {
 
   return (
     <>
+      {/* #1897: Load a file can refuse a pick while a report shows. */}
+      {!showEmpty && <FileNotice includeAnalysisError={false} />}
       <EmptyState visible={showEmpty} selectedFilePath={selectedFilePath} status={status} />
       {isHistoryCard && historySummary ? (
         <HistoryCard summary={historySummary} delta={delta} />
+      ) : noSignal ? (
+        <div id="rc-no-signal" className="rc-empty" role="status">
+          <div className="rc-no-signal-title">{NO_SIGNAL_TITLE}</div>
+          <p className="rc-no-signal-note">{NO_SIGNAL_NOTE}</p>
+        </div>
       ) : source && grade ? (
         <ReportCard
           analysis={source}

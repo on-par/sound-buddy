@@ -53,6 +53,7 @@ export const LEVELS_SCRIPT = path.join(SCRIPTS_DIR, 'levels.py');
 export const STREAM_SCRIPT = path.join(SCRIPTS_DIR, 'stream.py');
 export const PLAYBACK_SCRIPT = path.join(SCRIPTS_DIR, 'playback.py');
 export const WAVEFORM_PEAKS_SCRIPT = path.join(SCRIPTS_DIR, 'waveform_peaks.py');
+export const INPUT_VOLUME_SCRIPT = path.join(SCRIPTS_DIR, 'input_volume.py');
 
 // Bundled demo recording for the first-run onboarding flow (#69). Like the
 // Python scripts it must live OUTSIDE the asar archive so the external

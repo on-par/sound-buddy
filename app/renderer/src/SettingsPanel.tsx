@@ -64,10 +64,13 @@ import { useLiveCaptureStore } from './stores/liveCaptureStore';
 import { useLicensingStore } from './stores/licensingStore';
 import {
   DEFAULT_STORAGE_PATH,
-  storageFolderDisplay,
+  RECORDING_FOLDER_LABEL,
+  RECORDING_FOLDER_MISSING_NOTE,
   loadStorageSeed,
-  commitStorageDir,
-  chooseStorageFolder,
+  recordingFolderView,
+  applyStorageFolderAction,
+  type RecordingFolderView,
+  type StorageSeed,
 } from './storage-settings';
 import { instantSettingValues, commitInstantSetting } from './settings-instant-apply';
 import GradingRubricEditor from './GradingRubricEditor';
@@ -83,7 +86,13 @@ import SplCalibrationPanel from './SplCalibrationPanel';
 import PreflightSettings from './PreflightSettings';
 import SettingsPlanStatus from './SettingsPlanStatus';
 import MixerAssistSettings from './MixerAssistSettings';
-import { SETTINGS_HELP_ENTRIES, resolveSettingsHelp, settingsHelpHandlers, settingsHelpNoteId } from './settings-help';
+import {
+  SETTINGS_HELP_ENTRIES,
+  resolveSettingsHelp,
+  settingsHelpHandlers,
+  settingsHelpNoteId,
+  type SettingsHelpHandlers,
+} from './settings-help';
 
 export type SettingsSection = 'general' | 'audio' | 'console' | 'storage' | 'privacy' | 'labs' | 'about';
 
@@ -128,6 +137,7 @@ export type SettingsControl =
   | 'weeklyReminder'
   | 'weeklyReminderServiceDay'
   | 'shareChurchName'
+  | 'recordingFolder'
   | 'rig'
   | 'inputDevice'
   | 'measurementSource'
@@ -155,6 +165,7 @@ const SETTING_SECTION_TARGETS: readonly { setting: SettingsControl; section: Set
   { setting: 'weeklyReminder', section: 'general' },
   { setting: 'weeklyReminderServiceDay', section: 'general' },
   { setting: 'shareChurchName', section: 'general' },
+  { setting: 'recordingFolder', section: 'general' },
   { setting: 'rig', section: 'audio' },
   { setting: 'inputDevice', section: 'audio' },
   { setting: 'measurementSource', section: 'audio' },
@@ -221,6 +232,68 @@ function SettingsGroup({ title, children }: { title: string; children: ReactNode
   );
 }
 
+// The configured recording folder is gone or its drive is unplugged
+// (get-storage-usage: !isDefault && !exists). Shared by the General row and
+// the Storage pane so both say the same thing.
+export function FolderMissingNote({ id }: { id: string }) {
+  return (
+    <p className="ai-dialog-note" id={id} role="status">
+      {RECORDING_FOLDER_MISSING_NOTE}
+    </p>
+  );
+}
+
+// Settings > General's Recording folder row (Record tab). It reads and writes
+// the same storageDir as the Storage pane; the parent owns the handlers so
+// both rows share one commit and usage refresh path (applyStorageFolderAction).
+export function RecordingFolderRow({
+  view,
+  onChange,
+  onUseDefault,
+  help,
+}: {
+  view: RecordingFolderView;
+  onChange: () => void;
+  onUseDefault: () => void;
+  help: Partial<SettingsHelpHandlers>;
+}) {
+  const noteId = settingsHelpNoteId('recordingFolder');
+  return (
+    <>
+      <div className="ai-field" id="general-recording-folder" {...help}>
+        <span className="ai-field-label">{RECORDING_FOLDER_LABEL}</span>
+        <div className="storage-path-row">
+          <span className="storage-path" id="general-recording-folder-path" title={view.path}>
+            {view.path}
+          </span>
+          <button
+            type="button"
+            id="general-recording-folder-change"
+            className="btn btn-secondary sm"
+            data-icon="folder"
+            aria-describedby={noteId}
+            onClick={onChange}
+          >
+            Change…
+          </button>
+          {view.isDefault ? null : (
+            <button
+              type="button"
+              id="general-recording-folder-default"
+              className="btn btn-secondary sm"
+              aria-describedby={noteId}
+              onClick={onUseDefault}
+            >
+              Use default
+            </button>
+          )}
+        </div>
+      </div>
+      {view.showMissingNote ? <FolderMissingNote id="general-recording-folder-missing" /> : null}
+    </>
+  );
+}
+
 export default function SettingsPanel({ booted = false }: { booted?: boolean }) {
   const api = useElectron();
   const { settings, dialogOpen, dialogSection, featureFlags } = useStoreShallow(useSettingsStore, (s) => ({
@@ -264,6 +337,16 @@ export default function SettingsPanel({ booted = false }: { booted?: boolean }) 
   const helpFor = (control: SettingsControl) => settingsHelpHandlers(control, setActiveHelp);
   const [defaultPath, setDefaultPath] = useState(DEFAULT_STORAGE_PATH);
   const [usageText, setUsageText] = useState('Calculating disk usage…');
+  const [folderMissing, setFolderMissing] = useState(false);
+  /* c8 ignore start -- React state setters fed by the dialog-open effect and
+     the folder buttons' async results; neither runs under renderToString. The
+     seed it applies is built and tested in storage-settings.ts. */
+  const applyStorageSeed = (seed: StorageSeed) => {
+    setDefaultPath(seed.defaultPath);
+    setUsageText(seed.usageText);
+    setFolderMissing(seed.folderMissing);
+  };
+  /* c8 ignore stop */
 
   /* c8 ignore start -- fetches the storage seed and app version on open;
      needs a real Electron bridge round-trip, exercised by settings.spec.ts.
@@ -279,8 +362,7 @@ export default function SettingsPanel({ booted = false }: { booted?: boolean }) 
       const storageSeed = await loadStorageSeed(api);
       if (cancelled) return;
       setShareChurchName(settings?.shareChurchName ?? '');
-      setDefaultPath(storageSeed.defaultPath);
-      setUsageText(storageSeed.usageText);
+      applyStorageSeed(storageSeed);
       try {
         const v = await api.getAppVersion();
         if (!cancelled) setVersion(`Sound Buddy ${v}`);
@@ -308,7 +390,14 @@ export default function SettingsPanel({ booted = false }: { booted?: boolean }) 
   // without writing a patch — one handler so the three can't drift.
   const closeSettingsDialog = () => useSettingsStore.getState().closeDialog();
 
-  const storagePath = storageFolderDisplay(settings, defaultPath);
+  // One view model for both recording folder rows (General and Storage), so a
+  // commit from either is reflected in both on the next render.
+  const folderView = recordingFolderView(settings, { defaultPath, usageText, folderMissing });
+  /* c8 ignore start -- click handlers, no jsdom in this harness; the commit and
+     usage refresh they run is applyStorageFolderAction (storage-settings.test.ts). */
+  const changeStorageFolder = () => void applyStorageFolderAction(api, useSettingsStore, 'choose').then(applyStorageSeed);
+  const useDefaultStorageFolder = () => void applyStorageFolderAction(api, useSettingsStore, 'default').then(applyStorageSeed);
+  /* c8 ignore stop */
   const controlValues = instantSettingValues(settings);
   // Derived, never mirrored (#1022): the row is a pure display of the persisted
   // flag, so a grant made outside this dialog (ADR-0006's first-run modal) or a
@@ -392,6 +481,27 @@ export default function SettingsPanel({ booted = false }: { booted?: boolean }) 
                 <SettingsNote control="mixerTab" />
               </>
             ) : null}
+            <label className="ai-enable-row">
+              <span className="settings-row-label">Multitrack recording</span>
+              <input
+                type="checkbox"
+                id="multitrack-record-toggle"
+                checked={controlValues.multitrackRecordEnabled}
+                onChange={(e) => void commitInstantSetting(useSettingsStore, 'multitrackRecordEnabled', e.target.checked)}
+              />
+            </label>
+            {/* Where Record tab takes save: the same storageDir as Storage. */}
+            {featureFlags.record ? (
+              <>
+                <RecordingFolderRow
+                  view={folderView}
+                  onChange={changeStorageFolder}
+                  onUseDefault={useDefaultStorageFolder}
+                  help={helpFor('recordingFolder')}
+                />
+                <SettingsNote control="recordingFolder" />
+              </>
+            ) : null}
           </SettingsGroup>
           <SettingsGroup title="Grading">
             <label className="ai-field" id="grading-profile-field" {...helpFor('gradingProfile')}>
@@ -473,10 +583,10 @@ export default function SettingsPanel({ booted = false }: { booted?: boolean }) 
         <div className="settings-pane" id="settings-pane-storage" style={{ display: section === 'storage' ? 'flex' : 'none' }}>
           <SettingsGroup title="Location">
             <label className="ai-field" {...helpFor('storageDir')}>
-              <span>Storage folder</span>
+              <span>{RECORDING_FOLDER_LABEL}</span>
               <div className="storage-path-row">
                 <span className="storage-path" id="storage-path">
-                  {storagePath}
+                  {folderView.path}
                 </span>
                 <button
                   type="button"
@@ -484,7 +594,7 @@ export default function SettingsPanel({ booted = false }: { booted?: boolean }) 
                   className="btn btn-secondary sm"
                   data-icon="folder"
                   aria-describedby={settingsHelpNoteId('storageDir')}
-                  onClick={() => void chooseStorageFolder(api, useSettingsStore)}
+                  onClick={changeStorageFolder}
                 >
                   Change…
                 </button>
@@ -493,14 +603,15 @@ export default function SettingsPanel({ booted = false }: { booted?: boolean }) 
             <p className="storage-usage" id="storage-usage">
               {usageText}
             </p>
+            {folderView.showMissingNote ? <FolderMissingNote id="storage-folder-missing" /> : null}
             <p className="storage-unlimited">Analyzed files stay in a folder you choose on this Mac.</p>
             <SettingsNote control="storageDir" className="storage-note" />
             <button
               type="button"
               id="storage-reset-btn"
               className="btn btn-secondary sm"
-              style={{ display: storagePath === defaultPath ? 'none' : undefined }}
-              onClick={() => void commitStorageDir(useSettingsStore, '')}
+              style={{ display: folderView.isDefault ? 'none' : undefined }}
+              onClick={useDefaultStorageFolder}
             >
               Use default
             </button>
@@ -594,7 +705,7 @@ export default function SettingsPanel({ booted = false }: { booted?: boolean }) 
             <p className="ai-dialog-note" id="settings-audio-capture-lock-note">
               A capture is running — record folder and meter cadence sliders are locked until
               it stops. Rig and input device changes restart capture on the selected setup.
-              Measurement source and the secondary measurement device can still be changed.
+              The board measurement channel and the Measurement Input can still be changed.
             </p>
           )}
           {booted && (
@@ -618,7 +729,7 @@ export default function SettingsPanel({ booted = false }: { booted?: boolean }) 
             )}
             <SettingsNote control="secondaryMeasurementDevice" />
           </SettingsGroup>
-          {/* Analyze record is behind the SOUND_BUDDY_FEATURES `record` flag. */}
+          {/* Analyze record is behind the `record` flag (env or Multitrack recording). */}
           {booted && featureFlags.record && (
             <SettingsGroup title="Record">
               <RecordSourceSettings />

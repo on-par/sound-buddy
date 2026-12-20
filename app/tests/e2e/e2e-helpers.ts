@@ -1,7 +1,7 @@
 import { expect } from '@playwright/test';
 import type { ElectronApplication, Page, Locator } from '@playwright/test';
 import * as path from 'path';
-import { LICENSE_ENV, seedProLicense } from '../license-fixture';
+import { LICENSE_ENV, NO_TRIAL_ENV, seedProLicense } from '../license-fixture';
 import { launchElectron } from '../launch-electron';
 import { getProfile } from '@sound-buddy/audio-engine/dist/profiles/index.js';
 
@@ -194,6 +194,27 @@ export async function loadAndAnalyze(window: Page, fp: string) {
   }, fp);
 }
 
+// Drops real files through a dropzone's own onDrop handler. The File objects
+// come from a file input, so webUtils.getPathForFile resolves real paths.
+export async function dropFiles(page: Page, selector: string, files: string[]): Promise<void> {
+  await page.evaluate(() => {
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.multiple = true;
+    input.id = 'e2e-drop-source';
+    input.style.display = 'none';
+    document.getElementById('e2e-drop-source')?.remove();
+    document.body.appendChild(input);
+  });
+  if (files.length > 0) await page.setInputFiles('#e2e-drop-source', files);
+  await page.evaluate((sel) => {
+    const input = document.getElementById('e2e-drop-source') as HTMLInputElement;
+    const dt = new DataTransfer();
+    for (const f of Array.from(input.files ?? [])) dt.items.add(f);
+    document.querySelector(sel)!.dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true }));
+  }, selector);
+}
+
 // #1508: the canonical e2e path to the Report Card workspace. Goes through
 // the production mode-switch entry (window.modeSwitch.openReportCard, the
 // same resolve -> switch a tab click runs), never the peer
@@ -305,26 +326,47 @@ export async function withRetry<T>(fn: () => Promise<T>): Promise<T> {
  * start-live/stop-live are no-ops that hand back a fixed session dir. Each
  * split spec file calls this in its own beforeAll so it can run standalone.
  */
+export interface LaunchAppOptions {
+  /**
+   * Reuse this --user-data-dir instead of a fresh one, so a spec can relaunch
+   * onto what the previous instance persisted (settings.json, license.json).
+   */
+  userDataDir?: string;
+  /**
+   * 'pro' (default) seeds a Pro license. 'free' seeds none and turns the
+   * first-launch trial off (NO_TRIAL_ENV), so the app boots on the Free tier.
+   */
+  license?: 'pro' | 'free';
+}
+
 export async function launchApp(
   extraEnv: NodeJS.ProcessEnv = {},
-): Promise<{ electronApp: ElectronApplication; window: Page }> {
+  opts: LaunchAppOptions = {},
+): Promise<{ electronApp: ElectronApplication; window: Page; userDataDir: string }> {
   // Isolate the app's userData so persisting the ideal-profile choice (PRD 05)
   // writes to a throwaway settings.json rather than the developer's real one,
   // and so this launch never collides with another spec file's instance.
   launchCounter += 1;
-  const userDataDir = path.join(
+  const userDataDir = opts.userDataDir ?? path.join(
     __dirname, '..', '..', 'test-results',
     `e2e-userdata-${process.pid}-${launchCounter}`,
   );
+  const free = opts.license === 'free';
   // Live/soundcheck flows are Pro features (#54): seed a license so their UI
   // is unlocked. The dedicated license.spec.ts covers the free tier + gating.
-  seedProLicense(userDataDir);
+  if (!free) seedProLicense(userDataDir);
   const electronApp = await launchElectron({
     args: [path.join(__dirname, '..', '..', 'dist', 'electron', 'main.js'), `--user-data-dir=${userDataDir}`],
     // #1520: the non-hedgehog workspace gate — most e2e specs expect the full
     // shell, so default every flag on here; a spec can still override via
     // extraEnv (spread last).
-    env: { ...process.env, ...LICENSE_ENV, SOUND_BUDDY_ADVANCED_FEATURES: '1', SOUND_BUDDY_FEATURES: 'all', ...extraEnv },
+    env: {
+      ...process.env,
+      ...(free ? NO_TRIAL_ENV : LICENSE_ENV),
+      SOUND_BUDDY_ADVANCED_FEATURES: '1',
+      SOUND_BUDDY_FEATURES: 'all',
+      ...extraEnv,
+    },
   });
   const window = await electronApp.firstWindow();
   await window.waitForLoadState('domcontentloaded');
@@ -381,6 +423,28 @@ export async function launchApp(
       return { success: true };
     });
 
+    // Input level control: never reach CoreAudio from e2e. The stub room
+    // input has no settable volume (the software trim path, as on Dante
+    // Virtual Soundcard); every call is logged to globalThis.__sbInputLevelCalls.
+    (globalThis as unknown as { __sbInputLevelCalls: unknown[] }).__sbInputLevelCalls = [];
+    const inputLevelCalls = () => (globalThis as unknown as { __sbInputLevelCalls: unknown[] }).__sbInputLevelCalls;
+    ipcMain.removeHandler('get-input-level');
+    ipcMain.handle('get-input-level', (_event, deviceName: string) => {
+      inputLevelCalls().push({ kind: 'get', deviceName });
+      return { success: true, state: { name: 'E2E Room Input', id: 7, settable: false, volume: null } };
+    });
+    ipcMain.removeHandler('set-input-level');
+    ipcMain.handle('set-input-level', (_event, deviceName: string, volume: number) => {
+      inputLevelCalls().push({ kind: 'set', deviceName, volume });
+      // As input_volume.py does for a device with no settable volume.
+      return { success: true, state: { name: 'E2E Room Input', id: 7, settable: false, volume: null } };
+    });
+    ipcMain.removeHandler('set-input-trim');
+    ipcMain.handle('set-input-trim', (_event, db: number) => {
+      inputLevelCalls().push({ kind: 'trim', db });
+      return { success: true, db };
+    });
+
     // save-analysis-summary (#146) writes under the platform Music folder,
     // which --user-data-dir does NOT isolate — stub it so e2e runs (which fire
     // this on every loadAndAnalyze) never touch the developer's real disk.
@@ -394,5 +458,5 @@ export async function launchApp(
     ipcMain.handle('list-analysis-summaries', () => ({ success: true, summaries: [] }));
   }, FAKE_ANALYSIS));
 
-  return { electronApp, window };
+  return { electronApp, window, userDataDir };
 }

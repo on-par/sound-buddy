@@ -9,6 +9,7 @@ import {
   MAX_LABEL_LEN,
   type LiveCaptureApi,
 } from './liveCaptureStore';
+import { STOP_CAPTURE_FAILED_ERROR } from './liveCapture/capture';
 import { createMockSoundBuddy } from '../mock-sound-buddy';
 import { useSettingsStore } from './settingsStore';
 import type { StripConfig, LiveDevice } from '../live-capture-panel';
@@ -904,7 +905,7 @@ describe('createLiveCaptureStore', () => {
       const result = await store.getState().stopCapture();
       expect(result).toEqual({ success: false, sessionDir: null });
       expect(store.getState().isCapturing).toBe(true);
-      expect(store.getState().lastError).toContain('Could not stop live capture');
+      expect(store.getState().lastError).toContain('ipc gone');
     });
 
     it('restores isCapturing and records lastError when stopLive reports failure (#1383)', async () => {
@@ -916,7 +917,7 @@ describe('createLiveCaptureStore', () => {
       const result = await store.getState().stopCapture();
       expect(result).toEqual({ success: false, sessionDir: null });
       expect(store.getState().isCapturing).toBe(true);
-      expect(store.getState().lastError).toContain('Could not stop live capture');
+      expect(store.getState().lastError).toBe(STOP_CAPTURE_FAILED_ERROR);
     });
   });
 
@@ -1128,6 +1129,17 @@ describe('createLiveCaptureStore', () => {
       expect(store.getState().liveWindows).toEqual([]);
     });
 
+    it('a device frame does not touch lastTick/lastLiveChannels/boardShapeVersion', () => {
+      const { store, mock } = makeStore();
+      store.getState().bindIpcEvents();
+      const meter = { type: 'meter', ts: 0, channels: [{ index: 0, name: 'A', bands: {}, rms: -10, peak: -5, clipping: false, centroid: 100, rolloff: 200 }] };
+      mock.emit('onLiveEvent', meter);
+      mock.emit('onLiveEvent', { type: 'device', name: 'Fake Interface' });
+      expect(store.getState().lastTick).toEqual(meter);
+      expect(store.getState().boardShapeVersion).toBe(1);
+      expect(store.getState().liveWindows).toEqual([]);
+    });
+
     it('a tick leaves channelGroups (incl. collapsed) untouched (#483)', () => {
       const { store, mock } = makeStore();
       store.setState({ channelGroups: [{ name: 'Drums', members: [0, 1], collapsed: true }] });
@@ -1251,6 +1263,16 @@ describe('createLiveCaptureStore', () => {
       expect(updateSettingsSpy).toHaveBeenCalledWith({ measurementDeviceName: 'USB Measurement Mic' });
     });
 
+    it('setSecondaryDeviceName drops the opened device name reported for the previous source', () => {
+      useSettingsStore.setState({ settings: {} as never, updateSettings: vi.fn().mockResolvedValue(undefined) });
+      const { store } = makeStore();
+      store.setState({ secondaryMeasurement: { status: 'active', deviceName: 'USB Mic', openedDeviceName: 'USB Mic' } });
+
+      store.getState().setSecondaryDeviceName('');
+
+      expect(store.getState().secondaryMeasurement).toEqual({ status: 'active', deviceName: '' });
+    });
+
     it('startSecondaryMeasurement resolves the name to an index and applies an active result', async () => {
       const startMeasurement = vi.fn().mockResolvedValue({ success: true });
       const { store } = makeStore({ startMeasurement });
@@ -1371,6 +1393,36 @@ describe('createLiveCaptureStore', () => {
       expect(store.getState().lastError).toBe('boom');
     });
 
+    it('bindMeasurementEvents stores the opened device name from a device event', () => {
+      const { store, mock } = makeStore();
+      store.setState({ secondaryMeasurement: { status: 'active', deviceName: '' } });
+      store.getState().bindMeasurementEvents();
+
+      mock.emit('onMeasurementEvent', { type: 'device', name: 'MacBook Pro Microphone' });
+
+      expect(store.getState().secondaryMeasurement).toEqual({
+        status: 'active', deviceName: '', openedDeviceName: 'MacBook Pro Microphone',
+      });
+      expect(store.getState().secondaryWindows).toEqual([]);
+      expect(store.getState().lastMeasurementChannels).toBeNull();
+    });
+
+    it('bindMeasurementEvents ignores a device event without a string name', () => {
+      const { store, mock } = makeStore();
+      store.setState({ secondaryMeasurement: { status: 'active', deviceName: '' } });
+      store.getState().bindMeasurementEvents();
+
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      try {
+        mock.emit('onMeasurementEvent', { type: 'device', name: 7 });
+
+        expect(store.getState().secondaryMeasurement).toEqual({ status: 'active', deviceName: '' });
+        expect(warn).toHaveBeenCalledWith('measurement-event: device event ignored (name is number)');
+      } finally {
+        warn.mockRestore();
+      }
+    });
+
     it('bindMeasurementEvents buffers window ticks with the cap', () => {
       const { store, mock } = makeStore();
       store.getState().bindMeasurementEvents();
@@ -1413,6 +1465,16 @@ describe('createLiveCaptureStore', () => {
       await store.getState().startSecondaryMeasurement({ windowSecs: 5, intervalSecs: 0.1 });
 
       expect(store.getState().lastMeasurementChannels).toBeNull();
+    });
+
+    it('startSecondaryMeasurement drops the previous run’s opened device name', async () => {
+      const startMeasurement = vi.fn().mockResolvedValue({ success: true });
+      const { store } = makeStore({ startMeasurement });
+      store.setState({ secondaryMeasurement: { status: 'off', deviceName: '', openedDeviceName: 'Old Mic' } });
+
+      await store.getState().startSecondaryMeasurement({ windowSecs: 5, intervalSecs: 0.1 });
+
+      expect(store.getState().secondaryMeasurement).toEqual({ status: 'active', deviceName: '' });
     });
 
     it('stopSecondaryMeasurement clears the last reading alongside the window buffer', async () => {

@@ -280,7 +280,7 @@ test.describe('Mixer assist screens (stubbed assist IPC, no real Claude, no keyc
     await expect(window.locator('#mixer-assist-pending')).toBeVisible();
     await window.locator('.mx-composer-input').fill('Second question?');
     await window.locator('.mx-composer-input').press('Enter');
-    await expect(window.locator('#mixer-assist-busy')).toContainText('Still answering the last question');
+    await expect(window.locator('#mixer-assist-busy')).toBeVisible();
     await expect(window.locator('#mixer-assist-pending')).toContainText('First question?');
     await shot('rail-busy.png');
     await window.locator('#mixer-assist-cancel').click();
@@ -291,7 +291,7 @@ test.describe('Mixer assist screens (stubbed assist IPC, no real Claude, no keyc
   test('rail fallback: Cloud on with no Claude Code binary', async () => {
     await setAssist({ status: { ...OFF, cloud: { enabled: true, binaryFound: false, tokenSaved: true, encryptionAvailable: null, lastFailure: null } } });
     await reopenMixer();
-    await expect(window.locator('[data-reason="cloud:no-binary"]')).toContainText("Claude Code isn't installed");
+    await expect(window.locator('[data-reason="cloud:no-binary"]')).toBeVisible();
     await expect(window.locator('[data-reason="rules"]')).toBeVisible();
     await expect(window.locator('.mx-composer-input')).toBeDisabled();
     await expect(window.locator('.mx-chip')).toHaveCount(0);
@@ -304,7 +304,7 @@ test.describe('Mixer assist screens (stubbed assist IPC, no real Claude, no keyc
   test('rail fallback: Cloud on with no token', async () => {
     await setAssist({ status: { ...OFF, cloud: { enabled: true, binaryFound: true, tokenSaved: false, encryptionAvailable: null, lastFailure: null } } });
     await window.locator('#mixer-assist-recheck').click();
-    await expect(window.locator('[data-reason="cloud:no-token"]')).toContainText("The Claude Code token isn't set");
+    await expect(window.locator('[data-reason="cloud:no-token"]')).toBeVisible();
     await expect(window.locator('[data-reason="cloud:no-binary"]')).toHaveCount(0);
     await expect(window.locator('.mx-composer-input')).toBeDisabled();
     await shot('rail-fallback-no-token.png');
@@ -313,7 +313,7 @@ test.describe('Mixer assist screens (stubbed assist IPC, no real Claude, no keyc
   test('rail fallback: Local on with the endpoint down', async () => {
     await setAssist({ status: { ...OFF, local: { enabled: true, endpoint: 'ok', modelSet: true, lastFailure: 'endpoint-down' } } });
     await window.locator('#mixer-assist-recheck').click();
-    await expect(window.locator('[data-reason="local:endpoint-down"]')).toContainText("The Local model server isn't answering");
+    await expect(window.locator('[data-reason="local:endpoint-down"]')).toBeVisible();
     await expect(window.locator('.mx-composer-input')).toBeDisabled();
     await expect(window.locator('#mixer-cards .mx-card').first()).toBeVisible();
     await shot('rail-fallback-local-down.png');

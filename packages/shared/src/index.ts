@@ -91,6 +91,13 @@ export type {
   ReleaseScriptAudit, ReleaseVersionSources, ReleaseVersionVerdict,
 } from './release-publish.js'
 
+export {
+  parseReleaseCutArgs, evaluateMainCi, evaluateReleaseCutPreflight, releaseBranchName, RELEASE_CUT_REFUSALS,
+} from './release-cut.js'
+export type {
+  ReleaseCutArgs, ReleaseCutArgError, ReleaseCutRefusal, CommitRun, MainCiState, ReleaseCutState, ReleaseCutVerdict,
+} from './release-cut.js'
+
 export interface EQBand {
   type: string
   freq: number
@@ -176,3 +183,12 @@ export interface ChannelResult {
   dynamicRangeDb: number
   dominantBand: string
 }
+
+export {
+  MIX_MODEL_VERSION, MIX_FILENAME, MAIN_BUS_ID, MIN_GAIN_DB, MAX_GAIN_DB,
+  defaultSessionMix, validateSessionMix, effectiveTrackMutes, dbToGain, panGains,
+} from './mix-model.js'
+export type {
+  SessionMix, MixTrackStrip, MixBus, MixMain, MixSend, MixInsert, MixSendTiming, MixBusKind,
+  DeviceChannels, MixTrackRef,
+} from './mix-model.js'

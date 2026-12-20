@@ -27,6 +27,7 @@
     // Sub-paths of /api/waitlist — the exact-match pattern above does NOT cover them (#642).
     { "pattern": "soundbuddy.online/api/waitlist/invitees", "zone_name": "soundbuddy.online" },
     { "pattern": "soundbuddy.online/api/waitlist/invite", "zone_name": "soundbuddy.online" },
+    { "pattern": "soundbuddy.online/api/tester/*", "zone_name": "soundbuddy.online" },
     // Private usage-funnel rollup (v0.9.18), bearer-authed by USAGE_ADMIN_TOKEN.
     // A trailing wildcard so ?weeks=/&asOf= query strings still match; the
     // Worker router validates the exact pathname.

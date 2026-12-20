@@ -3,6 +3,7 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { launchApp, stopCaptureIfRunning } from './e2e-helpers';
+import { TIMELINE_BPM_REJECTED_MESSAGE } from '../../renderer/src/timeline-bpm-control';
 
 // DAW playback + waveform rendering (TD-001 slice 6j, #713): the Live tab's
 // center pane renders the timeline shell whose playhead/waveform canvases are now painted
@@ -125,7 +126,7 @@ test.describe('DAW shell playback + waveform rendering (#713)', () => {
     await window.locator('#daw-session-bpm').fill('abc');
     await window.locator('#daw-session-bpm').press('Tab');
     await expect(window.locator('#daw-session-bpm')).toHaveValue('300');
-    await expect(window.locator('#daw-session-bpm-hint')).toContainText('Enter a number');
+    await expect(window.locator('#daw-session-bpm-hint')).toHaveText(TIMELINE_BPM_REJECTED_MESSAGE);
 
     // Restore the default so the sibling 'ruler dual readout' case still sees
     // 120 BPM — this describe shares one app instance and beforeEach does not
