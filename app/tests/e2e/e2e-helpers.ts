@@ -1,7 +1,7 @@
 import { expect } from '@playwright/test';
 import type { ElectronApplication, Page, Locator } from '@playwright/test';
 import * as path from 'path';
-import { LICENSE_ENV, seedProLicense } from '../license-fixture';
+import { LICENSE_ENV, NO_TRIAL_ENV, seedProLicense } from '../license-fixture';
 import { launchElectron } from '../launch-electron';
 import { getProfile } from '@sound-buddy/audio-engine/dist/profiles/index.js';
 
@@ -326,26 +326,47 @@ export async function withRetry<T>(fn: () => Promise<T>): Promise<T> {
  * start-live/stop-live are no-ops that hand back a fixed session dir. Each
  * split spec file calls this in its own beforeAll so it can run standalone.
  */
+export interface LaunchAppOptions {
+  /**
+   * Reuse this --user-data-dir instead of a fresh one, so a spec can relaunch
+   * onto what the previous instance persisted (settings.json, license.json).
+   */
+  userDataDir?: string;
+  /**
+   * 'pro' (default) seeds a Pro license. 'free' seeds none and turns the
+   * first-launch trial off (NO_TRIAL_ENV), so the app boots on the Free tier.
+   */
+  license?: 'pro' | 'free';
+}
+
 export async function launchApp(
   extraEnv: NodeJS.ProcessEnv = {},
-): Promise<{ electronApp: ElectronApplication; window: Page }> {
+  opts: LaunchAppOptions = {},
+): Promise<{ electronApp: ElectronApplication; window: Page; userDataDir: string }> {
   // Isolate the app's userData so persisting the ideal-profile choice (PRD 05)
   // writes to a throwaway settings.json rather than the developer's real one,
   // and so this launch never collides with another spec file's instance.
   launchCounter += 1;
-  const userDataDir = path.join(
+  const userDataDir = opts.userDataDir ?? path.join(
     __dirname, '..', '..', 'test-results',
     `e2e-userdata-${process.pid}-${launchCounter}`,
   );
+  const free = opts.license === 'free';
   // Live/soundcheck flows are Pro features (#54): seed a license so their UI
   // is unlocked. The dedicated license.spec.ts covers the free tier + gating.
-  seedProLicense(userDataDir);
+  if (!free) seedProLicense(userDataDir);
   const electronApp = await launchElectron({
     args: [path.join(__dirname, '..', '..', 'dist', 'electron', 'main.js'), `--user-data-dir=${userDataDir}`],
     // #1520: the non-hedgehog workspace gate — most e2e specs expect the full
     // shell, so default every flag on here; a spec can still override via
     // extraEnv (spread last).
-    env: { ...process.env, ...LICENSE_ENV, SOUND_BUDDY_ADVANCED_FEATURES: '1', SOUND_BUDDY_FEATURES: 'all', ...extraEnv },
+    env: {
+      ...process.env,
+      ...(free ? NO_TRIAL_ENV : LICENSE_ENV),
+      SOUND_BUDDY_ADVANCED_FEATURES: '1',
+      SOUND_BUDDY_FEATURES: 'all',
+      ...extraEnv,
+    },
   });
   const window = await electronApp.firstWindow();
   await window.waitForLoadState('domcontentloaded');
@@ -437,5 +458,5 @@ export async function launchApp(
     ipcMain.handle('list-analysis-summaries', () => ({ success: true, summaries: [] }));
   }, FAKE_ANALYSIS));
 
-  return { electronApp, window };
+  return { electronApp, window, userDataDir };
 }

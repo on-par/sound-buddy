@@ -1,17 +1,16 @@
 // Copyright (c) 2026 Patrick Robinson (on-par). All rights reserved.
 // Licensed under the Sound Buddy Desktop Application License (app/LICENSE).
 
-// Pure helpers for the header Record take (#1648): which device + channels
-// Main and Measurement record from, the mono/stereo channel choices a device
-// offers, and the view model the header RecordButton renders from
-// recordTakeStore. Record is two sources only — the board's Main mix (Settings
-// ▸ Audio's Input Device) and the Measurement input (the secondary measurement
-// device) — never a multitrack rig, and never "whatever the RTA is listening
-// to". See ADR-0160.
+// Pure helpers for the Record tab take (#1648, ADR-0170): which device +
+// channels Main and Measurement record from, the mono/stereo channel choices a
+// device offers, and the transport view model RecordTransport renders from
+// recordTakeStore. Main is the board's Main mix (Settings ▸ Audio's Input
+// Device) and Measurement the secondary measurement device, never "whatever
+// the RTA is listening to". See ADR-0160 as amended by ADR-0170.
 //
-// #1844 adds the inputs armed on Analyze (recorded alongside Main +
-// Measurement, and monitored — meters, plus speaker output when Hear is on)
-// and one overall playback of the finished take. No Session, no timeline.
+// #1844 adds the Record tab's tracks (recorded alongside Main + Measurement,
+// and monitored: meters, plus speaker output when Hear is on) and one overall
+// playback of the finished take. No Session, no timeline.
 // State diagram: docs/analyze-record-monitor-states.md.
 
 import type { ArmedRecordInput, RecordTakeFiles, RecordTakeSource } from '../../electron/ipc/api';

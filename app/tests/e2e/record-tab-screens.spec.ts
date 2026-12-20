@@ -10,7 +10,7 @@ import { launchApp, withRetry } from './e2e-helpers';
 // Dante Virtual Soundcard fixture, idle, full, a mono to stereo flip,
 // recording, Save Rig, a partial Recall Rig, and Analyze showing the Record
 // tab's rolling dot. IPC stubbed at the main process boundary like
-// analyze-record-inputs.spec.ts (no stream.py, no mic); save-record-rigs is
+// record-tab.spec.ts (no stream.py, no mic); save-record-rigs is
 // the real handler (launchApp seeds a Pro license). Screenshots are written
 // only when SB_RECORD_SHOTS_DIR is set (the *-screens.spec.ts precedent);
 // the behavior assertions always run. Headless via launchApp.

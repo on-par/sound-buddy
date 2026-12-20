@@ -130,6 +130,11 @@ test.describe('Settings dialog (#204)', () => {
     await window.locator('#storage-change-btn').click();
     await expect(window.locator('#storage-path')).toHaveText(chosen);
     await expect.poll(() => persistedSetting(window, 'storageDir')).toBe(chosen);
+    // ADR-0170: Storage and General's Recording folder row are one storageDir
+    // (launchApp turns the record flag on, so the General row is shown).
+    await window.locator('#settings-tab-btn-general').click();
+    await expect(window.locator('#general-recording-folder-path')).toHaveText(chosen);
+    await window.locator('#settings-tab-btn-storage').click();
     await window.locator('#settings-dialog-done').click();
     await expect(window.locator('#settings-dialog')).toBeHidden();
 
