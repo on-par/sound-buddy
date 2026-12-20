@@ -51,6 +51,11 @@ export default defineConfig({
     // additionally picks up colocated config guard tests at the package root
     // (e.g. vitest.config.test.ts, #401).
     include: ['*.test.ts', 'electron/**/*.test.ts', 'renderer/**/*.test.{ts,js}'],
+    // electron/main.test.ts and electron/preload.test.ts import their module once
+    // and check, from later tests, the mock calls it made at import time. Vitest 5
+    // turned clearMocks on by default, which wipes those calls before every test.
+    // Keep it off (the Vitest 4 default) so the import-time assertions still hold.
+    clearMocks: false,
     coverage: {
       provider: 'v8',
       // Only instrument real source. Everything else under app/ — the Python
