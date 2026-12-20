@@ -110,6 +110,10 @@ if [[ -n "$PYTHON" ]]; then
   "$PYTHON" packages/audio-engine/scripts/test_stream.py
   echo "==> python tests (playback.py) via $PYTHON"
   "$PYTHON" packages/audio-engine/scripts/test_playback.py
+  echo "==> python tests (mix_engine.py) via $PYTHON"
+  "$PYTHON" packages/audio-engine/scripts/test_mix_engine.py
+  echo "==> python tests (bounce.py) via $PYTHON"
+  "$PYTHON" packages/audio-engine/scripts/test_bounce.py
   echo "==> python tests (waveform_peaks.py) via $PYTHON"
   "$PYTHON" packages/audio-engine/scripts/test_waveform_peaks.py
   echo "==> python tests (spectrum.py) via $PYTHON"
