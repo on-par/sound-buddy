@@ -5,8 +5,10 @@
 // Settings ▸ Labs ▸ Vocal EQ coach is on. Learn listens to the channel the arc
 // draws for LEARN_DURATION_MS, then lists suggested console moves. A result can
 // be saved as a singer profile, and recalling a profile makes the next Learn
-// target that singer's approved sound. Suggest-only: nothing is sent to the
-// console.
+// target that singer's approved sound. Suggest-only unless Settings ▸ Labs ▸
+// Vocal EQ coach: apply to console is on (#1940, ADR-0171): then an explicit
+// Apply to console / Undo on console row appears. There is no automatic or
+// continuous mode — the console changes only when that button is pressed.
 
 import { useEffect, useState, type JSX } from 'react';
 import { useStoreShallow } from '../stores/useStoreShallow';
@@ -15,10 +17,12 @@ import { useLiveCaptureStore } from '../stores/liveCaptureStore';
 import { useConsoleStore } from '../stores/consoleStore';
 import { useAnalyzeEntryStore } from '../stores/analyzeEntryStore';
 import { bindVocalCoach, useVocalCoachStore } from '../stores/vocalCoachStore';
+import { useVocalEqConsoleStore } from '../stores/vocalEqConsoleStore';
 import { analyzeBoardOverride } from '../analyze-live-eq';
 import { MAX_FINGERPRINT_NAME_LENGTH } from '@sound-buddy/audio-engine/dist/vocal-eq/index.js';
 import { coachConsoleEq, LEARN_DURATION_MS } from './coach';
 import { coachCurve, coachView, type CoachView } from './coach-view';
+import { connectedConsoleIp, consoleWriteView, type ConsoleWriteView } from './console-write-view';
 
 const MS_PER_SECOND = 1000;
 /** Same cap the fingerprint builder and main apply to a singer or mic label. */
@@ -27,6 +31,8 @@ const MAX_LABEL_LENGTH = MAX_FINGERPRINT_NAME_LENGTH;
 const PROGRESS_REPAINT_MS = 250;
 export const VOCAL_COACH_TITLE = 'Vocal EQ coach';
 export const VOCAL_COACH_SUBTITLE = 'Statistics and EQ curves on this computer. Nothing is changed on your console.';
+export const VOCAL_COACH_WRITE_SUBTITLE =
+  'Statistics and EQ curves on this computer. Your console changes only when you press Apply to console.';
 export const LEARN_BUTTON_COPY = `Learn vocal (${LEARN_DURATION_MS / MS_PER_SECOND} s)`;
 
 export interface VocalEqCoachViewProps {
@@ -42,6 +48,52 @@ export interface VocalEqCoachViewProps {
   onMic(v: string): void;
   onSave(): void;
   onDelete(): void;
+  /** null while Settings ▸ Labs ▸ Vocal EQ coach: apply to console is off. */
+  consoleWrite: ConsoleWriteView | null;
+  onPickConsoleChannel(channel: number | null): void;
+  onApplyToConsole(): void;
+  onUndoOnConsole(): void;
+}
+
+function ConsoleWriteRow(p: Pick<VocalEqCoachViewProps, 'onPickConsoleChannel' | 'onApplyToConsole' | 'onUndoOnConsole'> & { cw: ConsoleWriteView }): JSX.Element {
+  const cw = p.cw;
+  return (
+    <div className="vocal-coach-console">
+      {cw.relativeNote && <p className="vocal-coach-note">{cw.relativeNote}</p>}
+      {cw.showApply && <>
+        <select
+          id="vocal-coach-console-channel"
+          aria-label="Console channel to apply to"
+          value={cw.selectedChannel}
+          /* c8 ignore next -- change dispatch, no jsdom */
+          onChange={(e) => p.onPickConsoleChannel(e.target.value === '' ? null : Number(e.target.value))}
+        >
+          {cw.channelOptions.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+        </select>
+        <button
+          type="button"
+          id="vocal-coach-apply"
+          className="btn btn-primary sm"
+          disabled={cw.applyDisabledReason !== null}
+          title={cw.applyDisabledReason ?? undefined}
+          onClick={p.onApplyToConsole}
+        >{cw.applyLabel}</button>
+      </>}
+      {cw.showUndo && (
+        <button
+          type="button"
+          id="vocal-coach-undo"
+          className="btn btn-secondary sm"
+          disabled={cw.undoDisabledReason !== null}
+          title={cw.undoDisabledReason ?? undefined}
+          onClick={p.onUndoOnConsole}
+        >{cw.undoLabel}</button>
+      )}
+      {cw.showApply && cw.applyDisabledReason && <p className="vocal-coach-console-reason">{cw.applyDisabledReason}</p>}
+      {cw.message && <p className="vocal-coach-console-message">{cw.message}</p>}
+      {cw.error && <p className="vocal-coach-error" role="alert">{cw.error}</p>}
+    </div>
+  );
 }
 
 export function VocalEqCoachView(p: VocalEqCoachViewProps): JSX.Element {
@@ -50,7 +102,7 @@ export function VocalEqCoachView(p: VocalEqCoachViewProps): JSX.Element {
     <section className="vocal-coach" aria-label={VOCAL_COACH_TITLE}>
       <header className="vocal-coach-head">
         <span className="vocal-coach-title">{VOCAL_COACH_TITLE}</span>
-        <span className="vocal-coach-sub">{VOCAL_COACH_SUBTITLE}</span>
+        <span className="vocal-coach-sub">{p.consoleWrite ? VOCAL_COACH_WRITE_SUBTITLE : VOCAL_COACH_SUBTITLE}</span>
       </header>
       <div className="vocal-coach-controls">
         <label className="vocal-coach-field">
@@ -130,6 +182,14 @@ export function VocalEqCoachView(p: VocalEqCoachViewProps): JSX.Element {
         </div>
       )}
       {v.saveError && <p className="vocal-coach-error" role="alert">{v.saveError}</p>}
+      {p.consoleWrite?.visible && (
+        <ConsoleWriteRow
+          cw={p.consoleWrite}
+          onPickConsoleChannel={p.onPickConsoleChannel}
+          onApplyToConsole={p.onApplyToConsole}
+          onUndoOnConsole={p.onUndoOnConsole}
+        />
+      )}
     </section>
   );
 }
@@ -140,7 +200,18 @@ export default function VocalEqCoach({ source }: { source: 'room' | 'board' }): 
   const settings = useStoreShallow(useSettingsStore, (s) => ({
     enabled: s.settings?.vocalAutoEqEnabled === true,
     profiles: s.settings?.vocalProfiles ?? NO_PROFILES,
+    writeEnabled: s.settings?.vocalAutoEqConsoleWriteEnabled === true,
+    consentGranted: s.settings?.consoleNetworkConsentGranted === true,
   }));
+  const write = useStoreShallow(useVocalEqConsoleStore, (s) => ({
+    channel: s.channel,
+    status: s.status,
+    undoTarget: s.undoTarget,
+    message: s.message,
+    error: s.error,
+  }));
+  const deskIp = useStoreShallow(useConsoleStore, (s) => connectedConsoleIp(s));
+  const channelNames = useStoreShallow(useConsoleStore, (s) => s.liveChannels);
   const coach = useStoreShallow(useVocalCoachStore, (s) => ({
     phase: s.phase,
     startedAt: s.startedAt,
@@ -183,8 +254,20 @@ export default function VocalEqCoach({ source }: { source: 'room' | 'board' }): 
 
   if (!settings.enabled) return null;
   const view = coachView({ ...coach, profiles: settings.profiles, now, hasConsoleEq });
+  const suggestion = coach.outcome?.kind === 'ok' ? coach.outcome.suggestion : null;
+  const consoleWrite = settings.writeEnabled
+    ? consoleWriteView({
+      ...write,
+      writeEnabled: true,
+      consentGranted: settings.consentGranted,
+      connectedIp: deskIp,
+      suggestionMode: suggestion?.mode ?? null,
+      channelNames,
+    })
+    : null;
   const st = () => useVocalCoachStore.getState();
   /* c8 ignore start -- handler closures, dispatched only by clicks (no jsdom). */
+  const wst = () => useVocalEqConsoleStore.getState();
   return (
     <VocalEqCoachView
       view={view}
@@ -199,6 +282,10 @@ export default function VocalEqCoach({ source }: { source: 'room' | 'board' }): 
       onMic={setMic}
       onSave={() => { void st().saveProfile(name, mic); }}
       onDelete={() => { const id = st().selectedProfileId; if (id) void st().deleteProfile(id); }}
+      consoleWrite={consoleWrite}
+      onPickConsoleChannel={(ch) => wst().setChannel(ch)}
+      onApplyToConsole={() => { if (deskIp && suggestion) void wst().apply(deskIp, suggestion); }}
+      onUndoOnConsole={() => { void wst().undo(); }}
     />
   );
   /* c8 ignore stop */
