@@ -199,7 +199,8 @@ export function trackIdAt(track: SessionManifestTrack, index: number): string {
 
 function stemName(file: string | undefined): string {
   const base = (file ?? '').split('/').pop() ?? '';
-  return base.replace(/\.[^.]+$/, '');
+  const dot = base.lastIndexOf('.');
+  return dot > 0 ? base.slice(0, dot) : base;
 }
 
 export interface MixerStripView {

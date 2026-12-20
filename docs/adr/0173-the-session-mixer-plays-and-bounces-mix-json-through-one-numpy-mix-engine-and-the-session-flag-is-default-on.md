@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-20
-- Relates to: [ADR-0168](0168-session-regains-a-scoped-mixer-groups-sends-routing-and-plugins-for-virtual-soundcheck-and-recording-supersedes-adr-0160s-no-daw-scope.md) (the `SessionMix` contract), ADR-0171 (native engine semantics, §4), [ADR-0148](0148-non-hedgehog-workspaces-sit-behind-an-env-only-feature-flag-registry-default-off-enforced-at-switchmode.md) (feature flags), ADR-0010, ADR-0013, ADR-0015
+- Relates to: [ADR-0168](0168-session-regains-a-scoped-mixer-groups-sends-routing-and-plugins-for-virtual-soundcheck-and-recording-supersedes-adr-0160s-no-daw-scope.md) (the `SessionMix` contract), [ADR-0171](0171-audio-unit-hosting-and-offline-mix-rendering-run-in-a-separate-signed-swift-helper-with-plugins-loaded-out-of-process-au-first-vst3-deferred.md) (native engine semantics, §4), [ADR-0148](0148-non-hedgehog-workspaces-sit-behind-an-env-only-feature-flag-registry-default-off-enforced-at-switchmode.md) (feature flags), ADR-0010, ADR-0013, ADR-0015
 
 ## Context
 
@@ -67,7 +67,9 @@ are heard on the next block and survive a relaunch. The Session tab is reachable
 var.
 
 Negative: the Python engine cannot run inserts. A mix with inserts plays and bounces without them,
-with a warning, until the native engine lands. A device-size fold is fixed at stream open, so a
+with a warning. The native engine's `render-mix-native` IPC (ADR-0171) can render inserts, but this
+UI cannot add them yet. The slice that adds the insert UI routes Bounce to `render-mix-native`
+for a mix with inserts (a TODO marks the spot in `sessionMixStore.bounce`). A device-size fold is fixed at stream open, so a
 live edit that needs a wider device takes effect only on the next Play. Every live edit is
 validated in the main process, which re-reads `session.json` each time. This is cheap, but it is
 per edit.

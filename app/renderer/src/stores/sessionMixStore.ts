@@ -179,6 +179,10 @@ export function createSessionMixStore(getApi: () => SessionMixApi, schedule: Sch
         const { mix, sessionDir } = get();
         if (!mix || !sessionDir) return;
         dropPendingSave();
+        // TODO(#1933 native-engine UI slice): a mix with Audio Unit inserts
+        // should bounce through the native engine's render-mix-native IPC
+        // (ADR-0171) so the inserts are heard. This UI cannot add inserts yet,
+        // so every mix it makes renders identically on the Python path.
         set({ bounceState: { ...IDLE_BOUNCE, phase: 'running' } });
         const result = await getApi().startBounce({ sessionDir, mix });
         if (!result.success) {
