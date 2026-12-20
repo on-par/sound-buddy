@@ -45,6 +45,9 @@ import { useLiveCaptureStore, MAX_LABEL_LEN, type LapAction, type LiveCaptureSta
 import { useSettingsStore } from './stores/settingsStore';
 import { useSpectrumStore } from './stores/spectrumStore';
 import { useSoundcheckStore } from './stores/soundcheckStore';
+import { useConsoleStore } from './stores/consoleStore';
+import { useConsoleCardMapStore } from './stores/consoleCardMapStore';
+import { cardMapToLoad, consoleNamingView, isConsoleCardDevice, nameFromConsole } from './console-card-names';
 import { useRouteStore, type RouteState, type RouteStoreState } from './stores/routeStore';
 import type { SoundcheckState } from './stores/soundcheckStore';
 import {
@@ -53,7 +56,7 @@ import {
   routeStateForSession,
   routingDrawerHTML,
 } from './routingDrawer';
-import { deviceChannelCount, type StripConfig, type ChannelGroup, type LiveDevice, type ChannelFlagMap } from './live-capture-panel';
+import { deviceChannelCount, deviceNameFor, type StripConfig, type ChannelGroup, type LiveDevice, type ChannelFlagMap } from './live-capture-panel';
 import {
   dawShellHTML,
   dawShellPatchView,
@@ -281,6 +284,9 @@ export default function LiveCapturePanel(): JSX.Element | null {
   const [timelineFollow, setTimelineFollow] = useState<TimelineFollowModel>(createTimelineFollowModel);
   const s = useStoreShallow(useLiveCaptureStore, liveBoardSelection);
   const settings = useStoreShallow(useSettingsStore, (st) => st.settings);
+  // #1942: the connected console and its card channel map, for naming tracks.
+  const consoleConn = useStoreShallow(useConsoleStore, (st) => ({ selectedIp: st.selectedIp, identityStatus: st.identityStatus }));
+  const cardMap = useStoreShallow(useConsoleCardMapStore, (st) => ({ ip: st.ip, status: st.status, error: st.error, channels: st.channels }));
   // Only discrete Session selection/cache fields are subscribed here. Live
   // waveform frames remain outside this render path (ADR-0005).
   const soundcheck = useStoreShallow(useSoundcheckStore, (st) => ({
@@ -370,6 +376,7 @@ export default function LiveCapturePanel(): JSX.Element | null {
     timelineZoomView,
     timelineFollowView(timelineFollow),
     channelPickerIndex,
+    consoleNamingView(consoleConn, cardMap),
   );
   const laneSignature = dawShellPatchView(state).laneSignature;
 
@@ -595,6 +602,20 @@ export default function LiveCapturePanel(): JSX.Element | null {
   // whole returned tree flips between this div and `null`, so boardRootRef's
   // node is a fresh element each time appMode re-enters 'live'). Reads the
   // always-current onBoardChange via the ref so it never goes stale.
+  // #1942: read the connected console's card map once per console, then fill
+  // blank track labels from it — only on the console's own recorder card, and
+  // never over a hand-typed label (consoleNameFills' onlyBlank rule).
+  useEffect(() => {
+    const ip = cardMapToLoad(consoleConn, cardMap);
+    if (ip) void useConsoleCardMapStore.getState().load(ip);
+  }, [consoleConn.selectedIp, consoleConn.identityStatus, cardMap.ip]);
+
+  useEffect(() => {
+    if (cardMap.status !== 'ready' || !cardMap.channels || cardMap.ip !== consoleConn.selectedIp) return;
+    if (!isConsoleCardDevice(deviceNameFor(s.selectedDevice, s.devices))) return;
+    useLiveCaptureStore.getState().applyConsoleNames(cardMap.channels, { onlyBlank: true });
+  }, [cardMap.status, cardMap.channels, cardMap.ip, consoleConn.selectedIp, s.channelConfig, s.selectedDevice, s.devices]);
+
   useEffect(() => {
     if (s.appMode !== 'live') return;
     const el = boardRootRef.current;
@@ -732,6 +753,15 @@ export default function LiveCapturePanel(): JSX.Element | null {
     // Workspace Add track (#188) + + New group (#190).
     if (target.closest('#live-ws-add')) { useLiveCaptureStore.getState().addStrip(); return; }
     if (target.closest('#live-ws-new-group')) { void createChannelGroup(); return; }
+    if (target.closest('#live-ws-name-from-console')) {
+      void nameFromConsole({
+        selectedIp: () => useConsoleStore.getState().selectedIp,
+        load: (ip) => useConsoleCardMapStore.getState().load(ip),
+        channels: () => useConsoleCardMapStore.getState().channels,
+        apply: (map, opts) => useLiveCaptureStore.getState().applyConsoleNames(map, opts),
+      });
+      return;
+    }
     const headerAction = target.closest('.daw-track-head-arm, .daw-track-head-mute, .daw-track-head-solo, .daw-track-head-remove');
     if (headerAction) {
       const rawChannelId = headerAction.closest('.daw-track-head')?.getAttribute('data-ch');
