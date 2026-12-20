@@ -185,7 +185,9 @@ describe('DAW shell and shared Record transport (#1081)', () => {
     expect(markup).not.toContain('id="live-transport-island"');
     expect(markup).not.toContain('id="live-mode"');
     expect(markup).not.toContain('id="preflight-panel"');
-    expect(markup).toContain('id="record-button-island"');
+    // The header Record button is gone: a Session recording stops from the
+    // toolbar's #daw-session-record, composed into the transport above.
+    expect(markup).not.toContain('id="record-button-island"');
   });
 
   it('the board island does not duplicate the capture controls', () => {

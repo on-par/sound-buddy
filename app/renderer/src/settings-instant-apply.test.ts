@@ -39,6 +39,8 @@ const FULL_SETTINGS: AppSettings = {
   splCalibrationOffsetDb: null, mixerAttentionCap: 3, mixerCloudAssistEnabled: false, mixerLocalAssistEnabled: false, mixerCloudAssistBinaryPath: '', mixerLocalAssistEndpoint: '', mixerLocalAssistModel: '', lastAppMode: '',
   mixerTabEnabled: false,
   multitrackRecordEnabled: false,
+  recordRigs: [],
+  recordTracks: { tracks: [], rigId: null },
 };
 
 describe('instantSettingValues', () => {

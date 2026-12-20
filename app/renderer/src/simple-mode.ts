@@ -4,9 +4,12 @@
 import type { AppSettings } from '../../electron/ipc/api';
 import type { FeatureFlagId, FeatureFlags } from '../../electron/feature-flags';
 import type { ModeSwitchRequest } from './mode-switch';
+import type { RecordTakePhase } from './record-take';
 
-export const ALL_TAB_MODES: readonly ModeSwitchRequest[] = ['analyze', 'history', 'dir', 'live', 'console', 'mixer', 'recent', 'guide', 'ringout'];
-const SIMPLE_TAB_MODES: readonly ModeSwitchRequest[] = ['analyze', 'history'];
+// Record is the second tab (Analyze | Record | History | ...) and shows in
+// Simple mode too; its own gate is isRecordTabAvailable below, not MODE_FLAGS.
+export const ALL_TAB_MODES: readonly ModeSwitchRequest[] = ['analyze', 'record', 'history', 'dir', 'live', 'console', 'mixer', 'recent', 'guide', 'ringout'];
+const SIMPLE_TAB_MODES: readonly ModeSwitchRequest[] = ['analyze', 'record', 'history'];
 const ADVANCED_TAB_MODES_WITHOUT_MIXER: readonly ModeSwitchRequest[] = ALL_TAB_MODES.filter((m) => m !== 'mixer');
 
 export function isSimpleMode(settings: AppSettings | null): boolean {
@@ -54,6 +57,33 @@ const MODE_FLAGS: Readonly<Partial<Record<ModeSwitchRequest, FeatureFlagId>>> = 
   guide: 'buildGuide',
   ringout: 'ringOut',
 };
+
+// 'record' is deliberately absent from MODE_FLAGS above: that generic gate
+// would redirect to Analyze the moment the setting goes off, mid take, and
+// strand Stop. The Record tab is available while the record flag is on
+// (SOUND_BUDDY_FEATURES or the Multitrack recording setting) OR while a take
+// is starting, recording, or stopping.
+export function isRecordTabAvailable(flags: FeatureFlags, takePhase: RecordTakePhase): boolean {
+  return flags.record || takePhase !== 'idle';
+}
+
+export interface RecordTabReach {
+  flags: FeatureFlags;
+  takePhase: RecordTakePhase;
+  // licensingStore.licenseStatus has loaded (null while the first check runs).
+  licenseKnown: boolean;
+  // proUiGated() (pro-gate-hold.ts): the same rule LicenseChrome uses to set
+  // body.not-pro, which hides the Record tab button for Free users (app.css).
+  proGated: boolean;
+}
+
+// Whether a user can see and stay on the Record tab. A still-loading license
+// never counts as Free, so a Pro user whose last tab was Record is not
+// clamped to Analyze before the first license check returns.
+export function isRecordTabReachable(input: RecordTabReach): boolean {
+  if (!isRecordTabAvailable(input.flags, input.takePhase)) return false;
+  return !(input.licenseKnown && input.proGated);
+}
 
 export function isModeFlagEnabled(mode: string, flags: FeatureFlags): boolean {
   const flag = MODE_FLAGS[mode as ModeSwitchRequest];

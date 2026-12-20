@@ -85,7 +85,9 @@ test.describe.serial('Trial expiry end to end (#1899)', () => {
       await expect(win.locator('#tab-live [data-checkout-open]')).toBeVisible();
       await expect(win.locator('#tab-live [data-license-open]')).toBeVisible();
       await expect(win.locator('#live-island')).toBeHidden();
-      await expect(win.locator('#record-button-island')).toBeHidden();
+      // ADR-0170: Free users see no Record tab (and the title bar has no Record button).
+      await expect(win.locator('.mode-tab[data-mode="record"]')).toBeHidden();
+      await expect(win.locator('#record-button')).toHaveCount(0);
 
       // Upgrade opens checkout (stubbed: no browser, no network).
       await win.locator('#tab-live [data-checkout-open]').click();

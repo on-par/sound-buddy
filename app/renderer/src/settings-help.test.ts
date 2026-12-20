@@ -113,6 +113,25 @@ describe('Listen live help copy (#1482)', () => {
   });
 });
 
+describe('Recording folder help (Settings > General)', () => {
+  const entry = () => SETTINGS_HELP_ENTRIES.find((e) => e.control === 'recordingFolder');
+
+  it('gives the General recording folder row its own note id', () => {
+    expect(settingsHelpNoteId('recordingFolder')).toBe('recording-folder-note');
+  });
+
+  it('lives in the General section', () => {
+    expect(settingsSectionFor('recordingFolder')).toBe('general');
+  });
+
+  it('shows its own copy in the help strip, dash free', () => {
+    const text = entry()?.text ?? '';
+    expect(text.trim().length).toBeGreaterThan(0);
+    expect(resolveSettingsHelp('recordingFolder', 'general')).toBe(text);
+    expect(text).not.toMatch(/[-\u2013\u2014]/);
+  });
+});
+
 describe('SETTINGS_HELP_ENTRIES table integrity', () => {
   it('has a unique noteId ending in -note for every entry', () => {
     const seen = new Set<string>();

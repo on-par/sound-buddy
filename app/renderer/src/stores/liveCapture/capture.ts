@@ -52,7 +52,7 @@ export interface CaptureSlice {
   promoting: boolean;
   // Transient: true only for the duration of stopLiveCapture's stopCapture()
   // await (#729) — mirrors `promoting` for the same reason, giving the
-  // top-bar RecordButton (and #live-stop-btn) a genuine "Stopping…" state
+  // Session toolbar's #daw-session-record a genuine "Stopping…" state
   // instead of jumping straight from recording to idle. Cleared in a
   // `finally` by runStopCeremony (#1383) so a rejected stop-live IPC or a
   // throwing bridge hook can never wedge the transport in this phase.

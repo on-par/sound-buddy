@@ -443,14 +443,20 @@ function eqPaneSectionParts(section: EqPaneSection): EqPaneSectionParts {
 // Only the arc SVG is regenerated per call: its uid ('pane-a'/'pane-b') has
 // to differ between the two slots so their element ids don't collide, even
 // when both slots show the same channel.
+// .veq-fit holds the plot and its band labels as one box so Analyze's card
+// (app.css, .analyze-live-eq only) can shrink both together to the height it
+// has: the arc keeps its aspect ratio and the labels stay under their bars.
+// Outside Analyze it is a plain block and changes nothing.
 function eqPaneSectionHTML(section: EqPaneSection, headerHTML: string, uid: string, parts: EqPaneSectionParts, targetDb: number[] | null = null): string {
   return `<div class="eq-pane-header">${headerHTML}</div>
+    <div class="veq-fit">
     <div class="veq">
       <div class="veq-chart">${veqArcSVG(parts.curve, section.ch.centroid, uid, false, targetDb)}</div>
       <div class="veq-bars" style="${VEQ_INSET}">${parts.bars}</div>
       ${veqDbScaleHTML()}
     </div>
-    <div class="veq-labels" style="${VEQ_LABEL_MARGIN}">${parts.labels}</div>`;
+    <div class="veq-labels" style="${VEQ_LABEL_MARGIN}">${parts.labels}</div>
+    </div>`;
 }
 
 // The pane body: "Room — <label>" always (defensive-only null check — the

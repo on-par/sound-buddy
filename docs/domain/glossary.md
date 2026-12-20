@@ -45,17 +45,20 @@ Three user-facing names below are already approved. The table records whether th
 
 | Preferred term | Definition | Other names in code | Notes |
 |---|---|---|---|
-| **Take** | One press of the header Record button: Main, Measurement and any armed inputs, recorded into one take folder. | `RecordTake` (`app/renderer/src/record-take.ts:24`), `start-record-take`, `stop-record-take` (IPC), `takeDir`. | Gated by the `record` flag. Writes a take-level `session.json` so it can play back (`app/electron/ipc/api.ts:258`). |
+| **Take** | One press of Record on the Record tab: Main, Measurement and every track in the Record tab's list, recorded into one take folder. | `RecordTake` (`app/renderer/src/record-take.ts:24`), `start-record-take`, `stop-record-take` (IPC), `takeDir`. | Gated by the `record` flag. Writes a take-level `session.json` so it can play back (`app/electron/ipc/api.ts:258`). |
 | **Main** | The take source that records the board's main mix from the Input Device. | "Main input" (`app/renderer/src/record-take.ts:147`), `main`, `mainChannels`. | No approved name yet. |
 | **Take source** | One input of a take: a device plus one channel token. | `RecordTakeSource` (`app/electron/ipc/api.ts:175`). | |
-| **Armed input** | An extra device input armed on Analyze and recorded alongside Main and Measurement. | `ArmedRecordInput` (`app/electron/ipc/api.ts:206`), `armed`. | |
-| **Record monitor** | Meters for the armed inputs, plus speaker output when Hear is on. | `start-record-monitor`, `record-monitor-event`, `RecordMonitorLevel`. | |
-| **Hear** | Play an armed input through the Mac's speakers while monitoring. | `hear` (`app/electron/ipc/api.ts:213`). | |
+| **Armed input** | One track of the Record tab's list as the take and monitor IPC carry it: `{ device, channels, label }`. | `ArmedRecordInput` (`app/electron/ipc/api.ts:206`), `armed`. | Before ADR-0170 these were armed on Analyze. |
+| **Record track** | One row of the Record tab's track list: a device input, mono `N` or stereo `N-M` (M = N + 1), with a name. One input belongs to at most one track. | `RecordTrack` (`app/renderer/src/record-tracks.ts`), `RecordRigTrack` (saved form, by `deviceName`), "Ch 1", "Ch 1+2" (default names). | Not the Session workspace's Track (section 4). The active list is the `recordTracks` setting. |
+| **Mono/stereo flip** | Changing a record track between mono and stereo on its row: pair with the next input (merging a mono track there), or turn a stereo track back to mono on its left input, which frees the right input (no track is added). | `flipTrack`, `flipWidth`. | Idle only. Blocked on the last input and when the next input is the left side of a stereo track. |
+| **Record rig** | A saved, named record track list, recalled by device name. | `RecordRig` (`app/electron/ipc/api.ts`), `recordRigs` (settings key), `save-record-rigs` (IPC), Save Rig / Recall Rig. | Separate from the capture Rig (section 2). Recall never turns Hear on (ADR-0170). Pro feature id `saved-rigs`. |
+| **Record monitor** | Meters for the record tracks, plus speaker output when Hear is on. | `start-record-monitor`, `record-monitor-event`, `RecordMonitorLevel`. | |
+| **Hear** | Play the record tracks through the Mac's speakers while monitoring. | `hear` (`app/electron/ipc/api.ts:213`). | Off after a relaunch and after Recall Rig. |
 | **Take playback** | Playing a finished take back as one mix. | `start-take-playback`, `take-playback-event`. | |
 | **Session** | A multitrack recording folder from a capture in record mode: one stem per armed strip plus `session.json`. | `sessionDir`, `RecordedSessionSummary`, `list-recorded-sessions`, `read-session`. | "Session" also names the Session tab and the time a capture runs. See context-map 3.1.6. |
 | **`session.json`** | The manifest of a session: name, createdAt, sampleRate and `tracks[]`. | `write_session_manifest` (`packages/audio-engine/scripts/stream.py:281-299`). | Persisted file contract; keys must not change. |
 | **Stem** | One WAV file written for one armed strip or take source. | `file` in `tracks[]`, `RecordTakeFiles`. | |
-| **Record folder** | Where takes and sessions are written; defaults to `~/Music/Sound Buddy`. | `recordDir`, `storageDir` (settings key). | |
+| **Recording folder** | Where takes and sessions are written; defaults to `~/Music/Sound Buddy`. | "Recording folder" (Settings ▸ General and ▸ Storage), `storageDir` (settings key), `recordDir`, `usedDefaultDir`, "Record folder", "Storage folder" (old label). | One folder (ADR-0170). A take falls back to the default when it cannot be created. |
 
 ## 4. Session workspace and playback
 

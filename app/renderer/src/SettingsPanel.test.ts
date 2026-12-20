@@ -13,8 +13,11 @@ import SettingsPanel, {
   settingsSectionFor,
   initialSettingsSection,
   MIXER_TAB_TOGGLE_LABEL,
+  RecordingFolderRow,
+  FolderMissingNote,
   type SettingsControl,
 } from './SettingsPanel';
+import { RECORDING_FOLDER_LABEL, RECORDING_FOLDER_MISSING_NOTE, type RecordingFolderView } from './storage-settings';
 import { SETTINGS_HELP_ENTRIES, SETTINGS_SECTION_HELP, resolveSettingsHelp } from './settings-help';
 import { ElectronContext } from './useElectron';
 import { createSettingsStore, useSettingsStore } from './stores/settingsStore';
@@ -33,6 +36,9 @@ const preflight = require('../preflight.js');
 const upgradePrompt = require('../upgrade-prompt.js');
 
 const MIXER_ON = resolveFeatureFlags({ SOUND_BUDDY_FEATURES: 'mixer' });
+const RECORD_ON = resolveFeatureFlags({ SOUND_BUDDY_FEATURES: 'record' });
+// Every flag that gates a General row with a help entry (Mixer tab, Recording folder).
+const GATED_ROWS_ON = resolveFeatureFlags({ SOUND_BUDDY_FEATURES: 'mixer,record' });
 
 beforeEach(() => {
   (globalThis as { window?: unknown }).window = { rigReconcile, preflight, upgradePrompt };
@@ -134,12 +140,22 @@ describe('SettingsPanel markup', () => {
         crashReportingEnabled: false, liveAdjustmentsEnabled: false, advancedFeaturesEnabled: true, lineCheckCalibrationEnabled: false, shareChurchName: '', weeklyReminderEnabled: false, weeklyReminderServiceDay: 0,
         liveEqPaneWidth: 360, measurementDeviceName: '', gradingProfile: 'casual', gradingRubric: {}, consoleNetworkConsentGranted: false,
         soundcheckBuses: [],
-        splCalibrationOffsetDb: null, mixerAttentionCap: 3, mixerCloudAssistEnabled: false, mixerLocalAssistEnabled: false, mixerCloudAssistBinaryPath: '', mixerLocalAssistEndpoint: '', mixerLocalAssistModel: '', mixerTabEnabled: true, multitrackRecordEnabled: false, lastAppMode: '',
+        splCalibrationOffsetDb: null, mixerAttentionCap: 3, mixerCloudAssistEnabled: false, mixerLocalAssistEnabled: false, mixerCloudAssistBinaryPath: '', mixerLocalAssistEndpoint: '', mixerLocalAssistModel: '', mixerTabEnabled: true, multitrackRecordEnabled: false, recordRigs: [], recordTracks: { tracks: [], rigId: null }, lastAppMode: '',
       },
     });
     const html = renderMarkup();
     expect(html).toContain('/Volumes/Audio');
     expect(html).not.toMatch(/id="storage-reset-btn"[^>]*style="display:none"/);
+  });
+
+  it('labels the Storage folder row with the shared recording folder label', () => {
+    const html = renderMarkup();
+    const storagePane = html.match(/id="settings-pane-storage"[\s\S]*?id="settings-pane-privacy"/)?.[0] ?? '';
+    expect(storagePane).toContain(`<span>${RECORDING_FOLDER_LABEL}</span>`);
+  });
+
+  it('shows no folder missing note in the Storage pane before a usage report flags one', () => {
+    expect(renderMarkup()).not.toContain('id="storage-folder-missing"');
   });
 
   it('renders an empty version footer before the app-version fetch resolves', () => {
@@ -214,7 +230,7 @@ describe('Settings chrome (#1008)', () => {
 describe('contextual help strip (#1007)', () => {
   it('renders every help-table entry as a visually-hidden note with a matching id', () => {
     // Every gated control on, so every help entry's control (and note) renders.
-    useSettingsStore.setState({ featureFlags: MIXER_ON });
+    useSettingsStore.setState({ featureFlags: GATED_ROWS_ON });
     const html = renderMarkup();
     for (const entry of SETTINGS_HELP_ENTRIES) {
       const re = new RegExp(`class="[^"]*settings-note-hidden[^"]*" id="${entry.noteId}"`);
@@ -244,7 +260,7 @@ describe('contextual help strip (#1007)', () => {
 
   it('renders non-empty help text for every help-table entry', () => {
     // Every gated control on, so every help entry's note is in the markup.
-    useSettingsStore.setState({ featureFlags: MIXER_ON });
+    useSettingsStore.setState({ featureFlags: GATED_ROWS_ON });
     const html = renderMarkup();
     for (const entry of SETTINGS_HELP_ENTRIES) {
       expect(extractNoteText(html, entry.noteId).trim().length).toBeGreaterThan(0);
@@ -297,7 +313,7 @@ describe('contextual help strip (#1007)', () => {
 describe('help strip and hidden note share source copy (#1182)', () => {
   it('renders each note element with text exactly equal to its resolved help-strip copy', () => {
     // Every gated control on, so every help entry's control (and note) renders.
-    useSettingsStore.setState({ featureFlags: MIXER_ON });
+    useSettingsStore.setState({ featureFlags: GATED_ROWS_ON });
     const html = renderMarkup();
     for (const entry of SETTINGS_HELP_ENTRIES) {
       const section = settingsSectionFor(entry.control);
@@ -793,6 +809,106 @@ describe('instant-apply Settings controls (#1018)', () => {
   });
 });
 
+const CONFIGURED_SETTINGS = { storageDir: '/Volumes/Audio', advancedFeaturesEnabled: false } as unknown as AppSettings;
+
+function generalPaneOf(html: string): string {
+  return html.match(/id="settings-pane-general"[\s\S]*?id="settings-pane-storage"/)?.[0] ?? '';
+}
+
+describe('Settings > General recording folder row', () => {
+  it('is absent with the record flag off (the default build)', () => {
+    useSettingsStore.setState({ settings: CONFIGURED_SETTINGS, featureFlags: ALL_FEATURE_FLAGS_OFF });
+    const html = renderMarkup();
+    expect(html).not.toContain('id="general-recording-folder"');
+    expect(html).not.toContain('id="recording-folder-note"');
+  });
+
+  it('renders in the Workspace group right after the Multitrack recording toggle with the record flag on', () => {
+    useSettingsStore.setState({ settings: CONFIGURED_SETTINGS, featureFlags: RECORD_ON });
+    const general = generalPaneOf(renderMarkup());
+    const toggleAt = general.indexOf('id="multitrack-record-toggle"');
+    const rowAt = general.indexOf('id="general-recording-folder"');
+    expect(toggleAt).toBeGreaterThan(-1);
+    expect(rowAt).toBeGreaterThan(toggleAt);
+    expect(rowAt).toBeLessThan(general.indexOf('Grading'));
+    expect(general).toContain(`<span class="ai-field-label">${RECORDING_FOLDER_LABEL}</span>`);
+  });
+
+  it('shows the same folder the Storage pane shows, with Change and Use default for a configured folder', () => {
+    useSettingsStore.setState({ settings: CONFIGURED_SETTINGS, featureFlags: RECORD_ON });
+    const html = renderMarkup();
+    expect(generalPaneOf(html)).toMatch(/id="general-recording-folder-path"[^>]*>\/Volumes\/Audio</);
+    expect(html).toMatch(/id="storage-path"[^>]*>\/Volumes\/Audio</);
+    expect(html).toContain('id="general-recording-folder-change"');
+    expect(html).toContain('id="general-recording-folder-default"');
+  });
+
+  it('shows the default folder and no Use default button when nothing is configured', () => {
+    useSettingsStore.setState({ settings: { storageDir: '' } as unknown as AppSettings, featureFlags: RECORD_ON });
+    const html = renderMarkup();
+    const pathText = html.match(/id="general-recording-folder-path"[^>]*>([^<]*)</)?.[1];
+    const storageText = html.match(/id="storage-path"[^>]*>([^<]*)</)?.[1];
+    expect(pathText).toBeTruthy();
+    expect(pathText).toBe(storageText);
+    expect(html).toContain('id="general-recording-folder-change"');
+    expect(html).not.toContain('id="general-recording-folder-default"');
+  });
+
+  it('wires the row to its help note', () => {
+    useSettingsStore.setState({ settings: CONFIGURED_SETTINGS, featureFlags: RECORD_ON });
+    const html = renderMarkup();
+    expect(html).toMatch(/id="general-recording-folder-change"[^>]*aria-describedby="recording-folder-note"/);
+    expect(html).toContain('id="recording-folder-note"');
+  });
+
+  it('shows no missing note on first render (no usage report yet)', () => {
+    useSettingsStore.setState({ settings: CONFIGURED_SETTINGS, featureFlags: RECORD_ON });
+    expect(renderMarkup()).not.toContain('id="general-recording-folder-missing"');
+  });
+
+  it('commits both rows through the shared folder action and applies the refreshed usage seed', () => {
+    const src = fs.readFileSync(fileURLToPath(new URL('./SettingsPanel.tsx', import.meta.url)), 'utf8');
+    expect((src.match(/applyStorageFolderAction\(api, useSettingsStore, 'choose'\)/g) ?? []).length).toBe(1);
+    expect((src.match(/applyStorageFolderAction\(api, useSettingsStore, 'default'\)/g) ?? []).length).toBe(1);
+    expect(src).toContain('.then(applyStorageSeed)');
+    expect(src).not.toContain('chooseStorageFolder(api, useSettingsStore)');
+  });
+});
+
+describe('RecordingFolderRow', () => {
+  const noop = () => {};
+  const render = (view: RecordingFolderView) =>
+    renderToString(createElement(RecordingFolderRow, { view, onChange: noop, onUseDefault: noop, help: {} }));
+
+  it('renders the path and the Change button', () => {
+    const html = render({ path: '/Volumes/Audio', isDefault: false, showMissingNote: false });
+    expect(html).toMatch(/id="general-recording-folder-path"[^>]*>\/Volumes\/Audio</);
+    expect(html).toMatch(/<button[^>]*id="general-recording-folder-change"/);
+  });
+
+  it('renders Use default only when the folder is not the default', () => {
+    expect(render({ path: '/a', isDefault: false, showMissingNote: false })).toContain('id="general-recording-folder-default"');
+    expect(render({ path: '/d', isDefault: true, showMissingNote: false })).not.toContain('id="general-recording-folder-default"');
+  });
+
+  it('renders the missing note only when the view asks for it', () => {
+    const shown = render({ path: '/Volumes/Gone', isDefault: false, showMissingNote: true });
+    expect(shown).toContain('id="general-recording-folder-missing"');
+    expect(shown).toContain(RECORDING_FOLDER_MISSING_NOTE);
+    expect(render({ path: '/Volumes/Audio', isDefault: false, showMissingNote: false })).not.toContain(
+      'id="general-recording-folder-missing"'
+    );
+  });
+});
+
+describe('FolderMissingNote', () => {
+  it('renders the shared note under the given id, announced politely', () => {
+    const html = renderToString(createElement(FolderMissingNote, { id: 'storage-folder-missing' }));
+    expect(html).toMatch(/<p[^>]*id="storage-folder-missing"[^>]*role="status"/);
+    expect(html).toContain(RECORDING_FOLDER_MISSING_NOTE);
+  });
+});
+
 // SettingsSection type import is exercised for its type only — a runtime
 // assertion would be redundant, but the import must resolve (compile-time
 // proof the export still exists post-#657's AI-tab removal, now widened for
@@ -813,6 +929,7 @@ describe('SettingsSection', () => {
       weeklyReminder: 'general',
       weeklyReminderServiceDay: 'general',
       shareChurchName: 'general',
+      recordingFolder: 'general',
       rig: 'audio',
       inputDevice: 'audio',
       measurementSource: 'audio',
