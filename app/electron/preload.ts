@@ -26,6 +26,7 @@ import type {
   ConsoleLiveStateEvent,
   ConsoleSceneCaptureProgressDto,
   CustomIdealProfile,
+  VocalProfileRecord,
   MixerAssistRequest,
   RecordRig,
   RenderMixNativeOpts,
@@ -78,6 +79,9 @@ export function createBridge(ipc: IpcRendererLike, fileUtils: FilePathResolver) 
     // Record rigs: dedicated Pro-gated full-list replace, validated in main;
     // the generic update-settings patch path always drops recordRigs.
     saveRecordRigs: (rigs: RecordRig[]) => ipc.invoke('save-record-rigs', rigs),
+
+    // #1939 — saved vocalist fingerprints, validated and capped in main.
+    saveVocalProfiles: (profiles: VocalProfileRecord[]) => ipc.invoke('save-vocal-profiles', profiles),
 
     // Storage location + disk usage (#91). Informational only — Sound Buddy caps
     // nothing; this reports where recordings live and how much disk they use.

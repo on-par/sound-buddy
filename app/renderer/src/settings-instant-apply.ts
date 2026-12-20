@@ -21,7 +21,8 @@ export type InstantSettingKey =
   | 'liveAdjustmentsEnabled'
   | 'lineCheckCalibrationEnabled'
   | 'mixerTabEnabled'
-  | 'multitrackRecordEnabled';
+  | 'multitrackRecordEnabled'
+  | 'vocalAutoEqEnabled';
 
 // The render-time projection of the instant-apply Settings controls,
 // derived straight from persisted AppSettings.
@@ -36,6 +37,7 @@ export interface InstantSettingValues {
   lineCheckCalibrationEnabled: boolean;
   mixerTabEnabled: boolean;
   multitrackRecordEnabled: boolean;
+  vocalAutoEqEnabled: boolean;
 }
 
 export type InstantSettingsStore = UseBoundStore<StoreApi<SettingsState>>;
@@ -57,6 +59,8 @@ export function instantSettingValues(settings: AppSettings | null): InstantSetti
     // #1843: default ON — only an explicit false hides the Mixer tab.
     mixerTabEnabled: settings?.mixerTabEnabled !== false,
     multitrackRecordEnabled: settings?.multitrackRecordEnabled === true,
+    // #1938: Labs experiment, default off — only an explicit true turns it on.
+    vocalAutoEqEnabled: settings?.vocalAutoEqEnabled === true,
   };
 }
 

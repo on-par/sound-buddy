@@ -21,6 +21,7 @@ import {
   deleteRig,
   setActiveRig,
   saveCustomIdealProfiles,
+  saveVocalProfiles,
   saveRecordRigs,
   SETTING_SPECS,
   grantConsoleNetworkConsent,
@@ -174,6 +175,10 @@ export function registerSettingsHandlers(): void {
     if (!isEntitled('saved-rigs')) throw new Error(RECORD_RIGS_NOT_ENTITLED_ERROR);
     return saveRecordRigs(rigs);
   });
+
+  // Vocal profiles (#1939): dedicated full-list replace, validated and capped
+  // in settings.ts. Ungated — the vocal EQ coach is a Labs experiment.
+  ipcMain.handle('save-vocal-profiles', (_event, profiles: unknown) => saveVocalProfiles(profiles));
 
   // get-demo-audio lives in ipc/analysis.ts (file-analysis domain); onboarding
   // just needs the dev/e2e switch here alongside the other misc app settings.

@@ -41,6 +41,7 @@ import AnalyzeResultsPanel from './AnalyzeResultsPanel';
 import FileNotice from './FileNotice';
 import AnalysisWorking from './AnalysisWorking';
 import InputLevelControl from './InputLevelControl';
+import VocalEqCoach from './vocal-eq/VocalEqCoach';
 import { ACCEPTED_TYPES_SUMMARY } from '../../electron/audio-types';
 
 export default function AnalyzeLiveEqPanel(): JSX.Element | null {
@@ -229,6 +230,9 @@ export default function AnalyzeLiveEqPanel(): JSX.Element | null {
             {profile.idealProfile && (
               <div className="analyze-live-legend" dangerouslySetInnerHTML={{ __html: spectrumLegendHTML(profile.idealProfile, null, profile.isAutoProfile) }} />
             )}
+            {/* #1938: the Labs vocal EQ coach learns from the same channel
+                this arc draws; it renders nothing while its setting is off. */}
+            <VocalEqCoach source={listenSource} />
           </>
           : view.kind === 'file'
           ? <div className="eq-pane-section eq-pane-primary">

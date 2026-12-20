@@ -31,6 +31,8 @@ const LOADED_SETTINGS: AppSettings = {
   inputInstrumentProfiles: {},
   crashReportingEnabled: false,
   liveAdjustmentsEnabled: false,
+  vocalAutoEqEnabled: false,
+  vocalProfiles: [],
   advancedFeaturesEnabled: true,
   lineCheckCalibrationEnabled: false,
   shareChurchName: '',

@@ -162,3 +162,6 @@ function cleanup(chFiles: ChannelFile[]): void {
     }
   }
 }
+
+// Vocal auto-EQ (#1941) — deterministic LTAS + bounded PEQ fitting, no AI.
+export * from "./vocal-eq/index.js";
