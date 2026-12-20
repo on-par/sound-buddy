@@ -33,6 +33,8 @@ const ALLOWED_STORE_CALLS = new Set([
   ...MIXER_CONSOLE_READ_ACTIONS,
   'updateSettings',
   'inspectChannel',
+  'showBank',
+  'selectBand',
   'dismissCard',
   'dismissMove',
   'showView',
@@ -82,6 +84,13 @@ describe('Mixer is read-only by construction', () => {
       [...source.matchAll(/useConsoleStore\.getState\(\)\.(\w+)\(/g)].map((m) => m[1])
     );
     expect(new Set(consoleCalls)).toEqual(new Set(MIXER_CONSOLE_READ_ACTIONS));
+  });
+
+  it('the Console view only picks a bank, a strip or an EQ band: no fader, knob or mute handler writes anything', () => {
+    const source = MIXER_FILES['mixer/MixerConsole.tsx'];
+    const calls = [...source.matchAll(/\.getState\(\)\.(\w+)\(/g)].map((m) => m[1]);
+    expect(new Set(calls)).toEqual(new Set(['inspectChannel', 'showBank', 'selectBand']));
+    expect(source).not.toMatch(/onPointer|onMouseDown|onWheel|onDrag|onChange/);
   });
 
   it('never triggers a scene capture or any other non-read console action', () => {

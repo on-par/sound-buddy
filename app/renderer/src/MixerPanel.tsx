@@ -34,6 +34,8 @@ import { MixerCard } from './mixer/MixerCard';
 import { MixerDock } from './mixer/MixerDock';
 import { MixerRail } from './mixer/MixerRail';
 import { MixerInspector } from './mixer/MixerInspector';
+import { MixerConsole } from './mixer/MixerConsole';
+import { consoleSurfaceView, onceLogger } from './mixer/console-surface';
 import { inspectorView } from './mixer/inspector';
 import { peakAvgFact, peakToAverageDb } from './mixer/peak-average';
 import { DEFAULT_MIXER_ATTENTION_CAP, MIXER_ATTENTION_CAPS, type ConsoleIdentityDto } from '../../electron/ipc/api';
@@ -79,6 +81,9 @@ export function mixerScreen(con: {
 }
 
 const NO_MOVES: ProposedMoves = {};
+
+/** One warn line per unreadable console EQ band for the session. */
+const warnConsoleSurface = onceLogger((line) => console.warn(line));
 
 function MixerConnect(): JSX.Element {
   const s = useStoreShallow(useConsoleStore, (st) => ({
@@ -203,6 +208,8 @@ export default function MixerPanel({ now: nowProp }: { now?: number }): JSX.Elem
     roomCurve: s.roomCurve,
     ring: s.ring,
     peakAvg: s.peakAvg,
+    consoleBank: s.consoleBank,
+    consoleBand: s.consoleBand,
   }));
   const cap = useStoreShallow(useSettingsStore, (s) => s.settings?.mixerAttentionCap ?? DEFAULT_MIXER_ATTENTION_CAP);
   const dynamics = useStoreShallow(useSettingsStore, (s) => s.featureFlags.mixerDynamics);
@@ -384,6 +391,23 @@ export default function MixerPanel({ now: nowProp }: { now?: number }): JSX.Elem
           </>
         )}
         {mx.view === 'buses' && <MixerBuses routing={routing} />}
+        {mx.view === 'console' && (
+          <MixerConsole
+            selected={inspected}
+            view={consoleSurfaceView({
+              channels: con.liveChannels,
+              meters: con.liveMeters,
+              metersAvailable,
+              stripDetail: con.liveStripDetail,
+              surfaces: con.liveSurfaces,
+              selected: inspected,
+              warn: warnConsoleSurface,
+              bankId: mx.consoleBank,
+              band: mx.consoleBand,
+              now,
+            })}
+          />
+        )}
       </div>
       {smartMixingOn && <MixerRail rail={rail} assist={railAssistView({ ...assistState, localModel })} />}
     </div>

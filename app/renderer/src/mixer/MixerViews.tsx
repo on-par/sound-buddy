@@ -7,11 +7,13 @@ import { useMixerStore, type MixerViewFilter } from '../stores/mixerStore';
 import { MixerTile } from './MixerDock';
 import { CALM_BODY, CALM_TITLE, type DockTile, type SermonBanner, type ToolbarView } from './view-model';
 import type { RoutingView } from './routing';
+import { CONSOLE_VIEW_LABEL } from './console-surface';
 
 const FILTERS: ReadonlyArray<{ view: MixerViewFilter; label: string; count: keyof ToolbarView['counts'] }> = [
   { view: 'attention', label: 'Needs Attention', count: 'attention' },
   { view: 'all', label: 'All Channels', count: 'all' },
   { view: 'buses', label: 'Buses', count: 'buses' },
+  { view: 'console', label: CONSOLE_VIEW_LABEL, count: 'all' },
 ];
 
 export function MixerToolbar({ toolbar, view, children }: { toolbar: ToolbarView; view: MixerViewFilter; children?: JSX.Element }): JSX.Element {
