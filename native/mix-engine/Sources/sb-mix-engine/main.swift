@@ -29,11 +29,14 @@ func run() -> Int32 {
         return 0
     case .render(let req):
         SBInstallCancelHandlers()
+        // Re-parented to launchd means Sound Buddy quit or crashed: stop
+        // rather than finish a render nobody is waiting for.
+        let parent = getppid()
         let started = Date()
         let inputs = RenderInputs(sessionDir: URL(fileURLWithPath: req.sessionDir), mixURL: URL(fileURLWithPath: req.mixPath),
                                   outDir: URL(fileURLWithPath: req.outDir), tailSeconds: req.tailSeconds, inProcess: req.inProcess)
         do {
-            switch try renderMix(inputs, emit: emit, shouldCancel: { SBCancelRequested() }) {
+            switch try renderMix(inputs, emit: emit, shouldCancel: { SBCancelRequested() || getppid() != parent }) {
             case .done(let files):
                 emit(.done(outputs: files, seconds: Date().timeIntervalSince(started)))
                 return 0

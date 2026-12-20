@@ -8,6 +8,7 @@
 //   Contents/Resources/bin/{sox,ffprobe,ffmpeg}   native tools (dylibs relocated to ../lib)
 //   Contents/Resources/lib/*.dylib                their shared libraries
 //   Contents/Resources/python/bin/python3          relocatable CPython + audio deps
+//   Contents/Resources/bin/sb-mix-engine           native Swift mix helper (AU inserts, offline render; #1936)
 //
 // ffprobe/ffmpeg are an audio-only ffmpeg built from source and cached in
 // app/.build-cache (#664) — see ensureAudioOnlyFfmpeg — instead of Homebrew's
@@ -113,6 +114,12 @@ module.exports = async function afterPack(context) {
   // bundle must fail here, not at the user's first launch.
   verifyTrimmedMediaLibs(binDir, libDir, shared);
 
+  // ── 1c. Native mix helper (sb-mix-engine, #1936 / ADR-0171) ────────────────
+  // Built from native/mix-engine with SwiftPM (incremental, so repeat builds
+  // are fast) and placed in bin/ so the signing pass below covers it exactly
+  // like sox/ffmpeg: Developer ID + hardened runtime, no extra entitlements.
+  bundleMixEngine(binDir, shared);
+
   // ── 2. Relocatable Python with the audio-engine deps ──────────────────────
   const reqHash = crypto.createHash('sha256')
     .update(PY_ASSET + '\n' + shared.PYTHON_PRUNE_VERSION + '\n' + fs.readFileSync(requirements))
@@ -175,8 +182,8 @@ module.exports = async function afterPack(context) {
     // a zip round-trip can trip without affecting that user-facing behavior.)
     execFileSync('codesign', ['--verify', appPath], { stdio: ['ignore', 'ignore', 'pipe'] });
   } else {
-    // Sign every nested Mach-O we just added (native bin/lib + the whole
-    // Python tree) with the real Developer ID identity so notarization
+    // Sign every nested Mach-O we just added (native bin/lib incl.
+    // sb-mix-engine + the whole Python tree) with the real Developer ID identity so notarization
     // accepts them. We deliberately do NOT sign the outer .app or run the
     // ad-hoc verify here — electron-builder's own sign phase runs
     // immediately after afterPack (identity passed via -c.mac.identity),
@@ -342,6 +349,45 @@ function verifyTrimmedMediaLibs(binDir, libDir, shared) {
 
   const libSize = sh(`du -sh "${libDir}"`);
   log(`verified trimmed media libs (${libSize})`);
+}
+
+// Builds sb-mix-engine, copies it into bin/, and gates the build on the copy
+// listing an Apple built-in Audio Unit. Policy (args, paths, the smoke check)
+// is packages/shared/src/mix-engine-build.ts; this function only does I/O.
+function bundleMixEngine(binDir, shared) {
+  if (!sh('command -v swift || true')) {
+    throw new Error('afterPack: "swift" not found on build machine — install Xcode or the Command Line Tools (xcode-select --install) to build sb-mix-engine');
+  }
+  const packageDir = path.join(__dirname, '..', '..', shared.MIX_ENGINE_PACKAGE_DIR);
+  log('building native mix helper (swift build -c release)');
+  try {
+    execFileSync('swift', shared.mixEngineBuildArgs(packageDir), { stdio: ['ignore', 'pipe', 'pipe'], encoding: 'utf8' });
+  } catch (err) {
+    throw new Error(`afterPack: building sb-mix-engine failed — run \`swift build -c release --package-path ${shared.MIX_ENGINE_PACKAGE_DIR}\` to see the error.\n${err.stdout ?? ''}${err.stderr ?? ''}`, { cause: err });
+  }
+  const binPath = execFileSync('swift', shared.mixEngineBinPathArgs(packageDir), { stdio: ['ignore', 'pipe', 'pipe'], encoding: 'utf8' });
+  const built = shared.mixEngineBuiltBinary(binPath);
+  if (!fs.existsSync(built)) {
+    throw new Error(`afterPack: swift build finished but ${built} is missing (delete native/mix-engine/.build and rebuild)`);
+  }
+  const dest = path.join(binDir, shared.MIX_ENGINE_BINARY);
+  fs.copyFileSync(built, dest);
+  fs.chmodSync(dest, 0o755);
+
+  // Smoke the byte-identical copy from a plain tmp dir, not from inside the
+  // half-built .app (see verifyTrimmedMediaLibs for why).
+  const smokeDir = fs.mkdtempSync(path.join(os.tmpdir(), 'sb-mix-engine-verify-'));
+  try {
+    const smokeBin = path.join(smokeDir, shared.MIX_ENGINE_BINARY);
+    fs.copyFileSync(dest, smokeBin);
+    fs.chmodSync(smokeBin, 0o755);
+    const out = execFileSync(smokeBin, ['list-plugins'], { stdio: ['ignore', 'pipe', 'pipe'], encoding: 'utf8' });
+    const verdict = shared.checkMixEngineListPlugins(out);
+    if (!verdict.ok) throw new Error(`afterPack: ${verdict.reason}`);
+    log(`bundled sb-mix-engine (lists ${verdict.count} Audio Unit effects)`);
+  } finally {
+    fs.rmSync(smokeDir, { recursive: true, force: true });
+  }
 }
 
 // Prunes the assembled runtime using the pure predicates from packages/shared

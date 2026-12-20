@@ -66,6 +66,12 @@ export {
 export type { MediaFixtureFormat } from './ffmpeg-audio-only.js'
 
 export {
+  MIX_ENGINE_BINARY, MIX_ENGINE_PACKAGE_DIR, MIX_ENGINE_ARCH, MIX_ENGINE_SMOKE_PLUGIN,
+  mixEngineBuildArgs, mixEngineBinPathArgs, mixEngineBuiltBinary, checkMixEngineListPlugins,
+} from './mix-engine-build.js'
+export type { MixEngineSmokeVerdict } from './mix-engine-build.js'
+
+export {
   selectDmgArtifacts, planDmgNotarization, DMG_EXTENSION, KEYCHAIN_PROFILE_VAR,
 } from './dmg-notarization.js'
 export type { DmgNotarizationStep, DmgNotarizationPlan } from './dmg-notarization.js'

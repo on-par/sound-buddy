@@ -1445,6 +1445,65 @@ export interface PlaybackApi {
   revealPath(targetPath: string): Promise<OperationResult>;
 }
 
+// ─── Native mix engine (new — #1936, ADR-0171) ───────────────────────────────
+// DTOs for sb-mix-engine, the signed Swift helper that hosts Audio Units and
+// renders a session's mix.json offline. Produced by electron/mix-engine.ts
+// (which imports them back from here). No renderer UI consumes them yet.
+
+/** One installed Audio Unit effect. `componentId` is "type:subtype:manufacturer". */
+export interface MixPluginDto {
+  componentId: string;
+  name: string;
+  manufacturer: string;
+  hasCustomView: boolean;
+}
+
+export interface RenderedFileDto {
+  /** "main" or the printed bus id. */
+  id: string;
+  path: string;
+}
+
+/** Events forwarded on the `mix-render-event` channel while a render runs. */
+export type MixEngineEvent =
+  | { type: 'plugins'; plugins: MixPluginDto[] }
+  | { type: 'start'; durationSeconds: number; sampleRate: number; outputs: string[] }
+  | { type: 'progress'; fraction: number; renderedSeconds: number }
+  | { type: 'warning'; message: string }
+  | { type: 'done'; outputs: RenderedFileDto[]; seconds: number }
+  | { type: 'cancelled' }
+  | { type: 'error'; code: string; message: string };
+
+export interface RenderMixNativeOpts {
+  sessionDir: string;
+  /** Defaults to <sessionDir>/mix.json. */
+  mixPath?: string;
+  /** Defaults to <sessionDir>/mixdown. */
+  outDir?: string;
+  /** Extra seconds rendered after the longest stem (reverb/delay tails). */
+  tailSeconds?: number;
+}
+
+export type ListMixPluginsResult =
+  | { success: true; plugins: MixPluginDto[] }
+  | { success: false; error: string };
+
+export type RenderMixNativeResult =
+  | { success: true; outputs: RenderedFileDto[]; seconds: number }
+  | { success: false; error: string; code?: string; cancelled?: true };
+
+export type CancelRenderMixNativeResult = { success: true } | { success: false; error: string };
+
+export interface MixEngineApi {
+  // Installed AU effects (aufx + aumf). Free: discovery is local data.
+  listMixPlugins(): Promise<ListMixPluginsResult>;
+  // Offline render of mix.json -> main.wav + one WAV per printed bus. Pro,
+  // like virtual-soundcheck playback. One render at a time.
+  renderMixNative(opts: RenderMixNativeOpts): Promise<RenderMixNativeResult>;
+  cancelRenderMixNative(): Promise<CancelRenderMixNativeResult>;
+  onMixRenderEvent(cb: (event: MixEngineEvent) => void): void;
+}
+
 export interface DialogApi {
   openFileDialog(): Promise<string | null>;
   openDirDialog(): Promise<string | null>;
@@ -1524,6 +1583,7 @@ export interface SoundBuddyApi
     ConsoleApi,
     MixerAssistApi,
     PlaybackApi,
+    MixEngineApi,
     DialogApi,
     UpdateApi,
     FeedbackApi,

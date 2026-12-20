@@ -440,6 +440,15 @@ jobs:
           sw_vers
           uname -m
 
+      # Native mix helper (#1936, ADR-0171): AVFoundation + Audio Units only
+      # exist on macOS, so its Swift tests run here rather than in `ci`. The
+      # integration tests render through Apple's built-in AUs, out of process.
+      - name: Native mix engine tests (swift test)
+        run: |
+          swift --version
+          swift build --package-path native/mix-engine
+          swift test --package-path native/mix-engine
+
       # Same build-time tools release.yml installs for the afterPack hook.
       - name: Install bundling tools (sox, ffmpeg, dylibbundler)
         run: brew install sox ffmpeg dylibbundler
@@ -487,6 +496,17 @@ jobs:
 
       - name: Probe bundled Mach-O floor (fail if any minos > plist gate)
         run: bash scripts/probe-macos-floor.sh "app/release/mac-arm64/Sound Buddy.app"
+
+      # afterPack built sb-mix-engine into bin/ and smoked a copy outside the
+      # bundle; this runs the copy that actually ships, from inside the .app.
+      - name: Bundled mix helper runs and is sealed
+        run: |
+          set -euo pipefail
+          HELPER="app/release/mac-arm64/Sound Buddy.app/Contents/Resources/bin/sb-mix-engine"
+          test -x "$HELPER" || { echo "missing $HELPER"; exit 1; }
+          lipo -archs "$HELPER"
+          codesign --verify --verbose=2 "$HELPER"
+          "$HELPER" list-plugins | grep -q '"componentId":"aufx:nbeq:appl"'
 
       # Runs ONLY the packaged spec (no SB_E2E_STUBBED_ONLY, which would exclude
       # it). The spec skips itself when no zip exists, so the JSON report is
