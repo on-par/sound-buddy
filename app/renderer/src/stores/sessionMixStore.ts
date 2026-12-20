@@ -6,23 +6,39 @@
 // and the latest per-bus meters from playback.py. Every edit is hot-swapped to
 // the running playback (the main process no-ops when nothing plays) and saved
 // to mix.json after a short debounce. Follows the soundcheckStore factory
-// pattern: the API and the timer are injected so side effects stay testable.
+// pattern: the API, the timer and the clock are injected so side effects stay
+// testable.
+//
+// Audio Unit inserts (#1951): the add-insert picker's state and the cached
+// plugin list from the native helper live here too. A mix with any insert
+// bounces through the native engine (render-mix-native, ADR-0171) so the
+// inserts are heard; a mix without inserts keeps the Python bounce.
 
 import { create } from 'zustand';
 import { getSoundBuddy } from '../useElectron';
-import type { PlaybackApi, SessionMixDto } from '../../../electron/ipc/api';
+import { mixHasInserts } from '../session-mixer-inserts';
+import type { MixEngineApi, MixEngineEvent, MixPluginDto, PlaybackApi, SessionMixDto } from '../../../electron/ipc/api';
 
 export const SAVE_DEBOUNCE_MS = 400;
+/** bounce.py's output layout, reused for native renders so "Show files" and
+ *  the engineer's folder habits are the same for both engines. */
+export const BOUNCES_DIR = 'bounces';
+/** playback.py's warning for a mix with inserts. The panel shows its own,
+ *  calmer notice instead (inserts are heard in Bounce). */
+export const INSERTS_WARNING_CODE = 'inserts-need-native-engine';
 
 export type SessionMixApi = Pick<
   PlaybackApi,
   'loadSessionMix' | 'saveSessionMix' | 'setPlaybackMix' | 'startBounce' | 'cancelBounce' | 'onBounceEvent' | 'onPlaybackEvent' | 'revealPath'
->;
+> & Pick<MixEngineApi, 'listMixPlugins' | 'renderMixNative' | 'cancelRenderMixNative' | 'onMixRenderEvent'>;
 
 export type Schedule = (fn: () => void, ms: number) => () => void;
 
+export type BounceEngine = 'python' | 'native';
+
 export interface BounceState {
   phase: 'idle' | 'running' | 'done' | 'cancelled' | 'error';
+  engine: BounceEngine | null;
   fraction: number;
   outDir: string | null;
   fileCount: number;
@@ -34,6 +50,11 @@ export interface BusLevel {
   clipping: boolean;
 }
 
+export interface InsertPickerState {
+  owner: string; // "track:<id>" | "bus:<id>" | "main" (session-mixer-inserts.ts)
+  query: string;
+}
+
 export interface SessionMixState {
   sessionDir: string | null;
   mix: SessionMixDto | null;
@@ -43,8 +64,18 @@ export interface SessionMixState {
   bounceState: BounceState;
   busLevels: Record<string, BusLevel>;
   collapsed: boolean;
+  /** Installed AU effects, cached after the first successful list. */
+  plugins: MixPluginDto[] | null;
+  pluginsLoading: boolean;
+  pluginsError: string | null;
+  insertPicker: InsertPickerState | null;
 
   toggleCollapsed(): void;
+  openInsertPicker(owner: string): void;
+  closeInsertPicker(): void;
+  setInsertQuery(query: string): void;
+  loadPlugins(): Promise<void>;
+  retryPlugins(): Promise<void>;
   load(sessionDir: string): Promise<void>;
   enable(): Promise<void>;
   disable(): Promise<void>;
@@ -58,7 +89,7 @@ export interface SessionMixState {
   bindEvents(): void;
 }
 
-const IDLE_BOUNCE: BounceState = { phase: 'idle', fraction: 0, outDir: null, fileCount: 0, error: null };
+const IDLE_BOUNCE: BounceState = { phase: 'idle', engine: null, fraction: 0, outDir: null, fileCount: 0, error: null };
 
 interface BounceEventData {
   type?: string;
@@ -70,6 +101,7 @@ interface BounceEventData {
 
 interface PlaybackEventData {
   type?: string;
+  code?: string;
   message?: string;
   buses?: { id: string; peak: number; clipping: boolean }[];
 }
@@ -79,10 +111,22 @@ const defaultSchedule: Schedule = (fn, ms) => {
   return () => clearTimeout(id);
 };
 
-export function createSessionMixStore(getApi: () => SessionMixApi, schedule: Schedule = defaultSchedule) {
+const errText = (e: unknown): string => (e instanceof Error ? e.message : String(e));
+
+/** bounce.py's folder stamp (utc_stamp): YYYYMMDDTHHMMSSZ. */
+export function bounceStamp(now: Date): string {
+  return `${now.toISOString().slice(0, 19).replace(/[-:]/g, '')}Z`;
+}
+
+export function createSessionMixStore(
+  getApi: () => SessionMixApi,
+  schedule: Schedule = defaultSchedule,
+  now: () => Date = () => new Date(),
+) {
   let cancelPendingSave: (() => void) | null = null;
   let loadSeq = 0;
   let bound = false;
+  let listing = false;
 
   return create<SessionMixState>()((set, get) => {
     async function save(mix: SessionMixDto | null): Promise<boolean> {
@@ -94,6 +138,35 @@ export function createSessionMixStore(getApi: () => SessionMixApi, schedule: Sch
         return false;
       }
       return true;
+    }
+
+    /** Save mix.json (the helper renders the file, not the screen), then
+     *  render it with the inserts into bounces/<stamp>/. */
+    async function bounceNative(sessionDir: string, mix: SessionMixDto): Promise<void> {
+      const seq = loadSeq;
+      const outDir = `${sessionDir.replace(/\/+$/, '')}/${BOUNCES_DIR}/${bounceStamp(now())}`;
+      set({ bounceState: { ...IDLE_BOUNCE, phase: 'running', engine: 'native', outDir } });
+      const fail = (error: string) => set({ bounceState: { ...IDLE_BOUNCE, phase: 'error', engine: 'native', error } });
+      if (!(await save(mix))) {
+        fail(get().error ?? 'Could not save the mix.');
+        return;
+      }
+      set({ enabled: true });
+      let r: Awaited<ReturnType<SessionMixApi['renderMixNative']>>;
+      try {
+        r = await getApi().renderMixNative({ sessionDir, outDir });
+      } catch (e) {
+        if (seq === loadSeq) fail(`The native bounce could not run (${errText(e)}) — restart Sound Buddy and bounce again.`);
+        return;
+      }
+      if (seq !== loadSeq) return; // the engineer moved to another session
+      if (r.success) {
+        set({ bounceState: { ...IDLE_BOUNCE, phase: 'done', engine: 'native', fraction: 1, outDir, fileCount: r.outputs.length } });
+      } else if (r.cancelled) {
+        set({ bounceState: { ...IDLE_BOUNCE, phase: 'cancelled', engine: 'native' } });
+      } else {
+        fail(r.error);
+      }
     }
 
     function dropPendingSave(): void {
@@ -110,9 +183,49 @@ export function createSessionMixStore(getApi: () => SessionMixApi, schedule: Sch
       bounceState: IDLE_BOUNCE,
       busLevels: {},
       collapsed: false,
+      plugins: null,
+      pluginsLoading: false,
+      pluginsError: null,
+      insertPicker: null,
 
       toggleCollapsed() {
         set({ collapsed: !get().collapsed });
+      },
+
+      openInsertPicker(owner) {
+        set({ insertPicker: { owner, query: '' } });
+        if (get().plugins === null) void get().loadPlugins();
+      },
+
+      closeInsertPicker() {
+        set({ insertPicker: null });
+      },
+
+      setInsertQuery(query) {
+        const picker = get().insertPicker;
+        if (picker) set({ insertPicker: { ...picker, query } });
+      },
+
+      async loadPlugins() {
+        if (get().plugins !== null || listing) return;
+        set({ pluginsLoading: true, pluginsError: null });
+        listing = true;
+        try {
+          const r = await getApi().listMixPlugins();
+          if (r.success) set({ plugins: r.plugins });
+          else set({ pluginsError: r.error });
+        } catch (e) {
+          set({ pluginsError: `Could not list Audio Units (${errText(e)}) — restart Sound Buddy and try again.` });
+        } finally {
+          listing = false;
+          set({ pluginsLoading: false });
+        }
+      },
+
+      async retryPlugins() {
+        if (listing) return;
+        set({ plugins: null });
+        await get().loadPlugins();
       },
 
       async load(sessionDir) {
@@ -124,7 +237,7 @@ export function createSessionMixStore(getApi: () => SessionMixApi, schedule: Sch
           void save(get().mix);
         }
         const seq = ++loadSeq;
-        set({ sessionDir, mix: null, enabled: false, error: null, warning: null, bounceState: IDLE_BOUNCE, busLevels: {} });
+        set({ sessionDir, mix: null, enabled: false, error: null, warning: null, bounceState: IDLE_BOUNCE, busLevels: {}, insertPicker: null });
         const result = await getApi().loadSessionMix(sessionDir);
         if (seq !== loadSeq) return; // a newer session took over meanwhile
         if (result.success) set({ mix: result.mix, enabled: result.saved });
@@ -179,11 +292,11 @@ export function createSessionMixStore(getApi: () => SessionMixApi, schedule: Sch
         const { mix, sessionDir } = get();
         if (!mix || !sessionDir) return;
         dropPendingSave();
-        // TODO(#1933 native-engine UI slice): a mix with Audio Unit inserts
-        // should bounce through the native engine's render-mix-native IPC
-        // (ADR-0171) so the inserts are heard. This UI cannot add inserts yet,
-        // so every mix it makes renders identically on the Python path.
-        set({ bounceState: { ...IDLE_BOUNCE, phase: 'running' } });
+        if (mixHasInserts(mix)) {
+          await bounceNative(sessionDir, mix);
+          return;
+        }
+        set({ bounceState: { ...IDLE_BOUNCE, phase: 'running', engine: 'python' } });
         const result = await getApi().startBounce({ sessionDir, mix });
         if (!result.success) {
           set({ bounceState: { ...IDLE_BOUNCE, phase: 'error', error: result.error ?? 'Could not start the bounce.' } });
@@ -194,7 +307,8 @@ export function createSessionMixStore(getApi: () => SessionMixApi, schedule: Sch
       },
 
       async cancelBounce() {
-        await getApi().cancelBounce();
+        if (get().bounceState.engine === 'native') await getApi().cancelRenderMixNative();
+        else await getApi().cancelBounce();
       },
 
       async revealBounce() {
@@ -218,13 +332,20 @@ export function createSessionMixStore(getApi: () => SessionMixApi, schedule: Sch
             set({ bounceState: { ...IDLE_BOUNCE, phase: 'cancelled' } });
           }
         });
+        // The render's outcome comes from renderMixNative's result; events
+        // only move the progress bar and carry the helper's warnings.
+        getApi().onMixRenderEvent((evt: MixEngineEvent | null) => {
+          if (!evt || get().bounceState.engine !== 'native') return;
+          if (evt.type === 'progress') set({ bounceState: { ...get().bounceState, fraction: evt.fraction } });
+          else if (evt.type === 'warning') set({ warning: evt.message });
+        });
         getApi().onPlaybackEvent((data) => {
           const evt = data as PlaybackEventData | null;
           if (!evt) return;
           if (evt.type === 'level' && evt.buses) {
             set({ busLevels: Object.fromEntries(evt.buses.map((b) => [b.id, { peak: b.peak, clipping: b.clipping }])) });
           } else if (evt.type === 'warning') {
-            set({ warning: evt.message ?? null });
+            if (evt.code !== INSERTS_WARNING_CODE) set({ warning: evt.message ?? null });
           } else if (evt.type === 'ended') {
             set({ busLevels: {} });
           }

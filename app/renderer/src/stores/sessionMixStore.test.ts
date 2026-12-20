@@ -2,12 +2,13 @@
 // Licensed under the Sound Buddy Desktop Application License (app/LICENSE).
 
 import { describe, it, expect, vi } from 'vitest';
-import { createSessionMixStore, SAVE_DEBOUNCE_MS, type SessionMixApi } from './sessionMixStore';
+import { bounceStamp, createSessionMixStore, SAVE_DEBOUNCE_MS, type SessionMixApi } from './sessionMixStore';
 import { createMockSoundBuddy } from '../mock-sound-buddy';
 import { updateTrack } from '../session-mixer-state';
-import type { SessionMixDto, SoundBuddyApi } from '../../../electron/ipc/api';
+import type { MixPluginDto, SessionMixDto, SoundBuddyApi } from '../../../electron/ipc/api';
 
 const DIR = '/rec/sunday';
+const NOW = new Date('2026-12-20T12:00:00Z');
 
 function mix(gainDb = 0): SessionMixDto {
   return {
@@ -43,7 +44,7 @@ function makeStore(overrides: Partial<SoundBuddyApi> = {}) {
     ...overrides,
   });
   const timers = manualTimers();
-  const store = createSessionMixStore(() => mock.api as unknown as SessionMixApi, timers.schedule);
+  const store = createSessionMixStore(() => mock.api as unknown as SessionMixApi, timers.schedule, () => NOW);
   const calls = (method: string) => mock.calls.filter((c) => c.method === method).map((c) => c.args[0]);
   return { store, mock, timers, calls };
 }
@@ -267,7 +268,7 @@ describe('bounce', () => {
 });
 
 describe('playback events', () => {
-  it('keeps the latest bus peaks and the inserts warning', async () => {
+  it('keeps the latest bus peaks and engine warnings', async () => {
     const { store, mock } = makeStore();
     store.getState().bindEvents();
     store.getState().bindEvents(); // idempotent
@@ -275,12 +276,19 @@ describe('playback events', () => {
     expect(store.getState().busLevels).toEqual({ main: { peak: -6, clipping: false } });
     mock.emit('onPlaybackEvent', { type: 'level', tracks: [] });
     expect(store.getState().busLevels).toEqual({ main: { peak: -6, clipping: false } });
-    mock.emit('onPlaybackEvent', { type: 'warning', code: 'inserts-need-native-engine', message: 'skips inserts' });
-    expect(store.getState().warning).toBe('skips inserts');
+    mock.emit('onPlaybackEvent', { type: 'warning', code: 'device-fold', message: 'folded to stereo' });
+    expect(store.getState().warning).toBe('folded to stereo');
     mock.emit('onPlaybackEvent', { type: 'ended' });
     expect(store.getState().busLevels).toEqual({});
     mock.emit('onPlaybackEvent', null);
-    expect(store.getState().warning).toBe('skips inserts');
+    expect(store.getState().warning).toBe('folded to stereo');
+  });
+
+  it('drops playback.py\'s inserts warning: the panel explains inserts in its own words (#1951)', () => {
+    const { store, mock } = makeStore();
+    store.getState().bindEvents();
+    mock.emit('onPlaybackEvent', { type: 'warning', code: 'inserts-need-native-engine', message: 'The bounce skips them' });
+    expect(store.getState().warning).toBeNull();
   });
 });
 
@@ -334,5 +342,184 @@ describe('fallback messages and sparse events', () => {
     await store.getState().enable();
     expect(calls('saveSessionMix')).toEqual([]);
     expect(store.getState().enabled).toBe(false);
+  });
+});
+
+const DYN: MixPluginDto = { componentId: 'aufx:dcmp:appl', name: 'AUDynamicsProcessor', manufacturer: 'Apple', hasCustomView: false };
+
+function withInsert(m: SessionMixDto): SessionMixDto {
+  return { ...m, main: { ...m.main, inserts: [{ kind: 'au', componentId: DYN.componentId, name: DYN.name, bypass: false }] } };
+}
+
+describe('insert picker and plugin list (#1951)', () => {
+  it('opening the picker lists plugins once and caches them', async () => {
+    let lists = 0;
+    const { store } = makeStore({ listMixPlugins: async () => { lists += 1; return { success: true as const, plugins: [DYN] }; } });
+    store.getState().openInsertPicker('track:t1');
+    expect(store.getState()).toMatchObject({ insertPicker: { owner: 'track:t1', query: '' }, pluginsLoading: true });
+    await store.getState().loadPlugins();
+    expect(store.getState()).toMatchObject({ plugins: [DYN], pluginsLoading: false, pluginsError: null });
+    store.getState().closeInsertPicker();
+    expect(store.getState().insertPicker).toBeNull();
+    store.getState().openInsertPicker('main');
+    await store.getState().loadPlugins();
+    expect(lists).toBe(1);
+  });
+
+  it('search keeps the owner; a query with no picker open is ignored', () => {
+    const { store } = makeStore({ listMixPlugins: async () => ({ success: true as const, plugins: [] }) });
+    store.getState().setInsertQuery('verb');
+    expect(store.getState().insertPicker).toBeNull();
+    store.getState().openInsertPicker('bus:aux-1');
+    store.getState().setInsertQuery('verb');
+    expect(store.getState().insertPicker).toEqual({ owner: 'bus:aux-1', query: 'verb' });
+  });
+
+  it('shows the helper\'s actionable error and retries on request', async () => {
+    let fail = true;
+    const { store } = makeStore({
+      listMixPlugins: async () => (fail
+        ? { success: false as const, error: 'The Sound Buddy mix engine is missing from this install — reinstall Sound Buddy' }
+        : { success: true as const, plugins: [DYN] }),
+    });
+    await store.getState().loadPlugins();
+    expect(store.getState()).toMatchObject({ plugins: null, pluginsLoading: false, pluginsError: expect.stringContaining('reinstall Sound Buddy') });
+    fail = false;
+    await store.getState().retryPlugins();
+    expect(store.getState()).toMatchObject({ plugins: [DYN], pluginsError: null });
+  });
+
+  it('a thrown list call becomes an actionable error, and a list in flight is not started twice', async () => {
+    let release: () => void = () => {};
+    let n = 0;
+    const { store } = makeStore({
+      listMixPlugins: () => {
+        n += 1;
+        return new Promise((_res, rej) => { release = () => rej(new Error('ipc gone')); });
+      },
+    });
+    const first = store.getState().loadPlugins();
+    await store.getState().loadPlugins();
+    expect(n).toBe(1);
+    release();
+    await first;
+    expect(store.getState().pluginsError).toMatch(/Could not list Audio Units \(ipc gone\)/);
+  });
+
+  it('switching sessions closes the picker but keeps the plugin cache', async () => {
+    const { store } = makeStore({ listMixPlugins: async () => ({ success: true as const, plugins: [DYN] }) });
+    await store.getState().loadPlugins();
+    store.getState().openInsertPicker('main');
+    await store.getState().load(DIR);
+    expect(store.getState()).toMatchObject({ insertPicker: null, plugins: [DYN] });
+  });
+});
+
+describe('bounce with inserts → native engine (#1951)', () => {
+  async function loadedWithInserts(overrides: Partial<SoundBuddyApi> = {}) {
+    const made = makeStore({ loadSessionMix: async () => ({ success: true as const, saved: true, mix: withInsert(mix()) }), ...overrides });
+    await made.store.getState().load(DIR);
+    made.store.getState().bindEvents();
+    return made;
+  }
+
+  it('saves the mix, renders it natively into bounces/<stamp>, and tracks progress to done', async () => {
+    let finish: (v: unknown) => void = () => {};
+    const renders: unknown[] = [];
+    const { store, mock, calls } = await loadedWithInserts({
+      renderMixNative: (opts) => { renders.push(opts); return new Promise((res) => { finish = res; }) as never; },
+    });
+    const running = store.getState().bounce();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(calls('saveSessionMix')).toEqual([{ sessionDir: DIR, mix: withInsert(mix()) }]);
+    expect(calls('startBounce')).toEqual([]);
+    expect(renders).toEqual([{ sessionDir: DIR, outDir: `${DIR}/bounces/20261220T120000Z` }]);
+    expect(store.getState().bounceState).toMatchObject({ phase: 'running', engine: 'native' });
+    mock.emit('onMixRenderEvent', { type: 'progress', fraction: 0.25, renderedSeconds: 3 });
+    expect(store.getState().bounceState.fraction).toBeCloseTo(0.25, 9);
+    mock.emit('onMixRenderEvent', { type: 'warning', message: 'Pro-Q 3 is not installed — it was bypassed.' });
+    expect(store.getState().warning).toBe('Pro-Q 3 is not installed — it was bypassed.');
+    finish({ success: true, seconds: 12, outputs: [{ id: 'main', path: `${DIR}/bounces/20261220T120000Z/main.wav` }, { id: 'aux-1', path: '/x' }] });
+    await running;
+    expect(store.getState().bounceState).toMatchObject({ phase: 'done', fraction: 1, fileCount: 2, outDir: `${DIR}/bounces/20261220T120000Z` });
+  });
+
+  it('cancel stops the native render, not bounce.py', async () => {
+    let finish: (v: unknown) => void = () => {};
+    let cancels = 0;
+    const { store, calls } = await loadedWithInserts({
+      renderMixNative: () => new Promise((res) => { finish = res; }) as never,
+      cancelRenderMixNative: async () => { cancels += 1; finish({ success: false, cancelled: true, error: 'Render cancelled.' }); return { success: true as const }; },
+    });
+    const running = store.getState().bounce();
+    await Promise.resolve();
+    await Promise.resolve();
+    await store.getState().cancelBounce();
+    await running;
+    expect(cancels).toBe(1);
+    expect(calls('cancelBounce')).toEqual([]);
+    expect(store.getState().bounceState.phase).toBe('cancelled');
+  });
+
+  it('surfaces the helper\'s actionable error', async () => {
+    const { store } = await loadedWithInserts({
+      renderMixNative: async () => ({ success: false as const, code: 'plugin', error: 'Could not load "Pro-Q 3" — reinstall it or remove the insert.' }),
+    });
+    await store.getState().bounce();
+    expect(store.getState().bounceState).toMatchObject({ phase: 'error', error: 'Could not load "Pro-Q 3" — reinstall it or remove the insert.' });
+  });
+
+  it('a thrown render call and a failed save both become bounce errors', async () => {
+    const thrown = await loadedWithInserts({ renderMixNative: async () => { throw new Error('ipc gone'); } });
+    await thrown.store.getState().bounce();
+    expect(thrown.store.getState().bounceState.error).toMatch(/The native bounce could not run \(ipc gone\)/);
+
+    const unsaved = await loadedWithInserts({ saveSessionMix: async () => ({ success: false, error: 'Disk full — free some space.' }) });
+    await unsaved.store.getState().bounce();
+    expect(unsaved.calls('renderMixNative')).toEqual([]);
+    expect(unsaved.store.getState().bounceState).toMatchObject({ phase: 'error', error: 'Disk full — free some space.' });
+  });
+
+  it('a render that finishes after a session switch does not touch the new session', async () => {
+    let finish: (v: unknown) => void = () => {};
+    const { store } = await loadedWithInserts({ renderMixNative: () => new Promise((res) => { finish = res; }) as never });
+    const running = store.getState().bounce();
+    await Promise.resolve();
+    await Promise.resolve();
+    await store.getState().load('/rec/other');
+    finish({ success: true, seconds: 1, outputs: [] });
+    await running;
+    expect(store.getState().bounceState.phase).toBe('idle');
+  });
+
+  it('render events while bounce.py runs are ignored, and malformed ones too', async () => {
+    const { store, mock } = makeStore({ loadSessionMix: async () => ({ success: true as const, saved: true, mix: mix() }) });
+    await store.getState().load(DIR);
+    store.getState().bindEvents();
+    await store.getState().bounce();
+    expect(store.getState().bounceState.engine).toBe('python');
+    mock.emit('onMixRenderEvent', { type: 'progress', fraction: 0.9, renderedSeconds: 1 });
+    mock.emit('onMixRenderEvent', null);
+    expect(store.getState().bounceState.fraction).toBe(0);
+  });
+});
+
+describe('native bounce folder', () => {
+  it('stamps like bounce.py (UTC, YYYYMMDDTHHMMSSZ)', () => {
+    expect(bounceStamp(new Date('2026-03-04T05:06:07.890Z'))).toBe('20260304T050607Z');
+  });
+
+  it('uses the real clock by default and tolerates a trailing slash on the session dir', async () => {
+    const renders: { outDir?: string }[] = [];
+    const mock = createMockSoundBuddy({
+      loadSessionMix: async () => ({ success: true as const, saved: true, mix: withInsert(mix()) }),
+      renderMixNative: async (opts) => { renders.push(opts); return { success: true as const, seconds: 1, outputs: [] }; },
+    });
+    const store = createSessionMixStore(() => mock.api as unknown as SessionMixApi);
+    await store.getState().load(`${DIR}/`);
+    await store.getState().bounce();
+    expect(renders[0].outDir).toMatch(/^\/rec\/sunday\/bounces\/\d{8}T\d{6}Z$/);
+    expect(store.getState().bounceState).toMatchObject({ phase: 'done', fileCount: 0 });
   });
 });

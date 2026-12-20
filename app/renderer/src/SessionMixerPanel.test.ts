@@ -44,7 +44,8 @@ beforeEach(() => {
   useSoundcheckStore.setState({ manifest: MANIFEST, sessionDir: '/rec/s', playing: false, deviceChannels: 8 });
   useSessionMixStore.setState({
     sessionDir: '/rec/s', mix: mix(), enabled: true, error: null, warning: null, collapsed: false, busLevels: {},
-    bounceState: { phase: 'idle', fraction: 0, outDir: null, fileCount: 0, error: null },
+    insertPicker: null, plugins: null, pluginsLoading: false, pluginsError: null,
+    bounceState: { engine: null, phase: 'idle', fraction: 0, outDir: null, fileCount: 0, error: null },
   });
 });
 
@@ -87,10 +88,98 @@ describe('SessionMixerPanel', () => {
     expect(html).not.toContain('aria-label="Add a send from Kick"');
   });
 
-  it('leaves an empty Inserts slot per strip for the native engine', () => {
+  it('gives every strip, bus and Main an Inserts slot with + Insert', () => {
     const html = render();
     expect(html.match(/class="session-mixer-inserts"/g)).toHaveLength(3 + 2 + 1);
-    expect(html).toContain('Audio Unit inserts arrive with the native mix engine');
+    for (const owner of ['track:t1', 'track:t2', 'track:t3', 'bus:group-1', 'bus:aux-1', 'main']) {
+      expect(html).toContain(`data-command="insert-picker-open" data-owner="${owner}"`);
+    }
+    expect(html).toContain('aria-label="Add an insert to Kick"');
+    expect(html).toContain('aria-label="Add an insert to Main"');
+    expect(html).not.toContain('session-mixer-inserts-note');
+  });
+
+  it('lists inserts in chain order with bypass, reorder and remove', () => {
+    const m = mix();
+    m.tracks[0].inserts = [
+      { kind: 'au', componentId: 'aufx:dcmp:appl', name: 'AUDynamicsProcessor', bypass: false },
+      { kind: 'au', componentId: 'aufx:dely:appl', name: 'AUDelay', bypass: true },
+    ];
+    useSessionMixStore.setState({ mix: m });
+    const html = render();
+    expect(html).toMatch(/AUDynamicsProcessor[\s\S]*AUDelay/);
+    expect(html).toMatch(/class="session-mixer-insert session-mixer-insert-bypassed"[^>]*title="AUDelay \(bypassed\)"/);
+    expect(html).toMatch(/data-action="insert-bypass" data-owner="track:t1" data-index="1"[^>]*aria-label="Bypass AUDelay on Kick"[^>]*aria-pressed="true"/);
+    expect(html).toMatch(/data-action="insert-bypass" data-owner="track:t1" data-index="0"[^>]*aria-pressed="false"/);
+    expect(html).toMatch(/data-action="insert-up" data-owner="track:t1" data-index="0"[^>]*disabled=""/);
+    expect(html).toMatch(/data-action="insert-down" data-owner="track:t1" data-index="1"[^>]*disabled=""/);
+    expect(html).toMatch(/data-action="insert-up" data-owner="track:t1" data-index="1"[^>]*aria-label="Move AUDelay earlier on Kick"/);
+    expect(html).not.toMatch(/data-action="insert-up" data-owner="track:t1" data-index="1"[^>]*disabled=""/);
+    expect(html).toContain('aria-label="Remove AUDelay from Kick"');
+  });
+
+  it('says plainly that inserts are heard in Bounce, not yet in live playback', () => {
+    const m = mix();
+    m.buses[1].inserts = [{ kind: 'au', componentId: 'aufx:rvb2:appl', name: 'AUReverb2', bypass: false }];
+    useSessionMixStore.setState({ mix: m });
+    const html = render();
+    expect(html).toContain('class="session-mixer-inserts-note"');
+    expect(html).toContain('Inserts are heard in Bounce. Live playback plays this mix without them for now.');
+    useSessionMixStore.setState({ enabled: false });
+    expect(render()).not.toContain('session-mixer-inserts-note');
+  });
+
+  describe('add-insert picker', () => {
+    const plugins = [
+      { componentId: 'aufx:pro1:FabF', name: 'Pro-Q 3', manufacturer: 'FabFilter', hasCustomView: true },
+      { componentId: 'aufx:rvb2:appl', name: 'AUReverb2', manufacturer: 'Apple', hasCustomView: false },
+    ];
+
+    it('is closed until a strip opens it', () => {
+      expect(render()).not.toContain('session-mixer-picker');
+    });
+
+    it('lists plugins grouped by manufacturer, Apple first, with search', () => {
+      useSessionMixStore.setState({ insertPicker: { owner: 'track:t1', query: '' }, plugins, pluginsLoading: false, pluginsError: null });
+      const html = render();
+      expect(html).toContain('role="dialog"');
+      expect(html).toContain('aria-label="Add an Audio Unit to Kick"');
+      expect(html).toMatch(/data-command="insert-search"[^>]*aria-label="Search Audio Units"/);
+      expect(html).toMatch(/>Apple<[\s\S]*AUReverb2[\s\S]*>FabFilter<[\s\S]*Pro-Q 3/);
+      expect(html).toContain('data-action="insert-add" data-owner="track:t1" data-component="aufx:rvb2:appl" data-name="AUReverb2"');
+      expect(html).toContain('data-command="insert-picker-close"');
+    });
+
+    it('names a bus or Main as the target', () => {
+      useSessionMixStore.setState({ insertPicker: { owner: 'bus:aux-1', query: '' }, plugins });
+      expect(render()).toContain('aria-label="Add an Audio Unit to Verb"');
+      useSessionMixStore.setState({ insertPicker: { owner: 'main', query: '' }, plugins });
+      expect(render()).toContain('aria-label="Add an Audio Unit to Main"');
+    });
+
+    it('a search with no match says so', () => {
+      useSessionMixStore.setState({ insertPicker: { owner: 'main', query: 'zzz' }, plugins });
+      const html = render();
+      expect(html).toContain('value="zzz"');
+      expect(html).toContain('No Audio Units match “zzz”.');
+    });
+
+    it('shows loading, the helper error with a retry, and an empty install', () => {
+      useSessionMixStore.setState({ insertPicker: { owner: 'main', query: '' }, plugins: null, pluginsLoading: true, pluginsError: null });
+      expect(render()).toContain('Finding Audio Units…');
+      useSessionMixStore.setState({ pluginsLoading: false, pluginsError: 'The Sound Buddy mix engine is missing — reinstall Sound Buddy.' });
+      let html = render();
+      expect(html).toContain('The Sound Buddy mix engine is missing — reinstall Sound Buddy.');
+      expect(html).toContain('data-command="insert-plugins-retry"');
+      useSessionMixStore.setState({ pluginsError: null, plugins: [] });
+      html = render();
+      expect(html).toContain('No Audio Unit effects are installed.');
+    });
+
+    it('an owner that no longer exists shows no picker', () => {
+      useSessionMixStore.setState({ insertPicker: { owner: 'bus:gone', query: '' }, plugins });
+      expect(render()).not.toContain('session-mixer-picker');
+    });
   });
 
   it('renders group and aux buses with rename, output, print and remove', () => {
@@ -127,21 +216,21 @@ describe('SessionMixerPanel', () => {
 
   it('bounce: idle, running, done, cancelled and error', () => {
     expect(render()).toContain('data-command="bounce"');
-    useSessionMixStore.setState({ bounceState: { phase: 'running', fraction: 0.25, outDir: null, fileCount: 0, error: null } });
+    useSessionMixStore.setState({ bounceState: { engine: null, phase: 'running', fraction: 0.25, outDir: null, fileCount: 0, error: null } });
     let html = render();
     expect(html).toContain('<progress');
     expect(html).toContain('value="0.25"');
     expect(html).toContain('data-command="cancel-bounce"');
     expect(html).toMatch(/data-command="bounce"[^>]*disabled=""/);
-    useSessionMixStore.setState({ bounceState: { phase: 'done', fraction: 1, outDir: '/rec/s/bounces/x', fileCount: 2, error: null } });
+    useSessionMixStore.setState({ bounceState: { engine: null, phase: 'done', fraction: 1, outDir: '/rec/s/bounces/x', fileCount: 2, error: null } });
     html = render();
     expect(html).toContain('Bounced 2 files');
     expect(html).toContain('data-command="reveal-bounce"');
-    useSessionMixStore.setState({ bounceState: { phase: 'done', fraction: 1, outDir: '/o', fileCount: 1, error: null } });
+    useSessionMixStore.setState({ bounceState: { engine: null, phase: 'done', fraction: 1, outDir: '/o', fileCount: 1, error: null } });
     expect(render()).toContain('Bounced 1 file');
-    useSessionMixStore.setState({ bounceState: { phase: 'cancelled', fraction: 0, outDir: null, fileCount: 0, error: null } });
+    useSessionMixStore.setState({ bounceState: { engine: null, phase: 'cancelled', fraction: 0, outDir: null, fileCount: 0, error: null } });
     expect(render()).toContain('Bounce cancelled');
-    useSessionMixStore.setState({ bounceState: { phase: 'error', fraction: 0, outDir: null, fileCount: 0, error: 'stem not found' } });
+    useSessionMixStore.setState({ bounceState: { engine: null, phase: 'error', fraction: 0, outDir: null, fileCount: 0, error: 'stem not found' } });
     expect(render()).toContain('stem not found');
   });
 

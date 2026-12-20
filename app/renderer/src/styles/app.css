@@ -1313,7 +1313,35 @@
     .session-mixer-bus .session-mixer-inserts, .session-mixer-main .session-mixer-inserts { margin-bottom:auto; }
     .session-mixer-bus-name { width:0; min-width:0; flex:1; padding:2px 3px; border:1px solid transparent; border-radius:var(--radius-xs); background:transparent; color:var(--text-primary); font:var(--fw-semibold) var(--fs-micro)/1.2 var(--font-sans); }
     .session-mixer-bus-name:focus { border-color:var(--border-focus); background:var(--surface-inset); outline:none; }
-    .session-mixer-inserts { min-height:18px; display:flex; align-items:center; justify-content:center; border:1px dashed var(--border-subtle); border-radius:var(--radius-xs); color:var(--text-tertiary); font-size:9px; text-transform:uppercase; letter-spacing:var(--tracking-caps); }
+    /* Inserts (#1951): the strip's AU chain, top to bottom in signal order.
+       Bypassed slots dim; the bypass glyph lights when the insert is active. */
+    .session-mixer-inserts { display:flex; flex-direction:column; gap:1px; min-width:0; }
+    .session-mixer-insert { display:flex; align-items:center; gap:1px; min-width:0; padding:1px 2px; border-radius:var(--radius-xs); background:var(--surface-inset); }
+    .session-mixer-insert-bypassed .session-mixer-insert-name { color:var(--text-muted); text-decoration:line-through; }
+    .session-mixer-insert-name { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--text-primary); font-size:9px; }
+    .session-mixer-insert-bypass { padding:0 2px; border:0; background:transparent; color:var(--gold-text); cursor:pointer; font-size:10px; line-height:1; }
+    .session-mixer-insert-bypass[aria-pressed="true"] { color:var(--text-muted); }
+    /* Reorder/remove float over the name's tail on hover or keyboard focus, so
+       the plugin name gets the strip's full width the rest of the time. */
+    .session-mixer-insert { position:relative; }
+    .session-mixer-insert-tools { position:absolute; top:0; right:0; bottom:0; display:flex; align-items:center; padding-left:2px; border-radius:var(--radius-xs); background:var(--surface-inset); opacity:0; }
+    .session-mixer-insert:hover .session-mixer-insert-tools, .session-mixer-insert:focus-within .session-mixer-insert-tools { opacity:1; }
+    .session-mixer-insert .session-mixer-x { padding:0 1px; font-size:10px; }
+    .session-mixer-insert .session-mixer-x:disabled { opacity:0.3; cursor:default; }
+    .session-mixer-insert-add { min-height:16px; padding:0 2px; border:1px dashed var(--border-subtle); border-radius:var(--radius-xs); background:transparent; color:var(--text-tertiary); font-size:9px; cursor:pointer; }
+    .session-mixer-insert-add:hover { border-color:var(--border-default); color:var(--text-secondary); }
+    .session-mixer-inserts-note { margin:0; padding:0 10px 6px; color:var(--text-muted); }
+    .session-mixer-picker { margin:0 10px 8px; padding:6px 8px; border:1px solid var(--border-default); border-radius:var(--radius-sm); background:var(--surface-raised); }
+    .session-mixer-picker-head { display:flex; align-items:center; gap:8px; }
+    .session-mixer-picker-title { font:var(--fw-semibold) var(--fs-micro)/1.2 var(--font-sans); }
+    .session-mixer-picker-search { flex:1; max-width:240px; height:var(--control-h-sm); padding:0 6px; border:1px solid var(--border-subtle); border-radius:var(--radius-xs); background:var(--surface-inset); color:var(--text-primary); font:inherit; }
+    .session-mixer-picker-search:focus { border-color:var(--border-focus); outline:none; }
+    .session-mixer-picker-msg { margin:6px 0 0; color:var(--text-muted); }
+    .session-mixer-picker-list { display:flex; flex-wrap:wrap; align-items:flex-start; gap:4px 16px; max-height:180px; margin-top:6px; overflow-y:auto; }
+    .session-mixer-picker-group { display:flex; flex-direction:column; gap:1px; min-width:140px; }
+    .session-mixer-picker-maker { color:var(--text-secondary); font-size:9px; letter-spacing:var(--tracking-caps); text-transform:uppercase; padding-bottom:2px; }
+    .session-mixer-picker-item { padding:2px 4px; border:0; border-radius:var(--radius-xs); background:transparent; color:var(--text-primary); text-align:left; font:inherit; cursor:pointer; }
+    .session-mixer-picker-item:hover, .session-mixer-picker-item:focus-visible { background:var(--gold-tint); color:var(--gold-text); outline:none; }
     /* The sends area absorbs the height difference between strips, so the pan,
        fader and buttons line up along the bottom of every strip. */
     .session-mixer-sends { flex:1 0 22px; display:flex; flex-direction:column; justify-content:flex-start; gap:2px; }

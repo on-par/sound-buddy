@@ -27,6 +27,16 @@ interface MainCalls {
   bounce: unknown[];
   cancel: number;
   reveal: string[];
+  lists: number;
+  renders: { sessionDir: string; outDir: string }[];
+  nativeCancels: number;
+}
+
+/** Settle the stubbed render-mix-native call that is waiting. */
+async function finishRender(result: unknown): Promise<void> {
+  await electronApp.evaluate((_e, r) => {
+    (globalThis as Record<string, unknown> & { __finishRender?: (v: unknown) => void }).__finishRender?.(r);
+  }, result);
 }
 
 async function calls(): Promise<MainCalls> {
@@ -57,7 +67,11 @@ test.describe('Session mixer (ADR-0173)', () => {
     sessionDir = fs.mkdtempSync(path.join(os.tmpdir(), 'sb-mixer-e2e-'));
     for (const f of fs.readdirSync(FIXTURE)) fs.copyFileSync(path.join(FIXTURE, f), path.join(sessionDir, f));
     await electronApp.evaluate(({ ipcMain }, dir) => {
-      const log = { start: [] as unknown[], setMix: [] as unknown[], bounce: [] as unknown[], cancel: 0, reveal: [] as string[] };
+      const log = {
+        start: [] as unknown[], setMix: [] as unknown[], bounce: [] as unknown[], cancel: 0, reveal: [] as string[],
+        lists: 0, renders: [] as unknown[], nativeCancels: 0,
+      };
+      const g = globalThis as Record<string, unknown>;
       (globalThis as Record<string, unknown>).__mixerCalls = log;
       const stub = (channel: string, fn: (...a: unknown[]) => unknown) => {
         ipcMain.removeHandler(channel);
@@ -72,6 +86,28 @@ test.describe('Session mixer (ADR-0173)', () => {
       stub('start-bounce', (_e, opts) => { log.bounce.push(opts); return { success: true }; });
       stub('cancel-bounce', () => { log.cancel += 1; return { success: true }; });
       stub('reveal-path', (_e, p) => { log.reveal.push(p as string); return { success: true }; });
+      // The native helper (#1951): a fixed plugin list, and a render that
+      // waits until the test settles it through __finishRender.
+      stub('list-mix-plugins', () => {
+        log.lists += 1;
+        return {
+          success: true,
+          plugins: [
+            { componentId: 'aufx:pro1:FabF', name: 'Pro-Q 3', manufacturer: 'FabFilter', hasCustomView: true },
+            { componentId: 'aufx:dcmp:appl', name: 'AUDynamicsProcessor', manufacturer: 'Apple', hasCustomView: false },
+            { componentId: 'aufx:dely:appl', name: 'AUDelay', manufacturer: 'Apple', hasCustomView: false },
+          ],
+        };
+      });
+      stub('render-mix-native', (_e, opts) => {
+        log.renders.push(opts);
+        return new Promise((resolve) => { g.__finishRender = resolve; });
+      });
+      stub('cancel-render-mix-native', () => {
+        log.nativeCancels += 1;
+        (g.__finishRender as ((v: unknown) => void) | undefined)?.({ success: false, cancelled: true, error: 'Render cancelled.' });
+        return { success: true };
+      });
     }, sessionDir);
     await window.reload();
     await window.waitForLoadState('domcontentloaded');
@@ -161,5 +197,63 @@ test.describe('Session mixer (ADR-0173)', () => {
     await expect.poll(async () => (await calls()).cancel).toBe(1);
     await send('bounce-event', { type: 'cancelled' });
     await expect(mixer.getByText('Bounce cancelled')).toBeVisible();
+  });
+
+  test('adds, bypasses, reorders and removes AU inserts, and bounces them natively (#1951)', async () => {
+    const mixer = window.locator('section[aria-label="Session mixer"]');
+    await mixer.getByRole('button', { name: 'Mix this session' }).click();
+    await expect(mixer.getByText('Inserts are heard in Bounce')).toHaveCount(0);
+
+    await mixer.getByRole('button', { name: 'Add an insert to Kick' }).click();
+    const picker = mixer.getByRole('dialog', { name: 'Add an Audio Unit to Kick' });
+    await expect(picker.getByRole('group').first()).toHaveAccessibleName('Apple');
+    await picker.getByLabel('Search Audio Units').fill('dyn');
+    await expect(picker.getByRole('button', { name: 'Pro-Q 3' })).toHaveCount(0);
+    await picker.getByRole('button', { name: 'AUDynamicsProcessor' }).click();
+    await expect(picker).toHaveCount(0);
+    await expect(mixer.locator('[data-strip="t1"] .session-mixer-insert-name')).toHaveText(['AUDynamicsProcessor']);
+    await expect(mixer.getByText('Inserts are heard in Bounce. Live playback plays this mix without them for now.')).toBeVisible();
+
+    await mixer.getByRole('button', { name: 'Add an insert to Kick' }).click();
+    await mixer.getByRole('dialog').getByRole('button', { name: 'AUDelay' }).click();
+    await mixer.getByRole('button', { name: 'Move AUDelay earlier on Kick' }).click();
+    await expect(mixer.locator('[data-strip="t1"] .session-mixer-insert-name')).toHaveText(['AUDelay', 'AUDynamicsProcessor']);
+    await mixer.getByRole('button', { name: 'Bypass AUDelay on Kick' }).click();
+    await expect(mixer.getByRole('button', { name: 'Bypass AUDelay on Kick' })).toHaveAttribute('aria-pressed', 'true');
+
+    await mixer.getByRole('button', { name: 'Add an insert to Main' }).click();
+    await mixer.getByRole('dialog', { name: 'Add an Audio Unit to Main' }).getByRole('button', { name: 'Pro-Q 3' }).click();
+    await mixer.getByRole('button', { name: 'Remove AUDynamicsProcessor from Kick' }).click();
+    expect((await calls()).lists).toBe(1); // the plugin list is cached
+
+    await expect.poll(() => mixOnDisk(), { timeout: 5_000 }).toMatchObject({
+      tracks: [{ trackId: 't1', inserts: [{ kind: 'au', componentId: 'aufx:dely:appl', name: 'AUDelay', bypass: true }] }, { trackId: 't2', inserts: [] }],
+      main: { inserts: [{ kind: 'au', componentId: 'aufx:pro1:FabF', name: 'Pro-Q 3', bypass: false }] },
+    });
+
+    await mixer.getByRole('button', { name: 'Bounce', exact: true }).click();
+    await expect.poll(async () => (await calls()).renders.length).toBe(1);
+    const { renders, bounce } = await calls();
+    expect(bounce).toEqual([]); // not bounce.py
+    expect(renders[0].sessionDir).toBe(sessionDir);
+    expect(renders[0].outDir.startsWith(path.join(sessionDir, 'bounces') + path.sep)).toBe(true);
+    await send('mix-render-event', { type: 'progress', fraction: 0.5, renderedSeconds: 2 });
+    await expect(mixer.getByLabel('Bounce progress')).toHaveAttribute('value', '0.5');
+    await finishRender({ success: true, seconds: 4, outputs: [{ id: 'main', path: path.join(renders[0].outDir, 'main.wav') }] });
+    await expect(mixer.getByText('Bounced 1 file')).toBeVisible();
+    await mixer.getByRole('button', { name: 'Show files' }).click();
+    await expect.poll(async () => (await calls()).reveal).toEqual([renders[0].outDir]);
+
+    await mixer.getByRole('button', { name: 'Bounce', exact: true }).click();
+    await expect.poll(async () => (await calls()).renders.length).toBe(2);
+    await mixer.getByRole('button', { name: 'Cancel' }).click();
+    await expect(mixer.getByText('Bounce cancelled')).toBeVisible();
+    expect((await calls()).nativeCancels).toBe(1);
+    expect((await calls()).cancel).toBe(0);
+
+    await mixer.getByRole('button', { name: 'Bounce', exact: true }).click();
+    await expect.poll(async () => (await calls()).renders.length).toBe(3);
+    await finishRender({ success: false, code: 'plugin', error: 'Could not load "Pro-Q 3" — reinstall it or remove the insert.' });
+    await expect(mixer.getByText('Could not load "Pro-Q 3" — reinstall it or remove the insert.')).toBeVisible();
   });
 });
