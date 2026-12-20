@@ -192,8 +192,9 @@ interface Scene {
 }
 
 const ROUTING_SWITCH_RE = /^\/config\/routing\s+(\S+)/
-const ROUTING_BANK_RE = /^\/config\/routing\/(IN|PLAY|CARD)\s+(.*)$/
-const USERROUT_ALL_RE = /^\/config\/userrout\/(in|out)\s+(.*)$/
+// One separator then the rest (trimmed by the caller): `\s+(.*)` is polynomial-ReDoS-prone.
+const ROUTING_BANK_RE = /^\/config\/routing\/(IN|PLAY|CARD)\s(.*)$/
+const USERROUT_ALL_RE = /^\/config\/userrout\/(in|out)\s(.*)$/
 const USERROUT_ONE_RE = /^\/config\/userrout\/(in|out)\/(\d+)\s+(-?\d+)/
 const OUTPUT_RE = /^\/outputs\/(main|p16|aux)\/(\d+)\s+(-?\d+)/
 const MIX_NAME_RE = /^\/(bus|mtx)\/(\d+)\/config\s+"([^"]*)"/

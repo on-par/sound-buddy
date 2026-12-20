@@ -255,6 +255,16 @@ describe('resolveCardChannelMap', () => {
   })
 })
 
+describe('resolveCardChannelMap on pathological whitespace (CodeQL js/polynomial-redos)', () => {
+  it('parses long space runs in routing and user-routing lines in linear time', () => {
+    const spaces = ' '.repeat(50_000)
+    const text = `/config/routing/IN${spaces}x\n/config/userrout/in${spaces}x\n`
+    const started = Date.now()
+    expect(resolveCardChannelMap(text)).toHaveLength(32)
+    expect(Date.now() - started).toBeLessThan(1000)
+  })
+})
+
 describe('decodeOutputSource', () => {
   it('names a direct out of a strip with no config line as "Ch N"', () => {
     expect(decodeOutputSource(30, new Map(), new Map())).toEqual({ label: 'Ch 5', kind: 'channel', stripIndex: 5 })
