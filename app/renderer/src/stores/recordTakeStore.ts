@@ -22,6 +22,7 @@ import type {
   ArmedRecordInput,
   OperationResult,
   RecordMonitorEvent,
+  RecordRig,
   StartRecordMonitorOpts,
   StartRecordTakeOpts,
   StartRecordTakeResult,
@@ -105,6 +106,15 @@ export interface RecordTakeState {
   monitorError: string | null;
   playback: TakePlaybackPhase;
   playbackError: string | null;
+  // Record tab (L0 contract; lane LC implements). Saved rigs, the rig the
+  // list came from, the last rig/flip/restore notice, and where the running
+  // or last take is being written (usedDefaultDir: the configured folder
+  // could not be created, so the take went to the platform default).
+  rigs: RecordRig[];
+  rigId: string | null;
+  notice: string | null;
+  recordDir: string | null;
+  usedDefaultDir: boolean;
   start(): Promise<void>;
   stop(): Promise<void>;
   reveal(): Promise<void>;
@@ -120,6 +130,18 @@ export interface RecordTakeState {
   onMonitorEvent(e: RecordMonitorEvent): void;
   onPlaybackEvent(e: TakePlaybackEvent): void;
   bindIpcEvents(): void;
+  // Record tab (L0 contract; lane LC implements).
+  flipWidth(key: string): Promise<void>;
+  saveRig(name: string): Promise<void>;
+  recallRig(id: string): Promise<void>;
+  deleteRig(id: string): Promise<void>;
+  // Restore saved rigs and the active track list (Hear off) after renderer hydration.
+  hydrate(): Promise<void>;
+  // Start the track monitor if tracks exist and it is not running. Idempotent.
+  ensureMonitor(): Promise<void>;
+  // Stop the monitor without touching the track list (record flag turned off).
+  suspendMonitor(): Promise<void>;
+  dismissNotice(): void;
 }
 
 type SetState = StoreApi<RecordTakeState>['setState'];
@@ -184,6 +206,11 @@ export function createRecordTakeStore(deps: RecordTakeDeps): UseBoundStore<Store
     monitorError: null,
     playback: 'stopped',
     playbackError: null,
+    rigs: [],
+    rigId: null,
+    notice: null,
+    recordDir: null,
+    usedDefaultDir: false,
 
     async start() {
       if (get().phase !== 'idle') return;
@@ -351,6 +378,18 @@ export function createRecordTakeStore(deps: RecordTakeDeps): UseBoundStore<Store
     bindIpcEvents() {
       deps.onRecordMonitorEvent((e) => get().onMonitorEvent(e));
       deps.onTakePlaybackEvent((e) => get().onPlaybackEvent(e));
+    },
+
+    // L0 contract stubs; lane LC replaces these test-first.
+    async flipWidth() {},
+    async saveRig() {},
+    async recallRig() {},
+    async deleteRig() {},
+    async hydrate() {},
+    async ensureMonitor() {},
+    async suspendMonitor() {},
+    dismissNotice() {
+      set({ notice: null });
     },
   }));
 }

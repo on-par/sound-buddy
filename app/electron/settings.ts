@@ -19,6 +19,9 @@ import type {
   CaptureRigChannel,
   PreflightBaseline,
   CustomIdealProfile,
+  RecordRig,
+  RecordRigTrack,
+  RecordTrackSet,
   PersistedChannelGroup,
   InputLevelSetting,
   SoundcheckBus,
@@ -87,6 +90,22 @@ export const MAX_BUS_PATTERN_LEN = 40;
 // Cap on the number of stored custom ideal EQ curves (#1523) — mirrors the
 // renderer's ideal-curves.js MAX_CUSTOM_PROFILES.
 export const MAX_CUSTOM_IDEAL_PROFILES = 24;
+// Cap on a stored Record tab track label: mirrors the renderer's
+// record-take.ts MAX_TRACK_NAME_LENGTH, guarded by
+// settings-length-caps-drift.test.ts.
+export const MAX_RECORD_TRACK_LABEL_LEN = 40;
+// Cap on a saved record rig name, same rationale as MAX_GROUP_NAME_LEN.
+export const MAX_RECORD_RIG_NAME_LEN = 40;
+// Cap on the number of saved record rigs, same rationale as
+// MAX_CUSTOM_IDEAL_PROFILES.
+export const MAX_RECORD_RIGS = 24;
+// Cap on the tracks one record rig or the active track list may hold. A 64
+// input Dante device plus a few interfaces stays well under it; it only guards
+// a hand-crafted settings.json payload.
+export const MAX_RECORD_RIG_TRACKS = 256;
+// Cap on a stored record track device name, same rationale as
+// MAX_MEASUREMENT_DEVICE_NAME_LEN.
+const MAX_RECORD_DEVICE_NAME_LEN = 128;
 
 /** A plain, non-array, non-null object. */
 function isPlainObject(v: unknown): v is Record<string, unknown> {
@@ -511,7 +530,98 @@ export const SETTING_SPECS: { [K in keyof AppSettings]-?: SettingSpec<AppSetting
     sanitizeFile: (v) => (typeof v === 'boolean' ? v : SETTING_SPECS.multitrackRecordEnabled.default),
     sanitizePatch: (v) => (typeof v === 'boolean' ? v : undefined),
   },
+  // Saved Record tab rigs. Not patchable via IPC: rigs have their own
+  // Pro-gated full-list replace (saveRecordRigs below, 'save-record-rigs').
+  // Fresh array for the default case so callers never mutate a shared default.
+  recordRigs: {
+    default: [],
+    sanitizeFile: (v) => sanitizeRecordRigs(v),
+  },
+  // The Record tab's active track list, written after every user edit
+  // through update-settings. No env layer.
+  recordTracks: {
+    default: { tracks: [], rigId: null },
+    sanitizeFile: (v) => sanitizeRecordTrackSet(v) ?? { tracks: [], rigId: null },
+    sanitizePatch: (v) => sanitizeRecordTrackSet(v) ?? undefined,
+  },
 };
+
+// ── Record tab tracks and rigs ──────────────────────────────────────────────
+// A track channel token is one stream.py token: "N" (mono) or "N-(N+1)"
+// (stereo, any parity), 0-based.
+const RECORD_TRACK_TOKEN = /^(\d{1,3})(?:-(\d{1,3}))?$/;
+
+/** Whether `token` is a mono "N" or adjacent stereo "N-(N+1)" channel token. */
+export function isRecordTrackToken(token: unknown): token is string {
+  if (typeof token !== 'string') return false;
+  const m = RECORD_TRACK_TOKEN.exec(token);
+  if (!m) return false;
+  return m[2] === undefined || Number(m[2]) === Number(m[1]) + 1;
+}
+
+function boundedText(v: unknown, maxLen: number): string | null {
+  if (typeof v !== 'string') return null;
+  const trimmed = v.trim();
+  if (trimmed === '' || trimmed.length > maxLen || trimmed.includes('\0')) return null;
+  return trimmed;
+}
+
+/** One untrusted track entry, rebuilt structurally, or null when invalid. */
+export function sanitizeRecordRigTrack(entry: unknown): RecordRigTrack | null {
+  if (!isPlainObject(entry)) return null;
+  // '' is the system default input, a valid device name.
+  const deviceName = entry.deviceName === '' ? '' : boundedText(entry.deviceName, MAX_RECORD_DEVICE_NAME_LEN);
+  if (deviceName === null) return null;
+  if (!isRecordTrackToken(entry.channels)) return null;
+  const label = boundedText(entry.label, MAX_RECORD_TRACK_LABEL_LEN);
+  if (label === null) return null;
+  return { deviceName, channels: entry.channels, label };
+}
+
+function sanitizeRecordRigTracks(v: unknown): RecordRigTrack[] {
+  if (!Array.isArray(v)) return [];
+  const kept: RecordRigTrack[] = [];
+  for (const entry of v) {
+    if (kept.length >= MAX_RECORD_RIG_TRACKS) break;
+    const track = sanitizeRecordRigTrack(entry);
+    if (track) kept.push(track);
+  }
+  return kept;
+}
+
+/** One untrusted rig entry, rebuilt structurally, or null when invalid. */
+export function sanitizeRecordRig(entry: unknown): RecordRig | null {
+  if (!isPlainObject(entry)) return null;
+  const id = boundedText(entry.id, MAX_RECORD_RIG_NAME_LEN * 2);
+  const name = boundedText(entry.name, MAX_RECORD_RIG_NAME_LEN);
+  if (id === null || name === null) return null;
+  return {
+    id,
+    name,
+    tracks: sanitizeRecordRigTracks(entry.tracks),
+    hear: entry.hear === true,
+    savedAt: typeof entry.savedAt === 'string' ? entry.savedAt : '',
+  };
+}
+
+/** A stored or patched rig list: invalid entries dropped, capped. */
+export function sanitizeRecordRigs(v: unknown): RecordRig[] {
+  if (!Array.isArray(v)) return [];
+  const kept: RecordRig[] = [];
+  for (const entry of v) {
+    if (kept.length >= MAX_RECORD_RIGS) break;
+    const rig = sanitizeRecordRig(entry);
+    if (rig) kept.push(rig);
+  }
+  return kept;
+}
+
+/** A stored or patched active track list, or null when not an object. */
+export function sanitizeRecordTrackSet(v: unknown): RecordTrackSet | null {
+  if (!isPlainObject(v)) return null;
+  const rigId = typeof v.rigId === 'string' && v.rigId.trim() !== '' ? v.rigId : null;
+  return { tracks: sanitizeRecordRigTracks(v.tracks), rigId };
+}
 
 function sanitizeAssistText(v: unknown, maxLen: number): string | undefined {
   if (typeof v !== 'string') return undefined;

@@ -60,6 +60,7 @@ export interface UpdateSettingsPatch {
   mixerLocalAssistModel?: string;
   mixerTabEnabled?: boolean;
   multitrackRecordEnabled?: boolean;
+  recordTracks?: RecordTrackSet;
 }
 
 export const MIXER_ASSIST_BINARY_PATH_MAX_LEN = 1024;
@@ -242,6 +243,44 @@ export interface StartRecordTakeResult {
   success: boolean;
   error?: string;
   micAccess?: string;
+  // start-record-take only: the parent folder the take is being written to,
+  // and whether the configured recording folder (storageDir) could not be
+  // created so the take fell back to the platform default.
+  recordDir?: string;
+  usedDefaultDir?: boolean;
+}
+
+/**
+ * One track of a record rig or of the persisted Record tab track list. The
+ * device is matched by NAME (device indexes shift on replug, same rationale as
+ * CaptureRig.deviceName); `channels` is one stream.py token ("N" mono or
+ * "N-M" stereo, 0-based); `label` is the track name its stem is named after.
+ */
+export interface RecordRigTrack {
+  deviceName: string;
+  channels: string;
+  label: string;
+}
+
+/**
+ * A saved Record tab rig: a named, ordered track list plus the Hear choice.
+ * Separate from CaptureRig (Session capture rigs): different shape and
+ * consumer. Saved through the Pro-gated save-record-rigs IPC.
+ */
+export interface RecordRig {
+  id: string;
+  name: string;
+  tracks: RecordRigTrack[];
+  hear: boolean;
+  /** ISO 8601 save time. */
+  savedAt: string;
+}
+
+/** The Record tab's active track list, restored at launch (Hear always off). */
+export interface RecordTrackSet {
+  tracks: RecordRigTrack[];
+  /** The rig the list was last recalled from or saved as, or null. */
+  rigId: string | null;
 }
 
 /** Absolute stem WAV paths of a finalized take; null = that source wrote nothing. */
@@ -598,6 +637,10 @@ export interface AppSettings {
   mixerTabEnabled: boolean;
   /** Turns the `record` feature flag on, alongside SOUND_BUDDY_FEATURES. Default false. */
   multitrackRecordEnabled: boolean;
+  /** Saved Record tab rigs. Default []. Written only through save-record-rigs. */
+  recordRigs: RecordRig[];
+  /** The Record tab's active track list. Default { tracks: [], rigId: null }. */
+  recordTracks: RecordTrackSet;
 }
 
 // ─── Analysis / storage DTOs (AnalysisSummary moved from electron/storage.ts) ─
@@ -1247,6 +1290,9 @@ export interface SettingsApi {
   // #1523: dedicated Pro-gated CRUD for custom ideal EQ curves — the generic
   // update-settings patch path always drops customIdealProfiles.
   saveCustomIdealProfiles(profiles: CustomIdealProfile[]): Promise<AppSettings>;
+  // Record rigs: dedicated Pro-gated full-list replace (validated in main);
+  // the generic update-settings patch path always drops recordRigs.
+  saveRecordRigs(rigs: RecordRig[]): Promise<AppSettings>;
 }
 
 export interface StorageApi {

@@ -1341,6 +1341,8 @@ describe('SETTING_SPECS — the single owner of every field invariant (#747)', (
     mixerLocalAssistModel: '',
     mixerTabEnabled: true,
     multitrackRecordEnabled: false,
+    recordRigs: [],
+    recordTracks: { tracks: [], rigId: null },
   };
 
   it('covers every AppSettings key — and no extras (compile-time + runtime set equality)', () => {
