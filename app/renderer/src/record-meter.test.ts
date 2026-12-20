@@ -4,6 +4,7 @@
 import { describe, it, expect } from 'vitest';
 import * as meter from './record-meter';
 import {
+  cssPercent,
   dbLabel,
   dbToPercent,
   meterFillStyle,
@@ -110,6 +111,18 @@ describe('meterFillStyle', () => {
   it('an empty meter has no fill and a full size gradient (no division by zero)', () => {
     expect(meterFillStyle(0)).toEqual({ width: '0%', backgroundSize: '100% 100%' });
   });
+
+  it('rounds to two decimals so the style string reads back the same and an unchanged level skips its write', () => {
+    expect(meterFillStyle(dbToPercent(-2))).toEqual({ width: '95.83%', backgroundSize: '104.35% 100%' });
+  });
+});
+
+describe('cssPercent', () => {
+  it('writes a meter position as a CSS percentage with at most two decimals', () => {
+    expect(cssPercent(dbToPercent(-2))).toBe('95.83%');
+    expect(cssPercent(12.5)).toBe('12.5%');
+    expect(cssPercent(0)).toBe('0%');
+  });
 });
 
 describe('peakReadout', () => {
@@ -196,6 +209,25 @@ describe('meterFrame', () => {
     const later = meterFrame({ rms: -30, peak: -40, clipping: false }, f.hold, NOW + 1);
     expect(later.clip).toBe(true);
     expect(later.peak).toBeCloseTo(dbToPercent(-40));
+  });
+
+  it('keeps the clip flag for the full hold after the clip even when the older peak hold runs out first', () => {
+    const held = meterFrame({ rms: -20, peak: -6, clipping: false }, null, NOW).hold;
+    const clipAt = NOW + 1000;
+    const clipped = meterFrame({ rms: -30, peak: Number.NEGATIVE_INFINITY, clipping: true }, held, clipAt);
+    expect(clipped.clip).toBe(true);
+    const quiet = { rms: Number.NEGATIVE_INFINITY, peak: Number.NEGATIVE_INFINITY, clipping: false };
+    // The -6 dB hold from NOW has run out; the clip from clipAt has not.
+    const peakGone = meterFrame(quiet, clipped.hold, NOW + PEAK_HOLD_MS + 100);
+    expect(peakGone.peak).toBeNull();
+    expect(peakGone.clip).toBe(true);
+    const stillLatched = meterFrame(quiet, peakGone.hold, clipAt + PEAK_HOLD_MS - 1);
+    expect(stillLatched.clip).toBe(true);
+    expect(stillLatched.readout.state).toBe('clip');
+    const cleared = meterFrame(quiet, stillLatched.hold, clipAt + PEAK_HOLD_MS + 1);
+    expect(cleared.clip).toBe(false);
+    expect(cleared.readout.state).toBe('inf');
+    expect(cleared.hold).toBeNull();
   });
 
   it('a silent input keeps no peak tick', () => {

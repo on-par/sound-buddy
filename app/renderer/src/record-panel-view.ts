@@ -9,12 +9,10 @@
 import type { LiveDevice } from './live-capture-panel';
 import type { RecordRig } from '../../electron/ipc/api';
 import type { RigDialogOptions } from './stores/rigDialogStore';
-import type { ArmedLevel } from './stores/recordTakeStore';
 import { RIG_NAME_REQUIRED_NOTICE, RIG_NO_TRACKS_NOTICE } from './stores/recordTakeStore';
 import { formatRecordElapsed } from './analyze-record';
 import { secondaryDeviceLabel } from './measurement-device-state';
 import { recordButtonGlyph, type RecordButtonGlyph, type RecordButtonPhase } from './record-transport';
-import { dbToPercent } from './record-meter';
 import {
   armedKey,
   defaultTrackName,
@@ -214,7 +212,9 @@ export function deviceBadgeLabels(names: readonly string[]): Map<string, string>
 
 /** True when the tracks span more than one device (the badge then shows at every width). */
 export function devicesMixed(tracks: readonly RecordTrack[]): boolean {
-  return new Set(tracks.map((t) => t.device ?? '')).size > 1;
+  // Keyed like the badges (by device name), so an unplugged or renumbered
+  // track of the same device never reads as a second device.
+  return new Set(tracks.map((t) => secondaryDeviceLabel(t.deviceName))).size > 1;
 }
 
 /** How many inputs the tracks monitor: a stereo track is two. */
@@ -287,18 +287,6 @@ export function addBarView(input: {
   const locked = input.takePhase !== 'idle';
   const full = picker.channels === '';
   return { picker, hasDevices: picker.deviceOptions.length > 0, locked, addDisabled: locked || full, addAllDisabled: locked || full };
-}
-
-// Meter colour state: hot from METER_HOT_DB RMS, clip while the input clips.
-export const METER_HOT_DB = -12;
-export type MeterState = 'off' | 'good' | 'hot' | 'clip';
-
-export function meterLevel(level: ArmedLevel | undefined): { percent: number; state: MeterState } {
-  if (!level) return { percent: 0, state: 'off' };
-  let state: MeterState = 'good';
-  if (level.clipping) state = 'clip';
-  else if (level.rms >= METER_HOT_DB) state = 'hot';
-  return { percent: dbToPercent(level.rms), state };
 }
 
 // ─── Rig bar ─────────────────────────────────────────────────────────────────

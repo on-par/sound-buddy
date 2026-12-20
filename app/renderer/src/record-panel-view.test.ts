@@ -6,7 +6,6 @@ import * as view from './record-panel-view';
 import {
   addBarView,
   deleteRigPrompt,
-  meterLevel,
   promptedRigName,
   rigBarView,
   saveRigPrompt,
@@ -22,7 +21,6 @@ import {
   trackInputCount,
   deviceBadgeLabels,
   devicesMixed,
-  METER_HOT_DB,
   SESSION_RECORDING_TITLE,
   STEREO_HINT,
 } from './record-panel-view';
@@ -40,7 +38,6 @@ import { formatRecordElapsed as formatElapsedForTest } from './analyze-record';
 import { flipStereoBlockedError, FLIP_DEVICE_GONE_ERROR, FLIP_LAST_INPUT_ERROR, type RecordTrack } from './record-tracks';
 import { RIG_NAME_REQUIRED_NOTICE, RIG_NO_TRACKS_NOTICE } from './stores/recordTakeStore';
 import type { RecordRig } from '../../electron/ipc/api';
-import { dbToPercent } from './record-meter';
 
 const DANTE = { index: 2, name: 'Dante Virtual Soundcard', channels: 32, default_sr: 48000 };
 const BOARD = { index: 0, name: 'Board USB', channels: 8, default_sr: 48000 };
@@ -268,6 +265,13 @@ describe('devicesMixed', () => {
     expect(devicesMixed([track('0'), track('1')])).toBe(false);
     expect(devicesMixed([track('0'), track('1', 'Kick', BOARD)])).toBe(true);
   });
+
+  it('follows the device name the badges show, not the device index (an unplugged track of the same device is not mixed)', () => {
+    const unplugged: RecordTrack = { ...track('1'), device: '' };
+    expect(devicesMixed([track('0'), unplugged])).toBe(false);
+    const renumbered: RecordTrack = { ...track('1'), device: String(DANTE.index + 1) };
+    expect(devicesMixed([track('0'), renumbered])).toBe(false);
+  });
 });
 
 describe('addBarView', () => {
@@ -417,27 +421,6 @@ describe('takeElapsedMs', () => {
     expect(takeElapsedMs(1_000, 4_000)).toBe(3_000);
     expect(takeElapsedMs(5_000, 4_000)).toBe(0);
     expect(takeElapsedMs(null, 4_000)).toBe(0);
-  });
-});
-
-describe('meterLevel', () => {
-  it('is off with no level', () => {
-    expect(meterLevel(undefined)).toEqual({ percent: 0, state: 'off' });
-  });
-
-  it('is good below the hot threshold and hot at or above it', () => {
-    expect(meterLevel({ rms: METER_HOT_DB - 1, peak: 0, clipping: false }).state).toBe('good');
-    expect(meterLevel({ rms: METER_HOT_DB, peak: 0, clipping: false }).state).toBe('hot');
-  });
-
-  it('is clip while the input clips, whatever the level', () => {
-    expect(meterLevel({ rms: -50, peak: 0, clipping: true }).state).toBe('clip');
-  });
-
-  it('scales the fill on the calibrated lane scale', () => {
-    expect(meterLevel({ rms: 0, peak: 0, clipping: false }).percent).toBeCloseTo(100);
-    expect(meterLevel({ rms: -12, peak: 0, clipping: false }).percent).toBeCloseTo(dbToPercent(-12));
-    expect(meterLevel({ rms: -120, peak: 0, clipping: false }).percent).toBeCloseTo(0);
   });
 });
 

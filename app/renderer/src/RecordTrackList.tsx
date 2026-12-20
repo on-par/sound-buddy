@@ -22,7 +22,6 @@ import { armedKey, recordSurfacePhase, RECORD_INPUTS_IDLE_STATUS } from './recor
 import {
   addBarView,
   devicesMixed,
-  meterLevel,
   removeTrackLabel,
   trackInputCount,
   trackListStatus,
@@ -53,7 +52,8 @@ import {
   type TrackRowView,
 } from './record-panel-view';
 import type { TrackWidth } from './record-tracks';
-import { meterFillStyle, meterFrame, meterGradientStops, peakReadout, scaleTicks, type PeakHold, type ScaleTick } from './record-meter';
+import { setData, setHidden, setStyle, setText } from './record-meter-dom';
+import { cssPercent, meterFillStyle, meterFrame, meterGradientStops, peakReadout, scaleTicks, type PeakHold, type ScaleTick } from './record-meter';
 
 const ICON_SIZE = 14;
 const TICKS: readonly ScaleTick[] = scaleTicks();
@@ -79,12 +79,13 @@ export default function RecordTrackList(): JSX.Element {
   /* c8 ignore start -- meter rate DOM patch from a store subscription (ADR-0005:
      never re-render at meter rate); no jsdom here. The frame math (fill,
      peak hold, clip latch, PEAK readout) is meterFrame / meterFillStyle
-     (record-meter.test.ts), the colour state is meterLevel
-     (record-panel-view.test.ts) and the level bookkeeping is
+     (record-meter.test.ts) and the level bookkeeping is
      recordTakeStore.onMonitorEvent (recordTakeStore.test.ts). A stereo
      track's L and R tracks both draw its one strip level (stream.py meters a
-     stereo strip as one entry). The cleanup only unsubscribes; it never
-     stops the monitor. */
+     stereo strip as one entry). Each property is written only when its value
+     changes (record-meter-dom.ts), so a steady meter costs no style
+     or layout work, and holds for removed tracks are dropped. The cleanup
+     only unsubscribes; it never stops the monitor. */
   useEffect(() => {
     let frame = 0;
     const holds = new Map<string, PeakHold | null>();
@@ -94,28 +95,29 @@ export default function RecordTrackList(): JSX.Element {
         frame = 0;
         const levels = useRecordTakeStore.getState().levels;
         const now = performance.now();
+        const seen = new Set<string>();
         listRef.current?.querySelectorAll<HTMLElement>('.record-track-row[data-key]').forEach((rowEl) => {
           const key = rowEl.dataset.key ?? '';
-          const level = levels[key];
-          const f = meterFrame(level, holds.get(key) ?? null, now);
-          holds.set(key, f.hold);
-          const fill = meterFillStyle(f.fill);
+          seen.add(key);
+          const meter = meterFrame(levels[key], holds.get(key) ?? null, now);
+          holds.set(key, meter.hold);
+          const fill = meterFillStyle(meter.fill);
           rowEl.querySelectorAll<HTMLElement>('.record-track-meter-fill').forEach((bar) => {
-            bar.style.width = fill.width;
-            bar.style.backgroundSize = fill.backgroundSize;
+            setStyle(bar, 'width', fill.width);
+            setStyle(bar, 'backgroundSize', fill.backgroundSize);
           });
           rowEl.querySelectorAll<HTMLElement>('.record-track-meter-peak').forEach((tick) => {
-            tick.hidden = f.peak === null;
-            if (f.peak !== null) tick.style.left = `${f.peak}%`;
+            setHidden(tick, meter.peak === null);
+            if (meter.peak !== null) setStyle(tick, 'left', cssPercent(meter.peak));
           });
           const readout = rowEl.querySelector<HTMLElement>('.record-track-peak');
           if (readout) {
-            readout.textContent = f.readout.text;
-            readout.dataset.readout = f.readout.state;
+            setText(readout, meter.readout.text);
+            setData(readout, 'readout', meter.readout.state);
           }
-          rowEl.dataset.clip = String(f.clip);
-          rowEl.dataset.level = meterLevel(level).state;
+          setData(rowEl, 'clip', String(meter.clip));
         });
+        for (const key of holds.keys()) if (!seen.has(key)) holds.delete(key);
       });
     });
     return () => {
@@ -267,7 +269,7 @@ function TrackRow({ row }: { row: TrackRowView }): JSX.Element {
   /* c8 ignore stop */
 
   return (
-    <li className="record-track-row" data-key={row.key} data-width={row.width} data-status={row.status} data-level="off" data-clip="false">
+    <li className="record-track-row" data-key={row.key} data-width={row.width} data-status={row.status} data-clip="false">
       <div className="record-track-header">
         <span className="record-track-accent" aria-hidden="true" />
         <span

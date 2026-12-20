@@ -5,7 +5,7 @@ import { test, expect, type ElectronApplication, type Page } from '@playwright/t
 import * as fs from 'fs';
 import * as path from 'path';
 import { launchApp, withRetry } from './e2e-helpers';
-import { CLIP_READOUT, METER_TICKS_DB, SILENT_READOUT, peakReadout } from '../../renderer/src/record-meter';
+import { CLIP_READOUT, METER_TICKS_DB, SILENT_READOUT, cssPercent, dbToPercent, meterFillStyle, peakReadout } from '../../renderer/src/record-meter';
 
 // Record tab screens (PR proof): the DAW style track list on a 32 input
 // Dante Virtual Soundcard fixture, idle, full, a mono to stereo flip,
@@ -127,7 +127,13 @@ interface Layout { header: number; lane: number; badgeShown: boolean; problems: 
 async function daw(): Promise<Layout> {
   return window.evaluate((tickCount) => {
     const problems: string[] = [];
-    const near = (a: number, b: number) => Math.abs(a - b) <= 0.5;
+    // Sub pixel rounding allowance for box edges, and for a tick label's
+    // centre against its gridline; the 8px scrollbar gutter; the 24px Remove.
+    const EDGE_PX = 0.5;
+    const TICK_PX = 1;
+    const GUTTER_PX = 8;
+    const REMOVE_HIT_PX = 24;
+    const near = (a: number, b: number) => Math.abs(a - b) <= EDGE_PX;
     const page = document.documentElement;
     if (page.scrollWidth > page.clientWidth) problems.push('page scrolls sideways');
     const scroller = document.querySelector<HTMLElement>('.record-track-scroll')!;
@@ -146,8 +152,8 @@ async function daw(): Promise<Layout> {
       const head = row.querySelector<HTMLElement>('.record-track-header')!;
       const hb = head.getBoundingClientRect();
       const cells = [...head.children].map((c) => c.getBoundingClientRect()).filter((b) => b.width > 0);
-      for (let c = 1; c < cells.length; c++) if (cells[c].left < cells[c - 1].right - 1) problems.push(`row ${i} header cell ${c} overlaps`);
-      if (cells.some((b) => b.right > hb.right + 0.5)) problems.push(`row ${i} header spills into the lane`);
+      for (let c = 1; c < cells.length; c++) if (cells[c].left < cells[c - 1].right - TICK_PX) problems.push(`row ${i} header cell ${c} overlaps`);
+      if (cells.some((b) => b.right > hb.right + EDGE_PX)) problems.push(`row ${i} header spills into the lane`);
       const box = row.querySelector<HTMLElement>('.record-meterbox')!.getBoundingClientRect();
       if (!near(box.left, scaleBox.left) || !near(box.right, scaleBox.right)) problems.push(`row ${i} meterbox is off the ruler`);
       const lines = [...row.querySelectorAll<HTMLElement>('.record-gridline')];
@@ -161,15 +167,15 @@ async function daw(): Promise<Layout> {
         let tickX = (tick.left + tick.right) / 2;
         if (align === 'start') tickX = tick.left;
         else if (align === 'end') tickX = tick.right;
-        if (Math.abs(lineX - tickX) > 1) problems.push(`row ${i} gridline ${t} is ${lineX - tickX}px off its tick`);
+        if (Math.abs(lineX - tickX) > TICK_PX) problems.push(`row ${i} gridline ${t} is ${lineX - tickX}px off its tick`);
       });
       const peak = row.querySelector<HTMLElement>('.record-track-peak')!.getBoundingClientRect();
       const remove = row.querySelector<HTMLElement>('.record-track-remove')!.getBoundingClientRect();
       const l = row.querySelector<HTMLElement>('.record-track-lane')!.getBoundingClientRect();
-      if (peak.left < box.right - 0.5) problems.push(`row ${i} readout overlaps the meter`);
+      if (peak.left < box.right - EDGE_PX) problems.push(`row ${i} readout overlaps the meter`);
       if (remove.left < peak.right) problems.push(`row ${i} remove overlaps the readout`);
-      if (remove.right > l.right - 8) problems.push(`row ${i} remove has no gutter to its right`);
-      if (Math.round(remove.width) !== 24 || Math.round(remove.height) !== 24) problems.push(`row ${i} remove is not 24x24`);
+      if (remove.right > l.right - GUTTER_PX) problems.push(`row ${i} remove has no gutter to its right`);
+      if (Math.round(remove.width) !== REMOVE_HIT_PX || Math.round(remove.height) !== REMOVE_HIT_PX) problems.push(`row ${i} remove is not 24x24`);
     });
     const badge = rowsEls[0]?.querySelector<HTMLElement>('.record-track-device');
     return {
@@ -243,9 +249,11 @@ test.describe('Record tab screens (32 input Dante fixture)', () => {
       { channels: '0', rms: -14 }, { channels: '1', rms: -9 }, { channels: '2', rms: -30 }, { channels: '3', rms: -40 },
       { channels: '4', rms: -20 }, { channels: '5', rms: -2, clipping: true }, { channels: '6', rms: -24 }, { channels: '7', rms: -11 },
     ]);
-    await expect(row('2|1')).toHaveAttribute('data-level', 'hot');
-    await expect(row('2|5')).toHaveAttribute('data-level', 'clip');
-    await expect(row('2|0')).toHaveAttribute('data-level', 'good');
+    // Fills follow the RMS on the calibrated ruler; the peak tick sits at the held peak.
+    const fill = (key: string) => row(key).locator('.record-track-meter-fill');
+    await expect(fill('2|1')).toHaveAttribute('style', new RegExp(`width: ${meterFillStyle(dbToPercent(-9)).width}`));
+    await expect(fill('2|5')).toHaveAttribute('style', new RegExp(`width: ${meterFillStyle(dbToPercent(-2)).width}`));
+    await expect(row('2|0').locator('.record-track-meter-peak')).toHaveAttribute('style', new RegExp(`left: ${cssPercent(dbToPercent(-5))}`));
     // PEAK readouts: the fixture's peak is rms + 9 dB.
     await expect(row('2|0').locator('.record-track-peak')).toHaveText(peakReadout(-5, false).text);
     await expect(row('2|0').locator('.record-track-peak')).toHaveAttribute('data-readout', 'hot');
@@ -272,9 +280,13 @@ test.describe('Record tab screens (32 input Dante fixture)', () => {
     await setSize(WIDE);
 
     // The scale row stays put while the list scrolls.
+    const SCROLL_PX = 300;
+    const STICKY_TOLERANCE_PX = 0.5;
     const scaleTop = await window.locator('.record-track-scale').evaluate((el) => el.getBoundingClientRect().top);
-    await window.locator('.record-track-scroll').evaluate((el) => { el.scrollTop = 300; });
-    expect(await window.locator('.record-track-scale').evaluate((el) => el.getBoundingClientRect().top)).toBe(scaleTop);
+    await window.locator('.record-track-scroll').evaluate((el, px) => { el.scrollTop = px; }, SCROLL_PX);
+    expect(await window.locator('.record-track-scroll').evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+    const scrolledTop = await window.locator('.record-track-scale').evaluate((el) => el.getBoundingClientRect().top);
+    expect(Math.abs(scrolledTop - scaleTop)).toBeLessThanOrEqual(STICKY_TOLERANCE_PX);
     await window.locator('.record-track-scroll').evaluate((el) => { el.scrollTop = 0; });
   });
 

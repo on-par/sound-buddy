@@ -28,6 +28,10 @@ export const PEAK_HOLD_MS = 1500;
 
 const PERCENT = 100;
 const READOUT_DECIMALS = 1;
+// Meter styles carry two decimals (a hundredth of a percent is under a pixel
+// on any meter), so the style string reads back as written and a frame that
+// did not move skips its write (record-meter-dom.ts).
+const CSS_PERCENT_DECIMALS = 2;
 const MINUS = '−';
 
 // Readout copy. The minus sign is U+2212, not a hyphen.
@@ -81,10 +85,15 @@ export function meterGradientStops(): { amber: string; red: string } {
   return { amber: `${dbToPercent(METER_AMBER_DB)}%`, red: `${dbToPercent(METER_RED_DB)}%` };
 }
 
+/** A meter position as a CSS percentage, at most two decimals. */
+export function cssPercent(percent: number): string {
+  return `${Number(percent.toFixed(CSS_PERCENT_DECIMALS))}%`;
+}
+
 /** The fill's width, and a gradient sized to the whole meter so each colour stays on its dB. */
 export function meterFillStyle(percent: number): { width: string; backgroundSize: string } {
   const size = percent > 0 ? (PERCENT * PERCENT) / percent : PERCENT;
-  return { width: `${percent}%`, backgroundSize: `${size}% 100%` };
+  return { width: cssPercent(percent), backgroundSize: `${cssPercent(size)} 100%` };
 }
 
 export type ReadoutState = 'normal' | 'hot' | 'clip' | 'inf';
@@ -129,18 +138,20 @@ function isAudible(db: number): boolean {
 /** One meter tick: fill to the RMS, hold the peak for PEAK_HOLD_MS, latch a clip for as long. */
 export function meterFrame(level: ArmedLevel | undefined, prev: PeakHold | null, nowMs: number): MeterFrame {
   if (!level) return { fill: 0, peak: null, clip: false, readout: peakReadout(null, false), hold: null };
+  // The clip latch runs on its own clock: an older peak hold running out
+  // never cuts the flag short.
   const clippedNow = level.clipping || level.peak >= METER_MAX_DB;
-  const live = prev !== null && nowMs - prev.at <= PEAK_HOLD_MS;
-  let hold: PeakHold | null = live ? prev : null;
-  if (isAudible(level.peak) && (hold === null || level.peak >= hold.db)) {
-    hold = { db: level.peak, at: nowMs, clipAt: prev?.clipAt ?? null };
-  }
-  const prevClipAt = prev?.clipAt ?? null;
-  const clipAt = clippedNow ? nowMs : prevClipAt;
-  if (hold !== null) hold = { ...hold, clipAt };
-  else if (clippedNow) hold = { db: level.peak, at: nowMs, clipAt };
-  const clip = clipAt !== null && nowMs - clipAt <= PEAK_HOLD_MS;
-  const heldDb = hold !== null && isAudible(hold.db) ? hold.db : null;
+  const lastClipAt = clippedNow ? nowMs : (prev?.clipAt ?? null);
+  const clip = lastClipAt !== null && nowMs - lastClipAt <= PEAK_HOLD_MS;
+  const clipAt = clip ? lastClipAt : null;
+  const live = prev !== null && isAudible(prev.db) && nowMs - prev.at <= PEAK_HOLD_MS;
+  let peak: { db: number; at: number } | null = live ? { db: prev.db, at: prev.at } : null;
+  if (isAudible(level.peak) && (peak === null || level.peak >= peak.db)) peak = { db: level.peak, at: nowMs };
+  let hold: PeakHold | null = null;
+  if (peak !== null) hold = { ...peak, clipAt };
+  // No peak to hold, but the clip flag is still latched: keep the clip time.
+  else if (clipAt !== null) hold = { db: Number.NEGATIVE_INFINITY, at: nowMs, clipAt };
+  const heldDb = peak === null ? null : peak.db;
   return {
     fill: dbToPercent(level.rms),
     peak: heldDb === null ? null : dbToPercent(heldDb),
