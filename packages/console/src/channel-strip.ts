@@ -63,6 +63,10 @@ export interface ChannelStrip {
   name: string
   color: ChannelColor
   icon: number | null
+  // Input source slot from /ch/NN/config's 4th token: 0 OFF, 1-32 the
+  // routed inputs, 33-38 aux, 39-40 USB, 41-48 FX returns, 49-64 buses.
+  // null when the line carries no numeric source (#1942).
+  source: number | null
   fader: number // dB, or -Infinity when the source token is "-oo"
   on: boolean // true = channel on/unmuted (raw ON/OFF token)
   pan: number
@@ -78,6 +82,7 @@ function makeChannelStrip(index: number): ChannelStrip {
     name: '',
     color: NEUTRAL_CHANNEL_COLOR,
     icon: null,
+    source: null,
     fader: 0,
     on: true,
     pan: 0,
@@ -105,7 +110,7 @@ export function parseFaderToken(token: string): number {
   return token === '-oo' ? -Infinity : parseFloat(token)
 }
 
-const NAME_RE = /^\/ch\/(\d+)\/config\s+"([^"]*)"(?:\s+(\S+))?(?:\s+(\S+))?/
+const NAME_RE = /^\/ch\/(\d+)\/config\s+"([^"]*)"(?:\s+(\S+))?(?:\s+(\S+))?(?:\s+(\S+))?/
 const ICON_TOKEN_RE = /^\d+$/
 const MIX_RE = /^\/ch\/(\d+)\/mix\s+(ON|OFF)\s+(-oo|[+-]?[\d.]+)\s+\S+\s+([+-]?\d+)/
 const PREAMP_RE = /^\/ch\/(\d+)\/preamp\s+([+-]?[\d.]+)\s+(ON|OFF)\s+(ON|OFF)\s+(\d+)\s+(\d+)/
@@ -128,6 +133,7 @@ export function parseChannelStrips(captureText: string): ChannelStrip[] {
       strip.name = m[2]
       strip.icon = m[3] !== undefined && ICON_TOKEN_RE.test(m[3]) ? parseInt(m[3], 10) : null
       strip.color = parseChannelColor(m[4])
+      strip.source = m[5] !== undefined && ICON_TOKEN_RE.test(m[5]) ? parseInt(m[5], 10) : null
       continue
     }
     m = line.match(MIX_RE)
