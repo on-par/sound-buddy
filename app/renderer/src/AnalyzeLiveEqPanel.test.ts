@@ -106,14 +106,14 @@ describe('AnalyzeLiveEqPanel (#1469, lc-06)', () => {
     expect(html).not.toMatch(/>(Record|Stop recording)</);
     expect(html).toContain('analyze-live-eq-stop');
     expect(html).toContain('Stop listening');
-    // #1844: the record inputs (arm / monitor / take playback) are behind the
-    // `record` flag — absent by default, under the room EQ with it on (the
-    // room EQ above stays the primary section).
-    expect(html).not.toContain('aria-label="Record inputs"');
+    // Multitrack recording moved to its own Record tab: Analyze renders no
+    // record inputs section, with the `record` flag off or on.
+    expect(html).not.toContain('analyze-record-inputs');
     useSettingsStore.setState({ featureFlags: resolveFeatureFlags({ SOUND_BUDDY_FEATURES: 'record' }) });
     const withRecord = renderMarkup();
-    expect(withRecord).toContain('aria-label="Record inputs"');
-    expect(withRecord.indexOf('eq-pane-primary')).toBeLessThan(withRecord.indexOf('aria-label="Record inputs"'));
+    expect(withRecord).toContain('eq-pane-primary');
+    expect(withRecord).not.toContain('analyze-record-inputs');
+    expect(withRecord).not.toContain('analyze-armed-');
     expect(html).toContain('id="analyze-live-eq-choose-file"');
     expect(html).toContain('Load file');
   });
@@ -194,6 +194,25 @@ describe('AnalyzeLiveEqPanel (#1469, lc-06)', () => {
       expect(html).toContain('sb-target-line');
       expect(html).toContain('spectrum-legend');
       expect(html).toContain('Flat / neutral');
+    });
+
+    // Collision fix: the legend's own wrapper is the flex item of the
+    // .analyze-live-eq column, so it carries the class app.css pins with
+    // flex-shrink:0 (the inner .spectrum-legend's rule cannot protect it).
+    it('wraps the legend in a classed .analyze-live-legend div right after the room card', () => {
+      useAnalyzeEntryStore.setState({ listening: true });
+      useLiveCaptureStore.setState({
+        appMode: 'analyze',
+        secondaryMeasurement: { status: 'active', deviceName: 'MacBook Pro Microphone' },
+        lastMeasurementChannels: [GRID_ROOM_CH],
+      });
+      useSpectrumStore.setState({ idealProfile: PROFILE_A, isAutoProfile: false });
+
+      const html = renderMarkup();
+
+      expect(html).toMatch(/<div class="analyze-live-legend"><div class="spectrum-legend">/);
+      expect(html.indexOf('veq-fit')).toBeLessThan(html.indexOf('analyze-live-legend'));
+      expect(html.indexOf('analyze-live-legend')).toBeLessThan(html.indexOf('analyze-live-eq-actions'));
     });
 
     it('draws neither the overlay nor the legend when no profile is active', () => {
@@ -428,6 +447,22 @@ describe('AnalyzeLiveEqPanel (#1469, lc-06)', () => {
       expect((selectMarkup.match(/<option/g) ?? []).length).toBe(8);
       expect(selectMarkup).toContain('>Ch 1<');
       expect(selectMarkup).toContain('>Ch 8<');
+    });
+
+    // Collision fix: the picker is the app's dark select (.select-wrap +
+    // .select-caret, app.css's appearance:none rule), not a bare native one.
+    it('renders the picker inside .select-wrap with a .select-caret after the select', () => {
+      useAnalyzeEntryStore.setState({ listening: true, analyzeStage: true, listenChannel: 0 });
+      useLiveCaptureStore.setState({
+        appMode: 'analyze',
+        secondaryMeasurement: { status: 'active', deviceName: 'Scarlett 18i20' },
+        lastMeasurementChannels: [ROOM_CH],
+        devices: [EIGHT_CH_DEVICE],
+      });
+
+      const html = renderMarkup();
+
+      expect(html).toMatch(/<label class="analyze-listen-channel">[^<]*<div class="select-wrap"><select id="analyze-listen-channel"[^>]*>[\s\S]*?<\/select><span class="select-caret">/);
     });
 
     it('device with 1 channel: no picker even while listening', () => {

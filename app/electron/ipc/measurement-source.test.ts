@@ -138,7 +138,7 @@ describe('start-measurement handler', () => {
 
     const result = await startMeasurement({ device: '2', windowSecs: 5 }, sender);
 
-    expect(result).toEqual({ success: false, error: 'Live monitoring requires a Pro license.' });
+    expect(result).toEqual({ success: false, error: mod.LIVE_MONITORING_NOT_ENTITLED_ERROR });
     expect(spawnMock).not.toHaveBeenCalled();
     expect(isEntitledMock).toHaveBeenCalledWith('live-monitoring');
   });

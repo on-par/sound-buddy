@@ -59,6 +59,7 @@ test.describe('Sound Buddy E2E — scene-file diff (#264)', () => {
     // crash or silent no-op. The third drop shifts the window to
     // [after.scn, corrupt.scn], so this exercises the parse-failure path.
     await window.locator('#scene-dropzone').click();
-    await expect(window.locator('#rc-scene-changes')).toContainText("isn't a valid M32R scene file");
+    await expect(window.locator('#rc-scene-changes .scene-error')).toBeVisible();
+    await expect(window.locator('#rc-scene-changes .scene-error')).toContainText(path.basename(CORRUPT_SCN));
   });
 });

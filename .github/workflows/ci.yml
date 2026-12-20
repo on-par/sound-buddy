@@ -14,6 +14,53 @@ on:
       - 'apps/ios/**'
 
 jobs:
+  # Docs-only detection for pull requests. A PR is docs-only when it changes
+  # at least one file and every changed file is a Markdown file (*.md, which
+  # includes assets/whats-new.md). On a docs-only PR the slow e2e and
+  # macos-packaged jobs are skipped; ci, site, worker and secrets still run.
+  # Push runs on main are never docs-only.
+  #
+  # This is a job, not a workflow-level paths filter, so every job still
+  # reports and required checks never sit pending.
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      docs_only: ${{ steps.detect.outputs.docs_only }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # Full history so the merge base with the PR base is reachable.
+          fetch-depth: 0
+
+      - name: Detect docs-only change
+        id: detect
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          docs_only=false
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            merge_base="$(git merge-base "$BASE_SHA" HEAD)"
+            # --no-renames lists both the old and new path of a rename, so a
+            # code file renamed to .md still counts as a code change.
+            mapfile -t files < <(git diff --no-renames --name-only "$merge_base" HEAD)
+            echo "Changed files (${#files[@]}):"
+            printf '  %s\n' "${files[@]}"
+            if [ "${#files[@]}" -gt 0 ]; then
+              docs_only=true
+              for f in "${files[@]}"; do
+                case "$f" in
+                  *.md) ;;
+                  *) docs_only=false ;;
+                esac
+              done
+            fi
+          fi
+          echo "docs_only=$docs_only"
+          echo "docs_only=$docs_only" >> "$GITHUB_OUTPUT"
+
   ci:
     runs-on: ubuntu-latest
     # Historical runs finish in ~3 min; this bounds a stuck step (e.g. an apt
@@ -150,6 +197,10 @@ jobs:
   # playwright.config.ts) are excluded via SB_E2E_STUBBED_ONLY and run only in
   # scripts/verify.sh locally. Electron needs a display on Linux, hence xvfb.
   e2e:
+    needs: changes
+    # Skipped on docs-only PRs. If changes fails, this job still runs, so a
+    # broken detection can never turn it into a passing skip.
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.docs_only != 'true') }}
     runs-on: ubuntu-latest
     # Bound the whole job so a hung Electron/Playwright process (e.g. an app that
     # never exits, or a spec that deadlocks the renderer) fails fast and visibly
@@ -362,6 +413,10 @@ jobs:
   # Zip only (no dmg): the smoke needs the .app + zip, and skipping hdiutil
   # keeps this job faster and less flaky; release.yml still builds the dmg.
   macos-packaged:
+    needs: changes
+    # Skipped on docs-only PRs. If changes fails, this job still runs, so a
+    # broken detection can never turn it into a passing skip.
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.docs_only != 'true') }}
     runs-on: macos-15
     # electron-builder + the one-time audio-only ffmpeg source build + Python
     # runtime assembly are the slow parts on a cold cache; app/.build-cache is

@@ -13,6 +13,7 @@
     "coverage:deps": "node scripts/coverage-deps.mjs",
     "dev": "npm run dev -w @sound-buddy/cli",
     "smoke:release": "node scripts/release-smoke.mjs",
+    "release": "node scripts/release-cut.mjs",
     "factory:merge-aisle": "node scripts/factory/run-merge-aisle.mjs"
   },
   "devDependencies": {

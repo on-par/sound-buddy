@@ -7,17 +7,21 @@ import { renderToString } from 'react-dom/server';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import ModeTabs from './ModeTabs';
+import ModeTabs, { RECORD_TAB_RECORDING_LABEL } from './ModeTabs';
+import { useRecordTakeStore } from './stores/recordTakeStore';
 import { useLiveCaptureStore } from './stores/liveCaptureStore';
 import { useSettingsStore } from './stores/settingsStore';
 import { resolveModeSwitch } from './mode-switch';
 import { createAnalyzeEntryStore, type AnalyzeEntryDeps } from './stores/analyzeEntryStore';
 import type { AppSettings } from '../../electron/ipc/api';
+import { iconSvg } from './report-card';
 import { ALL_FEATURE_FLAGS_OFF, resolveFeatureFlags } from '../../electron/feature-flags';
 
 const ALL_FEATURE_FLAGS_ON = resolveFeatureFlags({ SOUND_BUDDY_FEATURES: 'all' });
+const ALL_FEATURE_FLAGS_ON_EXCEPT_RECORD = { ...ALL_FEATURE_FLAGS_ON, record: false };
 
 afterEach(() => {
+  useRecordTakeStore.setState({ phase: 'idle' });
   useLiveCaptureStore.setState({ appMode: 'reportcard' });
   useSettingsStore.setState({ settings: null, settingsError: null, featureFlags: ALL_FEATURE_FLAGS_OFF });
 });
@@ -40,9 +44,11 @@ function settings(overrides: Partial<AppSettings> = {}): AppSettings {
 }
 
 describe('ModeTabs', () => {
-  it('renders all 8 buttons with their ids/data-mode', () => {
+  it('renders all 10 buttons with their ids/data-mode', () => {
     const html = renderMarkup();
+    expect(html.match(/<button/g)).toHaveLength(10);
     expect(html).toContain('id="nav-analyze" data-mode="analyze"');
+    expect(html).toContain('id="nav-record" data-mode="record"');
     expect(html).toContain('id="nav-history" data-mode="history"');
     expect(html).toContain('data-mode="dir"');
     expect(html).toContain('data-mode="live"');
@@ -97,7 +103,7 @@ describe('ModeTabs', () => {
     useSettingsStore.setState({ settings: settings() });
     const html = renderMarkup();
 
-    for (const mode of ['dir', 'live', 'console', 'guide', 'ringout']) {
+    for (const mode of ['record', 'dir', 'live', 'console', 'guide', 'ringout']) {
       const marker = `data-mode="${mode}"`;
       const start = html.indexOf(marker);
       const end = html.indexOf('</button>', start);
@@ -158,7 +164,7 @@ describe('ModeTabs', () => {
       useSettingsStore.setState({ settings: settings(), featureFlags: ALL_FEATURE_FLAGS_OFF });
       const html = renderMarkup();
 
-      for (const mode of ['dir', 'live', 'console', 'guide', 'ringout']) {
+      for (const mode of ['record', 'dir', 'live', 'console', 'guide', 'ringout']) {
         const marker = `data-mode="${mode}"`;
         const start = html.indexOf(marker);
         const end = html.indexOf('</button>', start);
@@ -198,7 +204,7 @@ describe('ModeTabs', () => {
       });
       const html = renderMarkup();
 
-      for (const mode of ['dir', 'live', 'console', 'guide', 'ringout']) {
+      for (const mode of ['record', 'dir', 'live', 'console', 'guide', 'ringout']) {
         const marker = `data-mode="${mode}"`;
         const start = html.indexOf(marker);
         const end = html.indexOf('</button>', start);
@@ -346,5 +352,95 @@ describe('Mixer tab', () => {
   it('is hidden in Simple mode even with both flags on and the setting on', () => {
     useSettingsStore.setState({ settings: settings({ advancedFeaturesEnabled: false, mixerTabEnabled: true }), featureFlags: ALL_FEATURE_FLAGS_ON });
     expect(mixerButton(renderMarkup())).toContain('hidden=""');
+  });
+});
+
+describe('Record tab', () => {
+  const RECORD_ON = resolveFeatureFlags({ SOUND_BUDDY_FEATURES: 'record' });
+
+  function recordButton(html: string): string {
+    const start = html.lastIndexOf('<button', html.indexOf('data-mode="record"'));
+    return html.slice(start, html.indexOf('</button>', start));
+  }
+
+  it('sits second, right after Analyze and before History', () => {
+    const html = renderMarkup();
+    const order = ['analyze', 'record', 'history'].map((m) => html.indexOf(`data-mode="${m}"`));
+    expect(order[0]).toBeLessThan(order[1]);
+    expect(order[1]).toBeLessThan(order[2]);
+    expect(html.indexOf('data-mode="record"')).toBeLessThan(html.indexOf('data-mode="dir"'));
+  });
+
+  it('carries the record circle icon and no Pro lock (Free hides the tab by CSS instead)', () => {
+    const button = recordButton(renderMarkup());
+    expect(button).toContain(iconSvg('circle', 16));
+    expect(button).not.toContain('tab-lock');
+  });
+
+  it('is hidden by default with the record flag off and no take running', () => {
+    useSettingsStore.setState({ settings: settings(), featureFlags: ALL_FEATURE_FLAGS_ON_EXCEPT_RECORD });
+    expect(recordButton(renderMarkup())).toContain('hidden=""');
+  });
+
+  it('shows with the record flag on in Advanced and Simple mode', () => {
+    useSettingsStore.setState({ settings: settings(), featureFlags: RECORD_ON });
+    expect(recordButton(renderMarkup())).not.toContain('hidden=""');
+    useSettingsStore.setState({ settings: settings({ advancedFeaturesEnabled: false }), featureFlags: RECORD_ON });
+    expect(recordButton(renderMarkup())).not.toContain('hidden=""');
+  });
+
+  it('stays visible with the flag off while a take is running, so Stop is reachable', () => {
+    useSettingsStore.setState({ settings: settings(), featureFlags: ALL_FEATURE_FLAGS_OFF });
+    for (const phase of ['starting', 'recording', 'stopping'] as const) {
+      useRecordTakeStore.setState({ phase });
+      expect(recordButton(renderMarkup())).not.toContain('hidden=""');
+    }
+  });
+
+  it('marks itself active while on the Record workspace', () => {
+    useLiveCaptureStore.setState({ appMode: 'record' });
+    expect(recordButton(renderMarkup())).toContain('class="mode-tab active"');
+  });
+
+  describe('rolling indicator (decision F)', () => {
+    it('carries data-recording, the dot, and a recording name while a take is not idle', () => {
+      useSettingsStore.setState({ settings: settings(), featureFlags: RECORD_ON });
+      for (const phase of ['starting', 'recording', 'stopping'] as const) {
+        useRecordTakeStore.setState({ phase });
+        const button = recordButton(renderMarkup());
+        expect(button).toContain('data-recording="true"');
+        expect(button).toContain('<span class="tab-rec-dot" aria-hidden="true"></span>');
+        expect(button).toContain(`aria-label="${RECORD_TAB_RECORDING_LABEL}"`);
+      }
+    });
+
+    it('shows from every tab, not only on Record', () => {
+      useSettingsStore.setState({ settings: settings(), featureFlags: RECORD_ON });
+      useRecordTakeStore.setState({ phase: 'recording' });
+      for (const appMode of ['analyze', 'recent', 'live'] as const) {
+        useLiveCaptureStore.setState({ appMode });
+        expect(recordButton(renderMarkup())).toContain('data-recording="true"');
+      }
+    });
+
+    it('is absent while idle', () => {
+      useSettingsStore.setState({ settings: settings(), featureFlags: RECORD_ON });
+      const button = recordButton(renderMarkup());
+      expect(button).not.toContain('data-recording');
+      expect(button).not.toContain('tab-rec-dot');
+      expect(button).not.toContain('aria-label');
+    });
+
+    it('never marks any other tab', () => {
+      useSettingsStore.setState({ settings: settings(), featureFlags: ALL_FEATURE_FLAGS_ON });
+      useRecordTakeStore.setState({ phase: 'recording' });
+      const html = renderMarkup();
+      expect(html.match(/data-recording=/g)).toHaveLength(1);
+      expect(html.match(/tab-rec-dot/g)).toHaveLength(1);
+    });
+
+    it('names the tab without any dash', () => {
+      expect(RECORD_TAB_RECORDING_LABEL).not.toMatch(/[-\u2013\u2014]/);
+    });
   });
 });

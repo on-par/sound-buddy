@@ -2,7 +2,13 @@
 // Licensed under the Sound Buddy Desktop Application License (app/LICENSE).
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { createCaptureLifecycle, liveIndicatorView, type CaptureLifecycleDeps } from './capture-lifecycle';
+import {
+  createCaptureLifecycle,
+  liveIndicatorView,
+  NO_TRACKS_REASON,
+  NOTHING_ARMED_REASON,
+  type CaptureLifecycleDeps,
+} from './capture-lifecycle';
 import { useLiveCaptureStore } from './stores/liveCaptureStore';
 import { useAnalysisStore } from './stores/analysisStore';
 import { useSpectrumStore } from './stores/spectrumStore';
@@ -159,15 +165,15 @@ describe('createCaptureLifecycle — beforeStartCapture', () => {
     const { lifecycle } = makeLifecycle();
     useLiveCaptureStore.setState({ channelConfig: [], liveMode: 'monitor' });
     const r = lifecycle.runtime.beforeStartCapture();
-    expect(r).toEqual({ ok: false, reason: 'Add at least one track before starting listening.' });
-    expect(useLiveCaptureStore.getState().armHint).toEqual({ visible: true, text: 'Add at least one track before starting listening.' });
+    expect(r).toEqual({ ok: false, reason: NO_TRACKS_REASON });
+    expect(useLiveCaptureStore.getState().armHint).toEqual({ visible: true, text: NO_TRACKS_REASON });
   });
 
   it('blocks record mode with nothing armed', () => {
     const { lifecycle } = makeLifecycle();
     useLiveCaptureStore.setState({ channelConfig: [{ kind: 'mono', a: 0, b: 1, armed: false }], liveMode: 'record' });
     const r = lifecycle.runtime.beforeStartCapture();
-    expect(r).toEqual({ ok: false, reason: 'Arm at least one strip to record.' });
+    expect(r).toEqual({ ok: false, reason: NOTHING_ARMED_REASON });
     expect(useLiveCaptureStore.getState().armHint.visible).toBe(true);
   });
 

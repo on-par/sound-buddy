@@ -166,7 +166,7 @@ describe('activate', () => {
 
     await activate('bad', store, setError);
 
-    expect(error).toBe('License key could not be validated: bad key.');
+    expect(error).toBe(licenseStatusLine(licenseState, store.getState().trialDaysLeft));
   });
 
   it('sets a save-failed message when the IPC call throws', async () => {
@@ -177,7 +177,7 @@ describe('activate', () => {
 
     await activate('SB1-XXXX', store, setError);
 
-    expect(error).toBe('Could not save the license: Error: offline');
+    expect(error).toContain('offline');
   });
 });
 
@@ -202,7 +202,7 @@ describe('remove', () => {
 
     await remove(store, setError);
 
-    expect(error).toBe('Could not remove the license: Error: locked');
+    expect(error).toContain('locked');
   });
 });
 

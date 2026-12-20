@@ -100,14 +100,10 @@ private func levels(base: Double = -30, _ overrides: [Band: Double] = [:]) -> Ba
     }
 
     @Test func musicFullRangeCurveDiffersFromFlat() throws {
-        let room = levels(base: -30, [.subBass: -33, .presence: -33])
-        #expect(coach.events(for: room, sessionTime: 0).isEmpty, "flat target: centred deviation stays under threshold")
-        let musicFullRange = BandDeviationCoach(ideal: try IdealCurveLibrary.builtIn(id: IdealCurveLibrary.musicFullRangeId))
-        let events = musicFullRange.events(for: room, sessionTime: 0)
-        #expect(events.map(\.band) == [.subBass, .presence])
-        for event in events {
-            #expect(event.message.contains("small boost"), "music-fullrange lifts both the sub-bass and presence dips")
-        }
+        let musicFullRange = try IdealCurveLibrary.builtIn(id: IdealCurveLibrary.musicFullRangeId)
+        let pinkRoom = BandLevels(db: Dictionary(uniqueKeysWithValues: Band.allCases.map { ($0, musicFullRange.bandTargets[$0]! - 30) }))
+        #expect(!coach.events(for: pinkRoom, sessionTime: 0).isEmpty, "a flat target hears a pink sloped room as tilted")
+        #expect(BandDeviationCoach(ideal: musicFullRange).events(for: pinkRoom, sessionTime: 0).isEmpty, "music-fullrange is a pink slope, so the same room is on target")
     }
 
     @Test func nonFlatCurveIsGainInvariant() throws {

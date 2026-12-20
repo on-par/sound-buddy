@@ -750,6 +750,12 @@ class Slugify(unittest.TestCase):
     def test_empty_falls_back(self):
         self.assertEqual(stream.slugify("+++"), "strip")
 
+    def test_caps_length_with_no_trailing_hyphen(self):
+        slug = stream.slugify("a" * (stream.MAX_SLUG_LEN - 1) + " " + "b" * 500)
+        self.assertLessEqual(len(slug), stream.MAX_SLUG_LEN)
+        self.assertFalse(slug.endswith("-"))
+        self.assertEqual(slug, "a" * (stream.MAX_SLUG_LEN - 1))
+
 
 class UniqueStemName(unittest.TestCase):
     def test_appends_counter_on_collision(self):
@@ -1036,6 +1042,16 @@ class SessionRecordingWithLabels(unittest.TestCase):
         # is used instead of a slug of the (traversal-looking) label.
         self.assertTrue(os.path.exists(os.path.join(self.dir, "01-ch01.wav")))
 
+    def test_an_overlong_label_still_records_with_a_capped_stem_name(self):
+        # The main process passes track labels through unchecked; a label far
+        # past the OS file-name limit must not fail the take.
+        groups = stream.parse_channel_groups("0", 1)
+        stream.apply_strip_labels(groups, json.dumps(["k" * 1000]))
+        rec = stream.SessionRecorder(self.dir, groups, self.sr)
+        rec.finalize()
+        wavs = [f for f in os.listdir(self.dir) if f.endswith(".wav")]
+        self.assertEqual(wavs, [f"01-{'k' * stream.MAX_SLUG_LEN}.wav"])
+
     def test_two_strips_with_the_same_label_get_unique_stem_names(self):
         # The idx prefix ("01-"/"02-") already disambiguates same-labeled
         # strips within one session; _unique_stem_name's counter only kicks in
@@ -1057,6 +1073,23 @@ class SessionRecordingWithLabels(unittest.TestCase):
         self.assertEqual(manifest["tracks"][0]["label"], "Kick")
         self.assertEqual(manifest["tracks"][1]["label"], "CH02")
 
+
+    def test_a_32_input_device_records_32_mono_stems_with_their_track_names(self):
+        # Dante Virtual Soundcard exposes up to 32 (or 64) inputs; the app's
+        # "Add all inputs" arms one mono track per input named "Ch N".
+        n = 32
+        groups = stream.parse_channel_groups(",".join(str(i) for i in range(n)), n)
+        names = [f"Ch {i + 1}" for i in range(n)]
+        stream.apply_strip_labels(groups, json.dumps(names))
+        rec = stream.SessionRecorder(self.dir, groups, self.sr)
+        rec.write(np.tile(np.arange(n, dtype=np.float32) / 100.0, (480, 1)))
+        rec.finalize()
+        wavs = sorted(f for f in os.listdir(self.dir) if f.endswith(".wav"))
+        self.assertEqual(len(wavs), n)
+        self.assertEqual(wavs[n - 1], f"{n:02d}-ch-{n}.wav")
+        with open(os.path.join(self.dir, "session.json")) as f:
+            manifest = json.load(f)
+        self.assertEqual([t["label"] for t in manifest["tracks"]], names)
 
 class MonitorPathWritesNothing(unittest.TestCase):
     def test_no_session_no_recorder_touches_disk(self):

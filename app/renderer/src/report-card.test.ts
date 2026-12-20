@@ -1101,6 +1101,14 @@ describe('gradeBaselineFor', () => {
     expect(b.bandTargets.subBass).toBeGreaterThan(b.bandTargets.brilliance);
   });
 
+  it('carries the profile shape so band_deficit advice can read it (#1869)', () => {
+    const speech = getProfile('speech-podcast')!;
+    const b = gradeBaselineFor({ idealProfile: speech })!;
+    expect(b.dbOffsets).toEqual(speech.dbOffsets);
+    const slim = gradeBaselineFor({ idealProfile: { label: 'Slim', dbOffsets: speech.dbOffsets } })!;
+    expect(slim.dbOffsets).toEqual(speech.dbOffsets);
+  });
+
   it('reads a freqs-less 48-point shape on the engine grid, and rejects a freqs-less shape of any other length', () => {
     const worship = getProfile('worship-service')!;
     const slim = gradeBaselineFor({ idealProfile: { label: 'Slim', dbOffsets: worship.dbOffsets } })!;

@@ -83,8 +83,20 @@ single unified `./coverage/` report (`lcov`, `json-summary`, `text`).
 ### Releasing the macOS app
 
 Downloads are distributed from the **public** repo
-[`on-par/sound-buddy-releases`](https://github.com/on-par/sound-buddy-releases) so this
-source repo stays private. To cut a release, just run:
+[`on-par/sound-buddy-releases`](https://github.com/on-par/sound-buddy-releases). To cut a release in one call (works from any linked worktree):
+
+```bash
+npm run release -- 0.9.22            # explicit version required
+npm run release -- 0.9.22 --dry-run  # preflight only, no changes
+```
+
+It refuses if the tag exists, the worktree is dirty, HEAD isn't `origin/main`, or CI on
+`origin/main` isn't green. It then bumps `app/package.json`, commits `release: vX.Y.Z`, pushes
+**only the tag**, watches the `release.yml` run, verifies `/download` and `latest.json` (the
+smoke check below), and finally opens a `release/vX.Y.Z` PR so `main` gets the bump. It never
+pushes to `main` and never merges.
+
+The older interactive script (bump keywords, resume support, local gate) is still available:
 
 ```bash
 scripts/release.sh            # patch bump (0.2.1 -> 0.2.2)

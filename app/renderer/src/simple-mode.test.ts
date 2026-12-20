@@ -2,7 +2,7 @@
 // Licensed under the Sound Buddy Desktop Application License (app/LICENSE).
 
 import { describe, it, expect } from 'vitest';
-import { ALL_TAB_MODES, clampBootMode, isSmartMixingEnabled, isMixerTabEnabled, isModeFlagEnabled, isSimpleMode, visibleTabModes } from './simple-mode';
+import { ALL_TAB_MODES, clampBootMode, isRecordTabAvailable, isRecordTabReachable, isSmartMixingEnabled, isMixerTabEnabled, isModeFlagEnabled, isSimpleMode, visibleTabModes } from './simple-mode';
 import type { AppSettings } from '../../electron/ipc/api';
 import { ALL_FEATURE_FLAGS_OFF, resolveFeatureFlags } from '../../electron/feature-flags';
 
@@ -23,12 +23,12 @@ function settings(overrides: Partial<AppSettings> = {}): AppSettings {
 describe('simple-mode', () => {
   it('treats null settings as Advanced while the store is still loading', () => {
     expect(isSimpleMode(null)).toBe(false);
-    expect(visibleTabModes(null)).toEqual(['analyze', 'history', 'dir', 'live', 'console', 'mixer', 'recent', 'guide', 'ringout']);
+    expect(visibleTabModes(null)).toEqual(['analyze', 'record', 'history', 'dir', 'live', 'console', 'mixer', 'recent', 'guide', 'ringout']);
   });
 
   it('is Simple mode only when advanced features are disabled', () => {
     expect(isSimpleMode(settings({ advancedFeaturesEnabled: false }))).toBe(true);
-    expect(visibleTabModes(settings({ advancedFeaturesEnabled: false }))).toEqual(['analyze', 'history']);
+    expect(visibleTabModes(settings({ advancedFeaturesEnabled: false }))).toEqual(['analyze', 'record', 'history']);
   });
 
   it('keeps Report Card out of every mode-tab list', () => {
@@ -107,7 +107,7 @@ describe('isModeFlagEnabled (#1520)', () => {
   it('does not change visibleTabModes output for Simple/Advanced/null settings (mixerTabEnabled default)', () => {
     expect(visibleTabModes(null)).toEqual(ALL_TAB_MODES);
     expect(visibleTabModes(settings())).toEqual(ALL_TAB_MODES);
-    expect(visibleTabModes(settings({ advancedFeaturesEnabled: false }))).toEqual(['analyze', 'history']);
+    expect(visibleTabModes(settings({ advancedFeaturesEnabled: false }))).toEqual(['analyze', 'record', 'history']);
   });
 });
 
@@ -138,7 +138,7 @@ describe('Mixer tab visibility (#1843)', () => {
   it('hides Mixer in Simple mode even with the setting on', () => {
     const simple = settings({ advancedFeaturesEnabled: false, mixerTabEnabled: true });
     expect(isMixerTabEnabled(simple)).toBe(false);
-    expect(visibleTabModes(simple)).toEqual(['analyze', 'history']);
+    expect(visibleTabModes(simple)).toEqual(['analyze', 'record', 'history']);
   });
 
   it('clampBootMode folds a restored mixer to analyze once the setting is off', () => {
@@ -160,5 +160,67 @@ describe('isSmartMixingEnabled (#1843): the rail, Apply, and assist stay on the 
 
   it('assist-only flags do not turn it on', () => {
     expect(isSmartMixingEnabled(resolveFeatureFlags({ SOUND_BUDDY_FEATURES: 'mixerAssistFeatures,mixerCloudAssistLogin,mixerListen,mixerDynamics' }))).toBe(false);
+  });
+});
+
+// Record tab: shown in Simple and Advanced mode (the record flag still gates
+// it, through isRecordTabAvailable rather than MODE_FLAGS).
+describe('Record tab', () => {
+  const RECORD_ON = resolveFeatureFlags({ SOUND_BUDDY_FEATURES: 'record' });
+
+  it('is the second tab in every mode list, right after Analyze', () => {
+    expect(ALL_TAB_MODES.indexOf('record')).toBe(ALL_TAB_MODES.indexOf('analyze') + 1);
+    expect(visibleTabModes(settings({ advancedFeaturesEnabled: false })).indexOf('record')).toBe(1);
+    expect(visibleTabModes(settings({ mixerTabEnabled: false })).indexOf('record')).toBe(1);
+  });
+
+  it('clampBootMode keeps a restored record in Simple and Advanced mode', () => {
+    expect(clampBootMode('record', settings({ advancedFeaturesEnabled: false }))).toBe('record');
+    expect(clampBootMode('record', settings())).toBe('record');
+    expect(clampBootMode('record', null)).toBe('record');
+  });
+
+  // The generic flag gate would redirect mid take and strand Stop, so record
+  // is deliberately absent from MODE_FLAGS.
+  it('is not gated by the generic mode flag map', () => {
+    expect(isModeFlagEnabled('record', ALL_FEATURE_FLAGS_OFF)).toBe(true);
+  });
+
+  it('isRecordTabAvailable: on with the record flag, whatever the take phase', () => {
+    for (const phase of ['idle', 'starting', 'recording', 'stopping'] as const) {
+      expect(isRecordTabAvailable(RECORD_ON, phase)).toBe(true);
+    }
+  });
+
+  it('isRecordTabAvailable: with the flag off, only while a take is starting, recording or stopping', () => {
+    expect(isRecordTabAvailable(ALL_FEATURE_FLAGS_OFF, 'idle')).toBe(false);
+    for (const phase of ['starting', 'recording', 'stopping'] as const) {
+      expect(isRecordTabAvailable(ALL_FEATURE_FLAGS_OFF, phase)).toBe(true);
+    }
+  });
+
+  it('isRecordTabAvailable ignores every other flag', () => {
+    const allButRecord = { ...ALL_FEATURE_FLAGS_ON, record: false };
+    expect(isRecordTabAvailable(allButRecord, 'idle')).toBe(false);
+  });
+
+  describe('isRecordTabReachable (the Free tier hides the tab by CSS)', () => {
+    const base = { flags: RECORD_ON, takePhase: 'idle' as const, licenseKnown: true, proGated: false };
+
+    it('is reachable for Pro with the tab available', () => {
+      expect(isRecordTabReachable(base)).toBe(true);
+    });
+
+    it('is unreachable once the license is known and the Pro UI is gated', () => {
+      expect(isRecordTabReachable({ ...base, proGated: true })).toBe(false);
+    });
+
+    it('stays reachable while the license is still loading, so a Pro boot is never clamped', () => {
+      expect(isRecordTabReachable({ ...base, licenseKnown: false, proGated: true })).toBe(true);
+    });
+
+    it('is unreachable whenever the tab itself is unavailable, even for Pro', () => {
+      expect(isRecordTabReachable({ ...base, flags: ALL_FEATURE_FLAGS_OFF })).toBe(false);
+    });
   });
 });

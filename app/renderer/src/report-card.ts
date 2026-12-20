@@ -99,6 +99,7 @@ export interface GradeBaseline {
   isAuto?: boolean;
   /** Relative target level per legacy 7-band key (dB), from bandTargetsFromProfile. */
   bandTargets: Record<string, number>;
+  dbOffsets?: number[];
 }
 
 /** What a source builder needs from the app to grade against the user's rubric:
@@ -143,6 +144,7 @@ export function gradeBaselineFor(ctx: GradeContext | null | undefined): GradeBas
     profileId: profile.id,
     isAuto: !!ctx?.isAutoProfile,
     bandTargets: bandTargetsFromProfile(curve),
+    dbOffsets: curve.dbOffsets,
   };
 }
 
