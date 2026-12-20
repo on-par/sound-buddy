@@ -22,6 +22,7 @@ import {
   MAX_SHARE_CHURCH_NAME_LEN,
   MAX_RECORD_TRACK_LABEL_LEN,
   MAX_RECORD_RIGS,
+  MAX_VOCAL_PROFILE_LABEL_LEN,
 } from './settings';
 
 describe('main ↔ renderer length-cap drift guard (#747)', () => {
@@ -41,6 +42,9 @@ describe('main ↔ renderer length-cap drift guard (#747)', () => {
     // Saved record rigs: the Record tab refuses a new rig at this count, so a
     // larger main cap would never be reached and a smaller one would drop rigs.
     { main: MAX_RECORD_RIGS, source: '../renderer/src/stores/recordTakeStore.ts', name: 'MAX_RECORD_RIGS' },
+    // Vocal profile names (#1939): the fingerprint builder trims to this
+    // length, so main must keep at least as much.
+    { main: MAX_VOCAL_PROFILE_LABEL_LEN, source: '../../packages/audio-engine/src/vocal-eq/fingerprint.ts', name: 'MAX_FINGERPRINT_NAME_LENGTH' },
   ] as const;
 
   it.each(caps)('$name ($source) equals settings.ts $main', ({ main, source, name }) => {

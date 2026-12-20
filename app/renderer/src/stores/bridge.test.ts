@@ -342,6 +342,8 @@ describe('installStoreBridge', () => {
     inputInstrumentProfiles: {},
     crashReportingEnabled: false,
     liveAdjustmentsEnabled: false,
+    vocalAutoEqEnabled: false,
+    vocalProfiles: [],
     advancedFeaturesEnabled: true,
     lineCheckCalibrationEnabled: false,
     shareChurchName: '',

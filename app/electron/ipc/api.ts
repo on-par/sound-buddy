@@ -39,6 +39,7 @@ export interface UpdateSettingsPatch {
   inputLevels?: Record<string, InputLevelSetting>;
   crashReportingEnabled?: boolean;
   liveAdjustmentsEnabled?: boolean;
+  vocalAutoEqEnabled?: boolean;
   advancedFeaturesEnabled?: boolean;
   lineCheckCalibrationEnabled?: boolean;
   shareChurchName?: string;
@@ -446,6 +447,32 @@ export interface CustomIdealProfile {
   updatedAt?: string;
 }
 
+/** One EQ band of a stored vocal profile (mirrors audio-engine EqBand). */
+export interface VocalProfileEqBand {
+  type: 'lowCut' | 'lowShelf' | 'peq' | 'veq' | 'highShelf' | 'highCut';
+  freqHz: number;
+  gainDb: number;
+  q: number;
+}
+
+/**
+ * A saved vocalist fingerprint (#1939) — structurally the audio-engine
+ * VocalFingerprint. What one singer on one mic sounded like when the engineer
+ * approved their EQ; recalling it makes the vocal EQ coach target that sound.
+ */
+export interface VocalProfileRecord {
+  version: 1;
+  id: string;
+  name: string;
+  mic: string;
+  createdAt: string;
+  freqs: number[];
+  rawDb: number[];
+  approvedEq: { hpf: { freqHz: number; slope: 12 | 18 | 24 } | null; bands: VocalProfileEqBand[] } | null;
+  lowFundamentalHz: number;
+  persistentPeaks: Array<{ freqHz: number; prominenceDb: number; persistence: number }>;
+}
+
 export interface AppSettings {
   /** Selected ideal EQ profile id (PRD 05). Empty = auto by content type. */
   idealProfile: string;
@@ -524,6 +551,19 @@ export interface AppSettings {
    * layer: enabling an experiment must be an explicit user action.
    */
   liveAdjustmentsEnabled: boolean;
+  /**
+   * Opt-in vocal auto-EQ coach (#1938, epic #1941). Default false (off). Pure
+   * persisted UI gate (Settings ▸ Labs): when true, Analyze's live listening
+   * view shows the deterministic vocal EQ coach for the listened channel. No
+   * env layer: turning an experiment on must be an explicit user action.
+   */
+  vocalAutoEqEnabled: boolean;
+  /**
+   * Saved vocalist fingerprints (#1939). Not patchable via update-settings —
+   * persisted only through the dedicated save-vocal-profiles IPC, validated
+   * and capped at MAX_VOCAL_PROFILES in main.
+   */
+  vocalProfiles: VocalProfileRecord[];
   /**
    * Opt-in Advanced shell gate (#1421). Default true in the first Simple-mode
    * slice so shipped behavior is unchanged; false hides advanced workspace
@@ -1293,6 +1333,9 @@ export interface SettingsApi {
   // Record rigs: dedicated Pro-gated full-list replace (validated in main);
   // the generic update-settings patch path always drops recordRigs.
   saveRecordRigs(rigs: RecordRig[]): Promise<AppSettings>;
+  // #1939: dedicated full-list replace for saved vocalist fingerprints,
+  // validated in main; the generic update-settings path always drops them.
+  saveVocalProfiles(profiles: VocalProfileRecord[]): Promise<AppSettings>;
 }
 
 export interface StorageApi {
