@@ -6,13 +6,14 @@
 // across Record, Analyze and back. Nothing here starts or stops recording,
 // the monitor or a track on mount or unmount (mode-switch.ts starts the
 // monitor lazily on tab entry). Layout: a top bar (transport left, rigs
-// right), the folder note and errors, the last take, then the track list,
+// right), Print processed mix (ADR-0174), the folder note and errors, the last take, then the track list,
 // which scrolls inside the tab while the bars stay put.
 
 import type { JSX } from 'react';
 import RecordTransport, { RecordMessages, RecordTakeStrip } from './RecordTransport';
 import RecordTrackList from './RecordTrackList';
 import RecordRigBar from './RecordRigBar';
+import RecordPrintControl from './RecordPrintControl';
 import { RECORD_PANEL_LABEL } from './record-panel-view';
 
 export default function RecordPanel(): JSX.Element {
@@ -22,6 +23,7 @@ export default function RecordPanel(): JSX.Element {
         <RecordTransport />
         <RecordRigBar />
       </div>
+      <RecordPrintControl />
       <RecordMessages />
       <RecordTakeStrip />
       <RecordTrackList />

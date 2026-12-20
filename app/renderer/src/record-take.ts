@@ -28,6 +28,8 @@ export interface RecordTake {
   armed?: string[];
   playable?: boolean;
   playbackSkipped?: string[];
+  // ADR-0174: the processed print (main.wav, bus-*.wav) when the take printed.
+  prints?: string[];
 }
 
 export const RECORD_MAIN_NOT_FOUND_ERROR =
@@ -227,14 +229,18 @@ function savedFiles(take: RecordTake): string[] {
   return [take.files.main, take.files.measurement, ...(take.armed ?? [])].filter((f): f is string => f !== null);
 }
 
-// The saved stems' file names, Main first — short enough for the header.
+// Print files are named for their folder so main.wav never reads as a stem.
+const PRINT_PREFIX = 'print/';
+
+// The saved stems' file names, Main first — short enough for the header —
+// then the processed print (ADR-0174).
 export function savedFileNames(take: RecordTake): string {
-  return savedFiles(take).map(takeName).join(' · ');
+  return [...savedFiles(take).map(takeName), ...(take.prints ?? []).map((p) => PRINT_PREFIX + takeName(p))].join(' · ');
 }
 
-// The saved stems' full paths, one per line (the header line's title).
+// The saved files' full paths, one per line (the header line's title).
 export function savedFilePaths(take: RecordTake): string {
-  return savedFiles(take).join('\n');
+  return [...savedFiles(take), ...(take.prints ?? [])].join('\n');
 }
 
 // ─── #1844: armed inputs, monitoring, take playback ──────────────────────────

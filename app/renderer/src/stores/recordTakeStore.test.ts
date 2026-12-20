@@ -56,6 +56,46 @@ function makeDeps(overrides: Partial<RecordTakeDeps> = {}): RecordTakeDeps {
   };
 }
 
+describe('recordTakeStore print hook (ADR-0174)', () => {
+  const PRINT = { deviceName: 'X32 USB', mix: { version: 1 as const, tracks: [], buses: [], main: { gainDb: 0, mute: false, output: [0, 1], inserts: [] } }, playOut: false };
+
+  it('passes the print options to start-record-take when Print is on', async () => {
+    const getPrint = vi.fn(() => ({ ok: true as const, print: PRINT }));
+    const deps = makeDeps({ getPrint });
+    const store = createRecordTakeStore(deps);
+    store.setState({ armed: [{ device: '3', deviceName: 'X32 USB', channels: '0', label: 'Kick' }] });
+
+    await store.getState().start();
+
+    expect(getPrint).toHaveBeenCalledWith(store.getState().armed);
+    expect(vi.mocked(deps.startRecordTake).mock.calls[0][0]).toMatchObject({ print: PRINT });
+  });
+
+  it('refuses with the print error and calls nothing', async () => {
+    const deps = makeDeps({ getPrint: () => ({ ok: false as const, error: 'Add a track.' }) });
+    const store = createRecordTakeStore(deps);
+
+    await store.getState().start();
+
+    expect(deps.startRecordTake).not.toHaveBeenCalled();
+    expect(store.getState()).toMatchObject({ phase: 'idle', error: 'Add a track.' });
+  });
+
+  it('sends no print when Print is off, and keeps the print files of the last take', async () => {
+    const deps = makeDeps({
+      getPrint: () => null,
+      stopRecordTake: vi.fn().mockResolvedValue({
+        success: true, takeDir: TAKE, files: { main: MAIN_WAV, measurement: ROOM_WAV }, prints: [`${TAKE}/print/main.wav`],
+      }),
+    });
+    const store = createRecordTakeStore(deps);
+    await store.getState().start();
+    expect(vi.mocked(deps.startRecordTake).mock.calls[0][0]).not.toHaveProperty('print');
+    await store.getState().stop();
+    expect(store.getState().lastTake?.prints).toEqual([`${TAKE}/print/main.wav`]);
+  });
+});
+
 describe('recordTakeStore.start (#1648)', () => {
   it('starts a Main + Measurement take from the configured devices and enters recording', async () => {
     const deps = makeDeps();

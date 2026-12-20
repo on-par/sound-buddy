@@ -18,6 +18,7 @@ import { useRingoutStore } from './ringoutStore';
 import { useAnalyzeEntryStore } from './analyzeEntryStore';
 import { useMixerListenStore } from './mixerListenStore';
 import { useRecordTakeStore } from './recordTakeStore';
+import { useRecordPrintStore } from './recordPrintStore';
 import { ALL_FEATURE_FLAGS_OFF } from '../../../electron/feature-flags';
 import { createMockSoundBuddy } from '../mock-sound-buddy';
 import { spectrumTransport, type SpectrumTransport } from '../spectrum-transport';
@@ -230,6 +231,17 @@ describe('installStoreBridge', () => {
     expect(useRecordTakeStore.getState()).toMatchObject({ monitorError: 'gone', playback: 'stopped' });
     expect(bridgeMock.calls.filter((c) => c.method === 'onRecordMonitorEvent')).toHaveLength(1);
     useRecordTakeStore.setState(useRecordTakeStore.getInitialState());
+  });
+
+  it('binds the processed print events once (ADR-0174)', () => {
+    installStoreBridge({});
+    installStoreBridge({});
+
+    bridgeMock.emit('onRecordPrintEvent', { type: 'warning', message: 'Kept the current mix.' });
+
+    expect(useRecordPrintStore.getState().status.warning).toBe('Kept the current mix.');
+    expect(bridgeMock.calls.filter((c) => c.method === 'onRecordPrintEvent')).toHaveLength(1);
+    useRecordPrintStore.setState(useRecordPrintStore.getInitialState());
   });
 
   it('installs the cross-store subscription at most once across repeated calls', () => {

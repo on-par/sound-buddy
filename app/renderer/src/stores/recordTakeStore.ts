@@ -64,6 +64,8 @@ import {
   type RestoreKind,
 } from '../record-tracks';
 import { captureOptsFromCadence } from '../measurement-device-state';
+import type { PrintResolution } from '../record-print';
+import { useRecordPrintStore } from './recordPrintStore';
 import { getSoundBuddy } from '../useElectron';
 import { useLiveCaptureStore } from './liveCaptureStore';
 import { useSettingsStore } from './settingsStore';
@@ -132,6 +134,9 @@ export interface RecordTakeDeps {
   saveRecordRigs(rigs: RecordRig[]): Promise<Pick<AppSettings, 'recordRigs'>>;
   updateSettings(patch: { recordTracks: RecordTrackSet }): Promise<void>;
   getSettings(): RecordSettings | null;
+  /** ADR-0174: the Print processed mix options for these tracks — null when
+   *  Print is off (the take records as before), or an error to show. */
+  getPrint?(tracks: readonly RecordTrack[]): PrintResolution | null;
   /** #1942: the connected console's name for a device + channel token, or
    *  null (no console, not the console's card, or not nameable). */
   consoleName?(device: string, channels: string): ConsoleTrackName | null;
@@ -294,6 +299,11 @@ export function createRecordTakeStore(deps: RecordTakeDeps): UseBoundStore<Store
         set({ error: resolved.error });
         return;
       }
+      const print = deps.getPrint?.(get().armed) ?? null;
+      if (print && !print.ok) {
+        set({ error: print.error });
+        return;
+      }
       set({
         phase: 'starting', error: null, lastTake: null, sources: resolved.labels, playbackError: null,
         recordDir: null, usedDefaultDir: false,
@@ -313,6 +323,7 @@ export function createRecordTakeStore(deps: RecordTakeDeps): UseBoundStore<Store
           windowSecs,
           intervalSecs,
           ...(armed.length > 0 ? { armed } : {}),
+          ...(print ? { print: print.print } : {}),
         });
       } catch (err) {
         console.warn('record-take', { action: 'start', code: errorCode(err) });
@@ -360,7 +371,10 @@ export function createRecordTakeStore(deps: RecordTakeDeps): UseBoundStore<Store
         sources: null,
         lastTake: takeDir === null
           ? null
-          : { dir: takeDir, files, armed: armedFiles, playable: result.playable ?? false, playbackSkipped: result.playbackSkipped ?? [] },
+          : {
+              dir: takeDir, files, armed: armedFiles, playable: result.playable ?? false, playbackSkipped: result.playbackSkipped ?? [],
+              ...(result.prints ? { prints: result.prints } : {}),
+            },
         error,
       });
     },
@@ -761,6 +775,7 @@ export const useRecordTakeStore = createRecordTakeStore({
   startTakePlayback: (takeDir) => getSoundBuddy().startTakePlayback(takeDir),
   stopTakePlayback: () => getSoundBuddy().stopTakePlayback(),
   onTakePlaybackEvent: (cb) => getSoundBuddy().onTakePlaybackEvent(cb),
+  getPrint: (tracks) => useRecordPrintStore.getState().printForTake(tracks),
   consoleName: (device, channels) => {
     const map = useConsoleCardMapStore.getState();
     if (map.ip === null || map.ip !== useConsoleStore.getState().selectedIp) return null;
