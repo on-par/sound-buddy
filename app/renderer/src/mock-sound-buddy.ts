@@ -21,6 +21,7 @@ import type {
   TakePlaybackEvent,
   InputLevelResult,
   SetInputTrimResult,
+  MixEngineEvent,
 } from '../../electron/ipc/api';
 import { ALL_FEATURE_FLAGS_OFF } from '../../electron/feature-flags';
 
@@ -259,6 +260,10 @@ export function createMockSoundBuddy(overrides: Partial<SoundBuddyApi> = {}): Mo
     listRecordedSessions: invoke('listRecordedSessions', { success: true, sessions: [] }),
     generateSessionPeaks: invoke('generateSessionPeaks', { success: false as const, error: 'not mocked' }),
     onPlaybackEvent: listen<[unknown]>('onPlaybackEvent'),
+    listMixPlugins: invoke('listMixPlugins', { success: true as const, plugins: [] }),
+    renderMixNative: invoke('renderMixNative', { success: false as const, error: 'not mocked' }),
+    cancelRenderMixNative: invoke('cancelRenderMixNative', { success: false as const, error: 'No render is running.' }),
+    onMixRenderEvent: listen<[MixEngineEvent]>('onMixRenderEvent'),
     onLiveEvent: listen<[unknown]>('onLiveEvent'),
     onAnalysisResult: listen<[unknown]>('onAnalysisResult'),
     onMenuOpenFile: listen<[string]>('onMenuOpenFile'),

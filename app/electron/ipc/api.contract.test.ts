@@ -23,6 +23,7 @@ import type {
   ConsoleApi,
   MixerAssistApi,
   PlaybackApi,
+  MixEngineApi,
   DialogApi,
   UpdateApi,
   FeedbackApi,
@@ -76,6 +77,7 @@ type SubInterfaceIntersection = AppInfoApi &
   ConsoleApi &
   MixerAssistApi &
   PlaybackApi &
+  MixEngineApi &
   DialogApi &
   UpdateApi &
   FeedbackApi &
@@ -249,6 +251,7 @@ describe('SoundBuddyApi composition (TD-011, #405)', () => {
     const consoleSlice: ConsoleApi = api;
     const mixerAssistSlice: MixerAssistApi = api;
     const playbackSlice: PlaybackApi = api;
+    const mixEngineSlice: MixEngineApi = api;
     const dialogSlice: DialogApi = api;
     const updateSlice: UpdateApi = api;
     const feedbackSlice: FeedbackApi = api;
@@ -266,6 +269,7 @@ describe('SoundBuddyApi composition (TD-011, #405)', () => {
       consoleSlice,
       mixerAssistSlice,
       playbackSlice,
+      mixEngineSlice,
       dialogSlice,
       updateSlice,
       feedbackSlice,
@@ -273,7 +277,7 @@ describe('SoundBuddyApi composition (TD-011, #405)', () => {
       listenerSlice,
     ];
 
-    expect(slices).toHaveLength(15);
+    expect(slices).toHaveLength(16);
     for (const slice of slices) expect(slice).toBeTruthy();
   });
 
