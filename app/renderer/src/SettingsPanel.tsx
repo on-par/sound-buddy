@@ -86,6 +86,7 @@ import SplCalibrationPanel from './SplCalibrationPanel';
 import PreflightSettings from './PreflightSettings';
 import SettingsPlanStatus from './SettingsPlanStatus';
 import MixerAssistSettings from './MixerAssistSettings';
+import McpSettings from './McpSettings';
 import {
   SETTINGS_HELP_ENTRIES,
   resolveSettingsHelp,
@@ -583,6 +584,7 @@ export default function SettingsPanel({ booted = false }: { booted?: boolean }) 
             </label>
             <SettingsNote control="shareChurchName" />
           </SettingsGroup>
+          <McpSettings />
         </div>
         <div className="settings-pane" id="settings-pane-storage" style={{ display: section === 'storage' ? 'flex' : 'none' }}>
           <SettingsGroup title="Location">

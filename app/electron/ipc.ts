@@ -12,6 +12,7 @@
 //   ipc/licensing.ts     — license get/activate/remove
 //   ipc/settings.ts      — app settings, capture rigs, native dialogs
 //   ipc/console.ts        — console scan + identity reads (#884)
+//   ipc/mcp.ts            — local read-only MCP server for the user's AI app (ADR-0175)
 //   ipc/mix-engine.ts     — native mix helper: AU list + offline render (#1936)
 //   ipc/console-eq-write-ipc.ts — vocal EQ apply/undo, the one console write (#1940)
 //
@@ -32,6 +33,7 @@ import { registerSettingsHandlers } from './ipc/settings';
 import { registerConsoleHandlers } from './ipc/console';
 import { registerConsoleEqWriteHandlers } from './ipc/console-eq-write-ipc';
 import { registerMixerAssistHandlers } from './ipc/mixer-assist';
+import { registerMcpHandlers } from './ipc/mcp';
 import { registerMixEngineHandlers } from './ipc/mix-engine';
 import { registerRecordPrintHandlers } from './ipc/record-print';
 
@@ -51,6 +53,7 @@ export function registerIpcHandlers(): void {
   registerConsoleHandlers();
   registerConsoleEqWriteHandlers();
   registerMixerAssistHandlers();
+  registerMcpHandlers();
   registerMixEngineHandlers();
   registerRecordPrintHandlers();
 }

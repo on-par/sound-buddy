@@ -226,6 +226,10 @@ const INVOKE_TABLE: Array<{ method: BridgeKey; channel: string; args: unknown[] 
   { method: 'clearMixerAssistToken', channel: 'clear-mixer-assist-token', args: [] },
   { method: 'askMixerAssist', channel: 'ask-mixer-assist', args: [{ trigger: 'question', question: 'Why is 02 flagged?', channels: [] }] },
   { method: 'cancelMixerAssist', channel: 'cancel-mixer-assist', args: [] },
+  { method: 'getMcpStatus', channel: 'get-mcp-status', args: [] },
+  { method: 'setMcpEnabled', channel: 'set-mcp-enabled', args: [true] },
+  { method: 'resetMcpToken', channel: 'reset-mcp-token', args: [] },
+  { method: 'copyMcpConnection', channel: 'copy-mcp-connection', args: ['command'] },
 ];
 
 // Methods backed by `ipc.on` rather than `ipc.invoke` — excluded from the

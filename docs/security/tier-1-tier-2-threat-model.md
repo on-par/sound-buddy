@@ -197,6 +197,10 @@ above — there is no cloud relay, and console data never leaves the LAN session
    user-supplied console address (4).
 4. **No cloud relay, ever.** No raw console data is persisted or transmitted beyond
    the LAN session. Addresses: brand/privacy risk (7).
+   *Amended by ADR-0175: when the user turns on AI access (MCP), an AI app on the same Mac
+   can read channel names, levels, routing and processing settings through a loopback,
+   token-protected server, and may send them to its own provider. Sound Buddy still relays
+   nothing itself. The settings text discloses this before the switch.*
 5. **Defensive OSC parsing.** Bounded packet size, strict type/length validation; the
    parser is treated as an untrusted-input surface and unit-tested against malformed
    packets. Addresses: UDP spoofing/malicious responder (2), untrusted input (3).

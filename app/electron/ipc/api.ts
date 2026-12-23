@@ -1480,6 +1480,25 @@ export interface MixerAssistApi {
   cancelMixerAssist(): Promise<OperationResult>;
 }
 
+/** The local MCP server (ADR-0175). The bearer token is never part of this:
+ *  copyMcpConnection puts it on the clipboard from main. */
+export interface McpStatusDto {
+  running: boolean;
+  url: string;
+  error: string | null;
+}
+
+/** `command` is the Claude Code setup command; `json` is the mcpServers block. */
+export type McpCopyKind = 'command' | 'json';
+
+export interface McpApi {
+  getMcpStatus(): Promise<McpStatusDto>;
+  setMcpEnabled(enabled: boolean): Promise<McpStatusDto>;
+  resetMcpToken(): Promise<McpStatusDto>;
+  /** False when MCP is off: there is nothing to connect to. */
+  copyMcpConnection(kind: McpCopyKind): Promise<boolean>;
+}
+
 // ─── Domain sub-interfaces ───────────────────────────────────────────────────
 // SoundBuddyApi is composed from these so a client can depend on a narrow
 // slice (e.g. `AnalysisApi`) instead of the full bridge. The runtime bridge
@@ -1859,6 +1878,7 @@ export interface SoundBuddyApi
     ConsoleApi,
     VocalEqConsoleApi,
     MixerAssistApi,
+    McpApi,
     PlaybackApi,
     MixEngineApi,
     RecordPrintApi,
