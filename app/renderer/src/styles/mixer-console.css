@@ -6,17 +6,18 @@
        surface: bank bar, fader deck with the pinned Main strip, and the
        selected channel's trim, low cut and 4-band EQ deck. Colour means
        state: meters run green to amber and never red, amber is mute,
-       the cool accent marks the selected strip. Scoped under .mxc.
+       gold marks the selected strip. Scoped under .mxc.
        ════════════════════════════════════════════════════════════════ */
     .mxc {
-      --mxc-canvas:#0A0B0D; --mxc-surface:#14161A; --mxc-surface2:#1C1F24; --mxc-surface3:#252930;
-      --mxc-hair:rgba(255,255,255,0.07); --mxc-hair-strong:rgba(255,255,255,0.12);
-      --mxc-text:#F3F4F6; --mxc-text2:#A3A9B3; --mxc-text3:#6C727C;
-      --mxc-accent:#8AA6FF; --mxc-accent-soft:rgba(138,166,255,0.14); --mxc-accent-line:rgba(138,166,255,0.45);
-      --mxc-ready:#30D158; --mxc-soft:#9BE15D; --mxc-warn:#FFB340; --mxc-ink:#1A1204;
-      --mxc-glass:#07080A; --mxc-lcd-text:#BFD3FF;
-      --mxc-panel:linear-gradient(180deg,#181B20 0%,#121418 100%);
-      --mxc-b1:#8AA6FF; --mxc-b2:#64D2C8; --mxc-b3:#C69BFF; --mxc-b4:#F5A3D6;
+      --mxc-canvas:var(--bg-app); --mxc-surface:var(--bg-panel-2); --mxc-surface2:var(--surface); --mxc-surface3:var(--surface-raised);
+      --mxc-hair:var(--border-subtle); --mxc-hair-strong:var(--border-default);
+      --mxc-text:var(--text-primary); --mxc-text2:var(--text-secondary); --mxc-text3:var(--text-tertiary);
+      --mxc-accent:var(--gold-500); --mxc-accent-soft:var(--gold-tint); --mxc-accent-line:rgba(235,185,60,0.45);
+      --mxc-ready:var(--good-500); --mxc-soft:var(--grade-b); --mxc-warn:var(--check-500); --mxc-ink:var(--text-on-accent);
+      --mxc-glass:var(--surface-inset); --mxc-lcd-text:var(--neutral-200);
+      --mxc-panel:linear-gradient(180deg,var(--neutral-800) 0%,var(--neutral-900) 100%);
+      /* EQ bands, shared with Booth Buddy (packages/design-tokens, eq-band-1 to 4). */
+      --mxc-b1:var(--azure-400); --mxc-b2:#64D2C8; --mxc-b3:#C69BFF; --mxc-b4:#F5A3D6;
       --mxc-strip-h:clamp(290px, calc(60vh - 175px), 470px);
       --mxc-curve-h:clamp(96px, calc(40vh - 220px), 190px);
       --mxc-cap-h:30px;
@@ -57,7 +58,7 @@
     .mxc-strip { flex:1 0 52px; max-width:84px; height:var(--mxc-strip-h); box-sizing:border-box; display:flex; flex-direction:column; gap:6px; padding:6px; border-radius:12px; background:var(--mxc-panel); border:1px solid var(--mxc-hair); cursor:default; min-width:0; overflow:hidden; }
     .mxc-strip.mxc-k-input { cursor:pointer; }
     .mxc-strip.mxc-k-main { flex:0 0 96px; max-width:96px; }
-    .mxc-strip.mxc-sel { border-color:var(--mxc-accent); box-shadow:0 0 0 0.5px var(--mxc-accent), 0 0 14px rgba(138,166,255,0.18); }
+    .mxc-strip.mxc-sel { border-color:var(--mxc-accent); box-shadow:0 0 0 0.5px var(--mxc-accent), 0 0 14px rgba(235,185,60,0.18); }
 
     .mxc-top { display:flex; flex-direction:column; gap:6px; flex:none; padding:0; border:0; background:none; text-align:center; cursor:inherit; border-radius:6px; }
     .mxc-scrib { position:relative; display:flex; flex-direction:column; align-items:center; gap:2px; height:36px; box-sizing:border-box; padding:6px 4px 4px; border-radius:6px; background:linear-gradient(180deg, color-mix(in srgb, var(--mxc-tint) 16%, transparent) 0%, var(--mxc-glass) 100%); overflow:hidden; }
@@ -100,7 +101,7 @@
     .mxc-lcd-dim { color:var(--mxc-text3); }
     .mxc-lcd-lg { font-size:13px; min-width:84px; }
     .mxc-key { flex:none; display:flex; align-items:center; justify-content:center; height:28px; border-radius:9px; background:linear-gradient(180deg,#24272D 0%,#1A1C20 100%); border:1px solid var(--mxc-hair-strong); color:var(--mxc-text2); font:800 15px/1 var(--font-sans); box-shadow:0 1px 2px rgba(0,0,0,0.4); }
-    .mxc-key-lit { background:linear-gradient(180deg,var(--mxc-warn) 0%,rgba(255,179,64,0.82) 100%); border-color:rgba(255,255,255,0.25); color:var(--mxc-ink); box-shadow:0 0 8px rgba(255,179,64,0.5), 0 0 2px rgba(255,179,64,0.8); }
+    .mxc-key-lit { background:linear-gradient(180deg,var(--mxc-warn) 0%,rgba(232,134,46,0.82) 100%); border-color:rgba(255,255,255,0.25); color:var(--mxc-ink); box-shadow:0 0 8px rgba(232,134,46,0.5), 0 0 2px rgba(232,134,46,0.8); }
     .mxc-key-unread { opacity:0.4; }
     .mxc-strip.mxc-muted .mxc-scrib { opacity:0.8; }
 

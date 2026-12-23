@@ -10,6 +10,7 @@ Sound Buddy is a Mac (Electron) desktop app for church audio engineers. It analy
 
 **Monorepo** (npm workspaces):
 - `packages/shared` — shared TypeScript types
+- `packages/design-tokens` — the shared look of the Buddy apps, generated as CSS and Swift
 - `packages/scene-inspector` — M32R .scn scene file parser and diff
 - `packages/audio-engine` — core audio analysis (sox, ffprobe, numpy/scipy spectrum)
 - `packages/cli` — `buddy` CLI tool
