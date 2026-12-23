@@ -42,7 +42,7 @@ describe('the first line', () => {
   ])('of the %s file names the version and the checksum of the rest', (_name, text) => {
     const newline = text.indexOf('\n');
     const checksum = createHash('sha256').update(text.slice(newline + 1)).digest('hex');
-    expect(text.slice(0, newline)).toContain('buddy-design-tokens 1.2.3');
+    expect(text.slice(0, newline)).toContain('buddy-look 1.2.3');
     expect(text.slice(0, newline)).toContain(`sha256:${checksum}`);
   });
 });
