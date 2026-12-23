@@ -10,7 +10,7 @@
 import type { AnalysisSummary, ConsoleChannelStateDto, ConsoleStripDetailDto, AppSettings } from '../ipc/api';
 import type { ConsoleIdentity } from '../ipc/console-discovery';
 import { hasConsoleNetworkConsent } from '../console-network-consent';
-import type { McpTool, McpToolResult, McpToolset } from './protocol';
+import type { McpTool, McpToolset } from './protocol';
 
 export const DEFAULT_SCORE_LIMIT = 10;
 export const MAX_SCORE_LIMIT = 50;
