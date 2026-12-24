@@ -28,7 +28,7 @@ export interface SharedConsoleSocket {
   close: () => void;
 }
 
-export function createSharedConsoleSocket(deps: ConsoleDiscoveryDeps): SharedConsoleSocket {
+export function createSharedConsoleSocket(deps: ConsoleDiscoveryDeps, ip: string): SharedConsoleSocket {
   const clients = new Set<Client>();
   let raw: ConsoleDiscoverySocket | null = null;
   let bound = false;
@@ -51,8 +51,12 @@ export function createSharedConsoleSocket(deps: ConsoleDiscoveryDeps): SharedCon
     });
     // A dead socket (network change, sleep) is dropped here; the next query opens a fresh one.
     socket.on('error', (err: Error & { code?: string }) => {
-      if (raw !== socket) return;
-      deps.log(`console-shared-socket: socket error ${err.code ?? err.message}; reopening on the next query`);
+      const code = err.code ?? err.message;
+      if (raw !== socket) {
+        deps.log(`console-shared-socket: ignoring an error on a closed socket for ${ip}: ${code}`);
+        return;
+      }
+      deps.log(`console-shared-socket: socket error ${code} for ${ip}; reopening on the next query`);
       retire(err);
     });
     socket.bind(() => {

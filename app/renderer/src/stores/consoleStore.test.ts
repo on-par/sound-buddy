@@ -40,6 +40,34 @@ function decline() {
 }
 
 describe('createConsoleStore', () => {
+  it.each([
+    ['scanConsoles', 'scan'],
+    ['fetchConsoleIdentity', 'selectConsole'],
+    ['fetchConsoleIdentity', 'submitManualIp'],
+    ['startConsoleLiveState', 'startLiveState'],
+    ['stopConsoleLiveState', 'stopLiveState'],
+    ['startConsoleSceneCapture', 'startSceneCapture'],
+    ['cancelConsoleSceneCapture', 'cancelSceneCapture'],
+    ['diffScenes', 'compareLastSceneCaptures'],
+  ] as const)('logs one warning with the error code when %s throws in %s', async (method, action) => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const mock = createMockSoundBuddy({
+        [method]: async () => {
+          throw Object.assign(new Error('bridge disconnected'), { code: 'EBRIDGE' });
+        },
+      });
+      const store = createConsoleStore(() => mock.api, allow);
+      store.setState({ selectedIp: '10.0.0.5', manualIp: '10.0.0.5', captureHistory: ['a.scn', 'b.scn'] });
+
+      await store.getState()[action]('10.0.0.5');
+
+      expect(warn).toHaveBeenCalledExactlyOnceWith('console-store', { action, code: 'EBRIDGE' });
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
   it('starts idle with nothing found and no identity', () => {
     const mock = createMockSoundBuddy();
     const store = createConsoleStore(() => mock.api, allow);

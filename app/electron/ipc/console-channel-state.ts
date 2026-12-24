@@ -141,31 +141,35 @@ export async function readChannelStates(
 
   const paths = channelNodePaths(options?.channelCount);
   const lines = options?.held ?? new Map<string, string>();
-  let completed = 0;
+  const fresh = new Set<string>(); // paths answered in this walk, unlike `lines`, which outlives it
   let missedInARow = 0;
   let firstMiss: { path: string; err: unknown } | null = null;
   for (const path of paths) {
     try {
       const attempts = path === paths[0] ? INITIAL_CHANNEL_CONFIG_READ_ATTEMPTS : 1;
       lines.set(path, await readNodeLine(deps, ip, path, options?.queryOptions, attempts));
-      completed += 1;
+      fresh.add(path);
       missedInARow = 0;
     } catch (err) {
       deps.log(`console-channel-state: read of ${path} failed for ${ip}; keeping the last value: ${String(err)}`);
       firstMiss ??= { path, err };
       missedInARow += 1;
-      if (missedInARow >= MAX_CONSECUTIVE_MISSED_READS) throw walkError(ip, firstMiss.path, completed, paths.length, firstMiss.err);
+      if (missedInARow >= MAX_CONSECUTIVE_MISSED_READS) throw walkError(ip, firstMiss.path, fresh.size, paths.length, firstMiss.err);
     }
   }
 
   // A channel shows only once all its nodes have been read: a parsed strip
   // with a missing line would carry made-up defaults (fader 0 dB, on).
   const readable: string[] = [];
+  let anyReadInFull = false;
   for (let i = 0; i < paths.length; i += NODES_PER_CHANNEL) {
-    const strip = paths.slice(i, i + NODES_PER_CHANNEL).map((path) => lines.get(path));
+    const nodes = paths.slice(i, i + NODES_PER_CHANNEL);
+    anyReadInFull ||= nodes.every((path) => fresh.has(path));
+    const strip = nodes.map((path) => lines.get(path));
     if (strip.every((line) => line !== undefined)) readable.push(...strip);
   }
-  if (readable.length === 0 && firstMiss) throw walkError(ip, firstMiss.path, completed, paths.length, firstMiss.err);
+  // Held values must not pass for a live read when the console answered no channel in full.
+  if (!anyReadInFull && firstMiss) throw walkError(ip, firstMiss.path, fresh.size, paths.length, firstMiss.err);
 
   const strips = parseChannelStrips(readable.join('\n'));
   return strips.map((s) => ({

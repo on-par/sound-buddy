@@ -22,6 +22,7 @@ import type {
   AnalysisApi,
 } from '../../../electron/ipc/api';
 import { INVALID_CONSOLE_IP_ERROR, isValidConsoleIp } from '../../../electron/ipc/console-ip';
+import { errorCode } from '../input-level';
 import { useConsoleNetworkConsentStore } from './consoleNetworkConsentStore';
 
 export type ConsoleScanStatus = 'idle' | 'scanning' | 'done' | 'error';
@@ -141,6 +142,10 @@ const INITIAL_STATE = {
   sceneDiffError: null as string | null,
 };
 
+function warnFailure(action: string, err: unknown): void {
+  console.warn('console-store', { action, code: errorCode(err) });
+}
+
 async function leaveConsole(
   ip: string,
   get: () => ConsoleState,
@@ -190,7 +195,8 @@ export function createConsoleStore(
         } else {
           set({ scanStatus: 'error', scanError: result.error, found: [] });
         }
-      } catch {
+      } catch (err) {
+        warnFailure('scan', err);
         if (myRequestId !== scanRequestId) return;
         set({
           scanStatus: 'error',
@@ -217,7 +223,8 @@ export function createConsoleStore(
         } else {
           set({ identityStatus: 'error', identityError: result.error, identity: null });
         }
-      } catch {
+      } catch (err) {
+        warnFailure('selectConsole', err);
         if (myRequestId !== identityRequestId) return;
         set({
           identityStatus: 'error',
@@ -257,7 +264,8 @@ export function createConsoleStore(
         } else {
           set({ identityStatus: 'error', identityError: result.error, identity: null });
         }
-      } catch {
+      } catch (err) {
+        warnFailure('submitManualIp', err);
         if (myRequestId !== identityRequestId) return;
         set({
           identityStatus: 'error',
@@ -335,7 +343,8 @@ export function createConsoleStore(
             link: INITIAL_CONSOLE_LINK,
           });
         }
-      } catch {
+      } catch (err) {
+        warnFailure('startLiveState', err);
         set({
           liveStateStatus: 'error',
           liveStateError: LIVE_STATE_FAILED_MESSAGE,
@@ -349,7 +358,8 @@ export function createConsoleStore(
       try {
         await getApi().stopConsoleLiveState();
         set({ liveStateStatus: 'idle', liveStateError: null, ...CLEARED_LIVE_READS, link: INITIAL_CONSOLE_LINK });
-      } catch {
+      } catch (err) {
+        warnFailure('stopLiveState', err);
         set({ liveStateStatus: 'error', liveStateError: LIVE_STATE_FAILED_MESSAGE });
       }
     },
@@ -403,7 +413,8 @@ export function createConsoleStore(
             captureError: result.error,
           });
         }
-      } catch {
+      } catch (err) {
+        warnFailure('startSceneCapture', err);
         set({ captureStatus: 'error', captureFilePath: null, captureError: CAPTURE_FAILED_MESSAGE });
       }
     },
@@ -411,7 +422,8 @@ export function createConsoleStore(
     async cancelSceneCapture() {
       try {
         await getApi().cancelConsoleSceneCapture();
-      } catch {
+      } catch (err) {
+        warnFailure('cancelSceneCapture', err);
         set({ captureStatus: 'error', captureError: CAPTURE_FAILED_MESSAGE });
       }
     },
@@ -433,7 +445,8 @@ export function createConsoleStore(
         } else {
           set({ sceneDiffStatus: 'error', sceneDiff: null, sceneDiffError: result.error });
         }
-      } catch {
+      } catch (err) {
+        warnFailure('compareLastSceneCaptures', err);
         set({ sceneDiffStatus: 'error', sceneDiff: null, sceneDiffError: SCENE_DIFF_FAILED_MESSAGE });
       }
     },

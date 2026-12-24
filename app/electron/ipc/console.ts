@@ -175,7 +175,7 @@ export function registerConsoleHandlers(): void {
       // The poll and the heartbeat share one socket, so the console sees one
       // steady client instead of a new one per query (ADR-0175). Meters keep
       // their own subscription socket (ADR-0069).
-      querySocket = createSharedConsoleSocket({ log });
+      querySocket = createSharedConsoleSocket({ log }, ip);
       const queryDeps = { log, createSocket: querySocket.createSocket };
       liveStateHandle = startChannelStateSubscription(
         queryDeps,

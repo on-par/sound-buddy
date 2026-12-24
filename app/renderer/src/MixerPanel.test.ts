@@ -200,6 +200,18 @@ describe('MixerPanel connect path without the Console tab (#1843)', () => {
     expect(html).not.toContain('id="mixer-live-error"');
   });
 
+  it('a watch error replaces the meters notice, which would claim channel state is still being read', () => {
+    useConsoleStore.setState({
+      selectedIp: '10.0.0.5',
+      liveStateStatus: 'watching',
+      liveStateError: 'No answer to /ch/01/config.',
+      link: { status: 'online', metersDegraded: true },
+    });
+    const html = render();
+    expect(html).toContain('id="mixer-live-error" role="alert">No answer to /ch/01/config.');
+    expect(html).not.toContain('id="mixer-link-notice"');
+  });
+
   it('unsupported model: names what was detected, says it is not supported yet, never shows the board', () => {
     useConsoleStore.setState({ selectedIp: '10.0.0.9', identityStatus: 'loaded', identity: { ip: '10.0.0.9', model: 'WING', firmware: '3.0' } });
     const html = render();

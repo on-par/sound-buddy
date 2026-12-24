@@ -52,7 +52,6 @@ vi.mock('../telemetry', () => ({
 
 import {
   registerConsoleHandlers,
-  isValidConsoleIp,
   CONSOLE_METER_TIME_FACTOR,
   shouldReadMixerDetail,
   INVALID_CONSOLE_IP_ERROR,
@@ -135,33 +134,6 @@ beforeEach(() => {
 afterEach(() => {
   vi.unstubAllEnvs();
   vi.useRealTimers();
-});
-
-describe('isValidConsoleIp', () => {
-  it('accepts a well-formed IPv4 address', () => {
-    expect(isValidConsoleIp('192.168.1.50')).toBe(true);
-  });
-
-  it('rejects a non-string', () => {
-    expect(isValidConsoleIp(42)).toBe(false);
-    expect(isValidConsoleIp(undefined)).toBe(false);
-  });
-
-  it('rejects too few octets', () => {
-    expect(isValidConsoleIp('1.2.3')).toBe(false);
-  });
-
-  it('rejects an octet over 255', () => {
-    expect(isValidConsoleIp('1.2.3.256')).toBe(false);
-  });
-
-  it('rejects a leading-zero octet', () => {
-    expect(isValidConsoleIp('01.2.3.4')).toBe(false);
-  });
-
-  it('rejects non-numeric text', () => {
-    expect(isValidConsoleIp('not-an-ip')).toBe(false);
-  });
 });
 
 describe('shouldReadMixerDetail: follows the Mixer tab gate (mixer flag + setting)', () => {

@@ -85,7 +85,7 @@ describe('a console watch against a desk that caps clients at four (v0.10.2 drop
     vi.useFakeTimers();
     const desk = cappedConsole();
     const log = vi.fn();
-    const shared = createSharedConsoleSocket({ createSocket: desk.createSocket, log });
+    const shared = createSharedConsoleSocket({ createSocket: desk.createSocket, log }, IP);
     const deps = { log, createSocket: shared.createSocket };
     const snapshots: ConsoleChannelState[][] = [];
     const errors: string[] = [];
@@ -122,7 +122,7 @@ describe('createSharedConsoleSocket', () => {
   it('opens a default udp4 socket lazily, binds it once, and keeps it open between queries', async () => {
     const raw = rawSocket();
     createSocketMock.mockReturnValue(raw);
-    const shared = createSharedConsoleSocket({ log: vi.fn() });
+    const shared = createSharedConsoleSocket({ log: vi.fn() }, IP);
     expect(createSocketMock).not.toHaveBeenCalled();
 
     for (let i = 0; i < 2; i++) {
@@ -144,7 +144,7 @@ describe('createSharedConsoleSocket', () => {
     raw.bind = vi.fn((cb: () => void) => {
       bound = cb;
     });
-    const shared = createSharedConsoleSocket({ createSocket: () => raw, log: vi.fn() });
+    const shared = createSharedConsoleSocket({ createSocket: () => raw, log: vi.fn() }, IP);
     const ready = [vi.fn(), vi.fn()];
 
     for (const cb of ready) shared.createSocket().bind(cb);
@@ -158,7 +158,7 @@ describe('createSharedConsoleSocket', () => {
 
   it('forwards setBroadcast and send to the real socket', () => {
     const raw = rawSocket();
-    const client = createSharedConsoleSocket({ createSocket: () => raw, log: vi.fn() }).createSocket();
+    const client = createSharedConsoleSocket({ createSocket: () => raw, log: vi.fn() }, IP).createSocket();
     client.bind(() => {});
 
     client.setBroadcast(true);
@@ -172,7 +172,7 @@ describe('createSharedConsoleSocket', () => {
     const raws = [rawSocket(), rawSocket()];
     let next = 0;
     const log = vi.fn();
-    const shared = createSharedConsoleSocket({ createSocket: () => raws[next++], log });
+    const shared = createSharedConsoleSocket({ createSocket: () => raws[next++], log }, IP);
     const deps = { log, createSocket: shared.createSocket };
 
     const failed = queryConsole(deps, IP, '/status', parseStatusReply);
@@ -182,6 +182,8 @@ describe('createSharedConsoleSocket', () => {
 
     expect(raws[0].close).toHaveBeenCalledTimes(1);
     expect(log.mock.calls.filter(([m]) => String(m).includes('EHOSTUNREACH'))).toHaveLength(1);
+    expect(log).toHaveBeenCalledWith(expect.stringContaining(`socket error EHOSTUNREACH for ${IP}`));
+    expect(log).toHaveBeenCalledWith(expect.stringMatching(/closed socket for 10\.0\.0\.5: late error/));
     const recovered = queryConsole(deps, IP, '/status', parseStatusReply);
     raws[1].emit('message', oscReply('/status', ['active', IP, 'FOH']), { address: IP });
     await expect(recovered).resolves.toMatchObject({ state: 'active' });
@@ -190,7 +192,7 @@ describe('createSharedConsoleSocket', () => {
   it('logs an error that carries no code by its message', () => {
     const raw = rawSocket();
     const log = vi.fn();
-    createSharedConsoleSocket({ createSocket: () => raw, log }).createSocket();
+    createSharedConsoleSocket({ createSocket: () => raw, log }, IP).createSocket();
 
     raw.emit('error', new Error('odd failure'));
 
@@ -199,7 +201,7 @@ describe('createSharedConsoleSocket', () => {
 
   it('close() fails in-flight and later queries at once and opens no new socket', async () => {
     const create = vi.fn(() => rawSocket());
-    const shared = createSharedConsoleSocket({ createSocket: create, log: vi.fn() });
+    const shared = createSharedConsoleSocket({ createSocket: create, log: vi.fn() }, IP);
     const deps = { log: vi.fn(), createSocket: shared.createSocket };
     const inFlight = queryConsole(deps, IP, '/status', parseStatusReply);
 

@@ -138,6 +138,25 @@ describe('readChannelStates', () => {
     await expect(readChannelStates(deps(), GRANTED, IP)).rejects.toThrow(/did not answer "\/ch\/01\/mix" \(64 of 96/);
   });
 
+  it('held values never hide a walk in which no channel could be read in full', async () => {
+    const held = new Map<string, string>();
+    recordingConsole();
+    await readChannelStates(deps(), GRANTED, IP, { held });
+    recordingConsole((path) => path.endsWith('/mix'));
+
+    await expect(readChannelStates(deps(), GRANTED, IP, { held })).rejects.toThrow(/did not answer "\/ch\/01\/mix" \(64 of 96/);
+  });
+
+  it('logs the path and error when the first read is retried', async () => {
+    queryConsoleMock.mockRejectedValueOnce(new Error('timeout'));
+    queryConsoleMock.mockResolvedValue('/ch/01/config "Kick" 1 RD 1');
+    const d = deps();
+
+    await readChannelStates(d, GRANTED, IP, { channelCount: 1 });
+
+    expect(d.log).toHaveBeenCalledExactlyOnceWith(`console-channel-state: retrying /ch/01/config for ${IP}: Error: timeout`);
+  });
+
   it('reports an exhausted first channel-state /node read as a protocol failure with its path and progress', async () => {
     const cause = new Error('timeout');
     queryConsoleMock.mockRejectedValue(cause);

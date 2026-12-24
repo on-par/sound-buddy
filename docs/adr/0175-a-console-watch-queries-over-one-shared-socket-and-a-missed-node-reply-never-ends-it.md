@@ -22,9 +22,12 @@ last 3 seconds as online and an unanswered query as a value it does not have yet
 - The poll and the heartbeat of one watch share one socket (`console-shared-socket.ts`). A socket
   error retires it and the next query opens a fresh one. Meters keep their own socket (ADR-0069).
 - A missed read keeps that path's last value and is logged. A walk fails only after 3 misses in a
-  row, or when no channel could be read in full. A channel never read in full is left out.
+  row, or when that walk read no channel in full, whatever values are held. A channel never read in
+  full is left out.
 - `{ error }` on `console-live-state` is a message, not the end of the watch. Only stopping, or a
   failed start, ends it. Reachability stays the heartbeat's job (ADR-0079).
+  Reopening after a socket error is the one exception to ADR-0079's rule that a degraded path creates
+  no new socket: the errored one is closed first, so there is never more than one.
 
 ## Consequences
 

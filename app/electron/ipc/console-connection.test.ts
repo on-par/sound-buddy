@@ -414,7 +414,8 @@ describe('startConsoleHeartbeat', () => {
   it('calls onStatusChange("offline") after a poll exhausts its retries with no reply', async () => {
     vi.useFakeTimers();
     const socket = fakeSocket();
-    const deps: ConsoleDiscoveryDeps = { createSocket: () => socket, log: vi.fn() };
+    const log = vi.fn();
+    const deps: ConsoleDiscoveryDeps = { createSocket: () => socket, log };
     const onStatusChange = vi.fn();
 
     const stop = startConsoleHeartbeat(deps, GRANTED, '192.168.1.77', onStatusChange);
@@ -423,6 +424,7 @@ describe('startConsoleHeartbeat', () => {
     );
 
     expect(onStatusChange).toHaveBeenCalledWith('offline');
+    expect(log).toHaveBeenCalledWith(expect.stringMatching(/heartbeat failed for 192\.168\.1\.77: .*No reply/));
     stop();
   });
 
