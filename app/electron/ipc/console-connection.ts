@@ -175,7 +175,8 @@ export function startConsoleHeartbeat(
       () => {
         if (!stopped) onStatusChange('online');
       },
-      () => {
+      (err) => {
+        deps.log(`console-connection: heartbeat failed for ${ip}: ${String(err)}`);
         if (!stopped) onStatusChange('offline');
       }
     );

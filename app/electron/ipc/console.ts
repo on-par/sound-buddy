@@ -24,6 +24,8 @@ import { getSettings } from '../settings';
 import { resolveAppFeatureFlags, type FeatureFlags } from '../feature-flags';
 import { discoverConsoles } from './console-discovery';
 import type { ConsoleDiscoverySocket } from './console-discovery';
+import { INVALID_CONSOLE_IP_ERROR, isValidConsoleIp } from './console-ip';
+import { createSharedConsoleSocket, type SharedConsoleSocket } from './console-shared-socket';
 import { fetchConsoleIdentity, startConsoleHeartbeat } from './console-connection';
 import { startChannelStateSubscription, type ChannelStateSubscriptionHandle } from './console-channel-state';
 import { startMeterSubscription, type MeterSubscriptionHandle } from './console-meters';
@@ -42,10 +44,8 @@ import type {
   AppSettings,
 } from './api';
 
-const IPV4_PATTERN = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/;
-const MAX_OCTET = 255;
+export { INVALID_CONSOLE_IP_ERROR, isValidConsoleIp };
 
-export const INVALID_CONSOLE_IP_ERROR = 'Enter the console IP as four numbers separated by dots, for example 192.168.1.50.';
 export const SCAN_CONSOLES_FAILED_ERROR =
   "Couldn't scan for a console. Check this Mac is on the same network as the console, then try again.";
 export const SCENE_CAPTURE_BUSY_ERROR = 'A console scene capture is already running.';
@@ -56,16 +56,6 @@ export const SCENE_CAPTURE_CANCELLED_ERROR = 'Scene capture cancelled. Nothing w
 // re-rendering the channel list at animation rate — see this PR's ADR and
 // ADR-0005. #883's grammar: frame interval = 50ms x time factor.
 export const CONSOLE_METER_TIME_FACTOR = 4; // 200ms frames (5 Hz)
-
-export function isValidConsoleIp(ip: unknown): ip is string {
-  if (typeof ip !== 'string') return false;
-  const match = IPV4_PATTERN.exec(ip);
-  if (!match) return false;
-  return match.slice(1).every((octet) => {
-    if (octet.length > 1 && octet.startsWith('0')) return false;
-    return Number(octet) <= MAX_OCTET;
-  });
-}
 
 /** Whether the live-state poll also reads the slow tier (strip detail: trim,
  *  HPF, gate, PEQ, sends, and the bus/main surfaces) the Mixer inspector
@@ -85,6 +75,7 @@ function actionableError(err: unknown, fallback: string): string {
 // stacking a second poll loop; module-level so both handlers can reach it.
 let liveStateHandle: ChannelStateSubscriptionHandle | null = null;
 let meterHandle: MeterSubscriptionHandle | null = null;
+let querySocket: SharedConsoleSocket | null = null;
 let heartbeatStop: (() => void) | null = null;
 let linkState: ConsoleLinkState = INITIAL_CONSOLE_LINK_STATE;
 let sceneCaptureAbort: AbortController | null = null;
@@ -100,6 +91,8 @@ function stopLiveStateSubscription(): void {
   meterHandle = null;
   heartbeatStop?.();
   heartbeatStop = null;
+  querySocket?.close();
+  querySocket = null;
   linkState = INITIAL_CONSOLE_LINK_STATE;
 }
 
@@ -179,8 +172,13 @@ export function registerConsoleHandlers(): void {
         if (!wc.isDestroyed()) wc.send('console-live-state', { link: next });
       };
       const settings = getSettings();
+      // The poll and the heartbeat share one socket, so the console sees one
+      // steady client instead of a new one per query (ADR-0175). Meters keep
+      // their own subscription socket (ADR-0069).
+      querySocket = createSharedConsoleSocket({ log }, ip);
+      const queryDeps = { log, createSocket: querySocket.createSocket };
       liveStateHandle = startChannelStateSubscription(
-        { log },
+        queryDeps,
         settings,
         ip,
         (channels, readAt) => {
@@ -232,7 +230,7 @@ export function registerConsoleHandlers(): void {
       // 3 retries (<=1.4s), fired on a fixed 5s interval — no backoff growth,
       // no unbounded loop (#886 acceptance criterion). Started last, inside
       // this try, so a thrown consent error is handled by the existing catch.
-      heartbeatStop = startConsoleHeartbeat({ log }, getSettings(), ip, (status) => pushLink({ type: 'heartbeat', status }));
+      heartbeatStop = startConsoleHeartbeat(queryDeps, getSettings(), ip, (status) => pushLink({ type: 'heartbeat', status }));
       return { success: true };
     } catch (err) {
       stopLiveStateSubscription();

@@ -55,6 +55,12 @@ describe('parseLatestMacYml', () => {
     expect(feed).not.toHaveProperty('blockMapSize');
   });
 
+  it('reads the same feed when it carries multi-line release notes', () => {
+    const notes = 'releaseNotes: |\n  # Notes\n\n  version: 9.9.9 is not this version\n';
+    const withNotes = LATEST_MAC_YML.replace('releaseDate:', `${notes}releaseDate:`);
+    expect(parseLatestMacYml(withNotes)).toEqual(parseLatestMacYml(LATEST_MAC_YML));
+  });
+
   it('strips surrounding single or double quotes from a quoted value', () => {
     const feed = parseLatestMacYml(`version: '0.8.31'\npath: "Sound.Buddy-0.8.31-arm64-mac.zip"\n`);
     expect(feed.version).toBe('0.8.31');

@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Patrick Robinson (on-par). All rights reserved.
 // Licensed under the Sound Buddy Desktop Application License (app/LICENSE).
 
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import {
   createConsoleStore,
   CONSENT_DECLINED_MESSAGE,
@@ -13,6 +13,7 @@ import {
   INITIAL_CONSOLE_LINK,
 } from './consoleStore';
 import { createMockSoundBuddy } from '../mock-sound-buddy';
+import { INVALID_CONSOLE_IP_ERROR } from '../../../electron/ipc/console-ip';
 
 const CONSOLE_A = { ip: '10.0.0.5', model: 'M32R', firmware: '4.0' };
 const IDENTITY_A = { ip: '10.0.0.5', model: 'M32R', firmware: '4.0', name: 'Main' };
@@ -39,6 +40,34 @@ function decline() {
 }
 
 describe('createConsoleStore', () => {
+  it.each([
+    ['scanConsoles', 'scan'],
+    ['fetchConsoleIdentity', 'selectConsole'],
+    ['fetchConsoleIdentity', 'submitManualIp'],
+    ['startConsoleLiveState', 'startLiveState'],
+    ['stopConsoleLiveState', 'stopLiveState'],
+    ['startConsoleSceneCapture', 'startSceneCapture'],
+    ['cancelConsoleSceneCapture', 'cancelSceneCapture'],
+    ['diffScenes', 'compareLastSceneCaptures'],
+  ] as const)('logs one warning with the error code when %s throws in %s', async (method, action) => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const mock = createMockSoundBuddy({
+        [method]: async () => {
+          throw Object.assign(new Error('bridge disconnected'), { code: 'EBRIDGE' });
+        },
+      });
+      const store = createConsoleStore(() => mock.api, allow);
+      store.setState({ selectedIp: '10.0.0.5', manualIp: '10.0.0.5', captureHistory: ['a.scn', 'b.scn'] });
+
+      await store.getState()[action]('10.0.0.5');
+
+      expect(warn).toHaveBeenCalledExactlyOnceWith('console-store', { action, code: 'EBRIDGE' });
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
   it('starts idle with nothing found and no identity', () => {
     const mock = createMockSoundBuddy();
     const store = createConsoleStore(() => mock.api, allow);
@@ -247,6 +276,37 @@ describe('createConsoleStore', () => {
       expect(mock.calls).toContainEqual({ method: 'fetchConsoleIdentity', args: ['10.0.0.5'] });
     });
 
+    it.each(['not-an-ip', '10.0.0', '10.0.0.256', '10.0.0.05', '10.0.0.5:10023'])(
+      'submitManualIp rejects "%s" on the spot and leaves the current console alone',
+      async (value) => {
+        const mock = createMockSoundBuddy();
+        const consent = vi.fn(allow);
+        const store = createConsoleStore(() => mock.api, consent);
+        store.setState({ selectedIp: '10.0.0.9', identityStatus: 'loaded', identity: IDENTITY_A, liveStateStatus: 'watching' });
+        store.getState().setManualIp(value);
+
+        await store.getState().submitManualIp();
+
+        expect(store.getState().manualIpError).toBe(INVALID_CONSOLE_IP_ERROR);
+        expect(store.getState()).toMatchObject({ selectedIp: '10.0.0.9', identityStatus: 'loaded', liveStateStatus: 'watching' });
+        expect(consent).not.toHaveBeenCalled();
+        expect(mock.calls).toEqual([]);
+      }
+    );
+
+    it('typing again, or submitting a valid IP, clears the manual IP error', async () => {
+      const mock = createMockSoundBuddy();
+      const store = createConsoleStore(() => mock.api, allow);
+      store.setState({ manualIpError: INVALID_CONSOLE_IP_ERROR });
+      store.getState().setManualIp('10.0.0.5');
+      expect(store.getState().manualIpError).toBeNull();
+
+      store.setState({ manualIpError: INVALID_CONSOLE_IP_ERROR });
+      await store.getState().submitManualIp();
+      expect(store.getState().manualIpError).toBeNull();
+      expect(store.getState().selectedIp).toBe('10.0.0.5');
+    });
+
     it('submitManualIp with whitespace-only input performs no IPC call', async () => {
       const mock = createMockSoundBuddy();
       const store = createConsoleStore(() => mock.api, allow);
@@ -428,7 +488,7 @@ describe('createConsoleStore', () => {
       expect(store.getState().liveChannels).toEqual([CHANNEL_1]);
     });
 
-    it('an emitted { error } sets liveStateStatus error with that message', async () => {
+    it('an emitted { error } shows the message but keeps watching, because the poll is still running (v0.10.2 drop)', async () => {
       const mock = createMockSoundBuddy();
       const store = createConsoleStore(() => mock.api, allow);
       store.setState({ selectedIp: '10.0.0.5' });
@@ -436,8 +496,11 @@ describe('createConsoleStore', () => {
       await store.getState().startLiveState();
       mock.emit('onConsoleLiveState', { error: 'the console did not answer' });
 
-      expect(store.getState().liveStateStatus).toBe('error');
+      expect(store.getState().liveStateStatus).toBe('watching');
       expect(store.getState().liveStateError).toBe('the console did not answer');
+
+      mock.emit('onConsoleLiveState', { channels: [CHANNEL_1], readAt: 1 });
+      expect(store.getState().liveStateError).toBeNull();
     });
 
     it('a second startLiveState does not register a second listener', async () => {

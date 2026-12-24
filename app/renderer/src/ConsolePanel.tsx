@@ -129,6 +129,7 @@ export default function ConsolePanel(): JSX.Element | null {
     identityStatus: st.identityStatus,
     identityError: st.identityError,
     manualIp: st.manualIp,
+    manualIpError: st.manualIpError,
     liveChannels: st.liveChannels,
     liveStateStatus: st.liveStateStatus,
     liveStateError: st.liveStateError,
@@ -381,6 +382,11 @@ export default function ConsolePanel(): JSX.Element | null {
       >
         Use this IP
       </button>
+      {s.manualIpError && (
+        <p id="console-manual-error" role="alert">
+          {s.manualIpError}
+        </p>
+      )}
 
       <p className="console-readonly-note">Sound Buddy only reads from the console — it never changes console settings.</p>
     </div>

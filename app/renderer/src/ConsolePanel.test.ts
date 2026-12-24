@@ -36,6 +36,7 @@ const CONSOLE_INITIAL_STATE = {
   identityStatus: 'idle' as const,
   identityError: null,
   manualIp: '',
+  manualIpError: null,
   liveChannels: [],
   liveStateStatus: 'idle' as const,
   liveStateError: null,
@@ -210,6 +211,13 @@ describe('ConsolePanel (#884)', () => {
     const html = renderMarkup();
 
     expect(html).toMatch(/id="console-manual-submit"[^>]*disabled/);
+  });
+
+  it('shows the manual IP error in a role="alert" node', () => {
+    expect(renderMarkup()).not.toContain('id="console-manual-error"');
+    useConsoleStore.setState({ manualIp: '10.0.0', manualIpError: 'Enter the console IP.' });
+
+    expect(renderMarkup()).toContain('id="console-manual-error" role="alert">Enter the console IP.');
   });
 
   it('enables the manual submit button once an IP is entered', () => {

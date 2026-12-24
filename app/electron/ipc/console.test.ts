@@ -52,7 +52,6 @@ vi.mock('../telemetry', () => ({
 
 import {
   registerConsoleHandlers,
-  isValidConsoleIp,
   CONSOLE_METER_TIME_FACTOR,
   shouldReadMixerDetail,
   INVALID_CONSOLE_IP_ERROR,
@@ -93,6 +92,9 @@ function startLiveState(event: unknown, ip: unknown) {
   return (handlers.get('start-console-live-state') as Handler)(event, ip);
 }
 
+// The poll and the heartbeat get the watch's one shared query socket.
+const WATCH_DEPS = { log: expect.any(Function), createSocket: expect.any(Function) };
+
 function stopLiveState() {
   return (handlers.get('stop-console-live-state') as Handler)();
 }
@@ -132,33 +134,6 @@ beforeEach(() => {
 afterEach(() => {
   vi.unstubAllEnvs();
   vi.useRealTimers();
-});
-
-describe('isValidConsoleIp', () => {
-  it('accepts a well-formed IPv4 address', () => {
-    expect(isValidConsoleIp('192.168.1.50')).toBe(true);
-  });
-
-  it('rejects a non-string', () => {
-    expect(isValidConsoleIp(42)).toBe(false);
-    expect(isValidConsoleIp(undefined)).toBe(false);
-  });
-
-  it('rejects too few octets', () => {
-    expect(isValidConsoleIp('1.2.3')).toBe(false);
-  });
-
-  it('rejects an octet over 255', () => {
-    expect(isValidConsoleIp('1.2.3.256')).toBe(false);
-  });
-
-  it('rejects a leading-zero octet', () => {
-    expect(isValidConsoleIp('01.2.3.4')).toBe(false);
-  });
-
-  it('rejects non-numeric text', () => {
-    expect(isValidConsoleIp('not-an-ip')).toBe(false);
-  });
 });
 
 describe('shouldReadMixerDetail: follows the Mixer tab gate (mixer flag + setting)', () => {
@@ -322,7 +297,7 @@ describe('start-console-live-state / stop-console-live-state', () => {
     expect(result).toEqual({ success: true });
     expect(received).toHaveLength(1);
     const [deps, settings, ip, onSnapshot, onError, options] = received[0];
-    expect(deps).toEqual({ log: expect.any(Function) });
+    expect(deps).toEqual(WATCH_DEPS);
     expect(settings).toEqual({ consoleNetworkConsentGranted: true });
     expect(ip).toBe('10.0.0.5');
     expect(typeof onSnapshot).toBe('function');
@@ -701,11 +676,24 @@ describe('start-console-live-state / stop-console-live-state', () => {
     await startLiveState(event, '10.0.0.5');
 
     expect(startConsoleHeartbeatMock).toHaveBeenCalledWith(
-      { log: expect.any(Function) },
+      WATCH_DEPS,
       { consoleNetworkConsentGranted: true },
       '10.0.0.5',
       expect.any(Function)
     );
+  });
+
+  it('hands the poll and the heartbeat one shared socket, and stopping the watch closes it', async () => {
+    startChannelStateSubscriptionMock.mockReturnValue({ stop: vi.fn() });
+    const { event } = makeFakeEvent();
+
+    await startLiveState(event, '10.0.0.5');
+    const pollDeps = startChannelStateSubscriptionMock.mock.calls[0][0] as { createSocket: () => unknown };
+    const heartbeatDeps = startConsoleHeartbeatMock.mock.calls[0][0] as { createSocket: () => unknown };
+    expect(heartbeatDeps.createSocket).toBe(pollDeps.createSocket);
+    await stopLiveState();
+
+    expect(() => pollDeps.createSocket()).toThrow('watch stopped');
   });
 
   it('an offline heartbeat callback sends exactly one link push', async () => {
