@@ -220,7 +220,7 @@ jobs:
             app/release/latest-mac.yml
             app/release/latest.json
           fail_on_unmatched_files: true
-          generate_release_notes: true
+          body_path: RELEASE_HIGHLIGHTS.md
 
       - name: Delete the temporary keychain
         if: always()
