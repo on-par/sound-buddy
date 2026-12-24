@@ -50,10 +50,27 @@ export const MATRIX_ENV = { ...LICENSE_ENV, SOUND_BUDDY_DISABLE_LICENSE_REFRESH:
 /** MATRIX_ENV plus the trial kill-switch, for the deterministic free state. */
 export const MATRIX_FREE_ENV = { ...MATRIX_ENV, SOUND_BUDDY_DISABLE_TRIAL: '1' };
 
+/** The release that shipped the one-time trial reset (license.ts TRIAL_RESET_VERSION). */
+const TRIAL_RESET_APPLIED_VERSION = '0.10.2';
+
+/**
+ * Write the one-time trial-reset marker (v0.10.2) into a spec's userData dir,
+ * so a seeded trial stamp models a user who already received the reset —
+ * otherwise the app restamps that trial to "now" on launch.
+ */
+export function seedTrialResetMarker(userDataDir: string): void {
+  fs.mkdirSync(userDataDir, { recursive: true });
+  fs.writeFileSync(
+    path.join(userDataDir, 'trial-reset.json'),
+    JSON.stringify({ applied: TRIAL_RESET_APPLIED_VERSION }, null, 2),
+  );
+}
+
 /**
  * Seed a license.json whose trial started `startedDaysAgo` days ago (#61) —
  * negative/small values give an active trial, ≥14 an expired one. Lets a spec
- * reach the trial states without waiting real days.
+ * reach the trial states without waiting real days. Also writes the trial-reset
+ * marker so the seeded stamp survives launch.
  */
 export function seedTrial(userDataDir: string, startedDaysAgo: number): void {
   fs.mkdirSync(userDataDir, { recursive: true });
@@ -62,6 +79,7 @@ export function seedTrial(userDataDir: string, startedDaysAgo: number): void {
     path.join(userDataDir, 'license.json'),
     JSON.stringify({ trialStartedAt: startedAt }, null, 2),
   );
+  seedTrialResetMarker(userDataDir);
 }
 
 function b64url(buf: Buffer): string {
