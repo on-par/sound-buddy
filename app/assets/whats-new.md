@@ -1,3 +1,3 @@
 <!-- Edit before each release: the "what's new" note shown once after updating. Bullet lines become the note; delete this file (or leave it empty) for a build with nothing to announce. -->
 # What's new
-- Your Pro trial resets to a fresh 14 days when you update to this version. The new Record tab, DAW style track list, saved rigs, and Mixer Console view are included too.
+- Mixer watch now stays connected on live consoles by sharing one socket and retrying missed replies. Manual IP entry validates right away, and update notes no longer show GitHub contributor lines.
