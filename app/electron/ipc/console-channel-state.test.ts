@@ -21,6 +21,7 @@ import {
   initialSlowTierState,
   startChannelStateSubscription,
   CONSOLE_CHANNEL_COUNT,
+  MAX_CONSECUTIVE_MISSED_READS,
   DEFAULT_CHANNEL_POLL_INTERVAL_MS,
   type ConsoleChannelState,
   type ConsoleSlowTierSnapshot,
@@ -99,13 +100,42 @@ describe('readChannelStates', () => {
     expect(queryConsoleMock.mock.calls[1][4].requestArgs[0].value).toBe('/ch/01/mix');
   });
 
-  it('rejects with a message naming the failing path and completed count, and stops calling queryConsole', async () => {
-    queryConsoleMock.mockResolvedValueOnce('/ch/01/config "Kick" 1 RD 1').mockRejectedValueOnce(new Error('timeout'));
+  it('gives up after consecutive misses, naming the path and completed count, and stops calling queryConsole', async () => {
+    queryConsoleMock.mockResolvedValueOnce('/ch/01/config "Kick" 1 RD 1').mockRejectedValue(new Error('timeout'));
 
-    await expect(readChannelStates(deps(), GRANTED, IP, { channelCount: 1 })).rejects.toThrow(
-      /did not answer "\/ch\/01\/mix" \(1 of 3 reads completed\)/
+    await expect(readChannelStates(deps(), GRANTED, IP, { channelCount: 32 })).rejects.toThrow(
+      /did not answer "\/ch\/01\/mix" \(1 of 96 reads completed\)/
     );
-    expect(queryConsoleMock).toHaveBeenCalledTimes(2);
+    expect(queryConsoleMock).toHaveBeenCalledTimes(1 + MAX_CONSECUTIVE_MISSED_READS);
+  });
+
+  it('one missed reply mid-walk keeps the other channels, holds the last value, and logs the path', async () => {
+    const held = new Map<string, string>();
+    recordingConsole();
+    await readChannelStates(deps(), GRANTED, IP, { held });
+    recordingConsole((path) => path === '/ch/02/mix');
+    const d = deps();
+
+    const channels = await readChannelStates(d, GRANTED, IP, { held });
+
+    expect(channels).toHaveLength(32);
+    expect(channels[1]).toMatchObject({ index: 2, name: 'Vox 1', faderDb: -5.8, on: true });
+    expect(d.log).toHaveBeenCalledWith(expect.stringContaining('/ch/02/mix'));
+  });
+
+  it('leaves out a channel that has never been fully read instead of inventing a fader position', async () => {
+    recordingConsole((path) => path === '/ch/02/mix');
+
+    const channels = await readChannelStates(deps(), GRANTED, IP);
+
+    expect(channels).toHaveLength(31);
+    expect(channels.map((c) => c.index)).not.toContain(2);
+  });
+
+  it('rejects when misses are spread out but no channel could be read in full', async () => {
+    recordingConsole((path) => path.endsWith('/mix'));
+
+    await expect(readChannelStates(deps(), GRANTED, IP)).rejects.toThrow(/did not answer "\/ch\/01\/mix" \(64 of 96/);
   });
 
   it('reports an exhausted first channel-state /node read as a protocol failure with its path and progress', async () => {
@@ -120,10 +150,10 @@ describe('readChannelStates', () => {
       expect((error as Error).message).toMatch(/channel-state \/node read\/protocol path/);
       expect((error as Error).message).toContain('/ch/01/config');
       expect((error as Error).message).toContain('0 of 3');
-      expect((error as Error).message).toMatch(/verify the console's OSC\/remote-control path before trying Watch again/i);
+      expect((error as Error).message).toMatch(/keeps trying/);
       expect((error as Error).cause).toBe(cause);
     }
-    expect(queryConsoleMock).toHaveBeenCalledTimes(2);
+    expect(queryConsoleMock).toHaveBeenCalledTimes(1 + MAX_CONSECUTIVE_MISSED_READS);
   });
 
   it('rejects when consent is not granted, before any queryConsole call', async () => {
@@ -194,6 +224,24 @@ describe('startChannelStateSubscription', () => {
     expect(queryConsoleMock).toHaveBeenCalledTimes(4);
 
     handle.stop();
+  });
+
+  it('a missed reply never ends the watch: no error, and the next walk still runs (v0.10.2 drop)', async () => {
+    vi.useFakeTimers();
+    recordingConsole((path) => path === '/ch/17/dyn');
+    const onSnapshot = vi.fn();
+    const onError = vi.fn();
+
+    const handle = startChannelStateSubscription(deps(), GRANTED, IP, onSnapshot, onError, { pollIntervalMs: 1000 });
+    await vi.advanceTimersByTimeAsync(0);
+    recordingConsole();
+    await vi.advanceTimersByTimeAsync(1000);
+    recordingConsole((path) => path === '/ch/17/dyn');
+    await vi.advanceTimersByTimeAsync(1000);
+    handle.stop();
+
+    expect(onError).not.toHaveBeenCalled();
+    expect(onSnapshot.mock.calls.map(([channels]) => channels.length)).toEqual([31, 32, 32]);
   });
 
   it('skips a tick that fires while a walk is still pending', async () => {

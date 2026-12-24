@@ -39,6 +39,10 @@ const { parseChannelStrips, parseNodeReplyLine } = loadConsoleModule();
 export const CONSOLE_CHANNEL_COUNT = 32; // M32R input channels
 export const DEFAULT_CHANNEL_POLL_INTERVAL_MS = 1000;
 const CHANNEL_INDEX_PAD = 2; // /ch/01, not /ch/1
+const NODES_PER_CHANNEL = 3; // config, mix, dyn
+// One missed reply is normal on a live network and only costs that value its
+// refresh. This many in a row means the console stopped answering /node.
+export const MAX_CONSECUTIVE_MISSED_READS = 3;
 const INITIAL_CHANNEL_CONFIG_READ_ATTEMPTS = 2; // queryConsole has already exhausted its per-datagram retries
 
 /** One input channel as the board currently has it. `faderDb` is engineering
@@ -89,6 +93,7 @@ export async function readNodeLine(
       });
     } catch (err) {
       if (attempt >= attempts - 1) throw err;
+      deps.log(`console-channel-state: retrying ${path} for ${ip}: ${String(err)}`);
     }
   }
 }
@@ -107,39 +112,62 @@ async function readOptionalNodeLine(
   }
 }
 
+function walkError(ip: string, path: string, completed: number, total: number, cause: unknown): Error {
+  const progress = `(${completed} of ${total} reads completed). Sound Buddy keeps trying.`;
+  const diagnostic =
+    completed === 0
+      ? `the console at ${ip} did not answer the channel-state /node read/protocol path "${path}" ${progress} ` +
+        `Check the console's OSC/remote-control settings.`
+      : `the console at ${ip} did not answer "${path}" ${progress} ` +
+        `Check the console is still powered on and reachable on the network.`;
+  return new Error(`Couldn't read channel state: ${diagnostic}`, { cause });
+}
+
 // Sequential, not parallel: the same rate-limit rationale console-scene-capture.ts
 // documents (measured ~250 q/s, and parallel bursts risk the console's rate limits).
 export async function readChannelStates(
   deps: ConsoleDiscoveryDeps,
   settings: Pick<AppSettings, 'consoleNetworkConsentGranted'>,
   ip: string,
-  options?: { channelCount?: number; queryOptions?: ConsoleQueryOptions }
+  options?: {
+    channelCount?: number;
+    queryOptions?: ConsoleQueryOptions;
+    /** Last good line per path, updated in place. A path missed in this walk
+     *  falls back to it, so the caller keeps one map for the whole watch. */
+    held?: Map<string, string>;
+  }
 ): Promise<ConsoleChannelState[]> {
   assertConsoleNetworkConsent(settings);
 
   const paths = channelNodePaths(options?.channelCount);
-  const lines: string[] = [];
+  const lines = options?.held ?? new Map<string, string>();
+  let completed = 0;
+  let missedInARow = 0;
+  let firstMiss: { path: string; err: unknown } | null = null;
   for (const path of paths) {
     try {
       const attempts = path === paths[0] ? INITIAL_CHANNEL_CONFIG_READ_ATTEMPTS : 1;
-      lines.push(await readNodeLine(deps, ip, path, options?.queryOptions, attempts));
+      lines.set(path, await readNodeLine(deps, ip, path, options?.queryOptions, attempts));
+      completed += 1;
+      missedInARow = 0;
     } catch (err) {
-      const diagnostic =
-        lines.length === 0
-          ? `the console at ${ip} did not answer the channel-state /node read/protocol path "${path}" ` +
-            `(${lines.length} of ${paths.length} reads completed). Verify the console's OSC/remote-control path ` +
-            `before trying Watch again.`
-          : `the console at ${ip} did not answer "${path}" ` +
-            `(${lines.length} of ${paths.length} reads completed). Check the console is still ` +
-            `powered on and reachable on the network, then start watching again.`;
-      throw new Error(
-        `Couldn't read channel state: ${diagnostic}`,
-        { cause: err }
-      );
+      deps.log(`console-channel-state: read of ${path} failed for ${ip}; keeping the last value: ${String(err)}`);
+      firstMiss ??= { path, err };
+      missedInARow += 1;
+      if (missedInARow >= MAX_CONSECUTIVE_MISSED_READS) throw walkError(ip, firstMiss.path, completed, paths.length, firstMiss.err);
     }
   }
 
-  const strips = parseChannelStrips(lines.join('\n'));
+  // A channel shows only once all its nodes have been read: a parsed strip
+  // with a missing line would carry made-up defaults (fader 0 dB, on).
+  const readable: string[] = [];
+  for (let i = 0; i < paths.length; i += NODES_PER_CHANNEL) {
+    const strip = paths.slice(i, i + NODES_PER_CHANNEL).map((path) => lines.get(path));
+    if (strip.every((line) => line !== undefined)) readable.push(...strip);
+  }
+  if (readable.length === 0 && firstMiss) throw walkError(ip, firstMiss.path, completed, paths.length, firstMiss.err);
+
+  const strips = parseChannelStrips(readable.join('\n'));
   return strips.map((s) => ({
     index: s.index,
     name: s.name,
@@ -212,6 +240,7 @@ export function startChannelStateSubscription(
   let inFlight = false;
   const now = options?.now ?? Date.now;
   const onSlowTier = options?.onSlowTier;
+  const held = new Map<string, string>();
   let slowTier = initialSlowTierState(options?.channelCount);
 
   const runSlowTier = async (): Promise<void> => {
@@ -223,7 +252,7 @@ export function startChannelStateSubscription(
   const tick = () => {
     if (stopped || inFlight) return;
     inFlight = true;
-    readChannelStates(deps, settings, ip, { channelCount: options?.channelCount, queryOptions: options?.queryOptions })
+    readChannelStates(deps, settings, ip, { channelCount: options?.channelCount, queryOptions: options?.queryOptions, held })
       .then(
         (channels) => {
           if (stopped) return;

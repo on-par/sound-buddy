@@ -94,6 +94,7 @@ function MixerConnect(): JSX.Element {
     identityStatus: st.identityStatus,
     identityError: st.identityError,
     manualIp: st.manualIp,
+    manualIpError: st.manualIpError,
   }));
   return (
     <div className="mixer-empty" id="mixer-empty">
@@ -139,24 +140,34 @@ function MixerConnect(): JSX.Element {
           {s.identityError}
         </p>
       )}
-      <label htmlFor="mixer-manual-ip">{MIXER_MANUAL_IP_LABEL}</label>
-      <input
-        id="mixer-manual-ip"
-        type="text"
-        value={s.manualIp}
-        /* c8 ignore next -- change dispatch, no jsdom */
-        onChange={(e) => useConsoleStore.getState().setManualIp(e.target.value)}
-      />
-      <button
-        type="button"
-        id="mixer-manual-submit"
-        className="btn btn-secondary"
-        disabled={s.manualIp.trim() === ''}
-        /* c8 ignore next -- click dispatch, no jsdom */
-        onClick={() => void useConsoleStore.getState().submitManualIp()}
+      <form
+        id="mixer-manual-form"
+        className="mixer-manual"
+        /* c8 ignore next 4 -- submit dispatch, no jsdom */
+        onSubmit={(e) => {
+          e.preventDefault();
+          void useConsoleStore.getState().submitManualIp();
+        }}
       >
-        {MIXER_MANUAL_IP_SUBMIT}
-      </button>
+        <label htmlFor="mixer-manual-ip">{MIXER_MANUAL_IP_LABEL}</label>
+        <input
+          id="mixer-manual-ip"
+          type="text"
+          value={s.manualIp}
+          aria-invalid={s.manualIpError !== null}
+          aria-describedby={s.manualIpError ? 'mixer-manual-error' : undefined}
+          /* c8 ignore next -- change dispatch, no jsdom */
+          onChange={(e) => useConsoleStore.getState().setManualIp(e.target.value)}
+        />
+        {s.manualIpError && (
+          <p id="mixer-manual-error" role="alert">
+            {s.manualIpError}
+          </p>
+        )}
+        <button type="submit" id="mixer-manual-submit" className="btn btn-secondary" disabled={s.manualIp.trim() === ''}>
+          {MIXER_MANUAL_IP_SUBMIT}
+        </button>
+      </form>
     </div>
   );
 }
@@ -186,6 +197,7 @@ export default function MixerPanel({ now: nowProp }: { now?: number }): JSX.Elem
     identity: s.identity,
     identityStatus: s.identityStatus,
     liveStateStatus: s.liveStateStatus,
+    liveStateError: s.liveStateError,
     liveChannels: s.liveChannels,
     liveMeters: s.liveMeters,
     liveChannelsReadAt: s.liveChannelsReadAt,
@@ -327,6 +339,11 @@ export default function MixerPanel({ now: nowProp }: { now?: number }): JSX.Elem
         {notice && (
           <p className={`mx-notice mx-sev-${notice.tone}`} id="mixer-link-notice" role="status">
             {notice.text}
+          </p>
+        )}
+        {!notice && con.liveStateError && (
+          <p className="mx-notice mx-sev-issue" id="mixer-live-error" role="alert">
+            {con.liveStateError}
           </p>
         )}
         {mx.view === 'attention' && mx.sermonQuiet && (

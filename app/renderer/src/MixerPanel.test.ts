@@ -28,6 +28,7 @@ import { useMixerAssistStore } from './stores/mixerAssistStore';
 import { issueKey, type MixerIssue } from './mixer/attention';
 import type { AppSettings, ConsoleChannelStateDto } from '../../electron/ipc/api';
 import { ALL_FEATURE_FLAGS_OFF } from '../../electron/feature-flags';
+import { INVALID_CONSOLE_IP_ERROR } from '../../electron/ipc/console-ip';
 import { appendPeakAvgFrame, EMPTY_PEAK_AVG, PEAK_AVG_COLLECTING, PEAK_AVG_LABEL, PEAK_AVG_MIN_SPAN_MS, type PeakAvgHistory } from './mixer/peak-average';
 
 const NOW = 500_000;
@@ -69,7 +70,9 @@ afterEach(() => {
     scanError: null,
     found: [],
     manualIp: '',
+    manualIpError: null,
     liveStateStatus: 'idle',
+    liveStateError: null,
     liveChannels: [],
     liveMeters: [],
     liveChannelsReadAt: null,
@@ -172,6 +175,29 @@ describe('MixerPanel connect path without the Console tab (#1843)', () => {
     expect(render()).toMatch(/id="mixer-manual-submit"[^>]*disabled=""/);
     useConsoleStore.setState({ manualIp: '10.0.0.5' });
     expect(render()).not.toMatch(/id="mixer-manual-submit"[^>]*disabled=""/);
+  });
+
+  it('submits the manual IP from a form, so Return works as well as Connect', () => {
+    const html = render();
+    expect(html).toMatch(/<form[^>]*id="mixer-manual-form"/);
+    expect(html).toMatch(/<button type="submit" id="mixer-manual-submit"/);
+  });
+
+  it('shows the manual IP error beside the field and marks the field invalid', () => {
+    expect(render()).not.toContain('id="mixer-manual-error"');
+    useConsoleStore.setState({ manualIp: '10.0.0', manualIpError: INVALID_CONSOLE_IP_ERROR });
+    const html = render();
+    expect(html).toContain(`id="mixer-manual-error" role="alert">${INVALID_CONSOLE_IP_ERROR}`);
+    expect(html).toMatch(/id="mixer-manual-ip"[^>]*aria-invalid="true"/);
+  });
+
+  it('a watch error is shown on the board, and gives way to the offline notice', () => {
+    useConsoleStore.setState({ selectedIp: '10.0.0.5', liveStateStatus: 'watching', liveStateError: 'No answer to /ch/01/config.' });
+    expect(render()).toContain('id="mixer-live-error" role="alert">No answer to /ch/01/config.');
+    useConsoleStore.setState({ link: { status: 'offline', metersDegraded: false } });
+    const html = render();
+    expect(html).toContain('id="mixer-link-notice"');
+    expect(html).not.toContain('id="mixer-live-error"');
   });
 
   it('unsupported model: names what was detected, says it is not supported yet, never shows the board', () => {

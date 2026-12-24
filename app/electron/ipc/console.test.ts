@@ -93,6 +93,9 @@ function startLiveState(event: unknown, ip: unknown) {
   return (handlers.get('start-console-live-state') as Handler)(event, ip);
 }
 
+// The poll and the heartbeat get the watch's one shared query socket.
+const WATCH_DEPS = { log: expect.any(Function), createSocket: expect.any(Function) };
+
 function stopLiveState() {
   return (handlers.get('stop-console-live-state') as Handler)();
 }
@@ -322,7 +325,7 @@ describe('start-console-live-state / stop-console-live-state', () => {
     expect(result).toEqual({ success: true });
     expect(received).toHaveLength(1);
     const [deps, settings, ip, onSnapshot, onError, options] = received[0];
-    expect(deps).toEqual({ log: expect.any(Function) });
+    expect(deps).toEqual(WATCH_DEPS);
     expect(settings).toEqual({ consoleNetworkConsentGranted: true });
     expect(ip).toBe('10.0.0.5');
     expect(typeof onSnapshot).toBe('function');
@@ -701,11 +704,24 @@ describe('start-console-live-state / stop-console-live-state', () => {
     await startLiveState(event, '10.0.0.5');
 
     expect(startConsoleHeartbeatMock).toHaveBeenCalledWith(
-      { log: expect.any(Function) },
+      WATCH_DEPS,
       { consoleNetworkConsentGranted: true },
       '10.0.0.5',
       expect.any(Function)
     );
+  });
+
+  it('hands the poll and the heartbeat one shared socket, and stopping the watch closes it', async () => {
+    startChannelStateSubscriptionMock.mockReturnValue({ stop: vi.fn() });
+    const { event } = makeFakeEvent();
+
+    await startLiveState(event, '10.0.0.5');
+    const pollDeps = startChannelStateSubscriptionMock.mock.calls[0][0] as { createSocket: () => unknown };
+    const heartbeatDeps = startConsoleHeartbeatMock.mock.calls[0][0] as { createSocket: () => unknown };
+    expect(heartbeatDeps.createSocket).toBe(pollDeps.createSocket);
+    await stopLiveState();
+
+    expect(() => pollDeps.createSocket()).toThrow('watch stopped');
   });
 
   it('an offline heartbeat callback sends exactly one link push', async () => {

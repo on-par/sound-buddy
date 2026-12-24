@@ -21,6 +21,7 @@ import type {
   SceneDiffDto,
   AnalysisApi,
 } from '../../../electron/ipc/api';
+import { INVALID_CONSOLE_IP_ERROR, isValidConsoleIp } from '../../../electron/ipc/console-ip';
 import { useConsoleNetworkConsentStore } from './consoleNetworkConsentStore';
 
 export type ConsoleScanStatus = 'idle' | 'scanning' | 'done' | 'error';
@@ -59,6 +60,9 @@ export interface ConsoleState {
   identityStatus: ConsoleIdentityStatus;
   identityError: string | null;
   manualIp: string;
+  /** Why the typed manual IP was refused. Separate from identityError so a typo
+   *  never disturbs the console already in use. */
+  manualIpError: string | null;
   liveChannels: ConsoleChannelStateDto[];
   liveStateStatus: ConsoleLiveStateStatus;
   liveStateError: string | null;
@@ -119,6 +123,7 @@ const INITIAL_STATE = {
   identityStatus: 'idle' as ConsoleIdentityStatus,
   identityError: null as string | null,
   manualIp: '',
+  manualIpError: null as string | null,
   ...CLEARED_LIVE_READS,
   liveStateStatus: 'idle' as ConsoleLiveStateStatus,
   liveStateError: null as string | null,
@@ -224,12 +229,17 @@ export function createConsoleStore(
     },
 
     setManualIp(value) {
-      set({ manualIp: value });
+      set({ manualIp: value, manualIpError: null });
     },
 
     async submitManualIp() {
       const ip = get().manualIp.trim();
       if (ip === '') return;
+      if (!isValidConsoleIp(ip)) {
+        set({ manualIpError: INVALID_CONSOLE_IP_ERROR });
+        return;
+      }
+      set({ manualIpError: null });
 
       if (!(await requestConsent())) {
         set({ identityStatus: 'error', identityError: CONSENT_DECLINED_MESSAGE, identity: null });
@@ -277,7 +287,9 @@ export function createConsoleStore(
         liveStateBound = true;
         getApi().onConsoleLiveState((evt) => {
           if ('error' in evt) {
-            set({ liveStateStatus: 'error', liveStateError: evt.error });
+            // Main keeps polling after a failed read, so the watch is still
+            // on: say what went wrong and let the next good read clear it.
+            set({ liveStateError: evt.error });
             return;
           }
           if ('meters' in evt) {
