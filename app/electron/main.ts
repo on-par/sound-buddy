@@ -26,7 +26,7 @@ import {
   recordAppEvent,
 } from './crash-reporting';
 import { recordTelemetryEvent } from './telemetry';
-import { ensureTrialStarted, getLicenseState } from './license';
+import { applyTrialResetOnce, ensureTrialStarted, getLicenseState } from './license';
 import { maybeRefreshLicense } from './license-refresh';
 import { scheduleWeeklyReminder } from './weekly-reminder';
 
@@ -284,6 +284,9 @@ app.whenReady().then(() => {
   recordTelemetryEvent('app_opened');
   // Start the 14-day Pro trial on first launch (#61) before the renderer reads
   // the license, so a new user boots straight into Pro (no free-tier flash).
+  // The one-time v0.10.2 trial reset runs first so it can restamp an existing
+  // trial before ensureTrialStarted() reads it.
+  applyTrialResetOnce();
   ensureTrialStarted();
   registerIpcHandlers();
   // Opt-in local weekly reminder (#268) — no-op unless the user turned it on.

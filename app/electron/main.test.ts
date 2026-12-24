@@ -87,6 +87,7 @@ vi.mock('./feedback', () => ({
   submitFeedback: vi.fn(),
 }));
 vi.mock('./license', () => ({
+  applyTrialResetOnce: vi.fn(),
   ensureTrialStarted: vi.fn(),
   getLicenseState: vi.fn(() => ({ email: 'pro@test.local' })),
 }));
@@ -104,7 +105,7 @@ import { checkoutUrl } from './checkout';
 import { packagedCheckoutUrl } from './packaged-checkout';
 import { captureGuideUrl } from './capture-guide';
 import { openFeedback, revealDiagnosticLog, submitFeedback } from './feedback';
-import { ensureTrialStarted, getLicenseState } from './license';
+import { applyTrialResetOnce, ensureTrialStarted, getLicenseState } from './license';
 import { maybeRefreshLicense } from './license-refresh';
 import { scheduleWeeklyReminder } from './weekly-reminder';
 import {
@@ -377,6 +378,13 @@ describe('lifecycle (whenReady callback)', () => {
     expect(ensureTrialStarted).toHaveBeenCalledTimes(1);
     expect(initLogging).toHaveBeenCalledTimes(1);
     expect(maybeRefreshLicense).toHaveBeenCalledTimes(1);
+  });
+
+  it('applies the one-time trial reset once, right before ensureTrialStarted', () => {
+    expect(applyTrialResetOnce).toHaveBeenCalledTimes(1);
+    const resetOrder = vi.mocked(applyTrialResetOnce).mock.invocationCallOrder[0];
+    const trialOrder = vi.mocked(ensureTrialStarted).mock.invocationCallOrder[0];
+    expect(resetOrder).toBeLessThan(trialOrder);
   });
 
   it('arms the opt-in weekly reminder (#268) once at boot', () => {

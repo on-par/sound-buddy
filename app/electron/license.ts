@@ -358,6 +358,50 @@ export function ensureTrialStarted(now: Date = new Date()): LicenseState {
   return getLicenseState(now);
 }
 
+/** The release that ships the one-time trial reset; recorded in the marker. */
+const TRIAL_RESET_VERSION = '0.10.2';
+
+/**
+ * The one-time reset marker. A separate file, never license.json: readStore()/
+ * writeStore() drop unknown fields and removeLicense() can delete license.json,
+ * either of which would re-arm the reset.
+ */
+function trialResetPath(): string {
+  return path.join(app.getPath('userData'), 'trial-reset.json');
+}
+
+function errCode(err: unknown): string {
+  return (err as NodeJS.ErrnoException)?.code ?? 'unknown';
+}
+
+/**
+ * One-time 14-day trial reset (v0.10.2) for existing trial users, in progress
+ * or expired. Runs whenever the marker file is absent: a stored key that grants
+ * Pro keeps its trial stamp untouched; otherwise an existing stamp (even an
+ * unreadable one) is restamped to `now`. A brand-new install only gets the
+ * marker, and ensureTrialStarted() starts its normal trial. license.json is
+ * saved before the marker, so a failed save retries on the next launch. Call
+ * right before ensureTrialStarted(). Never throws.
+ */
+export function applyTrialResetOnce(now: Date = new Date()): void {
+  if (trialDisabled() || fs.existsSync(trialResetPath())) return;
+  const store = readStore();
+  const keyGrantsPro = !!store.key && storedKeyState(store, store.key, now).tier === 'pro';
+  if (!keyGrantsPro && store.trialStartedAt) {
+    try {
+      writeStore({ ...store, trialStartedAt: now.toISOString() });
+    } catch (err) {
+      logWarn(`trial reset: could not write license.json (${errCode(err)})`);
+      return;
+    }
+  }
+  try {
+    fs.writeFileSync(trialResetPath(), JSON.stringify({ applied: TRIAL_RESET_VERSION }, null, 2));
+  } catch (err) {
+    logWarn(`trial reset: could not write trial-reset.json (${errCode(err)})`);
+  }
+}
+
 /**
  * Validate a pasted key and, when it grants Pro (valid or in-grace), persist it
  * — unlocking takes effect immediately, no restart. An invalid or expired key
