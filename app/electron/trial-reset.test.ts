@@ -191,6 +191,19 @@ describe('applyTrialResetOnce: write failures', () => {
     expect(logWarn.mock.calls.flat().join(' ')).not.toContain(key);
     expect(readLicenseJson().trialStartedAt).toBe(EXPIRED_NOW.toISOString());
   });
+
+  it.each<[string, unknown]>([
+    ['an error with no code', new Error('write failed')],
+    ['a non-string code', Object.assign(new Error('write failed'), { code: 42 })],
+    ['a thrown non-object', 'write failed'],
+  ])('a write failure with %s logs code "unknown" and does not throw', (_name, thrown) => {
+    seedLicense({ trialStartedAt: OLD_START.toISOString() });
+    vi.mocked(fs.writeFileSync).mockImplementationOnce(() => {
+      throw thrown;
+    });
+    expect(() => applyTrialResetOnce(EXPIRED_NOW)).not.toThrow();
+    expect(logWarn).toHaveBeenCalledWith('trial reset: could not write license.json (unknown)');
+  });
 });
 
 describe('applyTrialResetOnce: removeLicense afterwards', () => {

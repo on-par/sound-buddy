@@ -370,8 +370,13 @@ function trialResetPath(): string {
   return path.join(app.getPath('userData'), 'trial-reset.json');
 }
 
+/** Logged when a thrown value carries no usable errno code. */
+const UNKNOWN_ERROR_CODE = 'unknown';
+
+/** The errno code of a thrown fs error, for logs that must never carry the message. */
 function errCode(err: unknown): string {
-  return (err as NodeJS.ErrnoException)?.code ?? 'unknown';
+  const code = (err as { code?: unknown } | null)?.code;
+  return typeof code === 'string' && code !== '' ? code : UNKNOWN_ERROR_CODE;
 }
 
 /**
