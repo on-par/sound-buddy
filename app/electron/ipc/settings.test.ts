@@ -206,8 +206,8 @@ describe('list-rigs / set-active-rig / onboarding-disabled', () => {
     }
   });
 
-  // #1520: the non-hedgehog workspace gate — resolved fresh from process.env
-  // on every call, never persisted.
+  // #1520: the non-hedgehog workspace gate — resolved fresh on every call
+  // from the defaults, featureFlagOverrides and process.env.
   it('get-feature-flags reflects SOUND_BUDDY_FEATURES', async () => {
     const handler = handlers.get('get-feature-flags')!;
 
@@ -215,7 +215,7 @@ describe('list-rigs / set-active-rig / onboarding-disabled', () => {
     try {
       expect(await handler(null)).toEqual({
         reportCard: false, directory: false, session: true, // default-on (ADR-0173)
-        console: true, buildGuide: false, ringOut: false, mixer: false, mixerCloudAssistLogin: false, mixerListen: false, mixerDynamics: false, mixerAssistFeatures: false, record: false,
+        console: true, buildGuide: false, ringOut: false, mixer: true, mixerCloudAssistLogin: false, mixerListen: false, mixerDynamics: false, mixerAssistFeatures: false, record: false,
       });
     } finally {
       delete process.env.SOUND_BUDDY_FEATURES;
@@ -223,8 +223,37 @@ describe('list-rigs / set-active-rig / onboarding-disabled', () => {
 
     expect(await handler(null)).toEqual({
       reportCard: false, directory: false, session: true, // default-on (ADR-0173)
-      console: false, buildGuide: false, ringOut: false, mixer: false, mixerCloudAssistLogin: false, mixerListen: false, mixerDynamics: false, mixerAssistFeatures: false, record: false,
+      console: false, buildGuide: false, ringOut: false, mixer: true, mixerCloudAssistLogin: false, mixerListen: false, mixerDynamics: false, mixerAssistFeatures: false, record: false,
     });
+  });
+
+  it('get-feature-flags turns mixer off with SOUND_BUDDY_FEATURES=-mixer', async () => {
+    process.env.SOUND_BUDDY_FEATURES = '-mixer';
+    try {
+      expect(await handlers.get('get-feature-flags')!(null)).toMatchObject({ mixer: false, session: true });
+    } finally {
+      delete process.env.SOUND_BUDDY_FEATURES;
+    }
+  });
+
+  it('get-feature-flags applies a featureFlagOverrides patch on the next call, without a relaunch', async () => {
+    const flags = handlers.get('get-feature-flags')!;
+    const update = handlers.get('update-settings')!;
+    await update(null, { featureFlagOverrides: { mixer: false, ringOut: true, bogus: true } });
+    expect(readFile().featureFlagOverrides).toEqual({ mixer: false, ringOut: true });
+    expect(await flags(null)).toMatchObject({ mixer: false, ringOut: true });
+    await update(null, { featureFlagOverrides: { mixer: true } });
+    expect(await flags(null)).toMatchObject({ mixer: true, ringOut: false });
+  });
+
+  it('SOUND_BUDDY_FEATURES wins over a persisted override', async () => {
+    await handlers.get('update-settings')!(null, { featureFlagOverrides: { mixer: true, console: false } });
+    process.env.SOUND_BUDDY_FEATURES = 'console,-mixer';
+    try {
+      expect(await handlers.get('get-feature-flags')!(null)).toMatchObject({ mixer: false, console: true });
+    } finally {
+      delete process.env.SOUND_BUDDY_FEATURES;
+    }
   });
 });
 

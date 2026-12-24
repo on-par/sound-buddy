@@ -21,7 +21,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { log, logWarn } from '../logger';
 import { getSettings } from '../settings';
-import { resolveFeatureFlags, type FeatureFlags } from '../feature-flags';
+import { resolveAppFeatureFlags, type FeatureFlags } from '../feature-flags';
 import { discoverConsoles } from './console-discovery';
 import type { ConsoleDiscoverySocket } from './console-discovery';
 import { fetchConsoleIdentity, startConsoleHeartbeat } from './console-connection';
@@ -188,7 +188,7 @@ export function registerConsoleHandlers(): void {
         (error) => {
           if (!wc.isDestroyed()) wc.send('console-live-state', { error });
         },
-        shouldReadMixerDetail(resolveFeatureFlags(process.env), getSettings())
+        shouldReadMixerDetail(resolveAppFeatureFlags(process.env, getSettings()), getSettings())
           ? {
               onSlowTier: ({ stripDetail, surfaces }) => {
                 // Read-only: only the band name of a PEQ gain move leaves

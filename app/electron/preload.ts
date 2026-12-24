@@ -74,8 +74,8 @@ export function createBridge(ipc: IpcRendererLike, fileUtils: FilePathResolver) 
     // the update-settings patch path, which is permanently revoke-only.
     grantConsoleNetworkConsent: () => ipc.invoke('grant-console-network-consent'),
 
-    // #1520 — env-only (SOUND_BUDDY_FEATURES) non-hedgehog workspace gate,
-    // never persisted. See electron/feature-flags.ts.
+    // #1520 — the non-hedgehog workspace gate: defaults, Settings ▸ Labs
+    // overrides, then SOUND_BUDDY_FEATURES. See electron/feature-flags.ts.
     getFeatureFlags: () => ipc.invoke('get-feature-flags'),
 
     // #1523 — dedicated Pro-gated CRUD for custom ideal EQ curves; the

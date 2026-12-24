@@ -58,6 +58,7 @@ import {
   MAX_VOCAL_PROFILE_POINTS,
   VOCAL_PROFILES_NOT_A_LIST_ERROR,
   SETTING_SPECS,
+  syncRecordFlagPatch,
   isMixerAttentionCap,
   sanitizeGradingRubric,
   deriveAdvancedFeaturesDefault,
@@ -550,6 +551,68 @@ describe('mixerTabEnabled (#1843 — persisted Mixer tab toggle, default on)', (
     } finally {
       delete process.env.SOUND_BUDDY_FEATURES;
     }
+  });
+});
+
+describe('featureFlagOverrides (Settings ▸ Labs ▸ Feature flags, default {})', () => {
+  it('defaults to {} on a fresh install and when settings.json predates the key', () => {
+    expect(getSettings().featureFlagOverrides).toEqual({});
+    writeFile({ shareChurchName: 'Grace Chapel' });
+    expect(getSettings().featureFlagOverrides).toEqual({});
+  });
+
+  it('persists a map across a fresh read', () => {
+    expect(updateSettings({ featureFlagOverrides: { mixer: false, console: true } }).featureFlagOverrides).toEqual({ mixer: false, console: true });
+    expect(readFile().featureFlagOverrides).toEqual({ mixer: false, console: true });
+    expect(getSettings().featureFlagOverrides).toEqual({ mixer: false, console: true });
+  });
+
+  it('drops unknown keys and non-boolean values from the stored file', () => {
+    writeFile({ featureFlagOverrides: { mixer: false, bogus: true, console: 'yes', ringOut: 1 } } as unknown as Partial<AppSettings>);
+    expect(getSettings().featureFlagOverrides).toEqual({ mixer: false });
+  });
+
+  it('repairs a non-object stored value to {}', () => {
+    for (const bad of ['mixer', null, ['mixer'], 3]) {
+      writeFile({ featureFlagOverrides: bad } as unknown as Partial<AppSettings>);
+      expect(getSettings().featureFlagOverrides).toEqual({});
+    }
+  });
+
+  it('sanitizes a patch to known boolean entries and warns once with the count dropped', () => {
+    vi.mocked(logWarn).mockClear();
+    expect(SETTING_SPECS.featureFlagOverrides.sanitizePatch?.({ record: true })).toEqual({ record: true });
+    expect(logWarn).not.toHaveBeenCalled();
+    expect(SETTING_SPECS.featureFlagOverrides.sanitizePatch?.({ record: true, nope: true, mixer: 'off' })).toEqual({ record: true });
+    expect(logWarn).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(logWarn).mock.calls[0][0]).toContain('count=2');
+    expect(SETTING_SPECS.featureFlagOverrides.sanitizePatch?.('nope')).toBeUndefined();
+    expect(vi.mocked(logWarn).mock.calls[1][0]).toContain('count=all');
+  });
+
+  it('a record override also sets multitrackRecordEnabled, so Settings ▸ General follows the Labs toggle', () => {
+    updateSettings({ featureFlagOverrides: { record: true } });
+    expect(getSettings().multitrackRecordEnabled).toBe(true);
+    updateSettings({ featureFlagOverrides: { record: false } });
+    expect(getSettings().multitrackRecordEnabled).toBe(false);
+  });
+
+  it('multitrackRecordEnabled updates an existing record override, keeping the other overrides', () => {
+    updateSettings({ featureFlagOverrides: { record: false, mixer: false } });
+    updateSettings({ multitrackRecordEnabled: true });
+    expect(getSettings().featureFlagOverrides).toEqual({ record: true, mixer: false });
+  });
+
+  it('multitrackRecordEnabled adds no record override when none exists', () => {
+    updateSettings({ featureFlagOverrides: { mixer: false } });
+    updateSettings({ multitrackRecordEnabled: true });
+    expect(getSettings().featureFlagOverrides).toEqual({ mixer: false });
+    expect(getSettings().multitrackRecordEnabled).toBe(true);
+  });
+
+  it('syncRecordFlagPatch leaves an explicit pair alone', () => {
+    const patch = { multitrackRecordEnabled: false, featureFlagOverrides: { record: true } };
+    expect(syncRecordFlagPatch(patch, {})).toBe(patch);
   });
 });
 
@@ -1650,6 +1713,7 @@ describe('SETTING_SPECS — the single owner of every field invariant (#747)', (
     mixerLocalAssistModel: '',
     mixerTabEnabled: true,
     multitrackRecordEnabled: false,
+    featureFlagOverrides: {},
     recordRigs: [],
     recordTracks: { tracks: [], rigId: null },
   };
@@ -1675,6 +1739,7 @@ describe('SETTING_SPECS — the single owner of every field invariant (#747)', (
     expect(SETTING_SPECS.lineCheckCalibrationEnabled.default).toBe(false);
     expect(SETTING_SPECS.mixerTabEnabled.default).toBe(true);
     expect(SETTING_SPECS.multitrackRecordEnabled.default).toBe(false);
+    expect(SETTING_SPECS.featureFlagOverrides.default).toEqual({});
   });
 });
 

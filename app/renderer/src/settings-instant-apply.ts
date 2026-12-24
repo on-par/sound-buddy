@@ -10,6 +10,7 @@
 import type { StoreApi, UseBoundStore } from 'zustand';
 import type { AppSettings, UpdateSettingsPatch } from '../../electron/ipc/api';
 import type { SettingsState } from './stores/settingsStore';
+import type { FeatureFlagId } from '../../electron/feature-flags';
 
 export type InstantSettingKey =
   | 'advancedFeaturesEnabled'
@@ -78,4 +79,12 @@ export function commitInstantSetting<K extends InstantSettingKey>(
   // InstantSettingKey is a subset of keyof UpdateSettingsPatch and
   // InstantSettingValues[K] matches UpdateSettingsPatch[K] for each key.
   return store.getState().updateSettings({ [key]: value } as UpdateSettingsPatch);
+}
+
+// Settings ▸ Labs ▸ Feature flags: one flag's on/off choice, merged into the
+// persisted featureFlagOverrides map (a full-map replace over IPC). The store
+// re-reads the resolved featureFlags after the save, so it applies live.
+export function commitFeatureFlagOverride(store: InstantSettingsStore, id: FeatureFlagId, value: boolean): Promise<void> {
+  const current = store.getState().settings?.featureFlagOverrides ?? {};
+  return store.getState().updateSettings({ featureFlagOverrides: { ...current, [id]: value } });
 }

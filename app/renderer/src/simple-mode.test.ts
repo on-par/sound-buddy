@@ -83,14 +83,16 @@ describe('isModeFlagEnabled (#1520)', () => {
     expect(isModeFlagEnabled('live', resolveFeatureFlags({ SOUND_BUDDY_FEATURES: 'console,-session' }))).toBe(false);
   });
 
-  it.each(GATED_MODES.filter((m) => m !== 'live'))('mixerListen alone opens no tab (%s stays disabled)', (mode) => {
+  it.each(GATED_MODES.filter((m) => m !== 'live' && m !== 'mixer'))('mixerListen alone opens no tab (%s stays disabled)', (mode) => {
     expect(isModeFlagEnabled(mode, resolveFeatureFlags({ SOUND_BUDDY_FEATURES: 'mixerListen' }))).toBe(false);
   });
 
-  it('mixer needs its own env flag: off by default, on with mixer, console alone does not open it', () => {
+  it('mixer follows its own flag: on by default (v0.10.2), off with -mixer, even with console on', () => {
     expect(isModeFlagEnabled('mixer', ALL_FEATURE_FLAGS_OFF)).toBe(false);
-    expect(isModeFlagEnabled('mixer', resolveFeatureFlags({ SOUND_BUDDY_FEATURES: 'mixer' }))).toBe(true);
-    expect(isModeFlagEnabled('mixer', resolveFeatureFlags({ SOUND_BUDDY_FEATURES: 'console' }))).toBe(false);
+    expect(isModeFlagEnabled('mixer', resolveFeatureFlags({}))).toBe(true);
+    expect(isModeFlagEnabled('mixer', resolveFeatureFlags({ SOUND_BUDDY_FEATURES: 'console' }))).toBe(true);
+    expect(isModeFlagEnabled('mixer', resolveFeatureFlags({ SOUND_BUDDY_FEATURES: '-mixer' }))).toBe(false);
+    expect(isModeFlagEnabled('mixer', resolveFeatureFlags({ SOUND_BUDDY_FEATURES: 'console,-mixer' }))).toBe(false);
   });
 
   it('console still needs its own flag (#1843 keeps the Console tab flagged)', () => {
@@ -156,7 +158,7 @@ describe('isSmartMixingEnabled (#1843): the rail, Apply, and assist stay on the 
 
   it('needs both mixer and console, exactly like the old tab gate', () => {
     expect(isSmartMixingEnabled(resolveFeatureFlags({ SOUND_BUDDY_FEATURES: 'mixer' }))).toBe(false);
-    expect(isSmartMixingEnabled(resolveFeatureFlags({ SOUND_BUDDY_FEATURES: 'console' }))).toBe(false);
+    expect(isSmartMixingEnabled(resolveFeatureFlags({ SOUND_BUDDY_FEATURES: 'console,-mixer' }))).toBe(false);
     expect(isSmartMixingEnabled(resolveFeatureFlags({ SOUND_BUDDY_FEATURES: 'console mixer' }))).toBe(true);
   });
 

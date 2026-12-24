@@ -19,9 +19,9 @@ export function isSimpleMode(settings: AppSettings | null): boolean {
 
 // #1843: the settings layer of the Mixer tab (the read-only digital-mixer
 // channel view): the persisted mixerTabEnabled setting (default on) and Simple
-// mode. The tab also needs the SOUND_BUDDY_FEATURES `mixer` flag (MODE_FLAGS
-// below), which is off by default, so a default build never shows Mixer; with
-// the flag on, this setting can still hide it. A null settings object (store
+// mode. The tab also needs the `mixer` feature flag (MODE_FLAGS below), which
+// is on by default (v0.10.2) and off with SOUND_BUDDY_FEATURES=-mixer or the
+// Labs toggle; with the flag on, this setting can still hide it. A null settings object (store
 // still loading) reads as Advanced with the default, like every other tab here.
 export function isMixerTabEnabled(settings: AppSettings | null): boolean {
   return !isSimpleMode(settings) && settings?.mixerTabEnabled !== false;

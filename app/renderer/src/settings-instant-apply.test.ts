@@ -5,6 +5,7 @@ import { describe, it, expect } from 'vitest';
 import {
   instantSettingValues,
   commitInstantSetting,
+  commitFeatureFlagOverride,
   WEEKLY_REMINDER_DEFAULT_DAY,
   type InstantSettingKey,
   type InstantSettingValues,
@@ -42,6 +43,7 @@ const FULL_SETTINGS: AppSettings = {
   splCalibrationOffsetDb: null, mixerAttentionCap: 3, mixerCloudAssistEnabled: false, mixerLocalAssistEnabled: false, mixerCloudAssistBinaryPath: '', mixerLocalAssistEndpoint: '', mixerLocalAssistModel: '', lastAppMode: '',
   mixerTabEnabled: false,
   multitrackRecordEnabled: false,
+  featureFlagOverrides: {},
   recordRigs: [],
   recordTracks: { tracks: [], rigId: null },
 };
@@ -172,5 +174,40 @@ describe('commitInstantSetting', () => {
     await commitInstantSetting(store, 'crashReportingEnabled', true);
 
     expect(store.getState().settings).toBe(FULL_SETTINGS);
+  });
+});
+
+describe('commitFeatureFlagOverride (Settings ▸ Labs ▸ Feature flags)', () => {
+  function storeWith(overrides: AppSettings['featureFlagOverrides']) {
+    const patches: unknown[] = [];
+    const mock = createMockSoundBuddy({
+      updateSettings: async (patch) => {
+        patches.push(patch);
+        return { ...FULL_SETTINGS, ...patch } as AppSettings;
+      },
+    });
+    const store = createSettingsStore(() => mock.api);
+    store.setState({ settings: { ...FULL_SETTINGS, featureFlagOverrides: overrides } });
+    return { store, patches };
+  }
+
+  it('merges one flag into the persisted overrides, keeping the others', async () => {
+    const { store, patches } = storeWith({ console: true });
+    await commitFeatureFlagOverride(store, 'mixer', false);
+    expect(patches).toEqual([{ featureFlagOverrides: { console: true, mixer: false } }]);
+    expect(store.getState().settings?.featureFlagOverrides).toEqual({ console: true, mixer: false });
+  });
+
+  it('replaces an existing choice for the same flag', async () => {
+    const { store, patches } = storeWith({ mixer: false });
+    await commitFeatureFlagOverride(store, 'mixer', true);
+    expect(patches).toEqual([{ featureFlagOverrides: { mixer: true } }]);
+  });
+
+  it('starts from {} before settings load', async () => {
+    const { store, patches } = storeWith({});
+    store.setState({ settings: null });
+    await commitFeatureFlagOverride(store, 'ringOut', true);
+    expect(patches).toEqual([{ featureFlagOverrides: { ringOut: true } }]);
   });
 });

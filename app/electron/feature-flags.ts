@@ -4,14 +4,17 @@
 // #1520: the single registry of feature flags gating the non-hedgehog
 // workspaces. Every flag defaults to OFF in every build (packaged and
 // unpackaged alike) except `session`, promoted to default-on by ADR-0173 when
-// the Session mixer shipped (DEFAULT_FEATURE_FLAGS). The SOUND_BUDDY_FEATURES
-// env var at launch turns flags on (an id, or `all`) and off (`-id`, e.g.
-// `-session`). Flags are never persisted to settings.json and have no UI
-// toggle, with one exception: `record` is also on while the persisted
-// multitrackRecordEnabled setting is (resolveAppFeatureFlags). See
-// mode-switch.ts's switchMode and ModeTabs.tsx for the two enforcement points
-// that read the resolved FeatureFlags (the Record tab reads it through
-// simple-mode.ts's isRecordTabAvailable instead of MODE_FLAGS, see below).
+// the Session mixer shipped, and `mixer`, promoted to default-on for v0.10.2
+// so the Mixer tab shows out of the box (DEFAULT_FEATURE_FLAGS). Every flag is
+// toggleable in Settings ▸ Labs ▸ Feature flags, persisted as the
+// featureFlagOverrides setting. `record` also follows the persisted
+// multitrackRecordEnabled setting (Settings ▸ General) while it has no
+// override. The SOUND_BUDDY_FEATURES env var at launch wins over both: it
+// turns flags on (an id, or `all`) and off (`-id`, e.g. `-mixer`). See
+// resolveAppFeatureFlags for the order, and mode-switch.ts's switchMode and
+// ModeTabs.tsx for the two enforcement points that read the resolved
+// FeatureFlags (the Record tab reads it through simple-mode.ts's
+// isRecordTabAvailable instead of MODE_FLAGS, see below).
 //
 // Each id gates one workspace surface:
 //   reportCard — the full Report Card workspace (mode-switch.ts's 'reportcard')
@@ -20,7 +23,8 @@
 //   console    — the M32/X32 Console workspace ('console')
 //   buildGuide — the Build Guide workspace ('guide')
 //   ringOut    — the Ring Out workspace ('ringout')
-//   mixer      — the Mixer tab (the digital-mixer channel view, 'mixer'). With
+//   mixer      — the Mixer tab (the digital-mixer channel view, 'mixer');
+//                default ON (v0.10.2). With
 //                it on, the persisted mixerTabEnabled setting (Settings ▸
 //                General ▸ Mixer tab) can still hide the tab; with it off the
 //                tab and that toggle are both gone. Smart mixing inside the
@@ -40,7 +44,7 @@ export type FeatureFlagId = (typeof FEATURE_FLAG_IDS)[number];
 
 export type FeatureFlags = Readonly<Record<FeatureFlagId, boolean>>;
 
-/** The only env var that can change a flag — see resolveFeatureFlags. */
+/** The launch env var that changes a flag — see resolveFeatureFlags. */
 export const FEATURE_FLAGS_ENV = 'SOUND_BUDDY_FEATURES';
 
 /** Turns every flag on when present as a token (case-insensitive). */
@@ -63,20 +67,24 @@ export const ALL_FEATURE_FLAGS_OFF: FeatureFlags = Object.freeze({
   record: false,
 });
 
-/** The launch defaults: everything off except the promoted `session` flag. */
-export const DEFAULT_FEATURE_FLAGS: FeatureFlags = Object.freeze({ ...ALL_FEATURE_FLAGS_OFF, session: true });
+/** The launch defaults: everything off except the promoted `session` and `mixer` flags. */
+export const DEFAULT_FEATURE_FLAGS: FeatureFlags = Object.freeze({ ...ALL_FEATURE_FLAGS_OFF, session: true, mixer: true });
+
+/** Persisted per-flag choices from Settings ▸ Labs (the featureFlagOverrides setting). */
+export type FeatureFlagOverrides = Partial<Record<FeatureFlagId, boolean>>;
 
 /**
- * Resolves the launch-time feature-flag set from `env[FEATURE_FLAGS_ENV]`.
- * A missing/empty value returns DEFAULT_FEATURE_FLAGS. The value is split on
- * whitespace/commas, trimmed, and lowercased; the special `all` token turns
- * every flag on, an id turns that flag on, and `-id` turns it off — an
- * explicit off always wins. Unknown tokens are ignored. Always returns a fresh
- * frozen object — never a shared mutable instance.
+ * Resolves the feature-flag set from `env[FEATURE_FLAGS_ENV]` on top of
+ * `base` (DEFAULT_FEATURE_FLAGS unless given). A missing/empty value returns
+ * `base`. The value is split on whitespace/commas, trimmed, and lowercased;
+ * the special `all` token turns every flag on, an id turns that flag on, and
+ * `-id` turns it off — an explicit off always wins. Unknown tokens are
+ * ignored. Always returns a fresh frozen object — never a shared mutable
+ * instance.
  */
-export function resolveFeatureFlags(env: Readonly<Record<string, string | undefined>>): FeatureFlags {
+export function resolveFeatureFlags(env: Readonly<Record<string, string | undefined>>, base: FeatureFlags = DEFAULT_FEATURE_FLAGS): FeatureFlags {
   const raw = env[FEATURE_FLAGS_ENV]?.trim();
-  if (!raw) return Object.freeze({ ...DEFAULT_FEATURE_FLAGS });
+  if (!raw) return Object.freeze({ ...base });
 
   const tokens = new Set(raw.split(/[\s,]+/).map((t) => t.trim().toLowerCase()).filter((t) => t !== ''));
   const allOn = tokens.has(ALL_TOKEN);
@@ -86,22 +94,31 @@ export function resolveFeatureFlags(env: Readonly<Record<string, string | undefi
       FEATURE_FLAG_IDS.map((id) => {
         const key = id.toLowerCase();
         if (tokens.has(OFF_PREFIX + key)) return [id, false];
-        return [id, allOn || tokens.has(key) || DEFAULT_FEATURE_FLAGS[id]];
+        return [id, allOn || tokens.has(key) || base[id]];
       }),
     ) as Record<FeatureFlagId, boolean>,
   );
 }
 
 /**
- * The flag set the app enforces: resolveFeatureFlags(env), plus `record` on
- * while the persisted multitrackRecordEnabled setting (Settings ▸ General) is
- * on. Every other flag stays env-only. Read per call, so toggling the setting
- * applies without a relaunch.
+ * The flag set the app enforces, lowest to highest precedence:
+ *   1. DEFAULT_FEATURE_FLAGS
+ *   2. the persisted featureFlagOverrides setting (Settings ▸ Labs). While it
+ *      has no `record` entry, `record` is on when multitrackRecordEnabled
+ *      (Settings ▸ General) is.
+ *   3. SOUND_BUDDY_FEATURES tokens (`all`, `id`, `-id`), so launch, CI and
+ *      e2e overrides stay deterministic.
+ * Read per call, so toggling a setting applies without a relaunch.
  */
 export function resolveAppFeatureFlags(
   env: Readonly<Record<string, string | undefined>>,
-  settings: { readonly multitrackRecordEnabled?: boolean },
+  settings: { readonly multitrackRecordEnabled?: boolean; readonly featureFlagOverrides?: FeatureFlagOverrides },
 ): FeatureFlags {
-  const flags = resolveFeatureFlags(env);
-  return Object.freeze({ ...flags, record: flags.record || settings.multitrackRecordEnabled === true });
+  const overrides = settings.featureFlagOverrides ?? {};
+  const base: FeatureFlags = {
+    ...DEFAULT_FEATURE_FLAGS,
+    record: DEFAULT_FEATURE_FLAGS.record || settings.multitrackRecordEnabled === true,
+    ...overrides,
+  };
+  return resolveFeatureFlags(env, base);
 }

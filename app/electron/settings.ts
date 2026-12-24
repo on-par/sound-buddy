@@ -32,6 +32,7 @@ import type {
 import { GRADING_RUBRIC_KEYS, GRADING_RUBRIC_BOUNDS, MIXER_ATTENTION_CAPS, DEFAULT_MIXER_ATTENTION_CAP, type MixerAttentionCap } from './ipc/api';
 import { MIXER_ASSIST_BINARY_PATH_MAX_LEN, MIXER_ASSIST_ENDPOINT_MAX_LEN, MIXER_ASSIST_MODEL_MAX_LEN } from './ipc/api';
 import { TRIM_MIN_DB, TRIM_MAX_DB } from './ipc/input-trim';
+import { FEATURE_FLAG_IDS, type FeatureFlagOverrides } from './feature-flags';
 
 // These DTOs are homed in ipc/api.ts (TD-011, #405) — the renderer-safe
 // boundary type both tsc programs share — and re-exported here so existing
@@ -548,19 +549,32 @@ export const SETTING_SPECS: { [K in keyof AppSettings]-?: SettingSpec<AppSetting
     sanitizePatch: (v) => sanitizeAssistText(v, MIXER_ASSIST_MODEL_MAX_LEN),
   },
   // #1843: the persisted Mixer tab toggle. Default ON. Deliberately not the
-  // SOUND_BUDDY_FEATURES registry (feature-flags.ts is env-only and never
-  // persisted) and no env layer: hiding the tab is a user preference.
+  // feature-flag registry (the `mixer` flag gates the tab; this hides it) and
+  // no env layer: hiding the tab is a user preference.
   mixerTabEnabled: {
     default: true,
     sanitizeFile: (v) => (typeof v === 'boolean' ? v : SETTING_SPECS.mixerTabEnabled.default),
     sanitizePatch: (v) => (typeof v === 'boolean' ? v : undefined),
   },
   // Settings ▸ General ▸ Multitrack recording. Default OFF. Turns the `record`
-  // feature flag on alongside SOUND_BUDDY_FEATURES (resolveAppFeatureFlags).
+  // feature flag on while featureFlagOverrides has no `record` entry
+  // (resolveAppFeatureFlags). updateSettings keeps the two in step.
   multitrackRecordEnabled: {
     default: false,
     sanitizeFile: (v) => (typeof v === 'boolean' ? v : SETTING_SPECS.multitrackRecordEnabled.default),
     sanitizePatch: (v) => (typeof v === 'boolean' ? v : undefined),
+  },
+  // Settings ▸ Labs ▸ Feature flags. Default {}. A full-map replace through
+  // update-settings; SOUND_BUDDY_FEATURES still wins at resolve time.
+  featureFlagOverrides: {
+    default: {},
+    sanitizeFile: (v) => sanitizeFeatureFlagOverrides(v) ?? {},
+    sanitizePatch: (v) => {
+      const clean = sanitizeFeatureFlagOverrides(v);
+      const dropped = v !== null && typeof v === 'object' ? Object.keys(v).length - Object.keys(clean ?? {}).length : 0;
+      if (clean === null || dropped > 0) logWarn(`update-settings: featureFlagOverrides dropped invalid entries (code=invalid-override, count=${clean === null ? 'all' : dropped})`);
+      return clean ?? undefined;
+    },
   },
   // Saved Record tab rigs. Not patchable via IPC: rigs have their own
   // Pro-gated full-list replace (saveRecordRigs below, 'save-record-rigs').
@@ -577,6 +591,38 @@ export const SETTING_SPECS: { [K in keyof AppSettings]-?: SettingSpec<AppSetting
     sanitizePatch: (v) => sanitizeRecordTrackSet(v) ?? undefined,
   },
 };
+
+/**
+ * The featureFlagOverrides setting, keeping only known FEATURE_FLAG_IDS keys
+ * with boolean values. null when `v` is not a plain object.
+ */
+export function sanitizeFeatureFlagOverrides(v: unknown): FeatureFlagOverrides | null {
+  if (v === null || typeof v !== 'object' || Array.isArray(v)) return null;
+  const out: FeatureFlagOverrides = {};
+  for (const id of FEATURE_FLAG_IDS) {
+    const value = (v as Record<string, unknown>)[id];
+    if (typeof value === 'boolean') out[id] = value;
+  }
+  return out;
+}
+
+/**
+ * Keeps Settings ▸ General ▸ Multitrack recording and the Labs `record` flag
+ * in step: a patch that sets featureFlagOverrides.record also sets
+ * multitrackRecordEnabled, and a patch that sets only multitrackRecordEnabled
+ * also updates an existing `record` override (which would otherwise shadow it).
+ */
+export function syncRecordFlagPatch(patch: Partial<AppSettings>, file: Partial<AppSettings>): Partial<AppSettings> {
+  const overrideRecord = patch.featureFlagOverrides?.record;
+  if (overrideRecord !== undefined && patch.multitrackRecordEnabled === undefined) {
+    return { ...patch, multitrackRecordEnabled: overrideRecord };
+  }
+  const current = patch.featureFlagOverrides ?? sanitizeFeatureFlagOverrides(file.featureFlagOverrides) ?? {};
+  if (patch.multitrackRecordEnabled !== undefined && overrideRecord === undefined && current.record !== undefined) {
+    return { ...patch, featureFlagOverrides: { ...current, record: patch.multitrackRecordEnabled } };
+  }
+  return patch;
+}
 
 // ── Record tab tracks and rigs ──────────────────────────────────────────────
 // A track channel token is one stream.py token: "N" (mono) or "N-(N+1)"
@@ -793,7 +839,7 @@ export function updateSettings(patch: Partial<AppSettings>): AppSettings {
   // launch-time-only contract after the env var is removed. Env overrides stay
   // transient (read-time only).
   const file = readSettingsFile('before update');
-  const nextFile = { ...file, ...patch };
+  const nextFile = { ...file, ...syncRecordFlagPatch(patch, file) };
   writeSettingsFile(nextFile);
   // Return the effective settings (env overrides still apply for reads).
   return getSettings();

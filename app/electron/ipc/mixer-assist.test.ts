@@ -154,8 +154,8 @@ function harness(overrides: Partial<MixerAssistIpcDeps> = {}): Harness {
     removeDir: () => undefined,
     timers: { setTimeout: () => 0, clearTimeout: () => undefined },
     now: () => clock.now,
-    cloudLogin: false,
-    assistFeatures: false,
+    cloudLogin: () => false,
+    assistFeatures: () => false,
     ...overrides,
   };
   return { deps, handles, quit, logs, spawns, fetches, clock, fetchReply };
@@ -627,7 +627,7 @@ describe('flag mixerCloudAssistLogin on: Cloud uses the user\'s own Claude Code 
 
   function loginHarness(overrides: Partial<MixerAssistIpcDeps> = {}) {
     const strict = strictSafeStorage();
-    const h = harness({ cloudLogin: true, env: LOGIN_ENV, secrets: createSecretStore({ safeStorage: strict.safe, fs, dir: electronState.userData }), ...overrides });
+    const h = harness({ cloudLogin: () => true, env: LOGIN_ENV, secrets: createSecretStore({ safeStorage: strict.safe, fs, dir: electronState.userData }), ...overrides });
     registerMixerAssistHandlers(h.deps);
     updateSettings({ mixerCloudAssistEnabled: true });
     return {
@@ -838,7 +838,7 @@ describe('flag mixerAssistFeatures: derived summary and Check narration', () => 
   });
 
   it('flag on: a Check over-compression card runs once with the summary block on stdin and no audio, path or scene', async () => {
-    const h = harness({ assistFeatures: true });
+    const h = harness({ assistFeatures: () => true });
     const ask = service(h);
     expect(await answered(h, ask, check(3))).toEqual({ ok: true, trigger: 'anomaly', issueKey: 'over-compression:3', source: 'cloud', text: 'Check the threshold.', attempts: [] });
     expect(h.spawns).toHaveLength(1);
@@ -856,7 +856,7 @@ describe('flag mixerAssistFeatures: derived summary and Check narration', () => 
   });
 
   it('flag on: harsh Check runs, a clipping Check and any Info card stay not-issue', async () => {
-    const h = harness({ assistFeatures: true });
+    const h = harness({ assistFeatures: () => true });
     const ask = service(h);
     expect(await answered(h, ask, check(4, 'harsh'))).toMatchObject({ ok: true, issueKey: 'harsh:4' });
     expect(await ask(check(5, 'clipping'))).toMatchObject({ ok: false, reason: 'not-issue' });
@@ -866,7 +866,7 @@ describe('flag mixerAssistFeatures: derived summary and Check narration', () => 
   });
 
   it('flag on: from the 5th start in the hour a Check is hourly-cap while an Issue still runs, up to 6', async () => {
-    const h = harness({ assistFeatures: true });
+    const h = harness({ assistFeatures: () => true });
     const ask = service(h);
     const checkSlots = MAX_ANOMALY_CALLS_PER_WINDOW - CHECK_RESERVED_CALLS;
     for (let ch = 1; ch <= checkSlots; ch++) {
@@ -884,14 +884,14 @@ describe('flag mixerAssistFeatures: derived summary and Check narration', () => 
   });
 
   it('flag on: Sermon Quiet keeps a Check silent', async () => {
-    const h = harness({ assistFeatures: true });
+    const h = harness({ assistFeatures: () => true });
     const ask = service(h);
     expect(await ask({ ...check(3), sermonQuiet: true })).toMatchObject({ ok: false, reason: 'sermon-quiet' });
     expect(h.spawns).toEqual([]);
   });
 
   it('flag on: the Local runtime gets the same summary block in its user message', async () => {
-    const h = harness({ assistFeatures: true });
+    const h = harness({ assistFeatures: () => true });
     updateSettings({ mixerLocalAssistEnabled: true, mixerLocalAssistEndpoint: 'http://127.0.0.1:8080/v1', mixerLocalAssistModel: 'qwen2.5' });
     h.fetchReply.current = () => Promise.resolve({ status: 200, text: () => Promise.resolve(JSON.stringify({ choices: [{ message: { content: 'Check it.' } }] })) });
     registerMixerAssistHandlers(h.deps);
@@ -904,19 +904,30 @@ describe('flag mixerAssistFeatures: derived summary and Check narration', () => 
 });
 
 describe('default deps (no Electron window needed)', () => {
-  it('assistFeatures follows only the SOUND_BUDDY_FEATURES env flag', () => {
+  it('assistFeatures follows the SOUND_BUDDY_FEATURES env flag', () => {
     vi.stubEnv('SOUND_BUDDY_FEATURES', 'console,mixer,mixerDynamics,mixerListen');
-    expect(defaultMixerAssistDeps().assistFeatures).toBe(false);
+    expect(defaultMixerAssistDeps().assistFeatures()).toBe(false);
     vi.stubEnv('SOUND_BUDDY_FEATURES', 'console,mixer,mixerAssistFeatures');
-    expect(defaultMixerAssistDeps().assistFeatures).toBe(true);
+    expect(defaultMixerAssistDeps().assistFeatures()).toBe(true);
     vi.unstubAllEnvs();
   });
 
-  it('cloudLogin follows only the SOUND_BUDDY_FEATURES env flag', () => {
+  it('assistFeatures and cloudLogin follow a persisted override on the next call, and -id still wins', () => {
+    vi.stubEnv('SOUND_BUDDY_FEATURES', '');
+    const deps = defaultMixerAssistDeps();
+    expect([deps.assistFeatures(), deps.cloudLogin()]).toEqual([false, false]);
+    updateSettings({ featureFlagOverrides: { mixerAssistFeatures: true, mixerCloudAssistLogin: true } });
+    expect([deps.assistFeatures(), deps.cloudLogin()]).toEqual([true, true]);
+    vi.stubEnv('SOUND_BUDDY_FEATURES', '-mixerAssistFeatures,-mixerCloudAssistLogin');
+    expect([deps.assistFeatures(), deps.cloudLogin()]).toEqual([false, false]);
+    vi.unstubAllEnvs();
+  });
+
+  it('cloudLogin follows the SOUND_BUDDY_FEATURES env flag', () => {
     vi.stubEnv('SOUND_BUDDY_FEATURES', 'console,mixer');
-    expect(defaultMixerAssistDeps().cloudLogin).toBe(false);
+    expect(defaultMixerAssistDeps().cloudLogin()).toBe(false);
     vi.stubEnv('SOUND_BUDDY_FEATURES', 'console,mixer,mixerCloudAssistLogin');
-    expect(defaultMixerAssistDeps().cloudLogin).toBe(true);
+    expect(defaultMixerAssistDeps().cloudLogin()).toBe(true);
     vi.unstubAllEnvs();
   });
 

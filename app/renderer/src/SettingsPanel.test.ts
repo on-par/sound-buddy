@@ -13,6 +13,7 @@ import SettingsPanel, {
   settingsSectionFor,
   initialSettingsSection,
   MIXER_TAB_TOGGLE_LABEL,
+  FEATURE_FLAG_LABELS,
   RecordingFolderRow,
   FolderMissingNote,
   type SettingsControl,
@@ -25,7 +26,7 @@ import { useLiveCaptureStore } from './stores/liveCaptureStore';
 import { useLicensingStore } from './stores/licensingStore';
 import { createMockSoundBuddy } from './mock-sound-buddy';
 import type { AppSettings } from '../../electron/ipc/api';
-import { ALL_FEATURE_FLAGS_OFF, resolveFeatureFlags } from '../../electron/feature-flags';
+import { ALL_FEATURE_FLAGS_OFF, FEATURE_FLAG_IDS, resolveFeatureFlags } from '../../electron/feature-flags';
 
 // PreflightSettings (composed into the Audio pane, #757) reads the pure
 // classic scripts window.rigReconcile/window.preflight — real modules, same
@@ -140,7 +141,7 @@ describe('SettingsPanel markup', () => {
         crashReportingEnabled: false, liveAdjustmentsEnabled: false, vocalAutoEqEnabled: false, vocalAutoEqConsoleWriteEnabled: false, vocalProfiles: [], advancedFeaturesEnabled: true, lineCheckCalibrationEnabled: false, shareChurchName: '', weeklyReminderEnabled: false, weeklyReminderServiceDay: 0,
         liveEqPaneWidth: 360, measurementDeviceName: '', gradingProfile: 'casual', gradingRubric: {}, consoleNetworkConsentGranted: false,
         soundcheckBuses: [],
-        splCalibrationOffsetDb: null, mixerAttentionCap: 3, mixerCloudAssistEnabled: false, mixerLocalAssistEnabled: false, mixerCloudAssistBinaryPath: '', mixerLocalAssistEndpoint: '', mixerLocalAssistModel: '', mixerTabEnabled: true, multitrackRecordEnabled: false, recordRigs: [], recordTracks: { tracks: [], rigId: null }, lastAppMode: '',
+        splCalibrationOffsetDb: null, mixerAttentionCap: 3, mixerCloudAssistEnabled: false, mixerLocalAssistEnabled: false, mixerCloudAssistBinaryPath: '', mixerLocalAssistEndpoint: '', mixerLocalAssistModel: '', mixerTabEnabled: true, multitrackRecordEnabled: false, featureFlagOverrides: {}, recordRigs: [], recordTracks: { tracks: [], rigId: null }, lastAppMode: '',
       },
     });
     const html = renderMarkup();
@@ -778,9 +779,16 @@ describe('instant-apply Settings controls (#1018)', () => {
     expect(labsPane).toMatch(/id="line-check-calibration-toggle"[^>]*aria-describedby="line-check-calibration-note"/);
   });
 
-  it('hides the Mixer tab toggle with the mixer flag off (the default build), even in Advanced', () => {
+  it('hides the Mixer tab toggle with the mixer flag off (SOUND_BUDDY_FEATURES=-mixer), even in Advanced', () => {
     useSettingsStore.setState({ settings: { advancedFeaturesEnabled: true, mixerTabEnabled: true } as unknown as AppSettings, featureFlags: ALL_FEATURE_FLAGS_OFF });
     expect(renderMarkup()).not.toContain('id="mixer-tab-toggle"');
+    useSettingsStore.setState({ featureFlags: resolveFeatureFlags({ SOUND_BUDDY_FEATURES: '-mixer' }) });
+    expect(renderMarkup()).not.toContain('id="mixer-tab-toggle"');
+  });
+
+  it('shows the Mixer tab toggle checked out of the box (default flags, no settings saved)', () => {
+    useSettingsStore.setState({ settings: { advancedFeaturesEnabled: true } as unknown as AppSettings, featureFlags: resolveFeatureFlags({}) });
+    expect(renderMarkup()).toMatch(/id="mixer-tab-toggle"[^>]*checked=""/);
   });
 
   it('shows the Mixer tab toggle in the General Workspace group, checked by default, with the mixer flag on (#1843)', () => {
@@ -1047,5 +1055,36 @@ describe('Settings row grid (#1009)', () => {
   it('keeps the pro-gate a direct child of the Audio pane', () => {
     const html = renderMarkup(true);
     expect(html).toMatch(/id="settings-pane-audio"[^>]*>\s*<div class="pro-gate"/);
+  });
+});
+
+describe('Labs ▸ Feature flags', () => {
+  function labsPane(): string {
+    return renderMarkup().match(/id="settings-pane-labs"[\s\S]*?id="settings-pane-audio"/)?.[0] ?? '';
+  }
+
+  it('has one labelled checkbox per FEATURE_FLAG_IDS entry, after Experiments', () => {
+    useSettingsStore.setState({ settings: { advancedFeaturesEnabled: true } as unknown as AppSettings, featureFlags: ALL_FEATURE_FLAGS_OFF });
+    const pane = labsPane();
+    expect(Object.keys(FEATURE_FLAG_LABELS).sort()).toEqual([...FEATURE_FLAG_IDS].sort());
+    for (const id of FEATURE_FLAG_IDS) {
+      expect(pane).toMatch(new RegExp(`<span class="settings-row-label">${FEATURE_FLAG_LABELS[id]}</span><input type="checkbox" id="feature-flag-${id}-toggle"`));
+      expect(pane.indexOf(`feature-flag-${id}-toggle`)).toBeGreaterThan(pane.indexOf('vocal-auto-eq-console-write-toggle'));
+    }
+  });
+
+  it('checks each row from the resolved featureFlags', () => {
+    const flags = resolveFeatureFlags({ SOUND_BUDDY_FEATURES: 'console,-mixer' });
+    useSettingsStore.setState({ settings: { advancedFeaturesEnabled: true } as unknown as AppSettings, featureFlags: flags });
+    const pane = labsPane();
+    for (const id of FEATURE_FLAG_IDS) {
+      const checked = new RegExp(`id="feature-flag-${id}-toggle"[^>]*checked=""`).test(pane);
+      expect(checked).toBe(flags[id]);
+    }
+  });
+
+  it('commits each row through commitFeatureFlagOverride with its own id', () => {
+    const src = fs.readFileSync(fileURLToPath(new URL('./SettingsPanel.tsx', import.meta.url)), 'utf8');
+    expect(src).toContain('commitFeatureFlagOverride(useSettingsStore, id, e.target.checked)');
   });
 });
