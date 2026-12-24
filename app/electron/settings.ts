@@ -568,13 +568,9 @@ export const SETTING_SPECS: { [K in keyof AppSettings]-?: SettingSpec<AppSetting
   // update-settings; SOUND_BUDDY_FEATURES still wins at resolve time.
   featureFlagOverrides: {
     default: {},
-    sanitizeFile: (v) => sanitizeFeatureFlagOverrides(v) ?? {},
-    sanitizePatch: (v) => {
-      const clean = sanitizeFeatureFlagOverrides(v);
-      const dropped = v !== null && typeof v === 'object' ? Object.keys(v).length - Object.keys(clean ?? {}).length : 0;
-      if (clean === null || dropped > 0) logWarn(`update-settings: featureFlagOverrides dropped invalid entries (code=invalid-override, count=${clean === null ? 'all' : dropped})`);
-      return clean ?? undefined;
-    },
+    // A missing key (settings.json predates it) is the plain default, no warning.
+    sanitizeFile: (v) => (v === undefined ? {} : (sanitizeFeatureFlagOverridesLogged(v, 'settings.json') ?? {})),
+    sanitizePatch: (v) => sanitizeFeatureFlagOverridesLogged(v, 'update-settings') ?? undefined,
   },
   // Saved Record tab rigs. Not patchable via IPC: rigs have their own
   // Pro-gated full-list replace (saveRecordRigs below, 'save-record-rigs').
@@ -604,6 +600,17 @@ export function sanitizeFeatureFlagOverrides(v: unknown): FeatureFlagOverrides |
     if (typeof value === 'boolean') out[id] = value;
   }
   return out;
+}
+
+/**
+ * sanitizeFeatureFlagOverrides, plus one warning (`context`, an error code and
+ * the dropped-entry count, never the values) when anything was dropped.
+ */
+function sanitizeFeatureFlagOverridesLogged(v: unknown, context: string): FeatureFlagOverrides | null {
+  const clean = sanitizeFeatureFlagOverrides(v);
+  const dropped = clean === null ? 'all' : Object.keys(v as object).length - Object.keys(clean).length;
+  if (dropped !== 0) logWarn(`${context}: featureFlagOverrides dropped invalid entries (code=invalid-override, count=${dropped})`);
+  return clean;
 }
 
 /**

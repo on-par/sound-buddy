@@ -178,9 +178,10 @@ export function registerConsoleHandlers(): void {
         linkState = next;
         if (!wc.isDestroyed()) wc.send('console-live-state', { link: next });
       };
+      const settings = getSettings();
       liveStateHandle = startChannelStateSubscription(
         { log },
-        getSettings(),
+        settings,
         ip,
         (channels, readAt) => {
           if (!wc.isDestroyed()) wc.send('console-live-state', { channels, readAt });
@@ -188,7 +189,7 @@ export function registerConsoleHandlers(): void {
         (error) => {
           if (!wc.isDestroyed()) wc.send('console-live-state', { error });
         },
-        shouldReadMixerDetail(resolveAppFeatureFlags(process.env, getSettings()), getSettings())
+        shouldReadMixerDetail(resolveAppFeatureFlags(process.env, settings), settings)
           ? {
               onSlowTier: ({ stripDetail, surfaces }) => {
                 // Read-only: only the band name of a PEQ gain move leaves

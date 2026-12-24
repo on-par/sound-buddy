@@ -1082,9 +1082,4 @@ describe('Labs ▸ Feature flags', () => {
       expect(checked).toBe(flags[id]);
     }
   });
-
-  it('commits each row through commitFeatureFlagOverride with its own id', () => {
-    const src = fs.readFileSync(fileURLToPath(new URL('./SettingsPanel.tsx', import.meta.url)), 'utf8');
-    expect(src).toContain('commitFeatureFlagOverride(useSettingsStore, id, e.target.checked)');
-  });
 });

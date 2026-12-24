@@ -579,6 +579,22 @@ describe('featureFlagOverrides (Settings ▸ Labs ▸ Feature flags, default {})
     }
   });
 
+  it('warns with the dropped count when the stored value has invalid entries, and stays quiet for a valid or missing one', () => {
+    vi.mocked(logWarn).mockClear();
+    writeFile({ shareChurchName: 'Grace Chapel' });
+    getSettings();
+    writeFile({ featureFlagOverrides: { mixer: false } });
+    getSettings();
+    expect(logWarn).not.toHaveBeenCalled();
+    writeFile({ featureFlagOverrides: { mixer: false, bogus: true } } as unknown as Partial<AppSettings>);
+    expect(getSettings().featureFlagOverrides).toEqual({ mixer: false });
+    expect(logWarn).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(logWarn).mock.calls[0][0]).toMatch(/featureFlagOverrides.*code=invalid-override, count=1/);
+    writeFile({ featureFlagOverrides: 'mixer' } as unknown as Partial<AppSettings>);
+    getSettings();
+    expect(vi.mocked(logWarn).mock.calls[1][0]).toContain('count=all');
+  });
+
   it('sanitizes a patch to known boolean entries and warns once with the count dropped', () => {
     vi.mocked(logWarn).mockClear();
     expect(SETTING_SPECS.featureFlagOverrides.sanitizePatch?.({ record: true })).toEqual({ record: true });
@@ -588,6 +604,8 @@ describe('featureFlagOverrides (Settings ▸ Labs ▸ Feature flags, default {})
     expect(vi.mocked(logWarn).mock.calls[0][0]).toContain('count=2');
     expect(SETTING_SPECS.featureFlagOverrides.sanitizePatch?.('nope')).toBeUndefined();
     expect(vi.mocked(logWarn).mock.calls[1][0]).toContain('count=all');
+    expect(SETTING_SPECS.featureFlagOverrides.sanitizePatch?.(['mixer'])).toBeUndefined();
+    expect(vi.mocked(logWarn).mock.calls[2][0]).toContain('count=all');
   });
 
   it('a record override also sets multitrackRecordEnabled, so Settings ▸ General follows the Labs toggle', () => {
@@ -606,6 +624,13 @@ describe('featureFlagOverrides (Settings ▸ Labs ▸ Feature flags, default {})
   it('multitrackRecordEnabled adds no record override when none exists', () => {
     updateSettings({ featureFlagOverrides: { mixer: false } });
     updateSettings({ multitrackRecordEnabled: true });
+    expect(getSettings().featureFlagOverrides).toEqual({ mixer: false });
+    expect(getSettings().multitrackRecordEnabled).toBe(true);
+  });
+
+  it('a patch with multitrackRecordEnabled and a full overrides map without record leaves record to the setting', () => {
+    updateSettings({ featureFlagOverrides: { record: false } });
+    updateSettings({ multitrackRecordEnabled: true, featureFlagOverrides: { mixer: false } });
     expect(getSettings().featureFlagOverrides).toEqual({ mixer: false });
     expect(getSettings().multitrackRecordEnabled).toBe(true);
   });
