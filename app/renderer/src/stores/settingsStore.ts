@@ -63,9 +63,9 @@ export function createSettingsStore(getApi: () => SettingsStoreApi) {
         set({ settingsError: err instanceof Error ? err.message : String(err) });
         return;
       }
-      // The record flag follows this setting; re-read so it applies live.
+      // The flags follow these settings; re-read so a change applies live.
       // Separate try: the save already succeeded. Flags fail closed (#1520).
-      if (patch.multitrackRecordEnabled === undefined) return;
+      if (patch.multitrackRecordEnabled === undefined && patch.featureFlagOverrides === undefined) return;
       try {
         set({ featureFlags: await getApi().getFeatureFlags() });
       } catch (err) {

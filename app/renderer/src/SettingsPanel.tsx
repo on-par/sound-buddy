@@ -72,7 +72,8 @@ import {
   type RecordingFolderView,
   type StorageSeed,
 } from './storage-settings';
-import { instantSettingValues, commitInstantSetting } from './settings-instant-apply';
+import { instantSettingValues, commitInstantSetting, commitFeatureFlagOverride } from './settings-instant-apply';
+import { FEATURE_FLAG_IDS, type FeatureFlagId } from '../../electron/feature-flags';
 import GradingRubricEditor from './GradingRubricEditor';
 import { createChurchNameCommitter, type ChurchNameCommitter } from './church-name-debounce';
 import { MAX_CHURCH_NAME_LEN } from './share-card';
@@ -127,6 +128,22 @@ const SECTION_LABELS: Record<SettingsSection, string> = {
 
 /** #1843: the persisted Mixer tab toggle's label — names the tab, not a console model. */
 export const MIXER_TAB_TOGGLE_LABEL = 'Mixer tab';
+
+// Settings ▸ Labs ▸ Feature flags: one row per FEATURE_FLAG_IDS entry.
+export const FEATURE_FLAG_LABELS: Readonly<Record<FeatureFlagId, string>> = {
+  reportCard: 'Report card',
+  directory: 'Directory batch analysis',
+  session: 'Session workspace',
+  console: 'Console workspace',
+  buildGuide: 'Build guide',
+  ringOut: 'Ring out',
+  mixer: MIXER_TAB_TOGGLE_LABEL,
+  mixerCloudAssistLogin: 'Mixer cloud sign in',
+  mixerListen: 'Mixer channel listening',
+  mixerDynamics: 'Mixer dynamics',
+  mixerAssistFeatures: 'Smart mixing features',
+  record: 'Record tab',
+};
 
 export type SettingsControl =
   | 'advancedFeatures'
@@ -468,8 +485,8 @@ export default function SettingsPanel({ booted = false }: { booted?: boolean }) 
               />
             </label>
             <SettingsNote control="advancedFeatures" />
-            {/* The Mixer tab toggle exists only when the SOUND_BUDDY_FEATURES
-                `mixer` flag is on — without it the tab is gone regardless. */}
+            {/* The Mixer tab toggle exists only while the `mixer` feature flag
+                is on (default on) — without it the tab is gone regardless. */}
             {controlValues.advancedFeaturesEnabled && featureFlags.mixer ? (
               <>
                 <label className="ai-enable-row" {...helpFor('mixerTab')}>
@@ -682,6 +699,19 @@ export default function SettingsPanel({ booted = false }: { booted?: boolean }) 
               />
             </label>
             <SettingsNote control="vocalAutoEqConsoleWrite" />
+          </SettingsGroup>
+          <SettingsGroup title="Feature flags">
+            {FEATURE_FLAG_IDS.map((id) => (
+              <label className="ai-enable-row" key={id}>
+                <span className="settings-row-label">{FEATURE_FLAG_LABELS[id]}</span>
+                <input
+                  type="checkbox"
+                  id={`feature-flag-${id}-toggle`}
+                  checked={featureFlags[id]}
+                  onChange={(e) => void commitFeatureFlagOverride(useSettingsStore, id, e.target.checked)}
+                />
+              </label>
+            ))}
           </SettingsGroup>
           {controlValues.advancedFeaturesEnabled ? (
             <SettingsGroup title="Line check">

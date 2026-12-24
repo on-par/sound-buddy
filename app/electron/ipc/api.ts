@@ -26,7 +26,7 @@
 // mirrored AnalysisPayloadDto, so audio-engine's node-only types still never
 // enter the renderer program. See the TD-011 PR for the full list.
 
-import type { FeatureFlags } from '../feature-flags';
+import type { FeatureFlagOverrides, FeatureFlags } from '../feature-flags';
 
 export interface UpdateSettingsPatch {
   idealProfile?: string;
@@ -62,6 +62,7 @@ export interface UpdateSettingsPatch {
   mixerLocalAssistModel?: string;
   mixerTabEnabled?: boolean;
   multitrackRecordEnabled?: boolean;
+  featureFlagOverrides?: FeatureFlagOverrides;
   recordTracks?: RecordTrackSet;
 }
 
@@ -782,12 +783,19 @@ export interface AppSettings {
   /**
    * Shows the Mixer tab, the read-only digital-mixer channel view (#1843).
    * Default true. Hidden regardless while Advanced features is off (Simple
-   * mode). Not a feature flag: the Suggest & Approve rail, Apply, and assist
-   * stay behind SOUND_BUDDY_FEATURES. No env layer.
+   * mode) or the `mixer` feature flag (default on) is off. Not a feature flag
+   * itself: the Suggest & Approve rail, Apply, and assist stay behind their
+   * own flags. No env layer.
    */
   mixerTabEnabled: boolean;
-  /** Turns the `record` feature flag on, alongside SOUND_BUDDY_FEATURES. Default false. */
+  /** Turns the `record` feature flag on while featureFlagOverrides has no `record` entry. Default false. */
   multitrackRecordEnabled: boolean;
+  /**
+   * Settings ▸ Labs ▸ Feature flags: per-flag on/off choices over
+   * DEFAULT_FEATURE_FLAGS. Only known FEATURE_FLAG_IDS with boolean values.
+   * SOUND_BUDDY_FEATURES still wins (resolveAppFeatureFlags). Default {}.
+   */
+  featureFlagOverrides: FeatureFlagOverrides;
   /** Saved Record tab rigs. Default []. Written only through save-record-rigs. */
   recordRigs: RecordRig[];
   /** The Record tab's active track list. Default { tracks: [], rigId: null }. */
@@ -1498,8 +1506,9 @@ export interface SettingsApi {
   // ADR-0006 (#747): the only path that sets consoleNetworkConsentGranted=true
   // — the generic update-settings patch path is revoke-only (false).
   grantConsoleNetworkConsent(): Promise<AppSettings>;
-  // #1520: env-only (SOUND_BUDDY_FEATURES), resolved fresh in main and never
-  // persisted — the non-hedgehog workspace gate (feature-flags.ts).
+  // #1520: the non-hedgehog workspace gate, resolved fresh in main from the
+  // defaults, the featureFlagOverrides setting and SOUND_BUDDY_FEATURES
+  // (resolveAppFeatureFlags in feature-flags.ts).
   getFeatureFlags(): Promise<FeatureFlags>;
   // #1523: dedicated Pro-gated CRUD for custom ideal EQ curves — the generic
   // update-settings patch path always drops customIdealProfiles.

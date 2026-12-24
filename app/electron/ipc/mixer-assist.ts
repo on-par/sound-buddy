@@ -8,7 +8,7 @@ import * as os from 'os';
 import * as path from 'path';
 import { getSettings } from '../settings';
 import { logWarn } from '../logger';
-import { resolveFeatureFlags } from '../feature-flags';
+import { resolveAppFeatureFlags } from '../feature-flags';
 import { createSecretStore, type SecretStore } from '../mixer-assist/secret-store';
 import { checkLocalEndpoint, runLocal, type FetchLike } from '../mixer-assist/local-endpoint';
 import { PINNED_CLAUDE_MODEL, resolveClaudeBinary, runClaude, type SpawnLike, type TimersLike } from '../mixer-assist/claude-cli';
@@ -63,8 +63,10 @@ export interface MixerAssistIpcDeps {
   removeDir(dir: string): void;
   timers: TimersLike;
   now(): number;
-  cloudLogin: boolean;
-  assistFeatures: boolean;
+  /** The mixerCloudAssistLogin flag, read per call so a Labs toggle applies live. */
+  cloudLogin(): boolean;
+  /** The mixerAssistFeatures flag, read per call so a Labs toggle applies live. */
+  assistFeatures(): boolean;
 }
 
 export interface MixerAssistService {
@@ -96,7 +98,7 @@ export function createMixerAssistService(deps: MixerAssistIpcDeps): MixerAssistS
 
   function signature(source: MixerAssistSource, settings: AppSettings): string {
     if (source === 'local') return JSON.stringify([settings.mixerLocalAssistEnabled, settings.mixerLocalAssistEndpoint, settings.mixerLocalAssistModel]);
-    const auth = deps.cloudLogin ? 'login' : deps.secrets.isSaved();
+    const auth = deps.cloudLogin() ? 'login' : deps.secrets.isSaved();
     return JSON.stringify([settings.mixerCloudAssistEnabled, settings.mixerCloudAssistBinaryPath, auth]);
   }
 
@@ -122,7 +124,7 @@ export function createMixerAssistService(deps: MixerAssistIpcDeps): MixerAssistS
     const settings = deps.getSettings();
     const binaryFound = findBinary(settings) !== null;
     return {
-      cloud: deps.cloudLogin ? loginCloudStatus(settings, binaryFound) : tokenCloudStatus(settings, binaryFound),
+      cloud: deps.cloudLogin() ? loginCloudStatus(settings, binaryFound) : tokenCloudStatus(settings, binaryFound),
       local: {
         enabled: settings.mixerLocalAssistEnabled,
         endpoint: checkLocalEndpoint(settings.mixerLocalAssistEndpoint).state,
@@ -160,7 +162,7 @@ export function createMixerAssistService(deps: MixerAssistIpcDeps): MixerAssistS
   async function runCloud(settings: AppSettings, request: MixerAssistRequest, signal: AbortSignal): Promise<RunOutcome> {
     const binary = findBinary(settings);
     if (binary === null) return { ok: false, reason: 'no-binary', detail: '' };
-    if (deps.cloudLogin) return runClaude(deps, { binary, token: null, prompt: buildPrompt(request).combined, env: deps.env, model: PINNED_CLAUDE_MODEL, signal });
+    if (deps.cloudLogin()) return runClaude(deps, { binary, token: null, prompt: buildPrompt(request).combined, env: deps.env, model: PINNED_CLAUDE_MODEL, signal });
     if (!deps.secrets.isSaved()) return { ok: false, reason: 'no-token', detail: '' };
     if (!deps.secrets.encryptionAvailable()) return { ok: false, reason: 'no-encryption', detail: '' };
     const token = deps.secrets.read();
@@ -202,7 +204,7 @@ export function createMixerAssistService(deps: MixerAssistIpcDeps): MixerAssistS
   }
 
   async function ask(raw: unknown): Promise<MixerAssistAnswer> {
-    const request = parseAssistRequest(raw, deps.assistFeatures);
+    const request = parseAssistRequest(raw, deps.assistFeatures());
     if (request === null) return { ok: false, trigger: 'question', issueKey: null, reason: 'invalid-request', attempts: [] };
     const issueKey = request.trigger === 'anomaly' ? request.issue.key : null;
     const settings = deps.getSettings();
@@ -211,7 +213,7 @@ export function createMixerAssistService(deps: MixerAssistIpcDeps): MixerAssistS
     }
     const budgetRequest = budgetRequestOf(request);
     const now = deps.now();
-    const decision = decideCall(budget, budgetRequest, now, deps.assistFeatures);
+    const decision = decideCall(budget, budgetRequest, now, deps.assistFeatures());
     if (!decision.run) return { ok: false, trigger: request.trigger, issueKey, reason: decision.reason, attempts: [] };
     if (decision.preempt !== null && current !== null) current.controller.abort();
     const id = nextId++;
@@ -221,7 +223,7 @@ export function createMixerAssistService(deps: MixerAssistIpcDeps): MixerAssistS
     budget = beginCall(budget, budgetRequest, id, now);
     try {
       const answer = await runChain(request, settings, controller.signal);
-      if (deps.cloudLogin && !answer.ok && answer.attempts.every((a) => UNSPENT_LOGIN_REASONS.has(a.reason))) {
+      if (deps.cloudLogin() && !answer.ok && answer.attempts.every((a) => UNSPENT_LOGIN_REASONS.has(a.reason))) {
         budget = refundCall(budget, prior, budgetRequest);
       }
       return answer;
@@ -238,7 +240,7 @@ export function createMixerAssistService(deps: MixerAssistIpcDeps): MixerAssistS
   return {
     status,
     saveToken(token) {
-      if (deps.cloudLogin) return { ok: false, reason: 'login-mode', message: TOKEN_SAVE_MESSAGES['login-mode'], status: status() };
+      if (deps.cloudLogin()) return { ok: false, reason: 'login-mode', message: TOKEN_SAVE_MESSAGES['login-mode'], status: status() };
       const outcome = deps.secrets.save(typeof token === 'string' ? token : '');
       if (outcome.ok) return { ok: true, status: status() };
       deps.log(`mixer assist: token not saved (${outcome.reason})`);
@@ -294,8 +296,8 @@ export function defaultMixerAssistDeps(): MixerAssistIpcDeps {
     removeDir: (dir) => fs.rmSync(dir, { recursive: true, force: true }),
     timers: { setTimeout: (fn, ms) => setTimeout(fn, ms), clearTimeout: (handle) => clearTimeout(handle as NodeJS.Timeout) },
     now: () => Date.now(),
-    cloudLogin: resolveFeatureFlags(process.env).mixerCloudAssistLogin,
-    assistFeatures: resolveFeatureFlags(process.env).mixerAssistFeatures,
+    cloudLogin: () => resolveAppFeatureFlags(process.env, getSettings()).mixerCloudAssistLogin,
+    assistFeatures: () => resolveAppFeatureFlags(process.env, getSettings()).mixerAssistFeatures,
   };
 }
 

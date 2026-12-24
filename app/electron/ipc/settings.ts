@@ -105,10 +105,10 @@ export function registerSettingsHandlers(): void {
   });
 
   // get-feature-flags — #1520: the non-hedgehog workspace gate
-  // (Directory/Session/Console/Build Guide/Ring Out/Report Card). Resolved
-  // fresh from process.env on every call so a launch-time
-  // SOUND_BUDDY_FEATURES override is always current. `record` also follows
-  // the persisted multitrackRecordEnabled setting.
+  // (Directory/Session/Console/Build Guide/Ring Out/Report Card/Mixer/...).
+  // Resolved fresh on every call from DEFAULT_FEATURE_FLAGS, the persisted
+  // featureFlagOverrides (Settings ▸ Labs) and multitrackRecordEnabled, then
+  // a launch-time SOUND_BUDDY_FEATURES override, which wins.
   ipcMain.handle('get-feature-flags', () => resolveAppFeatureFlags(process.env, getSettings()));
 
   // grant-console-network-consent — the ONLY main-side path that writes

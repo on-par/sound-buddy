@@ -4,21 +4,21 @@
 import { describe, it, expect } from 'vitest';
 import { ALL_FEATURE_FLAGS_OFF, DEFAULT_FEATURE_FLAGS, FEATURE_FLAG_IDS, FEATURE_FLAGS_ENV, resolveAppFeatureFlags, resolveFeatureFlags } from './feature-flags';
 
-// ADR-0173: `session` is the one default-on flag; every other flag defaults off.
-const DEFAULT_ON = new Set(['session']);
+// ADR-0173 promoted `session` and v0.10.2 promoted `mixer`; every other flag defaults off.
+const DEFAULT_ON = new Set(['session', 'mixer']);
 
 describe('resolveFeatureFlags', () => {
-  it('resolves the defaults (only session on) when the env var is absent', () => {
+  it('resolves the defaults (only session and mixer on) when the env var is absent', () => {
     const flags = resolveFeatureFlags({});
     for (const id of FEATURE_FLAG_IDS) expect(flags[id]).toBe(DEFAULT_ON.has(id));
   });
 
-  it('resolves the defaults (only session on) for an empty value', () => {
+  it('resolves the defaults (only session and mixer on) for an empty value', () => {
     const flags = resolveFeatureFlags({ [FEATURE_FLAGS_ENV]: '' });
     for (const id of FEATURE_FLAG_IDS) expect(flags[id]).toBe(DEFAULT_ON.has(id));
   });
 
-  it('resolves the defaults (only session on) for a whitespace-only value', () => {
+  it('resolves the defaults (only session and mixer on) for a whitespace-only value', () => {
     const flags = resolveFeatureFlags({ [FEATURE_FLAGS_ENV]: '   ' });
     for (const id of FEATURE_FLAG_IDS) expect(flags[id]).toBe(DEFAULT_ON.has(id));
   });
@@ -37,7 +37,7 @@ describe('resolveFeatureFlags', () => {
     const flags = resolveFeatureFlags({ [FEATURE_FLAGS_ENV]: 'console, ringOut' });
     expect(flags).toEqual({
       reportCard: false, directory: false, session: true,
-      console: true, buildGuide: false, ringOut: true, mixer: false, mixerCloudAssistLogin: false, mixerListen: false, mixerDynamics: false, mixerAssistFeatures: false, record: false,
+      console: true, buildGuide: false, ringOut: true, mixer: true, mixerCloudAssistLogin: false, mixerListen: false, mixerDynamics: false, mixerAssistFeatures: false, record: false,
     });
   });
 
@@ -45,7 +45,7 @@ describe('resolveFeatureFlags', () => {
     const flags = resolveFeatureFlags({ [FEATURE_FLAGS_ENV]: 'session buildguide' });
     expect(flags).toEqual({
       reportCard: false, directory: false, session: true,
-      console: false, buildGuide: true, ringOut: false, mixer: false, mixerCloudAssistLogin: false, mixerListen: false, mixerDynamics: false, mixerAssistFeatures: false, record: false,
+      console: false, buildGuide: true, ringOut: false, mixer: true, mixerCloudAssistLogin: false, mixerListen: false, mixerDynamics: false, mixerAssistFeatures: false, record: false,
     });
   });
 
@@ -67,22 +67,26 @@ describe('resolveFeatureFlags', () => {
   it("'record' turns on only the Analyze record flag (case-insensitive), off by default", () => {
     const flags = resolveFeatureFlags({ [FEATURE_FLAGS_ENV]: 'RECORD' });
     expect(flags.record).toBe(true);
-    expect(flags.mixer).toBe(false);
+    expect(flags.console).toBe(false);
     expect(flags.session).toBe(true);
     expect(resolveFeatureFlags({}).record).toBe(false);
     expect(resolveFeatureFlags({ [FEATURE_FLAGS_ENV]: 'session,mixer' }).record).toBe(false);
     expect(ALL_FEATURE_FLAGS_OFF.record).toBe(false);
   });
 
-  it('mixer stays off unless named, even with console on', () => {
-    expect(resolveFeatureFlags({ [FEATURE_FLAGS_ENV]: 'console' }).mixer).toBe(false);
+  it('mixer is on by default and with console on; -mixer turns it off (case-insensitive)', () => {
+    expect(resolveFeatureFlags({}).mixer).toBe(true);
+    expect(resolveFeatureFlags({ [FEATURE_FLAGS_ENV]: 'console' }).mixer).toBe(true);
+    expect(resolveFeatureFlags({ [FEATURE_FLAGS_ENV]: '-mixer' })).toMatchObject({ mixer: false, session: true });
+    expect(resolveFeatureFlags({ [FEATURE_FLAGS_ENV]: 'console,-MIXER' })).toMatchObject({ mixer: false, console: true });
+    expect(resolveFeatureFlags({ [FEATURE_FLAGS_ENV]: 'all,-mixer' }).mixer).toBe(false);
   });
 
   it("'mixerListen' turns on only the listen extractor flag (case-insensitive)", () => {
     const flags = resolveFeatureFlags({ [FEATURE_FLAGS_ENV]: 'MIXERLISTEN' });
     expect(flags.mixerListen).toBe(true);
-    expect(flags.mixer).toBe(false);
     expect(flags.console).toBe(false);
+    expect(flags.mixerDynamics).toBe(false);
     expect(flags.mixerCloudAssistLogin).toBe(false);
   });
 
@@ -162,10 +166,44 @@ describe('resolveAppFeatureFlags — record from env OR the multitrackRecordEnab
     expect(resolveAppFeatureFlags({}, { multitrackRecordEnabled: false }).record).toBe(false);
     expect(resolveAppFeatureFlags({ [FEATURE_FLAGS_ENV]: 'console' }, {}).record).toBe(false);
   });
+
+  it('an explicit -record wins over the setting', () => {
+    expect(resolveAppFeatureFlags({ [FEATURE_FLAGS_ENV]: '-record' }, { multitrackRecordEnabled: true }).record).toBe(false);
+  });
+});
+
+describe('resolveAppFeatureFlags — DEFAULT_FEATURE_FLAGS < featureFlagOverrides < SOUND_BUDDY_FEATURES', () => {
+  it('resolves DEFAULT_FEATURE_FLAGS with no overrides and no env', () => {
+    expect(resolveAppFeatureFlags({}, {})).toEqual(DEFAULT_FEATURE_FLAGS);
+    expect(resolveAppFeatureFlags({}, { featureFlagOverrides: {} })).toEqual(DEFAULT_FEATURE_FLAGS);
+  });
+
+  it('a persisted override turns a default-off flag on and a default-on flag off', () => {
+    const flags = resolveAppFeatureFlags({}, { featureFlagOverrides: { console: true, mixer: false, session: false } });
+    expect(flags).toEqual({ ...DEFAULT_FEATURE_FLAGS, console: true, mixer: false, session: false });
+    expect(Object.isFrozen(flags)).toBe(true);
+  });
+
+  it('SOUND_BUDDY_FEATURES wins over an override in both directions', () => {
+    expect(resolveAppFeatureFlags({ [FEATURE_FLAGS_ENV]: '-mixer' }, { featureFlagOverrides: { mixer: true } }).mixer).toBe(false);
+    expect(resolveAppFeatureFlags({ [FEATURE_FLAGS_ENV]: 'mixer' }, { featureFlagOverrides: { mixer: false } }).mixer).toBe(true);
+    expect(resolveAppFeatureFlags({ [FEATURE_FLAGS_ENV]: 'all' }, { featureFlagOverrides: { ringOut: false } }).ringOut).toBe(true);
+  });
+
+  it('an env var naming other flags keeps the overrides for the rest', () => {
+    const flags = resolveAppFeatureFlags({ [FEATURE_FLAGS_ENV]: 'console' }, { featureFlagOverrides: { mixer: false, buildGuide: true } });
+    expect(flags).toMatchObject({ console: true, mixer: false, buildGuide: true });
+  });
+
+  it('a record override wins over multitrackRecordEnabled; without one the setting applies', () => {
+    expect(resolveAppFeatureFlags({}, { multitrackRecordEnabled: true, featureFlagOverrides: { record: false } }).record).toBe(false);
+    expect(resolveAppFeatureFlags({}, { multitrackRecordEnabled: false, featureFlagOverrides: { record: true } }).record).toBe(true);
+    expect(resolveAppFeatureFlags({}, { multitrackRecordEnabled: true, featureFlagOverrides: { mixer: false } }).record).toBe(true);
+  });
 });
 
 describe('DEFAULT_FEATURE_FLAGS', () => {
-  it('turns on only session (promoted by ADR-0173) and is frozen', () => {
+  it('turns on only session (ADR-0173) and mixer (v0.10.2) and is frozen', () => {
     expect(Object.keys(DEFAULT_FEATURE_FLAGS).sort()).toEqual([...FEATURE_FLAG_IDS].sort());
     for (const id of FEATURE_FLAG_IDS) expect(DEFAULT_FEATURE_FLAGS[id]).toBe(DEFAULT_ON.has(id));
     expect(Object.isFrozen(DEFAULT_FEATURE_FLAGS)).toBe(true);

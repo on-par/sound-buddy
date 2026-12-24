@@ -169,6 +169,7 @@ function settings(overrides: Partial<AppSettings> = {}): AppSettings {
     splCalibrationOffsetDb: null, mixerAttentionCap: 3, mixerCloudAssistEnabled: false, mixerLocalAssistEnabled: false, mixerCloudAssistBinaryPath: '', mixerLocalAssistEndpoint: '', mixerLocalAssistModel: '',
     mixerTabEnabled: true,
     multitrackRecordEnabled: false,
+    featureFlagOverrides: {},
     recordRigs: [],
     recordTracks: { tracks: [], rigId: null },
     lastAppMode: '',

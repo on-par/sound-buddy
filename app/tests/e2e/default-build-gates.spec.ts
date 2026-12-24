@@ -3,11 +3,13 @@ import { launchApp } from './e2e-helpers';
 
 // The default build (SOUND_BUDDY_FEATURES unset) is the v0.9.17 Analyze
 // experience plus the Session tab (its `session` flag is default-on since
-// ADR-0173): no Mixer tab and no Record tab. Mixer is behind
-// the `mixer` flag, and record (the Record tab, Settings ▸ Audio ▸ Record, and
-// the record / monitor / take playback IPC) is behind the `record` flag. The
-// title bar has no Record button at all (ADR-0170), and Analyze renders no
-// record inputs. The flag-on paths are covered by mixer-screens.spec.ts,
+// ADR-0173) and the Mixer tab (its `mixer` flag is default-on since v0.10.2):
+// no Record tab. SOUND_BUDDY_FEATURES=-mixer still removes the Mixer tab and
+// its Settings toggle (the second describe below). Record (the Record tab,
+// Settings ▸ Audio ▸ Record, and the record / monitor / take playback IPC) is
+// behind the `record` flag. The title bar has no Record button at all
+// (ADR-0170), and Analyze renders no record inputs. The flag-on paths are
+// covered by mixer-screens.spec.ts,
 // record-without-session.spec.ts and record-tab.spec.ts. The record IPC here
 // is the REAL main-process handler (launchApp does not stub it): with the
 // flag off it refuses before any license, mic, folder or spawn work. Runs
@@ -19,7 +21,7 @@ async function send(app: ElectronApplication, channel: string, payload: unknown)
   }, { ch: channel, data: payload });
 }
 
-test.describe('Default build: Mixer and record stay behind their flags', () => {
+test.describe('Default build: Mixer is on, record stays behind its flag', () => {
   let electronApp: ElectronApplication;
   let window: Page;
 
@@ -36,9 +38,9 @@ test.describe('Default build: Mixer and record stay behind their flags', () => {
     await electronApp.close();
   });
 
-  test('the header shows no Mixer tab, no Record tab and no Record button', async () => {
+  test('the header shows the Mixer tab, no Record tab and no Record button', async () => {
     await expect(window.locator('#nav-analyze')).toHaveClass(/\bactive\b/);
-    await expect(window.locator('.mode-tab[data-mode="mixer"]')).toBeHidden();
+    await expect(window.locator('.mode-tab[data-mode="mixer"]')).toBeVisible();
     await expect(window.locator('.mode-tab[data-mode="record"]')).toBeHidden();
     await expect(window.locator('#record-button')).toHaveCount(0);
     await expect(window.locator('#record-button-island')).toHaveCount(0);
@@ -49,7 +51,7 @@ test.describe('Default build: Mixer and record stay behind their flags', () => {
     await expect(window.locator('.mode-tab[data-mode="live"]')).toBeVisible();
   });
 
-  for (const mode of ['mixer', 'record']) {
+  for (const mode of ['record']) {
     test(`a programmatic switch to ${mode} lands on Analyze instead`, async () => {
       await window.evaluate((m) => {
         (window as unknown as { modeSwitch: { switchMode(mode: string): void } }).modeSwitch.switchMode(m);
@@ -79,10 +81,10 @@ test.describe('Default build: Mixer and record stay behind their flags', () => {
     await expect(window.locator('#tab-record')).toBeHidden();
   });
 
-  test('Settings has no Mixer tab toggle, no Recording folder row and no Audio ▸ Record picker', async () => {
+  test('Settings has the Mixer tab toggle checked, no Recording folder row and no Audio ▸ Record picker', async () => {
     await window.locator('#settings-btn').click();
     await expect(window.locator('#settings-pane-general')).toBeVisible();
-    await expect(window.locator('#mixer-tab-toggle')).toHaveCount(0);
+    await expect(window.locator('#mixer-tab-toggle')).toBeChecked();
     await expect(window.locator('#general-recording-folder')).toHaveCount(0);
     await window.locator('#settings-tab-btn-audio').click();
     await expect(window.locator('#settings-pane-audio')).toBeVisible();
@@ -110,5 +112,69 @@ test.describe('Default build: Mixer and record stay behind their flags', () => {
       expect(result.success).toBe(false);
       expect(result.error).toBeTruthy();
     }
+  });
+});
+
+test.describe('SOUND_BUDDY_FEATURES=-mixer: the Mixer tab and its toggle are gone', () => {
+  let electronApp: ElectronApplication;
+  let window: Page;
+
+  test.beforeAll(async () => {
+    ({ electronApp, window } = await launchApp({ SOUND_BUDDY_FEATURES: '-mixer' }));
+    await window.evaluate(() => (window as unknown as { rendererHydration: Promise<unknown> }).rendererHydration);
+  });
+
+  test.afterAll(async () => {
+    await electronApp.close();
+  });
+
+  test('no Mixer tab, and a programmatic switch to mixer lands on Analyze', async () => {
+    await expect(window.locator('.mode-tab[data-mode="mixer"]')).toBeHidden();
+    await window.evaluate(() => {
+      (window as unknown as { modeSwitch: { switchMode(mode: string): void } }).modeSwitch.switchMode('mixer');
+    });
+    const appMode = await window.evaluate(() => {
+      const w = window as unknown as { rendererStores: { liveCapture: { getState(): { appMode: string } } } };
+      return w.rendererStores.liveCapture.getState().appMode;
+    });
+    expect(appMode).toBe('analyze');
+    await expect(window.locator('#tab-mixer')).toBeHidden();
+  });
+
+  test('Settings has no Mixer tab toggle, and Labs shows the mixer flag unchecked', async () => {
+    await window.locator('#settings-btn').click();
+    await expect(window.locator('#settings-pane-general')).toBeVisible();
+    await expect(window.locator('#mixer-tab-toggle')).toHaveCount(0);
+    await window.locator('#settings-tab-btn-labs').click();
+    await expect(window.locator('#feature-flag-mixer-toggle')).not.toBeChecked();
+    await window.keyboard.press('Escape');
+  });
+});
+
+test.describe('Settings ▸ Labs ▸ Feature flags apply without a relaunch', () => {
+  let electronApp: ElectronApplication;
+  let window: Page;
+
+  test.beforeAll(async () => {
+    ({ electronApp, window } = await launchApp({ SOUND_BUDDY_FEATURES: '' }));
+    await window.evaluate(() => (window as unknown as { rendererHydration: Promise<unknown> }).rendererHydration);
+  });
+
+  test.afterAll(async () => {
+    await electronApp.close();
+  });
+
+  test('unchecking the mixer flag hides the Mixer tab; checking it shows the tab again', async () => {
+    await expect(window.locator('.mode-tab[data-mode="mixer"]')).toBeVisible();
+    await window.locator('#settings-btn').click();
+    await window.locator('#settings-tab-btn-labs').click();
+    const toggle = window.locator('#feature-flag-mixer-toggle');
+    await expect(toggle).toBeChecked();
+    await toggle.uncheck();
+    await expect(toggle).not.toBeChecked();
+    await expect(window.locator('.mode-tab[data-mode="mixer"]')).toBeHidden();
+    await toggle.check();
+    await expect(window.locator('.mode-tab[data-mode="mixer"]')).toBeVisible();
+    await window.keyboard.press('Escape');
   });
 });
