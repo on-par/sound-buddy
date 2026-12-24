@@ -16,6 +16,7 @@ import type {
   StorageUsage,
   AnalysisPayloadDto,
   ConsoleLiveStateEvent,
+  McpStatusDto,
   MixerAssistStatusDto,
   RecordMonitorEvent,
   TakePlaybackEvent,
@@ -25,6 +26,8 @@ import type {
   LivePrintEvent,
 } from '../../electron/ipc/api';
 import { ALL_FEATURE_FLAGS_OFF } from '../../electron/feature-flags';
+
+export const DEFAULT_MCP_STATUS: McpStatusDto = { running: false, url: 'http://127.0.0.1:7413/mcp', error: null };
 
 export const DEFAULT_MIXER_ASSIST_STATUS: MixerAssistStatusDto = {
   cloud: { enabled: false, binaryFound: false, tokenSaved: false, encryptionAvailable: null, lastFailure: null },
@@ -232,6 +235,10 @@ export function createMockSoundBuddy(overrides: Partial<SoundBuddyApi> = {}): Mo
     clearMixerAssistToken: invoke('clearMixerAssistToken', DEFAULT_MIXER_ASSIST_STATUS),
     askMixerAssist: invoke('askMixerAssist', { ok: false as const, trigger: 'question' as const, issueKey: null, reason: 'disabled' as const, attempts: [] }),
     cancelMixerAssist: invoke('cancelMixerAssist', { success: true }),
+    getMcpStatus: invoke('getMcpStatus', DEFAULT_MCP_STATUS),
+    setMcpEnabled: invoke('setMcpEnabled', DEFAULT_MCP_STATUS),
+    resetMcpToken: invoke('resetMcpToken', DEFAULT_MCP_STATUS),
+    copyMcpConnection: invoke('copyMcpConnection', true),
     isOnboardingDisabled: invoke('isOnboardingDisabled', false),
     areTestHooksEnabled: invoke('areTestHooksEnabled', false),
     listDevices: invoke('listDevices', undefined),

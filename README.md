@@ -35,6 +35,26 @@ no manual drag-and-drop required.
 cd app && npm install && npm run dev   # dev uses PATH sox/ffprobe + a local venv
 ```
 
+## Connect an AI app (MCP)
+
+Sound Buddy can answer an AI app on the same Mac, such as Claude Code, over
+[MCP](https://modelcontextprotocol.io). It is off until you turn it on, and it can only read.
+
+1. In Sound Buddy, open **Settings > General > AI access (MCP)** and turn on **Allow AI apps to read**.
+2. Choose **Copy Claude Code command** and run it in Terminal, or choose **Copy JSON for other apps**.
+3. To ask about console channels, choose **Allow console access** too.
+
+| Tool | What it returns |
+|------|-----------------|
+| `get_latest_score` | The latest report card: grade, score, top fixes |
+| `list_scores` | Recent report cards, newest first |
+| `find_consoles` | X32 and M32 consoles on the network |
+| `list_channels` | Name, fader, on/off and compressor of all 32 channels |
+| `get_channel` | One channel in full: preamp, gate, compressor, EQ, bus sends |
+
+Sound Buddy must be open. The AI app may send what it reads to its AI provider. Audio is never
+sent. See [ADR-0175](docs/adr/0175-an-ai-app-on-the-same-mac-reads-scores-and-console-channels-through-an-in-app-mcp-server-that-is-off-by-default-and-read-only.md).
+
 ## Packages
 
 | Package | Description |

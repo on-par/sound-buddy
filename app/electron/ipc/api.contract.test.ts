@@ -23,6 +23,7 @@ import type {
   ConsoleApi,
   VocalEqConsoleApi,
   MixerAssistApi,
+  McpApi,
   PlaybackApi,
   MixEngineApi,
   DialogApi,
@@ -82,6 +83,7 @@ type SubInterfaceIntersection = AppInfoApi &
   ConsoleApi &
   VocalEqConsoleApi &
   MixerAssistApi &
+  McpApi &
   PlaybackApi &
   MixEngineApi &
   DialogApi &
@@ -267,6 +269,7 @@ describe('SoundBuddyApi composition (TD-011, #405)', () => {
     const liveSlice: LiveApi = api;
     const consoleSlice: ConsoleApi = api;
     const mixerAssistSlice: MixerAssistApi = api;
+    const mcpSlice: McpApi = api;
     const playbackSlice: PlaybackApi = api;
     const mixEngineSlice: MixEngineApi = api;
     const dialogSlice: DialogApi = api;
@@ -285,6 +288,7 @@ describe('SoundBuddyApi composition (TD-011, #405)', () => {
       liveSlice,
       consoleSlice,
       mixerAssistSlice,
+      mcpSlice,
       playbackSlice,
       mixEngineSlice,
       dialogSlice,
@@ -294,7 +298,7 @@ describe('SoundBuddyApi composition (TD-011, #405)', () => {
       listenerSlice,
     ];
 
-    expect(slices).toHaveLength(16);
+    expect(slices).toHaveLength(17);
     for (const slice of slices) expect(slice).toBeTruthy();
   });
 
@@ -343,5 +347,13 @@ describe('MixerAssistApi contract', () => {
     const tokenKeys = shapes.flatMap((s) => keyPaths(s)).filter((k) => /token|cipher|secret/i.test(k));
     expect([...new Set(tokenKeys)]).toEqual(['cloud.tokenSaved', 'status.cloud.tokenSaved']);
     expect(typeof DEFAULT_MIXER_ASSIST_STATUS.cloud.tokenSaved).toBe('boolean');
+  });
+});
+
+describe('McpApi contract', () => {
+  it('nothing the renderer receives carries the bearer token', async () => {
+    const { api } = createMockSoundBuddy();
+    const shapes = [await api.getMcpStatus(), await api.setMcpEnabled(true), await api.resetMcpToken()];
+    expect([...new Set(shapes.flatMap((s) => keyPaths(s)))].sort()).toEqual(['error', 'running', 'url']);
   });
 });

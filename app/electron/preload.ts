@@ -32,6 +32,7 @@ import type {
   VocalProfileRecord,
   VocalEqApplyRequest,
   VocalEqUndoRequest,
+  McpCopyKind,
   MixerAssistRequest,
   RecordRig,
   RenderMixNativeOpts,
@@ -200,6 +201,10 @@ export function createBridge(ipc: IpcRendererLike, fileUtils: FilePathResolver) 
     clearMixerAssistToken: () => ipc.invoke('clear-mixer-assist-token'),
     askMixerAssist: (request: MixerAssistRequest) => ipc.invoke('ask-mixer-assist', request),
     cancelMixerAssist: () => ipc.invoke('cancel-mixer-assist'),
+    getMcpStatus: () => ipc.invoke('get-mcp-status'),
+    setMcpEnabled: (enabled: boolean) => ipc.invoke('set-mcp-enabled', enabled),
+    resetMcpToken: () => ipc.invoke('reset-mcp-token'),
+    copyMcpConnection: (kind: McpCopyKind) => ipc.invoke('copy-mcp-connection', kind),
 
     // Dev/e2e switch (SOUND_BUDDY_DISABLE_ONBOARDING) for the first-run overlay (#69).
     isOnboardingDisabled: () => ipc.invoke('onboarding-disabled'),
