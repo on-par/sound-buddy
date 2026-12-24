@@ -8,8 +8,8 @@ enum Palette {
     static let background = hex(0x0B0C0F) // --neutral-950 (--bg-app)
     static let surface = hex(0x1B1F26) // --neutral-800 (--surface)
     static let accent = hex(0xEBB93C) // --gold-500
-    static let live = hex(0x3FB950)
-    static let error = hex(0xE5534B)
+    static let live = hex(0x33B85A)
+    static let error = hex(0xE5484D)
     static let secondaryText = hex(0xA2AAB6) // --neutral-300 (--text-secondary)
     /// Shares RTAPalette.target so the legend swatch matches the dashed line
     /// drawn on the RTA itself.
