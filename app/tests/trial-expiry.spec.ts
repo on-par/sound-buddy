@@ -2,7 +2,7 @@ import { test, expect, type ElectronApplication, type Page } from '@playwright/t
 import { launchElectron } from './launch-electron';
 import * as path from 'path';
 import * as fs from 'fs';
-import { LICENSE_ENV, makeLicenseKey, seedTrial } from './license-fixture';
+import { LICENSE_ENV, makeLicenseKey, seedTrial, seedTrialResetMarker } from './license-fixture';
 import { gotoReportCard, captureSnapshot } from './e2e/e2e-helpers';
 
 // Trial expiry end to end (#1899), run for REAL against an isolated
@@ -196,6 +196,7 @@ test.describe.serial('Trial expiry end to end (#1899)', () => {
       path.join(USER_DATA, 'license.json'),
       JSON.stringify({ trialStartedAt: new Date(Date.now() - TRIAL_DAYS * DAY_MS + LEFT_MS).toISOString() }),
     );
+    seedTrialResetMarker(USER_DATA);
     await launch();
     // No real mic or capture: stub the capture IPC. start-live mirrors the
     // main-process entitlement gate (refuses once Pro has lapsed) so the
