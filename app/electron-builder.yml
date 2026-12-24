@@ -13,6 +13,11 @@ publish:
   owner: on-par
   repo: sound-buddy-releases
   releaseType: release
+# Written into latest-mac.yml as releaseNotes, which is what the in-app update
+# dialog shows. Without it electron-updater falls back to the GitHub release
+# body, auto-generated "What's Changed" list included.
+releaseInfo:
+  releaseNotesFile: ../RELEASE_HIGHLIGHTS.md
 # Makes the packaged .app fully self-contained: bundles sox, ffprobe (+ dylibs)
 # and a relocatable Python with the audio deps, so it runs with no Homebrew /
 # system python. Requires sox, ffmpeg, dylibbundler on the build machine.

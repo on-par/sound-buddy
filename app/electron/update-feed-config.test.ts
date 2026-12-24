@@ -5,6 +5,7 @@ import { describe, it, expect } from 'vitest';
 import * as fs from 'fs';
 import * as path from 'path';
 import { fileURLToPath } from 'url';
+import { releaseNoteLines } from '../renderer/src/UpdateBanner';
 
 // Guards the electron-updater feed configuration (#625): electron-builder
 // generates release/latest-mac.yml from the `publish:` block below and bakes
@@ -22,6 +23,15 @@ describe('electron-builder.yml update feed config (#625)', () => {
     expect(builderConfig).toMatch(/^\s*provider:\s*github\s*$/m);
     expect(builderConfig).toMatch(/^\s*owner:\s*on-par\s*$/m);
     expect(builderConfig).toMatch(/^\s*repo:\s*sound-buddy-releases\s*$/m);
+  });
+
+  it('puts the curated notes in the feed, so electron-updater never falls back to the GitHub release body', () => {
+    const file = builderConfig.match(/^releaseInfo:\n {2}releaseNotesFile:\s*(\S+)\s*$/m)?.[1];
+
+    expect(file).toBeDefined();
+    const notes = fs.readFileSync(path.resolve(appRoot, file!), 'utf8');
+    expect(releaseNoteLines(notes).length).toBeGreaterThan(0);
+    expect(notes).toBe(fs.readFileSync(path.join(appRoot, '..', 'RELEASE_HIGHLIGHTS.md'), 'utf8'));
   });
 
   it('carries no token or private flag (the downloads repo is public — AC3)', () => {
