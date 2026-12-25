@@ -1358,6 +1358,13 @@ class DryAnalysis(unittest.TestCase):
         self.assertNotIn("curve", second)
         self.assertGreater(h.levels(2048)[0]["peak"], -7)
 
+    def test_a_newly_soloed_track_curve_ignores_its_silence_before_the_solo(self):
+        h = playback.AudibleHistory(_tracks("mono"), self.SR)
+        tone = self._tone(4096)
+        h.add(0, [np.zeros_like(tone)], [False], 0)
+        h.add(4096, [tone], [True], 0)
+        self.assertEqual(h.levels(8192)[0]["curve"], playback.dry_curve(tone, self.SR))
+
     def test_history_is_bounded_by_the_window(self):
         h = playback.AudibleHistory(_tracks("mono"), self.SR)
         for i in range(200):
@@ -1510,14 +1517,29 @@ class LoopSoloPlayback(unittest.TestCase):
         self._send({"type": "set-loop", "startSecs": 0, "endSecs": 2})      # too short
         self._send({"type": "set-loop", "startSecs": 1, "endSecs": 7})      # past the end
         self._send({"type": "set-solo", "tracks": [9]})
-        self.err.wait_for_text("loop update rejected")
-        self.err.wait_for_text("solo update rejected")
+        self._send({"type": "set-solo", "tracks": "1"})                     # not a list
+        self.err.wait_for_text("loop update rejected: a loop must be 4 to 30 seconds long")
+        self.err.wait_for_text("loop update rejected: loop ends at 7 s")
+        self.err.wait_for_text("solo update rejected: solo names track 9")
+        self.err.wait_for_text("solo update rejected: set-solo requires a list")
+        self.assertNotIn("route update rejected", self.err.text())
         first = self._wait_pass(1)
         self.assertEqual((first["startSecs"], first["endSecs"]), (0.0, 4.0))
         self._send({"type": "set-loop", "startSecs": 1.5, "endSecs": 5.5})
         moved = self.out.wait_for(lambda e: e.get("type") == "loop-pass" and e["endSecs"] == 5.5, timeout=15)
         self.assertEqual((moved["pass"], moved["startSecs"]), (1, 1.5))
         self._send({"type": "clear-loop"})
+        self.assertEqual(self.proc.wait(timeout=15), 0)
+        self.out.wait_for(lambda e: e.get("type") == "ended")
+
+    def test_a_loop_set_after_the_last_block_was_read_is_logged(self):
+        # A slower fake device: the last 20 queued blocks take about a second.
+        with open(os.path.join(self.work, "fake", "sounddevice.py"), "w") as f:
+            f.write(_FAKE_SOUNDDEVICE.replace("time.sleep(0.01)", "time.sleep(0.05)"))
+        self._start("--start-at", "4")
+        self.out.wait_for(lambda e: e.get("type") == "progress" and e["elapsed"] > 4.9)
+        self._send({"type": "set-loop", "startSecs": 0, "endSecs": 4})
+        self.err.wait_for_text("set-loop came too late")
         self.assertEqual(self.proc.wait(timeout=15), 0)
         self.out.wait_for(lambda e: e.get("type") == "ended")
 
@@ -1528,6 +1550,8 @@ class LoopSoloPlayback(unittest.TestCase):
                 first = self.out.wait_for(lambda e: e.get("type") == "progress")
                 self.assertTrue(low <= first["elapsed"] < low + 1.5, first)
                 self._stop()
+                self.err.join()
+                self.assertEqual("--start-at 5.5 is outside the loop" in self.err.text(), start_at == "5.5")
                 for stream in (self.proc.stdin, self.proc.stdout, self.proc.stderr):
                     stream.close()
 

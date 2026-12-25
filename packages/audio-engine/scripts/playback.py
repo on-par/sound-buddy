@@ -372,7 +372,7 @@ def check_solo(indices, n_tracks: int) -> frozenset:
     """Solo track indices as a set (empty = all tracks play)."""
     for i in indices:
         if i < 0 or i >= n_tracks:
-            raise ValueError(f"solo names track {i}, session has {n_tracks} tracks")
+            raise ValueError(f"solo names track {i}, use 0 to {n_tracks - 1}")
     return frozenset(indices)
 
 
@@ -404,6 +404,15 @@ def audible_flags(n_tracks: int, solo: frozenset, mix) -> list[bool]:
     return flags
 
 
+class TransportCommandError(ValueError):
+    """A set-loop or set-solo with bad values. `what` ("loop" or "solo") names
+    the command in the log, so it is not reported as a bad route or mix."""
+
+    def __init__(self, what: str, reason):
+        super().__init__(str(reason))
+        self.what = what
+
+
 def command_from_line(line: str) -> dict:
     """
     Parse one NDJSON stdin command into a dict whose "type" is one of
@@ -425,11 +434,14 @@ def command_from_line(line: str) -> dict:
     if cmd["type"] == "set-mix" and not isinstance(cmd.get("mix"), dict):
         raise ValueError("set-mix requires a mix object")
     if cmd["type"] == "set-loop":
-        check_loop_bounds(cmd.get("startSecs"), cmd.get("endSecs"))
+        try:
+            check_loop_bounds(cmd.get("startSecs"), cmd.get("endSecs"))
+        except ValueError as e:
+            raise TransportCommandError("loop", e)
     if cmd["type"] == "set-solo":
         solo = cmd.get("tracks")
         if not isinstance(solo, list) or not all(type(i) is int and i >= 0 for i in solo):
-            raise ValueError("set-solo requires a list of track numbers")
+            raise TransportCommandError("solo", "set-solo requires a list of track numbers")
     return cmd
 
 
@@ -596,7 +608,10 @@ class AudibleHistory:
         for i, t in enumerate(self._tracks):
             entry = track_level(t["label"], latest[i])
             if audible[i]:
-                recent = np.concatenate([blocks[i] for _s, blocks, _a in heard])[-self._window:]
+                # Back to where the track became audible: the zeros from before
+                # a solo change would pull the curve down.
+                first = next((k + 1 for k in range(len(heard) - 1, -1, -1) if not heard[k][2][i]), 0)
+                recent = np.concatenate([blocks[i] for _s, blocks, _a in heard[first:]])[-self._window:]
                 curve = dry_curve(recent, self._sample_rate)
                 if curve is not None:
                     entry["curve"] = curve
@@ -833,6 +848,9 @@ def play_session(session_dir: str, device_index, route_spec: str,
         if loop_bounds is not None:
             loop = resolve_loop(loop_bounds, sample_rate, total_frames)
             if not loop.start_frame <= start_frame < loop.end_frame:
+                if start_secs > 0:
+                    print(f"playback: --start-at {start_secs:g} is outside the loop, "
+                          f"starting at {loop.start_secs:g}", file=sys.stderr, flush=True)
                 start_frame, start_secs = loop.start_frame, loop.start_secs
         reader = StemReader(handles, start_frame, sample_rate)
 
@@ -995,8 +1013,8 @@ def _run_output_stream(reader, tracks, routes, n_out, master, gain,
         try:
             cmd = command_from_line(line)
         except ValueError as e:
-            print(f"playback: {'mix' if mix_mode else 'route'} update rejected: {e}",
-                  file=sys.stderr, flush=True)
+            what = e.what if isinstance(e, TransportCommandError) else ("mix" if mix_mode else "route")
+            print(f"playback: {what} update rejected: {e}", file=sys.stderr, flush=True)
             return
         if apply_transport(cmd):
             return
@@ -1025,8 +1043,9 @@ def _run_output_stream(reader, tracks, routes, n_out, master, gain,
                 if stop.is_set():
                     break
                 apply_command(line)
-        except (ValueError, OSError):
-            return
+        except (ValueError, OSError) as e:
+            print(f"playback: stdin listener stopped, no more commands: {type(e).__name__}",
+                  file=sys.stderr, flush=True)
 
     def callback(outdata, frames, time_info, status):
         if stop.is_set():

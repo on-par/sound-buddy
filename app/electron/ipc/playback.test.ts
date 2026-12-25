@@ -607,6 +607,43 @@ describe('soundcheck playback', () => {
     expect(listener).toHaveBeenLastCalledWith({ error: 'playback.py exited with code 1' }, 'soundcheck');
   });
 
+  it('reports a child killed by a signal nobody asked for, and leaves the DAW renderer as it was', async () => {
+    const listener = vi.fn();
+    subscribe(listener);
+    startChild().emit('close', null, 'SIGSEGV');
+    const crash = { error: 'playback.py was killed by SIGSEGV' };
+    expect(listener).toHaveBeenLastCalledWith(crash, 'soundcheck');
+    expect(logWarn).toHaveBeenCalledWith(expect.stringContaining('SIGSEGV'));
+
+    const session = fakeProc();
+    spawnMock.mockReturnValueOnce(session);
+    const sender = fakeSender();
+    await (handlers.get('start-playback') as Handler)({ sender }, { sessionDir: '/a' });
+    session.emit('close', null, 'SIGKILL');
+    expect(listener).toHaveBeenLastCalledWith({ error: 'playback.py was killed by SIGKILL' }, 'session');
+    expect(sender.sent).toEqual([]);
+  });
+
+  it('does not report a stop that was asked for as a crash', async () => {
+    const listener = vi.fn();
+    subscribe(listener);
+    const proc = startChild();
+    const stopped = stopPlayback();
+    proc.emit('close', null, 'SIGTERM');
+    await stopped;
+    expect(listener).not.toHaveBeenCalled();
+  });
+
+  it('never steers a playback the DAW transport started', async () => {
+    startChild();
+    const session = fakeProc();
+    spawnMock.mockReturnValueOnce(session);
+    await (handlers.get('start-playback') as Handler)({ sender: fakeSender() }, { sessionDir: '/a' });
+    expect(sendPlaybackCommand({ type: 'set-solo', tracks: [1] })).toBe(false);
+    expect(session.stdin.write).not.toHaveBeenCalled();
+    expect(logWarn).toHaveBeenCalledWith(expect.stringContaining('set-solo'));
+  });
+
   it('sends commands to the running child only, and only when entitled', async () => {
     const proc = startChild();
     expect(sendPlaybackCommand({ type: 'set-loop', startSecs: 1, endSecs: 9 })).toBe(true);

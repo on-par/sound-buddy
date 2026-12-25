@@ -69,7 +69,8 @@ export interface LoopPassEvent extends PlaybackLoop {
   type: "loop-pass";
   // Wraps of the current loop, from 1. A new set-loop restarts the count.
   pass: number;
-  // Wall clock at the wrap, in epoch seconds (Python time.time()).
+  // Wall clock when the wrap was reported, in epoch seconds (Python
+  // time.time()). Up to one --interval after the wrap itself.
   ts: number;
 }
 

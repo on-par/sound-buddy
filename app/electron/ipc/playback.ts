@@ -114,6 +114,7 @@ const lineListeners = new Set<PlaybackLineListener>();
 // Counts slot starts, so a replaced child that is still closing cannot pass its
 // last lines off as the new child's.
 let playbackRun = 0;
+let playbackSource: PlaybackSource | null = null;
 
 function notifyLineListeners(line: Record<string, unknown>, source: PlaybackSource): void {
   for (const listener of [...lineListeners]) {
@@ -127,9 +128,10 @@ function notifyLineListeners(line: Record<string, unknown>, source: PlaybackSour
 
 /**
  * Main-side view of playback.py: every line of the current child, whoever
- * started it, plus `{ error }` when it cannot start or exits with a failure. A
- * line from 'session' means the DAW transport has taken the one slot from the
- * soundcheck. Returns the unsubscribe function.
+ * started it, plus `{ error }` when it cannot start, exits with a failure or is
+ * killed by a signal. A stop through stopPlayback() sends nothing. A line from
+ * 'session' means the DAW transport has taken the one slot from the soundcheck.
+ * Returns the unsubscribe function.
  */
 export function onPlaybackLine(listener: PlaybackLineListener): () => void {
   lineListeners.add(listener);
@@ -150,9 +152,13 @@ function spawnPlayback(
   const args = loadEngineParsers().buildPlaybackArgs(opts);
   log(`${label}: spawned playback.py (session="${opts.sessionDir}" device="${opts.device ?? ''}" route="${opts.route ?? ''}" start=${opts.startOffsetSecs ?? 0} master=${opts.master ?? false})`);
   const run = ++playbackRun;
+  playbackSource = source;
+  const notify = (data: Record<string, unknown>) => {
+    if (run === playbackRun) notifyLineListeners(data, source);
+  };
   const emit = (data: Record<string, unknown>) => {
     toRenderer(data);
-    if (run === playbackRun) notifyLineListeners(data, source);
+    notify(data);
   };
   playbackSlot.start({
     command: pythonBin(),
@@ -161,10 +167,14 @@ function spawnPlayback(
     label,
     onLine: emit,
     onError: (err) => emit({ error: err.message }),
-    onExit: ({ code }) => {
+    onExit: ({ code, signal, expected }) => {
       if (code !== 0 && code !== null) {
         logError(`${label}: playback.py exited with code ${code}`);
         emit({ error: `playback.py exited with code ${code}` });
+      } else if (signal && !expected) {
+        // Main listeners only: start-playback's renderer events stay as they were.
+        logWarn(`${label}: playback.py was killed by ${signal}`);
+        notify({ error: `playback.py was killed by ${signal}` });
       } else {
         log(`${label}: playback.py closed cleanly`);
       }
@@ -189,9 +199,10 @@ export function startSoundcheckPlayback(opts: PlaybackOptions): SoundcheckResult
 }
 
 /**
- * Write one command to the running playback.py. False when it was not sent (no
- * license, or nothing playing). True only means sent: playback.py logs a
- * command it rejects to stderr and keeps playing as before.
+ * Write one command to the soundcheck's running playback.py. False when it was
+ * not sent (no license, nothing playing, or the DAW transport has the slot).
+ * True only means sent: playback.py logs a command it rejects to stderr and
+ * keeps playing as before.
  */
 export function sendPlaybackCommand(cmd: PlaybackCommand): boolean {
   if (!isEntitled('virtual-soundcheck')) {
@@ -200,6 +211,10 @@ export function sendPlaybackCommand(cmd: PlaybackCommand): boolean {
   }
   if (!playbackSlot.isRunning()) {
     log(`soundcheck-playback: ${cmd.type} not sent, nothing is playing`);
+    return false;
+  }
+  if (playbackSource !== 'soundcheck') {
+    logWarn(`soundcheck-playback: ${cmd.type} not sent, the DAW transport is playing`);
     return false;
   }
   playbackSlot.send(JSON.stringify(cmd) + '\n');
