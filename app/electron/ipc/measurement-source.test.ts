@@ -311,6 +311,59 @@ describe('start-measurement handler', () => {
   });
 });
 
+describe('onMeasurementLine', () => {
+  const LINE = { type: 'meter', ts: 1, channels: [] };
+  const emit = (proc: ReturnType<typeof fakeProc>) => proc.stdout.emit('data', Buffer.from(JSON.stringify(LINE) + '\n'));
+
+  async function startWithProc(sender: ReturnType<typeof fakeSender>) {
+    const proc = fakeProc();
+    spawnMock.mockReturnValueOnce(proc);
+    await startMeasurement({ device: '2', windowSecs: 5 }, sender);
+    return proc;
+  }
+
+  it('gives main each line and leaves the renderer event unchanged, until unsubscribed', async () => {
+    const listener = vi.fn();
+    const unsubscribe = mod.onMeasurementLine(listener);
+    const sender = fakeSender();
+    const proc = await startWithProc(sender);
+
+    emit(proc);
+    unsubscribe();
+    emit(proc);
+
+    expect(listener).toHaveBeenCalledTimes(1);
+    expect(listener).toHaveBeenCalledWith(LINE);
+    expect(sender.sent).toEqual(Array(2).fill({ channel: 'measurement-event', payload: LINE }));
+  });
+
+  it('still reaches main when the renderer is gone', async () => {
+    const listener = vi.fn();
+    mod.onMeasurementLine(listener);
+
+    emit(await startWithProc(fakeSender(true)));
+
+    expect(listener).toHaveBeenCalledWith(LINE);
+  });
+
+  it('logs a throwing listener and still serves the renderer and the other listeners', async () => {
+    const { logWarn } = await import('../logger');
+    const other = vi.fn();
+    mod.onMeasurementLine(() => {
+      throw new Error('listener broke');
+    });
+    mod.onMeasurementLine(other);
+    const sender = fakeSender();
+
+    emit(await startWithProc(sender));
+
+    expect(sender.sent).toHaveLength(1);
+    expect(other).toHaveBeenCalledTimes(1);
+    expect(logWarn).toHaveBeenCalledTimes(1);
+    expect(logWarn).toHaveBeenCalledWith(expect.stringContaining('listener broke'));
+  });
+});
+
 describe('stop-measurement handler', () => {
   it('resolves success:true when nothing is running', async () => {
     const result = await stopMeasurement();
