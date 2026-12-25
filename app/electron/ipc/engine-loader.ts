@@ -22,6 +22,7 @@ type EngineOrchestrate = typeof import('@sound-buddy/audio-engine/dist-cjs/analy
 type EngineStream = typeof import('@sound-buddy/audio-engine/dist-cjs/stream/index');
 type EnginePlayback = typeof import('@sound-buddy/audio-engine/dist-cjs/playback/index');
 type EngineNdjson = typeof import('@sound-buddy/audio-engine/dist-cjs/ndjson');
+export type EngineSoundcheck = typeof import('@sound-buddy/audio-engine/dist-cjs/soundcheck/index');
 
 export type { LiveOptions } from '@sound-buddy/audio-engine/dist-cjs/stream/index';
 export type { PlaybackOptions } from '@sound-buddy/audio-engine/dist-cjs/playback/index';
@@ -83,4 +84,10 @@ export function loadEngineUtils(): EngineUtils {
   const ndjson = loadBundledCjs<EngineNdjson>('engine', 'ndjson.js');
   cachedUtils = { readNdjsonLines: ndjson.readNdjsonLines };
   return cachedUtils;
+}
+
+// Virtual Soundcheck DSP barrel (ADR-0176). Loaded lazily (first call), not at
+// module top; Node's require cache makes repeat calls return the same module.
+export function loadEngineSoundcheck(): EngineSoundcheck {
+  return loadBundledCjs<EngineSoundcheck>('engine', 'soundcheck/index.js');
 }

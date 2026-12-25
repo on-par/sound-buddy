@@ -28,6 +28,7 @@
     "src/prompts/system-analyst.ts",
     "src/prompts/system-live.ts",
     "src/stream/index.ts",
-    "src/playback/index.ts"
+    "src/playback/index.ts",
+    "src/soundcheck/index.ts"
   ]
 }
