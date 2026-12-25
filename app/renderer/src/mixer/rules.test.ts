@@ -14,6 +14,8 @@ import {
   ruleIssues,
   trackActive,
   grDbFromMeters,
+  inferGrDirection,
+  type GrObservation,
   linearToDbfs,
   formatDbfs,
 } from './rules';
@@ -89,6 +91,53 @@ describe('decodeGrDb under an explicit, unproven direction', () => {
     const raw = 0.25;
     expect(decodeGrDb(raw, 'zero-is-full-reduction')).toBeCloseTo(12.04, 2);
     expect(decodeGrDb(raw, 'one-is-full-reduction')).toBeCloseTo(2.5, 2);
+  });
+});
+
+describe('grDbFromMeters with a direction argument', () => {
+  it.each(GR_DIRECTION_HYPOTHESES)('decodes every reading under %s', (hypothesis) => {
+    const raw = [0, 0.25, 1, Number.NaN];
+    expect(grDbFromMeters(raw, hypothesis)).toEqual(raw.map((v) => decodeGrDb(v, hypothesis)));
+    expect(grDbFromMeters([0.25], hypothesis)[0]).not.toBeNull();
+  });
+
+  it('gives nulls for a direction that could not be inferred', () => {
+    expect(grDbFromMeters([0, 0.5, 1], inferGrDirection([]))).toEqual([null, null, null]);
+  });
+});
+
+describe('inferGrDirection', () => {
+  const observe = (idle: number[], compressing: number[]): GrObservation[] => [
+    ...idle.map((raw) => ({ raw, compressing: false })),
+    ...compressing.map((raw) => ({ raw, compressing: true })),
+  ];
+
+  it('reads idle near 1 with drops under compression as remaining gain', () => {
+    expect(inferGrDirection(observe([1, 0.99, 1], [0.5, 0.7, 0.6]))).toBe('zero-is-full-reduction');
+  });
+
+  it('reads idle near 0 with rises under compression as reduction taken', () => {
+    expect(inferGrDirection(observe([0, 0.01, 0], [0.5, 0.3, 0.4]))).toBe('one-is-full-reduction');
+  });
+
+  it('accepts a move of exactly the minimum, despite float noise', () => {
+    expect(inferGrDirection(observe([0.95, 0.95, 0.95], [0.9, 0.9, 0.9]))).toBe('zero-is-full-reduction');
+    expect(inferGrDirection(observe([0.1, 0.1, 0.1], [0.15, 0.2, 0.3]))).toBe('one-is-full-reduction');
+  });
+
+  it.each([
+    ['too few idle readings', observe([1, 1], [0.5, 0.5, 0.5])],
+    ['too few compressing readings', observe([1, 1, 1], [0.5, 0.5])],
+    ['a dead feed of zeros', observe([0, 0, 0], [0, 0, 0])],
+    ['a dead feed of ones', observe([1, 1, 1], [1, 1, 1])],
+    ['one compressing reading that did not move', observe([1, 1, 1], [0.5, 0.5, 1])],
+    ['idle readings that disagree', observe([0, 1, 1], [0.5, 0.5, 0.5])],
+    ['idle readings in mid scale', observe([0.6, 0.6, 0.6], [0.2, 0.2, 0.2])],
+    ['an unreadable reading', observe([Number.NaN, 1, 1], [0.5, 0.5, 0.5])],
+    ['a reading above the scale', observe([1, 1, 1.4], [0.5, 0.5, 0.5])],
+    ['a reading below the scale', observe([0, 0, -0.1], [0.5, 0.5, 0.5])],
+  ])('picks neither direction for %s', (_label, observations) => {
+    expect(inferGrDirection(observations)).toBeNull();
   });
 });
 

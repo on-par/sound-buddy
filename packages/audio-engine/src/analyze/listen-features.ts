@@ -31,6 +31,7 @@ export const LISTEN_INTEGRATED_RELATIVE_GATE_DB = 10;
 export const LISTEN_LRA_RELATIVE_GATE_DB = 20;
 export const LISTEN_LRA_LOW_PERCENTILE = 0.1;
 export const LISTEN_LRA_HIGH_PERCENTILE = 0.95;
+const LEVEL_PERCENTILES = Object.freeze({ p10: 0.1, p50: 0.5, p90: 0.9, p99: 0.99 });
 
 export interface ListenBlockSummary {
   meanSquare: number;
@@ -65,6 +66,16 @@ export interface ListenFeatures {
 }
 
 export type ListenTick = Pick<ChannelWindowData, "peak" | "rms" | "curve">;
+
+/** Percentiles of the short-term level over the active part of a pass (dBFS), plus its crest. */
+export interface ListenLevelDistribution {
+  p10Dbfs: number;
+  p50Dbfs: number;
+  p90Dbfs: number;
+  p99Dbfs: number;
+  /** Loudest peak minus mean active RMS, or null when either is unreadable. */
+  crestDb: number | null;
+}
 
 export interface ListenFeatureResult {
   features: ListenFeatures;
@@ -147,12 +158,16 @@ function percentile(sorted: readonly number[], fraction: number): number {
   return sorted[lo] + (sorted[hi] - sorted[lo]) * (pos - lo);
 }
 
-export function loudnessRangeDb(blocks: readonly ListenBlockSummary[]): number {
+function shortTermSeries(blocks: readonly ListenBlockSummary[]): number[] {
   const series: number[] = [];
   for (let end = Math.min(LISTEN_SHORT_TERM_BLOCKS, blocks.length); end <= blocks.length; end++) {
-    series.push(shortTermLoudnessDb(blocks.slice(0, end)));
+    series.push(shortTermLoudnessDb(blocks.slice(Math.max(0, end - LISTEN_SHORT_TERM_BLOCKS), end)));
   }
-  const gated = gateLevels(series, LISTEN_LRA_RELATIVE_GATE_DB).sort((a, b) => a - b);
+  return series;
+}
+
+export function loudnessRangeDb(blocks: readonly ListenBlockSummary[]): number {
+  const gated = gateLevels(shortTermSeries(blocks), LISTEN_LRA_RELATIVE_GATE_DB).sort((a, b) => a - b);
   if (gated.length === 0) return 0;
   return percentile(gated, LISTEN_LRA_HIGH_PERCENTILE) - percentile(gated, LISTEN_LRA_LOW_PERCENTILE);
 }
@@ -340,4 +355,26 @@ export function extractTickListenFeatures(
   history: ListenHistory = EMPTY_LISTEN_HISTORY,
 ): ListenFeatureResult {
   return extractListenFeatures(tickBlockInput(ticks, durationSec), history);
+}
+
+/**
+ * Level distribution of one pass, or null when nothing in it was active. Only
+ * the absolute gate applies: a relative gate would drop the bleed between hits,
+ * which is what a noise gate has to be set against.
+ */
+export function levelDistribution(ticks: readonly Pick<ListenTick, "peak" | "rms">[]): ListenLevelDistribution | null {
+  const isActive = (dbfs: number): boolean => dbfs > LISTEN_ABSOLUTE_GATE_DBFS;
+  const blocks = ticks.map((t) => ({ meanSquare: dbToPower(t.rms), peakDbfs: t.peak }));
+  const levels = shortTermSeries(blocks).filter(isActive).sort((a, b) => a - b);
+  if (levels.length === 0) return null;
+  const active = ticks.filter((t) => isActive(t.rms));
+  const activeRmsDbfs = powerToDb(meanOf(active.map((t) => dbToPower(t.rms))));
+  const loudestPeak = active.reduce((peak, t) => Math.max(peak, t.peak), -Infinity);
+  return {
+    p10Dbfs: percentile(levels, LEVEL_PERCENTILES.p10),
+    p50Dbfs: percentile(levels, LEVEL_PERCENTILES.p50),
+    p90Dbfs: percentile(levels, LEVEL_PERCENTILES.p90),
+    p99Dbfs: percentile(levels, LEVEL_PERCENTILES.p99),
+    crestDb: crestFactorDb(loudestPeak, activeRmsDbfs),
+  };
 }
