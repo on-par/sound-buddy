@@ -9,6 +9,6 @@ describe("recommendGate (contract stub)", () => {
       stemToConsoleOffsetDb: 0,
       role: "kick",
       current: { on: false, mode: "GATE", thr: -80, range: 60, attack: 10, hold: 50.2, release: 258 },
-    })).toThrow(Error);
+    })).toThrow(/is a contract stub/);
   });
 });

@@ -47,8 +47,7 @@ vi.mock('electron', () => {
   };
 });
 
-import { engineParsersDir, loadEngineParsers, loadEngineUtils } from './engine-loader';
-import { loadEngineSoundcheck } from './engine-loader';
+import { engineParsersDir, loadEngineParsers, loadEngineSoundcheck, loadEngineUtils } from './engine-loader';
 import { bundledResourceDir } from '../bundled-cjs-loader';
 
 describe('engineParsersDir', () => {

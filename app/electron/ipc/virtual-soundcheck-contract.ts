@@ -136,12 +136,19 @@ export interface SoundcheckRecommendationDto {
   verdict: SoundcheckVerdict | null;
 }
 
+/** One parameter a revert left alone because the desk changed it (§14). */
+export interface SoundcheckKeptDeskChange
+  extends Pick<SoundcheckParameterChangeDto, 'parameter' | 'band' | 'bus' | 'unit'> {
+  /** The value on the desk, which stayed. A level that is all the way down is -Infinity. */
+  deskValue: SoundcheckParameterChangeDto['after'];
+}
+
 /** Fields a revert leaves behind, shared by channels and FX returns. */
 export interface SoundcheckRevertState {
   /** True while main holds a baseline it can restore. */
   revertAvailable: boolean;
   /** Parameters the desk changed after Sound Buddy wrote them. The desk value stayed (§14). */
-  keptDeskChanges: SoundcheckParameterChangeDto['parameter'][];
+  keptDeskChanges: SoundcheckKeptDeskChange[];
 }
 
 export interface SoundcheckChannelState extends SoundcheckRevertState {
@@ -224,8 +231,10 @@ export interface ApplySoundcheckStepRequest {
   stepId: string;
 }
 
-/** Revert names one channel or one FX return (§16). */
-export type RevertSoundcheckChannelRequest = SoundcheckChannelRequest | { fxReturn: number };
+/** Revert names one channel or one FX return, never both (§16). */
+export type RevertSoundcheckChannelRequest =
+  | (SoundcheckChannelRequest & { fxReturn?: never })
+  | { fxReturn: number; channel?: never };
 
 /** State arrives on SOUNDCHECK_STATE_CHANNEL, so results carry only the outcome. */
 export type SoundcheckResult = { success: true } | { success: false; error: string };

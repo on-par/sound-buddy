@@ -9,6 +9,6 @@ describe("recommendCompressor (contract stub)", () => {
       stemToConsoleOffsetDb: 0,
       role: "lead-vocal",
       current: { on: true, mode: "COMP", thr: -23, ratio: 5, knee: 1, mgain: 0 },
-    })).toThrow(Error);
+    })).toThrow(/is a contract stub/);
   });
 });

@@ -24,6 +24,6 @@ describe("comparePasses (contract stub)", () => {
     };
     const pass = { channel: 1, durationSec: 10, freqs: [], room: signal, dry: null, noiseCurveDb: null };
     const target = { freqs: [], dbOffsets: [] };
-    expect(() => comparePasses({ before: pass, after: pass, predictedDeltaDb: null, target })).toThrow(Error);
+    expect(() => comparePasses({ before: pass, after: pass, predictedDeltaDb: null, target })).toThrow(/is a contract stub/);
   });
 });

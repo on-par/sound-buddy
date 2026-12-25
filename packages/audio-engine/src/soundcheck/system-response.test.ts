@@ -7,6 +7,6 @@ describe("estimateSystemResponse (contract stub)", () => {
   });
 
   it("refuses to supply a value until its rules are built", () => {
-    expect(() => estimateSystemResponse({ freqs: [], channels: [] })).toThrow(Error);
+    expect(() => estimateSystemResponse({ freqs: [], channels: [] })).toThrow(/is a contract stub/);
   });
 });

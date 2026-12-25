@@ -9,6 +9,6 @@ describe("recommendFxSends (contract stub)", () => {
         fxSlots: [{ slot: 1, buses: [13] }],
         fxReturns: [{ fxReturn: 1, faderDb: -7 }],
       }),
-    ).toThrow(Error);
+    ).toThrow(/is a contract stub/);
   });
 });

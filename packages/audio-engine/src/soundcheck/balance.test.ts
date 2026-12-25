@@ -8,6 +8,6 @@ describe("recommendBalance (contract stub)", () => {
         anchorChannel: 1,
         channels: [{ channel: 1, role: "lead-vocal", roomLoudnessDb: -20, faderDb: 0 }],
       }),
-    ).toThrow(Error);
+    ).toThrow(/is a contract stub/);
   });
 });

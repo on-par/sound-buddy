@@ -12,6 +12,6 @@ describe("recommendEq (contract stub)", () => {
       currentEq: { hpf: null, bands: [] },
       role: "lead-vocal",
       pointWeights: GRID_FREQS.map(() => 1),
-    })).toThrow(Error);
+    })).toThrow(/is a contract stub/);
   });
 });
