@@ -569,8 +569,46 @@ describe('auto mix', () => {
     await w.machine.runAutoMix();
     await w.machine.settled();
     expect(w.warned('reverting the whole channel')).toBe(true);
+    // The earlier step went back too, so nothing may still read as applied.
+    expect(w.channel().revertAvailable).toBe(false);
+    expect(w.channel().recommendations.map((r) => r.status)).not.toContain('applied');
     expect(w.desk.text('/ch/05/preamp')).toBe(DESK['/ch/05/preamp']);
     for (const band of [1, 2, 3, 4]) expect(w.desk.text(`/ch/05/eq/${band}`)).toBe(DESK[`/ch/05/eq/${band}`]);
+  });
+
+  it('halts and sends nothing more when the way back is not confirmed', async () => {
+    const w = await armed();
+    w.room = bandsBackfire;
+    w.log.mockImplementation((m: string) => {
+      // The bands do not move back. A revert of the whole channel would still land.
+      if (m.endsWith(' revert')) w.desk.onWrite = (address) => !address.includes('/eq/');
+    });
+    await w.machine.runAutoMix();
+    await w.machine.settled();
+    expect(w.haltReasons()).toEqual(['read-back']);
+    expect(w.warned('reverting the whole channel')).toBe(false);
+    expect(w.channel()).toMatchObject({ error: WRITER.mismatch, revertAvailable: true });
+    expect(w.channel().recommendations.find((r) => r.verdict === 'worse')).toMatchObject({ status: 'unconfirmed' });
+    // The high-pass from before stays where it was.
+    expect(w.desk.text('/ch/05/preamp')).toMatch(/^\+0\.0 OFF ON /);
+    expect(w.machine.getState().arm).toBe('disarmed');
+  });
+
+  it('leaves earlier steps alone when the session stops during the way back', async () => {
+    const w = await armed();
+    w.room = bandsBackfire;
+    let stopped: Promise<SoundcheckResult> | null = null;
+    let writes = 0;
+    w.log.mockImplementation((m: string) => {
+      if (!m.endsWith(' revert')) return;
+      writes = w.desk.writes().length;
+      stopped = w.machine.stopSession();
+    });
+    await w.machine.runAutoMix();
+    await w.machine.settled();
+    expect(await stopped).toEqual({ success: true });
+    expect(w.desk.writes()).toHaveLength(writes);
+    expect(w.desk.text('/ch/05/preamp')).toMatch(/^\+0\.0 OFF ON /);
   });
 
   it('switches an EQ that was off back off before its bands move back', async () => {
@@ -597,7 +635,7 @@ describe('auto mix', () => {
     await w.machine.runAutoMix();
     await w.machine.settled();
     expect(w.haltReasons()).toEqual(['read-back']);
-    expect(w.channel()).toMatchObject({ error: WRITER.revertMismatch, revertAvailable: true });
+    expect(w.channel()).toMatchObject({ error: WRITER.mismatch, revertAvailable: true });
     expect(w.machine.getState().arm).toBe('disarmed');
   });
 
@@ -783,6 +821,28 @@ describe('halt conditions', () => {
     expect(w.channel()).toMatchObject({ error, revertAvailable: true });
     expect(w.channel().recommendations.some((r) => r.status === 'unconfirmed')).toBe(true);
     expect(w.machine.getState().arm).toBe('disarmed');
+  });
+
+  it.each<[string, (w: World) => void, string]>([
+    ['the engineer stops the channel', (w) => void w.machine.stopChannel(CH), 'stopped'],
+    ['the engineer reverts', (w) => void w.machine.revertChannel({ channel: CH }), 'stopped'],
+    ['the link goes offline', (w) => w.setLink(IP, 'offline'), 'link-lost'],
+    ['the mic goes quiet', (w) => void (w.mic = false), 'measurement-gap'],
+    ['the mic clips', (w) => void (w.micClips = true), 'mic-clipping'],
+    ['the track clips', (w) => void (w.trackClips = true), 'track-clipping'],
+    ['playback ends', (w) => w.line({ type: 'ended' }), 'playback'],
+    ['playback reports an error', (w) => void (w.playbackError = 'device gone'), 'playback'],
+  ])('sends nothing when %s while the console is still being read for a step', async (_name, breakIt, reason) => {
+    const w = await broken('apply', (world) => {
+      // Slow enough that the halt lands well before the first console change.
+      let replies = 0;
+      world.desk.deliver = (reply) => void (++replies % 2 === 0 ? setImmediate(reply) : queueMicrotask(reply));
+      breakIt(world);
+    });
+    expect(w.haltReasons()).toEqual([reason]);
+    expect(w.desk.writes()).toEqual([]);
+    expect(w.channel().revertAvailable).toBe(false);
+    expect(w.channel().recommendations.map((r) => r.status)).not.toContain('applying');
   });
 
   it('finishes the read-back of a step that is being sent when the engineer stops', async () => {
@@ -1119,6 +1179,36 @@ describe('arming and revert', () => {
     expect(await arming).toEqual(failure(WRITER.armStopped));
   });
 
+  it.each<[string, (w: World) => unknown]>([
+    ['the engineer locks it', (w) => w.machine.disarm()],
+    ['the screen locks', (w) => w.power('lock-screen')],
+    ['the engineer reverts', (w) => w.machine.revertChannel({ channel: CH })],
+    ['the session stops', (w) => w.machine.stopSession()],
+  ])('never arms when %s while the arm still waits for the console', async (_name, event) => {
+    const w = createWorld();
+    w.desk.deliver = (reply) => void setImmediate(reply);
+    // The channel names hold the queue, so the arm has to wait behind them.
+    const starting = w.machine.startSession(REQUEST);
+    const arming = w.machine.arm();
+    expect(await w.machine.startChannel(CH)).toEqual(failure(COPY.busy));
+    expect(await w.machine.arm()).toEqual(failure(COPY.busy));
+    await event(w);
+    expect(await arming).toEqual(failure(WRITER.armStopped));
+    await starting;
+    expect(w.machine.getState().arm).toBe('disarmed');
+    // No walk ran and no snapshot was saved.
+    expect(w.files).toEqual([]);
+    expect(w.desk.sent.length).toBeLessThan(5);
+  });
+
+  it('refuses a measurement once consent is taken back, and sends nothing', async () => {
+    const w = await opened();
+    w.policy.consentGranted = false;
+    const sent = w.desk.sent.length;
+    expect(await w.machine.startChannel(CH)).toEqual(failure(WRITER.needsConsent));
+    expect(w.desk.sent).toHaveLength(sent);
+  });
+
   it('still reverts in the next session on the same console', async () => {
     const w = await armed();
     await apply(w);
@@ -1154,8 +1244,10 @@ describe('what each stage works out', () => {
     ['a stored cut filter on a switched-off EQ', { '/ch/05/eq': 'OFF', '/ch/05/eq/1': 'LCut 124.7 +0.00 2.0' }],
     ['a band type it does not know', { '/ch/05/eq/1': 'BU12 124.7 +0.00 2.0' }],
     ['a high-pass slope it does not know', { '/ch/05/preamp': '+0.0 OFF ON 6 100' }],
-  ])('makes no EQ step with %s', async (_name, desk) => {
-    expect(kinds(await measured({ desk }))).not.toContain('eq');
+  ])('makes no EQ step with %s, and says so in the log', async (_name, desk) => {
+    const w = await measured({ desk });
+    expect(kinds(w)).not.toContain('eq');
+    expect(w.log.mock.calls.some(([m]) => String(m).includes(`channel ${CH} gets no EQ step`))).toBe(true);
   });
 
   it('moves a compressor one step and switches it on only at its target', async () => {

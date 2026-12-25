@@ -21,6 +21,7 @@ import {
   type SoundcheckHeldStep,
   type SoundcheckRevertResult,
   type SoundcheckTarget,
+  type SoundcheckWriterEvent,
 } from '../ipc/console-soundcheck-write';
 import { readNodeLine } from '../ipc/console-channel-state';
 import type { ConsoleQueryOptions } from '../ipc/console-connection';
@@ -108,7 +109,7 @@ export interface SoundcheckSession {
   /** Raw `/node` lines by path. */
   readLines(paths: readonly string[]): Promise<Map<string, string>>;
   arm(): Promise<SoundcheckArmResult>;
-  /** Never queued: it has to stop a walk or a send that is running. */
+  /** Never queued: it has to stop an arm that waits, a walk or a send that is running. */
   disarm(): void;
   apply(stepId: string): Promise<SoundcheckApplyResult>;
   revertTarget(target: SoundcheckTarget): Promise<SoundcheckRevertResult>;
@@ -134,6 +135,9 @@ export function createSoundcheckSession(deps: SoundcheckSessionDeps, hooks: Soun
   let cancelPolicyCheck: (() => void) | null = null;
   let warned = new Set<string>();
 
+  /** Counts everything that ends an arm, so one still in the queue ends too. */
+  let relocks = 0;
+
   const consentSettings = () => ({ consoleNetworkConsentGranted: deps.getPolicy().consentGranted });
 
   const writer = createSoundcheckConsoleWriter({
@@ -142,7 +146,9 @@ export function createSoundcheckSession(deps: SoundcheckSessionDeps, hooks: Soun
       return {
         consoleNetworkConsentGranted: policy.consentGranted,
         // The flag only hides the feature, but a hidden feature must not write (§15).
-        [VIRTUAL_SOUNDCHECK_APPLY_SETTING]: policy.applyEnabled && policy.featureEnabled && policy.entitled,
+        // Neither may a session the engineer opened only for suggestions.
+        [VIRTUAL_SOUNDCHECK_APPLY_SETTING]:
+          policy.applyEnabled && policy.featureEnabled && policy.entitled && open?.session.mode === 'apply',
       };
     },
     getSession: () =>
@@ -167,6 +173,21 @@ export function createSoundcheckSession(deps: SoundcheckSessionDeps, hooks: Soun
     queryOptions: deps.queryOptions,
   });
 
+  function signal(event: SoundcheckWriterEvent): void {
+    if (event.type !== 'measurement-completed' && !(event.type === 'link' && event.online)) relocks += 1;
+    writer.handleEvent(event);
+  }
+
+  /** The writer cannot relock an arm it has not started, so a queued one checks for itself. */
+  function arm(): Promise<SoundcheckArmResult> {
+    const asked = relocks;
+    return enqueue(async () => {
+      if (relocks === asked) return writer.arm();
+      deps.logWarn('soundcheck-session: an arm was dropped, a relock came while it waited');
+      return { success: false, error: SOUNDCHECK_WRITE_COPY.armStopped };
+    });
+  }
+
   /** Settings have no change event in main, so an armed session looks once a second. */
   function watchPolicy(on: boolean): void {
     cancelPolicyCheck?.();
@@ -175,9 +196,9 @@ export function createSoundcheckSession(deps: SoundcheckSessionDeps, hooks: Soun
 
   function checkPolicy(): void {
     const policy = deps.getPolicy();
-    if (!policy.consentGranted) return writer.handleEvent({ type: 'consent-revoked' });
-    if (!policy.featureEnabled || !policy.entitled) return writer.handleEvent({ type: 'feature-flag-off' });
-    if (!policy.applyEnabled) return writer.handleEvent({ type: 'apply-setting-off' });
+    if (!policy.consentGranted) return signal({ type: 'consent-revoked' });
+    if (!policy.featureEnabled || !policy.entitled) return signal({ type: 'feature-flag-off' });
+    if (!policy.applyEnabled) return signal({ type: 'apply-setting-off' });
     watchPolicy(true);
   }
 
@@ -204,8 +225,8 @@ export function createSoundcheckSession(deps: SoundcheckSessionDeps, hooks: Soun
 
   function handleLink(event: ConsoleLiveTapLink, ip: string): void {
     const online = onlineAt(event, ip);
-    if (event.ip !== null && event.ip !== ip) writer.handleEvent({ type: 'console-changed' });
-    writer.handleEvent({ type: 'link', online });
+    if (event.ip !== null && event.ip !== ip) signal({ type: 'console-changed' });
+    signal({ type: 'link', online });
     if (!online) hooks.onLinkLost();
   }
 
@@ -243,21 +264,21 @@ export function createSoundcheckSession(deps: SoundcheckSessionDeps, hooks: Soun
           tickAt = deps.now();
           hooks.onTick(tick);
         }),
-        deps.onPowerEvent((type) => writer.handleEvent({ type })),
+        deps.onPowerEvent((type) => signal({ type })),
       ],
     };
-    writer.handleEvent({ type: 'link', online: true });
+    signal({ type: 'link', online: true });
     deps.log(`soundcheck-session: ${session.sessionId} opened for ${session.ip} (${session.mode})`);
     return { success: true };
   }
 
   async function close(closing: Open): Promise<void> {
-    writer.handleEvent({ type: 'session-ended' });
+    signal({ type: 'session-ended' });
     await tail;
     for (const unsubscribe of closing.unsubscribe) unsubscribe();
     closing.socket.close();
     open = null;
-    writer.handleEvent({ type: 'link', online: false });
+    signal({ type: 'link', online: false });
     deps.log(`soundcheck-session: ${closing.session.sessionId} closed`);
   }
 
@@ -285,14 +306,17 @@ export function createSoundcheckSession(deps: SoundcheckSessionDeps, hooks: Soun
         }
         return lines;
       }),
-    arm: () => enqueue(() => writer.arm()),
-    disarm: () => writer.disarm(),
+    arm,
+    disarm: () => {
+      relocks += 1;
+      writer.disarm();
+    },
     apply: (stepId) => enqueue(() => writer.applyStep(stepId)),
     // Two methods on purpose: the writer reads a missing target as "the whole session".
     revertTarget: (target) => enqueue(() => writer.revertChannel(target)),
     revertAll: () => enqueue(() => writer.revertSession()),
     canRevert: (target) => writer.canRevert(target),
     armState: () => writer.getArmState(),
-    measurementCompleted: () => writer.handleEvent({ type: 'measurement-completed' }),
+    measurementCompleted: () => signal({ type: 'measurement-completed' }),
   };
 }

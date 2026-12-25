@@ -8,8 +8,8 @@
 //   recommend → apply → measure → compare → recommend | revert     (armed)
 //
 // `apply` covers the writer's own settle and read-back. The pass a write lands
-// in is never measured. Any halt condition ends the run at once; a console
-// change that is already being sent is always allowed to finish its read-back.
+// in is never measured. Any halt condition ends the run at once: a step that
+// has not left yet is not sent, and one that is being sent finishes its read-back.
 //
 // Every value comes from the pure soundcheck engines and is held here by step
 // id. Nothing from the renderer reaches the writer except such an id. All
@@ -642,6 +642,8 @@ export function createSoundcheckOrchestrator(deps: SoundcheckOrchestratorDeps): 
   let autoMixed = new Set<number>();
   let autoMixRunning = false;
   let reverting = false;
+  /** From the request to its answer. The writer only shows an arm once its walk starts. */
+  let armRequested = false;
   let stopping = false;
   let run: Run | null = null;
   let runDone: Promise<void> = Promise.resolve();
@@ -656,6 +658,9 @@ export function createSoundcheckOrchestrator(deps: SoundcheckOrchestratorDeps): 
       const undo = undoSteps.get(stepId);
       if (undo) return undo;
       const step = held.get(stepId);
+      // The writer asks again right before the first datagram, so a halt that lands
+      // while it still reads the console keeps the step from being sent.
+      if (run?.halt) return null;
       // Applying, applied, reverted and stale ids are all spent, except the one being sent.
       return step && step.dto.status === 'applying' ? { stepId, writes: step.writes } : null;
     },
@@ -735,12 +740,14 @@ export function createSoundcheckOrchestrator(deps: SoundcheckOrchestratorDeps): 
   }
 
   function sessionGate(): string | null {
-    return featureGate() ?? (session.current() && !stopping ? null : COPY.needsSession);
+    const closed = featureGate() ?? (session.current() && !stopping ? null : COPY.needsSession);
+    if (closed) return closed;
+    return deps.getPolicy().consentGranted ? null : SOUNDCHECK_WRITE_COPY.needsConsent;
   }
 
   /** Nothing else may use the console or the player. */
   function idleGate(): string | null {
-    return run || reverting || session.armState().arm === 'arming' ? COPY.busy : null;
+    return run || reverting || armRequested ? COPY.busy : null;
   }
 
   function writeGate(): string | null {
@@ -1087,7 +1094,10 @@ export function createSoundcheckOrchestrator(deps: SoundcheckOrchestratorDeps): 
   function eqDrafts(stage: 'hpf' | 'eq', m: Measured, strip: Strip): Draft[] {
     if (soundcheck.eqTargetForRole(strip.role).freqs.length === 0) return [];
     const current = currentEqOf(m.read.strip);
-    if (current === null) return [];
+    if (current === null) {
+      deps.log(`soundcheck-orchestrator: channel ${strip.channel} gets no EQ step: a stored cut filter or a value that does not read`);
+      return [];
+    }
     if (!hasEnoughSignal(m, strip.role)) {
       strip.error = COPY.raiseLevel;
       return [];
@@ -1371,12 +1381,17 @@ export function createSoundcheckOrchestrator(deps: SoundcheckOrchestratorDeps): 
   /**
    * Takes one step back. The writer can only revert a whole channel, so with
    * earlier steps on it this sends the old values as a step of its own. When the
-   * writer refuses that, the whole channel goes back to its baseline.
+   * writer refuses that, the whole channel goes back to its baseline. A halt or
+   * a read-back that fails ends it there: the rest is left to the engineer.
    */
   async function takeBack(current: Run, step: Held, hadWrites: boolean): Promise<void> {
-    if (hadWrites && (await sendInverse(step))) return;
+    if (hadWrites) {
+      if (await sendInverse(step)) return;
+      if (current.halt) throw current.halt;
+    }
     const result = await session.revertTarget(step.target);
     keepDeskChanges(result);
+    markReverted(current.strip, step.target);
     if (!result.success) throw new SoundcheckHalt('read-back', result.error);
   }
 
@@ -1391,12 +1406,22 @@ export function createSoundcheckOrchestrator(deps: SoundcheckOrchestratorDeps): 
       undoSteps.set(stepId, { stepId, writes: toWrites(step.target, part) });
       const result = await session.apply(stepId);
       undoSteps.delete(stepId);
+      if (result.outcome === 'unconfirmed') {
+        step.dto.status = 'unconfirmed';
+        throw new SoundcheckHalt('read-back', result.error);
+      }
       if (result.outcome !== 'applied') {
         warn(`step ${step.dto.stepId} did not go back on its own (${result.outcome}); reverting the whole channel`);
         return false;
       }
     }
     return true;
+  }
+
+  /** Once nothing is left to revert on a strip, none of its steps are on the desk any more. */
+  function markReverted(strip: Pick<Strip, 'recommendations'>, target: SoundcheckTarget): void {
+    if (session.canRevert(target)) return;
+    for (const { dto } of strip.recommendations) if (dto.status === 'applied' || dto.status === 'unconfirmed') dto.status = 'reverted';
   }
 
   function keepDeskChanges(result: SoundcheckRevertResult): void {
@@ -1595,8 +1620,13 @@ export function createSoundcheckOrchestrator(deps: SoundcheckOrchestratorDeps): 
   async function arm(): Promise<SoundcheckResult> {
     const closed = writeGate() ?? idleGate();
     if (closed) return refuse('arm', closed);
-    const result = await session.arm();
-    return result.success ? ok : refuse('arm', result.error);
+    armRequested = true;
+    try {
+      const result = await session.arm();
+      return result.success ? ok : refuse('arm', result.error);
+    } finally {
+      armRequested = false;
+    }
   }
 
   /** Needs a session and consent only (§14), so it works with the flag and the setting off. */
@@ -1606,7 +1636,7 @@ export function createSoundcheckOrchestrator(deps: SoundcheckOrchestratorDeps): 
     reverting = true;
     try {
       // The snapshot walk holds the queue for half a minute.
-      if (session.armState().arm === 'arming') session.disarm();
+      if (armRequested) session.disarm();
       await haltRun();
       const all: Array<Strip | FxStrip> = [...strips, ...fxStrips];
       const affected = all.filter((s) => target === null || ('channel' in s ? s.channel === target.channel : s.fxReturn === target.fxReturn));
@@ -1616,10 +1646,7 @@ export function createSoundcheckOrchestrator(deps: SoundcheckOrchestratorDeps): 
       keepDeskChanges(result);
       for (const strip of affected) {
         strip.activity = 'idle';
-        const own: SoundcheckTarget = 'channel' in strip ? { channel: strip.channel } : { fxReturn: strip.fxReturn };
-        if (!session.canRevert(own)) {
-          for (const { dto } of strip.recommendations) if (dto.status === 'applied' || dto.status === 'unconfirmed') dto.status = 'reverted';
-        }
+        markReverted(strip, 'channel' in strip ? { channel: strip.channel } : { fxReturn: strip.fxReturn });
         if ('channel' in strip) {
           // Measured with settings that are gone.
           makeStale(strip.channel);

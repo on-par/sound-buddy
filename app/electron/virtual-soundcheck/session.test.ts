@@ -173,6 +173,15 @@ describe('the console queue', () => {
   });
 });
 
+describe('a suggest session', () => {
+  it('cannot be armed, whoever asks', async () => {
+    const s = setup();
+    s.session.start({ ...OPEN, mode: 'suggest' });
+    expect(await s.session.arm()).toEqual({ success: false, error: WRITER.needsSetting });
+    expect(s.asked).toEqual([]);
+  });
+});
+
 describe('stopping a session', () => {
   it('closes the socket and drops every listener, once', async () => {
     const s = setup();

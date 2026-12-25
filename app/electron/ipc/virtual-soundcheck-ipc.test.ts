@@ -145,7 +145,21 @@ describe('registerVirtualSoundcheckHandlers', () => {
       return machine;
     });
     registerVirtualSoundcheckHandlers(create);
-    const makeWindow = () => ({ destroyed: false, isDestroyed(): boolean { return this.destroyed; }, send: vi.fn() });
+    const makeWindow = () => {
+      const onDestroyed: Array<() => void> = [];
+      return {
+        destroyed: false,
+        isDestroyed(): boolean {
+          return this.destroyed;
+        },
+        send: vi.fn(),
+        once: (event: string, listener: () => void) => void (event === 'destroyed' && onDestroyed.push(listener)),
+        close(): void {
+          this.destroyed = true;
+          for (const listener of onDestroyed.splice(0)) listener();
+        },
+      };
+    };
     const window = makeWindow();
     const call = (channel: string, payload?: unknown, sender = window) => (mocks.handlers.get(channel) as Handler)({ sender }, payload);
     return { machine, create, call, window, makeWindow, push: (state: SoundcheckSessionState) => push(state) };
@@ -202,10 +216,30 @@ describe('registerVirtualSoundcheckHandlers', () => {
     expect(second.send).toHaveBeenCalledTimes(2);
   });
 
+  it('ends the session when the last window that used it closes', async () => {
+    const { machine, call, window, makeWindow } = setup();
+    const second = makeWindow();
+    await call(SOUNDCHECK_IPC.getState);
+    await call(SOUNDCHECK_IPC.getState);
+    await call(SOUNDCHECK_IPC.getState, undefined, second);
+    window.close();
+    expect(machine.stopSession).not.toHaveBeenCalled();
+    second.close();
+    expect(machine.stopSession).toHaveBeenCalledTimes(1);
+  });
+
+  it('logs a session that does not end with its window', async () => {
+    const { machine, call, window } = setup();
+    await call(SOUNDCHECK_IPC.getState);
+    vi.mocked(machine.stopSession).mockRejectedValueOnce(new Error('stuck'));
+    window.close();
+    await vi.waitFor(() => expect(mocks.logError).toHaveBeenCalledWith(expect.stringContaining(SOUNDCHECK_IPC.stopSession), expect.any(Error)));
+  });
+
   it('runs on the real machine by default, which refuses while the feature is off', async () => {
     mocks.flags.mockReturnValue({});
     registerVirtualSoundcheckHandlers();
-    const sender = { isDestroyed: () => false, send: vi.fn() };
+    const sender = { isDestroyed: () => false, send: vi.fn(), once: vi.fn() };
     const start = mocks.handlers.get(SOUNDCHECK_IPC.startSession) as Handler;
     expect(await start({ sender }, START)).toEqual({ success: false, error: COPY.featureOff });
   });
@@ -244,7 +278,7 @@ describe('the recording', () => {
   it.each([undefined, '{', 'null', '{"tracks":5}', '{"tracks":[1]}'])('gives null and a log line for %s', (text) => {
     if (text !== undefined) write(text);
     expect(readRecording(mocks.userData)).toBeNull();
-    expect(mocks.logWarn).toHaveBeenCalledTimes(1);
+    expect(mocks.logWarn).toHaveBeenCalledExactlyOnceWith(expect.stringContaining(path.basename(mocks.userData)));
   });
 
   it('makes the waveform peaks with a cache in the user data folder', async () => {
@@ -263,9 +297,9 @@ describe('the recording', () => {
   });
 
   it('gives null when the peaks were not made', async () => {
-    mocks.runWaveformPeaks.mockResolvedValueOnce({ success: false, error: 'no' });
+    mocks.runWaveformPeaks.mockResolvedValueOnce({ success: false, error: 'exit 3' });
     expect(await readPeaks('/recordings/sunday')).toBeNull();
-    expect(mocks.logWarn).toHaveBeenCalledTimes(1);
+    expect(mocks.logWarn).toHaveBeenCalledExactlyOnceWith(expect.stringMatching(/sunday.*exit 3/));
   });
 });
 

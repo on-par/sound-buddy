@@ -117,12 +117,13 @@ export function readPolicy(): SoundcheckPolicy {
 }
 
 export function readRecording(sessionDir: string): readonly SoundcheckManifestTrack[] | null {
+  const name = path.basename(sessionDir);
   try {
     const manifest = JSON.parse(fs.readFileSync(path.join(sessionDir, 'session.json'), 'utf8')) as { tracks?: unknown } | null;
     if (Array.isArray(manifest?.tracks) && manifest.tracks.every(isRecord)) return manifest.tracks;
-    logWarn('soundcheck-ipc: session.json has no track list');
+    logWarn(`soundcheck-ipc: session.json of ${name} has no track list`);
   } catch (err) {
-    logWarn(`soundcheck-ipc: session.json did not read: ${(err as { code?: string }).code ?? (err as Error).name}`);
+    logWarn(`soundcheck-ipc: session.json of ${name} did not read: ${(err as { code?: string }).code ?? (err as Error).name}`);
   }
   return null;
 }
@@ -150,7 +151,7 @@ export async function readPeaks(sessionDir: string): Promise<SessionPeaksDto | n
     logError,
   });
   if (result.success) return result.peaks;
-  logWarn('soundcheck-ipc: waveform peaks were not made');
+  logWarn(`soundcheck-ipc: waveform peaks of ${path.basename(sessionDir)} were not made: ${result.error}`);
   return null;
 }
 
@@ -239,9 +240,19 @@ export function registerVirtualSoundcheckHandlers(
     }
   };
 
+  /** On a Mac the app outlives its window. A session nobody can see must not go on (§1). */
+  const windowClosed = (window: WebContents): void => {
+    windows.delete(window);
+    if (windows.size > 0) return;
+    orchestrator?.stopSession().catch((err: unknown) => logError(`${SOUNDCHECK_IPC.stopSession} failed after the window closed`, err));
+  };
+
   /** Made on first use, so starting the app loads no engine and touches nothing. */
   const machine = (sender: WebContents): SoundcheckOrchestrator => {
-    windows.add(sender);
+    if (!windows.has(sender)) {
+      windows.add(sender);
+      sender.once('destroyed', () => windowClosed(sender));
+    }
     orchestrator ??= create(pushState);
     return orchestrator;
   };
