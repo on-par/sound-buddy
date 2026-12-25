@@ -51,8 +51,9 @@ test.describe.serial('License gating (#54)', () => {
 
     // The remaining gated workspace carries a lock glyph and opens to an upgrade card, not controls.
     await expect(win.locator('.mode-tab[data-mode="live"] .tab-lock')).toBeVisible();
-    await expect(win.locator('.mode-tab[data-mode="soundcheck"]')).toHaveCount(0);
-    await expect(win.locator('#tab-soundcheck')).toHaveCount(0);
+    // ADR-0176: its workspace is closed at launch. entitlement-matrix.spec.ts
+    // covers main refusing a soundcheck session without a license.
+    await expect(win.locator('#tab-soundcheck')).toBeHidden();
     await win.locator('.mode-tab[data-mode="live"]').click();
     await expect(win.locator('#tab-live .pro-gate')).toBeVisible();
 
