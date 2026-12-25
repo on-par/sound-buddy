@@ -53,6 +53,25 @@ export interface PlaybackTrackLevel {
   rms: number;
   peak: number;
   clipping: boolean;
+  // Dry spectrum (dB) on the 48-point analysis grid (GRID_FREQS). Present only
+  // with --analyze, and only while the track is audible.
+  curve?: number[];
+}
+
+// A part of the session to repeat, in session seconds.
+export interface PlaybackLoop {
+  startSecs: number;
+  endSecs: number;
+}
+
+// Emitted when the audible position wraps from the loop end to its start.
+export interface LoopPassEvent extends PlaybackLoop {
+  type: "loop-pass";
+  // Wraps of the current loop, from 1. A new set-loop restarts the count.
+  pass: number;
+  // Wall clock when the wrap was reported, in epoch seconds (Python
+  // time.time()). Up to one --interval after the wrap itself.
+  ts: number;
 }
 
 // Emitted once when playback reaches the end of the longest stem (not on stop).
@@ -70,8 +89,19 @@ export type PlaybackEvent =
   | ProgressEvent
   | PlaybackLevelEvent
   | PlaybackWarningEvent
+  | LoopPassEvent
   | EndedEvent
   | PlaybackErrorEvent;
+
+// NDJSON commands playback.py accepts on stdin while it plays.
+export type PlaybackCommand =
+  | { type: "set-routes"; spec: string }
+  // `mix` is a whole SessionMix (mix.json).
+  | { type: "set-mix"; mix: object }
+  | ({ type: "set-loop" } & PlaybackLoop)
+  | { type: "clear-loop" }
+  // 0-based track numbers; an empty list plays all tracks.
+  | { type: "set-solo"; tracks: number[] };
 
 // bounce.py's JSON-line events (offline render of main + printed buses).
 export interface BounceFile {

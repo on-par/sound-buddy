@@ -64,6 +64,10 @@ vi.mock('../mix-model-loader', async () => {
 
 import {
   registerPlaybackHandlers,
+  startSoundcheckPlayback,
+  sendPlaybackCommand,
+  onPlaybackLine,
+  stopPlayback,
   NO_SESSION_DIR_ERROR,
   SESSION_NO_TRACKS_ERROR,
   SOUNDCHECK_NOT_ENTITLED_ERROR,
@@ -505,6 +509,157 @@ describe('set-playback-routes', () => {
     const result = await handler(null, { route: '0:0' });
     expect(result).toEqual({ success: true });
     expect(spawnMock).not.toHaveBeenCalled();
+  });
+});
+
+// ─── Main-side soundcheck playback (ADR-0176) ───────────────────────────────
+
+describe('soundcheck playback', () => {
+  const unsubscribes: (() => void)[] = [];
+  const subscribe = (listener: Parameters<typeof onPlaybackLine>[0]) => {
+    const off = onPlaybackLine(listener);
+    unsubscribes.push(off);
+    return off;
+  };
+  const startChild = (opts: Parameters<typeof startSoundcheckPlayback>[0] = { sessionDir: '/s' }) => {
+    const proc = fakeProc();
+    spawnMock.mockReturnValueOnce(proc);
+    expect(startSoundcheckPlayback(opts)).toEqual({ success: true });
+    return proc;
+  };
+  const emitLine = (proc: ReturnType<typeof fakeProc>, line: object) =>
+    proc.stdout.emit('data', Buffer.from(JSON.stringify(line) + '\n'));
+
+  afterEach(() => {
+    unsubscribes.splice(0).forEach((off) => off());
+  });
+
+  it('spawns playback.py with the loop, solo and analyze flags', () => {
+    startChild({ sessionDir: '/s', route: '0:0', loop: { startSecs: 0, endSecs: 8 }, solo: [0], analyze: true });
+    expect(spawnMock.mock.calls[0][1]).toEqual([
+      '/fake/playback.py', '/s', '--route', '0:0', '--loop-start', '0', '--loop-end', '8', '--solo', '0', '--analyze',
+    ]);
+  });
+
+  it('refuses without a license or a session directory', () => {
+    expect(startSoundcheckPlayback({ sessionDir: '' })).toEqual({ success: false, error: NO_SESSION_DIR_ERROR });
+    isEntitledMock.mockReturnValue(false);
+    expect(startSoundcheckPlayback({ sessionDir: '/s' })).toEqual({ success: false, error: SOUNDCHECK_NOT_ENTITLED_ERROR });
+    expect(isEntitledMock).toHaveBeenCalledWith('virtual-soundcheck');
+    expect(spawnMock).not.toHaveBeenCalled();
+  });
+
+  it('shares one child with start-playback in both directions', async () => {
+    const session = fakeProc();
+    spawnMock.mockReturnValueOnce(session);
+    const start = handlers.get('start-playback') as Handler;
+    await start({ sender: fakeSender() }, { sessionDir: '/a' });
+    const soundcheck = startChild();
+    expect(session.kill).toHaveBeenCalledTimes(1);
+    spawnMock.mockReturnValueOnce(fakeProc());
+    await start({ sender: fakeSender() }, { sessionDir: '/b' });
+    expect(soundcheck.kill).toHaveBeenCalledTimes(1);
+  });
+
+  it('delivers lines to every listener until it unsubscribes, naming the source', async () => {
+    const a = vi.fn();
+    const b = vi.fn();
+    const offA = subscribe(a);
+    subscribe(b);
+    const pass = { type: 'loop-pass', pass: 1, ts: 5, startSecs: 0, endSecs: 8 };
+    const proc = startChild();
+    emitLine(proc, pass);
+    expect(a).toHaveBeenCalledWith(pass, 'soundcheck');
+    offA();
+    emitLine(proc, pass);
+    expect(a).toHaveBeenCalledTimes(1);
+    expect(b).toHaveBeenCalledTimes(2);
+
+    // A DAW playback that takes the slot is seen too, still reaches its own
+    // renderer, and silences the child it replaced.
+    const session = fakeProc();
+    spawnMock.mockReturnValueOnce(session);
+    const sender = fakeSender();
+    await (handlers.get('start-playback') as Handler)({ sender }, { sessionDir: '/a' });
+    emitLine(proc, pass);
+    emitLine(session, { type: 'ended' });
+    expect(b).toHaveBeenCalledTimes(3);
+    expect(b).toHaveBeenLastCalledWith({ type: 'ended' }, 'session');
+    expect(sender.sent).toEqual([{ channel: 'playback-event', payload: { type: 'ended' } }]);
+  });
+
+  it('logs a listener that throws and still calls the others', () => {
+    subscribe(() => { throw new Error('boom'); });
+    const ok = vi.fn();
+    subscribe(ok);
+    emitLine(startChild(), { type: 'ended' });
+    expect(ok).toHaveBeenCalledTimes(1);
+    expect(logWarn).toHaveBeenCalledWith(expect.stringContaining('boom'));
+  });
+
+  it('reports a child that fails to start or exits with an error', () => {
+    const listener = vi.fn();
+    subscribe(listener);
+    const proc = startChild();
+    proc.emit('error', new Error('ENOENT'));
+    expect(listener).toHaveBeenLastCalledWith({ error: 'ENOENT' }, 'soundcheck');
+    proc.emit('close', 1, null);
+    expect(listener).toHaveBeenLastCalledWith({ error: 'playback.py exited with code 1' }, 'soundcheck');
+  });
+
+  it('reports a child killed by a signal nobody asked for, and leaves the DAW renderer as it was', async () => {
+    const listener = vi.fn();
+    subscribe(listener);
+    startChild().emit('close', null, 'SIGSEGV');
+    const crash = { error: 'playback.py was killed by SIGSEGV' };
+    expect(listener).toHaveBeenLastCalledWith(crash, 'soundcheck');
+    expect(logWarn).toHaveBeenCalledWith(expect.stringContaining('SIGSEGV'));
+
+    const session = fakeProc();
+    spawnMock.mockReturnValueOnce(session);
+    const sender = fakeSender();
+    await (handlers.get('start-playback') as Handler)({ sender }, { sessionDir: '/a' });
+    session.emit('close', null, 'SIGKILL');
+    expect(listener).toHaveBeenLastCalledWith({ error: 'playback.py was killed by SIGKILL' }, 'session');
+    expect(sender.sent).toEqual([]);
+  });
+
+  it('does not report a stop that was asked for as a crash', async () => {
+    const listener = vi.fn();
+    subscribe(listener);
+    const proc = startChild();
+    const stopped = stopPlayback();
+    proc.emit('close', null, 'SIGTERM');
+    await stopped;
+    expect(listener).not.toHaveBeenCalled();
+  });
+
+  it('never steers a playback the DAW transport started', async () => {
+    startChild();
+    const session = fakeProc();
+    spawnMock.mockReturnValueOnce(session);
+    await (handlers.get('start-playback') as Handler)({ sender: fakeSender() }, { sessionDir: '/a' });
+    expect(sendPlaybackCommand({ type: 'set-solo', tracks: [1] })).toBe(false);
+    expect(session.stdin.write).not.toHaveBeenCalled();
+    expect(logWarn).toHaveBeenCalledWith(expect.stringContaining('set-solo'));
+  });
+
+  it('sends commands to the running child only, and only when entitled', async () => {
+    const proc = startChild();
+    expect(sendPlaybackCommand({ type: 'set-loop', startSecs: 1, endSecs: 9 })).toBe(true);
+    expect(proc.stdin.write).toHaveBeenLastCalledWith('{"type":"set-loop","startSecs":1,"endSecs":9}\n');
+
+    isEntitledMock.mockReturnValue(false);
+    expect(sendPlaybackCommand({ type: 'clear-loop' })).toBe(false);
+    expect(logWarn).toHaveBeenCalledWith(expect.stringContaining('clear-loop'));
+    isEntitledMock.mockReturnValue(true);
+
+    const stopped = stopPlayback();
+    proc.emit('close', 0, null);
+    await stopped;
+    expect(sendPlaybackCommand({ type: 'set-solo', tracks: [] })).toBe(false);
+    expect(log).toHaveBeenLastCalledWith(expect.stringContaining('set-solo'));
+    expect(proc.stdin.write).toHaveBeenCalledTimes(1);
   });
 });
 

@@ -12,6 +12,9 @@ import { log, logWarn, logError } from '../logger';
 import { isEntitled } from '../license';
 import { pythonBin, childEnv, PLAYBACK_SCRIPT, WAVEFORM_PEAKS_SCRIPT, BOUNCE_SCRIPT, defaultRecordDir } from './shared';
 import { loadEngineParsers, loadEngineUtils } from './engine-loader';
+import type { PlaybackOptions } from './engine-loader';
+import type { PlaybackCommand } from '@sound-buddy/audio-engine/dist-cjs/playback/types';
+import type { SoundcheckResult } from './virtual-soundcheck-contract';
 import { createPythonStreamSlot } from './python-stream';
 import { runWaveformPeaks, peaksSlot, SESSION_READ_ERROR_PREFIX } from './waveform-peaks';
 import { loadMixModel } from '../mix-model-loader';
@@ -103,6 +106,121 @@ export async function stopPlayback(): Promise<void> {
   await playbackSlot.stop();
 }
 
+/** Who started the child a line came from: the DAW transport or a soundcheck. */
+export type PlaybackSource = 'session' | 'soundcheck';
+export type PlaybackLineListener = (line: Record<string, unknown>, source: PlaybackSource) => void;
+
+const lineListeners = new Set<PlaybackLineListener>();
+// Counts slot starts, so a replaced child that is still closing cannot pass its
+// last lines off as the new child's.
+let playbackRun = 0;
+let playbackSource: PlaybackSource | null = null;
+
+function notifyLineListeners(line: Record<string, unknown>, source: PlaybackSource): void {
+  for (const listener of [...lineListeners]) {
+    try {
+      listener(line, source);
+    } catch (err) {
+      logWarn(`playback line listener failed on ${String(line.type ?? 'error')} (${source}): ${(err as Error).message}`);
+    }
+  }
+}
+
+/**
+ * Main-side view of playback.py: every line of the current child, whoever
+ * started it, plus `{ error }` when it cannot start, exits with a failure or is
+ * killed by a signal. A stop through stopPlayback() sends nothing. A line from
+ * 'session' means the DAW transport has taken the one slot from the soundcheck.
+ * Returns the unsubscribe function.
+ */
+export function onPlaybackLine(listener: PlaybackLineListener): () => void {
+  lineListeners.add(listener);
+  return () => {
+    lineListeners.delete(listener);
+  };
+}
+
+// Spawn playback.py on the one slot. A new playback replaces any in-flight one:
+// playbackSlot.start() kills the old child so its finalize() closes the stream
+// before we open a second one on the device.
+function spawnPlayback(
+  label: string,
+  source: PlaybackSource,
+  opts: PlaybackOptions,
+  toRenderer: (data: Record<string, unknown>) => void = () => {},
+): void {
+  const args = loadEngineParsers().buildPlaybackArgs(opts);
+  log(`${label}: spawned playback.py (session="${opts.sessionDir}" device="${opts.device ?? ''}" route="${opts.route ?? ''}" start=${opts.startOffsetSecs ?? 0} master=${opts.master ?? false})`);
+  const run = ++playbackRun;
+  playbackSource = source;
+  const notify = (data: Record<string, unknown>) => {
+    if (run === playbackRun) notifyLineListeners(data, source);
+  };
+  const emit = (data: Record<string, unknown>) => {
+    toRenderer(data);
+    notify(data);
+  };
+  playbackSlot.start({
+    command: pythonBin(),
+    args: [PLAYBACK_SCRIPT, ...args],
+    env: childEnv(),
+    label,
+    onLine: emit,
+    onError: (err) => emit({ error: err.message }),
+    onExit: ({ code, signal, expected }) => {
+      if (code !== 0 && code !== null) {
+        logError(`${label}: playback.py exited with code ${code}`);
+        emit({ error: `playback.py exited with code ${code}` });
+      } else if (signal && !expected) {
+        // Main listeners only: start-playback's renderer events stay as they were.
+        logWarn(`${label}: playback.py was killed by ${signal}`);
+        notify({ error: `playback.py was killed by ${signal}` });
+      } else {
+        log(`${label}: playback.py closed cleanly`);
+      }
+    },
+  });
+}
+
+/**
+ * Play a recorded session for a soundcheck (ADR-0176). Same entitlement check
+ * and same slot as start-playback, but the lines go to onPlaybackLine only. A
+ * session with a mix.json plays that mix instead of `route` (ADR-0173).
+ */
+export function startSoundcheckPlayback(opts: PlaybackOptions): SoundcheckResult {
+  if (!isEntitled('virtual-soundcheck')) {
+    return { success: false, error: SOUNDCHECK_NOT_ENTITLED_ERROR };
+  }
+  if (!opts.sessionDir) {
+    return { success: false, error: NO_SESSION_DIR_ERROR };
+  }
+  spawnPlayback('soundcheck-playback', 'soundcheck', opts);
+  return { success: true };
+}
+
+/**
+ * Write one command to the soundcheck's running playback.py. False when it was
+ * not sent (no license, nothing playing, or the DAW transport has the slot).
+ * True only means sent: playback.py logs a command it rejects to stderr and
+ * keeps playing as before.
+ */
+export function sendPlaybackCommand(cmd: PlaybackCommand): boolean {
+  if (!isEntitled('virtual-soundcheck')) {
+    logWarn(`soundcheck-playback: ${cmd.type} not sent, virtual-soundcheck is not licensed`);
+    return false;
+  }
+  if (!playbackSlot.isRunning()) {
+    log(`soundcheck-playback: ${cmd.type} not sent, nothing is playing`);
+    return false;
+  }
+  if (playbackSource !== 'soundcheck') {
+    logWarn(`soundcheck-playback: ${cmd.type} not sent, the DAW transport is playing`);
+    return false;
+  }
+  playbackSlot.send(JSON.stringify(cmd) + '\n');
+  return true;
+}
+
 // The session-mix module's real filesystem + shared validator. Loaded per
 // call (cached by loadBundledCjs) so importing this module never needs the
 // shared dist-cjs build.
@@ -171,7 +289,8 @@ export function registerPlaybackHandlers(): void {
       if (!saved.success) return saved;
     }
 
-    const args = loadEngineParsers().buildPlaybackArgs({
+    const wc = event.sender;
+    spawnPlayback('start-playback', 'session', {
       sessionDir: opts.sessionDir,
       device: opts.device,
       route: opts.route,
@@ -179,32 +298,8 @@ export function registerPlaybackHandlers(): void {
       startOffsetSecs: opts.startOffsetSecs,
       master: opts.master,
       ...(opts.mix ? { mix: mixFilePath(opts.sessionDir) } : {}),
-    });
-    log(`start-playback: spawned playback.py (session="${opts.sessionDir}" device="${opts.device ?? ''}" route="${opts.route ?? ''}" start=${opts.startOffsetSecs ?? 0} master=${opts.master ?? false})`);
-
-    const wc = event.sender;
-    // A new playback replaces any in-flight one — playbackSlot.start() kills
-    // the old child so its finalize() closes the stream before we open a
-    // second one on the device.
-    playbackSlot.start({
-      command: pythonBin(),
-      args: [PLAYBACK_SCRIPT, ...args],
-      env: childEnv(),
-      label: 'start-playback',
-      onLine: (data) => {
-        if (!wc.isDestroyed()) wc.send('playback-event', data);
-      },
-      onError: (err) => {
-        if (!wc.isDestroyed()) wc.send('playback-event', { error: err.message });
-      },
-      onExit: ({ code }) => {
-        if (code !== 0 && code !== null) {
-          logError(`start-playback: playback.py exited with code ${code}`);
-          if (!wc.isDestroyed()) wc.send('playback-event', { error: `playback.py exited with code ${code}` });
-        } else {
-          log('start-playback: playback.py closed cleanly');
-        }
-      },
+    }, (data) => {
+      if (!wc.isDestroyed()) wc.send('playback-event', data);
     });
 
     return { success: true };

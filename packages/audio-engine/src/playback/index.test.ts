@@ -95,6 +95,29 @@ describe("buildPlaybackArgs --mix (ADR-0173)", () => {
   });
 });
 
+describe("buildPlaybackArgs loop, solo and analyze (ADR-0176)", () => {
+  it("maps all three after the existing flags, keeping a loop start of 0", () => {
+    expect(
+      buildPlaybackArgs({ ...base, mix: "/m.json", loop: { startSecs: 0, endSecs: 7.5 }, solo: [0, 2], analyze: true }),
+    ).toEqual([
+      "/tmp/session-1",
+      "--mix",
+      "/m.json",
+      "--loop-start",
+      "0",
+      "--loop-end",
+      "7.5",
+      "--solo",
+      "0,2",
+      "--analyze",
+    ]);
+  });
+
+  it("omits --solo for an empty list and --analyze when false", () => {
+    expect(buildPlaybackArgs({ ...base, solo: [], analyze: false })).toEqual(["/tmp/session-1"]);
+  });
+});
+
 describe("buildBounceArgs", () => {
   it("is the session dir alone by default (bounce.py reads its mix.json)", () => {
     expect(buildBounceArgs({ sessionDir: "/s" })).toEqual(["/s"]);

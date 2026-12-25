@@ -10,6 +10,7 @@ patterns proven in stream.py (InputStream + worker thread + SIGTERM finalize()).
 Usage:
   python3 scripts/playback.py <session_dir> --device <index|name> --route <spec>
                               [--interval S] [--start-at S] [--master]
+                              [--loop-start S --loop-end E] [--solo "i,j"] [--analyze]
 
 Positional:
   session_dir   folder holding session.json + stem WAVs (from stream.py --session-dir)
@@ -27,6 +28,16 @@ Options:
   --mix PATH    render this SessionMix (mix.json, ADR-0168/0173) instead of a
                 route map. Default: <session_dir>/mix.json when it exists;
                 otherwise the --route behaviour below, unchanged.
+  --loop-start S, --loop-end E
+                repeat S..E seconds until stopped (both flags together, 4 to 30
+                seconds long, inside the session). Playback begins at S unless
+                --start-at falls inside the loop.
+  --solo "i,j"  play only these 0-based tracks; the others are zeroed before
+                mixing, in route and mix mode alike. Empty = all tracks.
+  --analyze     add a 48-point spectrum `curve` (dB) of the dry stem to each
+                audible track's level entry, on stream.py's grid, scaling and
+                rounding. Track levels then describe the audio leaving the
+                device, not the look-ahead the producer has already read.
 
 Routing-spec grammar (comma-separated "track:channels" entries), reusing the
 "N" / "N-M" token idea from stream.py's parse_channel_groups:
@@ -47,10 +58,15 @@ Output: JSON lines on stdout.
    "deviceChannels":D,"reason":…}                       — once, at startup
   {"type":"progress","elapsed":…,"duration":…}          — every --interval
   {"type":"level","tracks":[{label,rms,peak,clipping},…]} — every --interval
+  {"type":"loop-pass","pass":N,"ts":…,"startSecs":S,"endSecs":E}
+     — when the audible position wraps from E to S. N counts the wraps of the
+       current loop from 1; a new set-loop restarts it. `ts` is time.time().
+       Sent before the progress line of the same tick.
   {"type":"ended"}                                       — when playback reaches the end
 
 `progress.elapsed` is the session-relative position; a --start-at offset is
 reflected from the first tick. `duration` is always the full session length.
+In a loop `elapsed` wraps with the audio.
 
 Commands: NDJSON lines on stdin, one per line, read by a daemon listener
 thread while playing (#759). Each line is a full command:
@@ -63,6 +79,13 @@ thread while playing (#759). Each line is a full command:
      stands (a folded stream stays folded); outputs past the open stream's
      width are dropped. A mix the engine cannot render is logged to stderr
      ("mix update rejected") and the previous mix stays in effect.
+  {"type":"set-loop","startSecs":S,"endSecs":E} — loop S..E (same limits as the
+     flags). A position inside the new loop plays on to E; one outside it jumps
+     to S. That jump is not a pass.
+  {"type":"clear-loop"}                      — play on past the loop end.
+  {"type":"set-solo","tracks":[i,…]}         — replace the solo set; [] = all.
+  A bad loop or solo command is logged to stderr and changes nothing. Like a
+  re-route, each takes effect after the blocks already queued (QUEUE_BLOCKS).
 
 Mix mode adds to the output:
   {"type":"level","tracks":[…],"buses":[{id,name,rms,peak,clipping},…]}
@@ -77,10 +100,14 @@ Dependencies: pip install sounddevice numpy soundfile
 import os
 import sys
 import json
+import math
 import time
 import queue
 import signal
 import threading
+from collections import deque
+from typing import NamedTuple
+
 import numpy as np
 
 # mix_engine.py sits beside this script (bundled together in
@@ -96,6 +123,8 @@ except ImportError as e:
     print(json.dumps({"error": f"missing dependency: {e}"}), flush=True)
     sys.exit(1)
 
+from spectrum import N_FFT, _band_edges, _fft_freqs, _grid_freqs, _stft_mag, curve_from_power  # noqa: E402
+
 # Frames read/written per audio block. Fixed so producer blocks align with the
 # callback's request size (only the final block is short).
 BLOCKSIZE = 1024
@@ -109,7 +138,22 @@ QUEUE_BLOCKS = 20
 # worst-case peak lands here (≈ -1 dBFS), leaving margin below full scale.
 TARGET_PEAK = 10 ** (-1.0 / 20.0)  # ≈ 0.8913
 
+# Loop length limits, and the crossfade that hides the jump back to the start.
+MIN_LOOP_SECS = 4.0
+MAX_LOOP_SECS = 30.0
+LOOP_LENGTH_TOLERANCE_SECS = 1e-6  # float error in end - start
+SEAM_FADE_SECS = 0.010
+
+# --analyze must match stream.py's live meter so a dry curve can be compared
+# with a room curve (test_playback.py checks it against stream.analyze_signal).
+GRID_CENTERS = _grid_freqs()
+GRID_EDGES = _band_edges(GRID_CENTERS)
+CURVE_ROUND_DECIMALS = 1
+CURVE_WINDOW_SECS = 0.2     # stream.py METER_WINDOW_SECS
+MIN_CURVE_FRAMES = 32       # stream.py's shortest analyzable slice
+
 MIX_FILENAME = "mix.json"
+COMMAND_TYPES = ("set-routes", "set-mix", "set-loop", "clear-loop", "set-solo")
 INSERTS_WARNING = {
     "type": "warning",
     "code": "inserts-need-native-engine",
@@ -270,12 +314,112 @@ def resolve_mix_path(session_dir: str, mix_arg: str):
     return default if os.path.isfile(default) else None
 
 
+class Loop(NamedTuple):
+    """A checked loop: the seconds it was asked for and the frames it plays."""
+    start_secs: float
+    end_secs: float
+    start_frame: int
+    end_frame: int
+
+
+def check_loop_bounds(start, end) -> tuple[float, float]:
+    """(start, end) as floats, or ValueError unless both are finite numbers, the
+    start is not negative and the length is MIN_LOOP_SECS..MAX_LOOP_SECS."""
+    for v in (start, end):
+        if isinstance(v, bool) or not isinstance(v, (int, float)):
+            raise ValueError("a loop needs a start and an end in seconds")
+    try:
+        start, end = float(start), float(end)
+    except OverflowError:
+        raise ValueError("loop times must be finite")
+    if not (math.isfinite(start) and math.isfinite(end)):
+        raise ValueError("loop times must be finite")
+    if start < 0:
+        raise ValueError(f"loop start must be 0 or later, got {start:g}")
+    length = end - start
+    if not (MIN_LOOP_SECS - LOOP_LENGTH_TOLERANCE_SECS <= length
+            <= MAX_LOOP_SECS + LOOP_LENGTH_TOLERANCE_SECS):
+        raise ValueError(
+            f"a loop must be {MIN_LOOP_SECS:g} to {MAX_LOOP_SECS:g} seconds long, got {length:g}")
+    return start, end
+
+
+def loop_from_args(start_arg: str, end_arg: str):
+    """Loop bounds from --loop-start/--loop-end, or None when neither is given."""
+    if not start_arg and not end_arg:
+        return None
+    if not start_arg or not end_arg:
+        raise ValueError("--loop-start and --loop-end must be given together")
+    try:
+        start, end = float(start_arg), float(end_arg)
+    except ValueError:
+        raise ValueError("--loop-start and --loop-end must be numbers of seconds")
+    return check_loop_bounds(start, end)
+
+
+def resolve_loop(bounds: tuple[float, float], sample_rate: int, total_frames: int) -> Loop:
+    """Checked bounds → frames. Raises ValueError when the loop runs past the
+    session, which would otherwise repeat a shorter region than was asked for."""
+    start, end = bounds
+    start_frame, end_frame = (int(round(v * sample_rate)) for v in (start, end))
+    if end_frame > total_frames:
+        raise ValueError(
+            f"loop ends at {end:g} s but the session is {total_frames / sample_rate:g} s long")
+    return Loop(start, end, start_frame, end_frame)
+
+
+def check_solo(indices, n_tracks: int) -> frozenset:
+    """Solo track indices as a set (empty = all tracks play)."""
+    for i in indices:
+        if i < 0 or i >= n_tracks:
+            raise ValueError(f"solo names track {i}, use 0 to {n_tracks - 1}")
+    return frozenset(indices)
+
+
+def parse_solo_spec(spec: str, n_tracks: int) -> frozenset:
+    """--solo "i,j" → the set of track indices; an empty spec is every track."""
+    if not spec.strip():
+        return frozenset()
+    try:
+        indices = [int(part) for part in spec.split(",")]
+    except ValueError:
+        raise ValueError(f"invalid solo list {spec!r} (want track numbers like 0,2)")
+    return check_solo(indices, n_tracks)
+
+
+def apply_solo(blocks: list[np.ndarray], solo: frozenset) -> list[np.ndarray]:
+    """Zero every track outside `solo`. Lengths are kept, so soloing never
+    changes when playback ends."""
+    if not solo:
+        return blocks
+    return [b if i in solo else np.zeros_like(b) for i, b in enumerate(blocks)]
+
+
+def audible_flags(n_tracks: int, solo: frozenset, mix) -> list[bool]:
+    """Which tracks can be heard: in the solo set, and not muted by the mix (the
+    same test mix_engine.render_buses uses to skip a strip)."""
+    flags = [not solo or i in solo for i in range(n_tracks)]
+    if mix is not None:
+        flags = [f and (t["gain"] != 0.0 or bool(t["sends"])) for f, t in zip(flags, mix["tracks"])]
+    return flags
+
+
+class TransportCommandError(ValueError):
+    """A set-loop or set-solo with bad values. `what` ("loop" or "solo") names
+    the command in the log, so it is not reported as a bad route or mix."""
+
+    def __init__(self, what: str, reason):
+        super().__init__(str(reason))
+        self.what = what
+
+
 def command_from_line(line: str) -> dict:
     """
-    Parse one NDJSON stdin command into a dict whose "type" is "set-routes" or
-    "set-mix". A set-mix command must carry a "mix" object. Raises ValueError
-    on an empty line, non-JSON, a non-object, an unknown type, or a set-mix
-    without an object.
+    Parse one NDJSON stdin command into a dict whose "type" is one of
+    COMMAND_TYPES. A set-mix command must carry a "mix" object, set-loop valid
+    bounds (check_loop_bounds) and set-solo a list of track numbers. Raises
+    ValueError on anything else. Limits that depend on the session (its length
+    and track count) are checked when the command is applied.
     """
     if not line or not line.strip():
         raise ValueError("empty command line")
@@ -285,10 +429,19 @@ def command_from_line(line: str) -> dict:
         raise ValueError("command is not JSON")
     if not isinstance(cmd, dict):
         raise ValueError("command is not an object")
-    if cmd.get("type") not in ("set-routes", "set-mix"):
+    if cmd.get("type") not in COMMAND_TYPES:
         raise ValueError(f"unknown command type: {cmd.get('type')!r}")
     if cmd["type"] == "set-mix" and not isinstance(cmd.get("mix"), dict):
         raise ValueError("set-mix requires a mix object")
+    if cmd["type"] == "set-loop":
+        try:
+            check_loop_bounds(cmd.get("startSecs"), cmd.get("endSecs"))
+        except ValueError as e:
+            raise TransportCommandError("loop", e)
+    if cmd["type"] == "set-solo":
+        solo = cmd.get("tracks")
+        if not isinstance(solo, list) or not all(type(i) is int and i >= 0 for i in solo):
+            raise TransportCommandError("solo", "set-solo requires a list of track numbers")
     return cmd
 
 
@@ -296,7 +449,7 @@ def route_update_from_line(line: str, tracks: list[dict]) -> list[list[int]]:
     """
     Parse one NDJSON stdin command into a full route map (#759).
 
-    The only understood command is {"type":"set-routes","spec":...}, whose
+    The only command it accepts is {"type":"set-routes","spec":...}, whose
     `spec` is a routing spec in exactly the --route grammar (validated by
     parse_route_spec: every track exactly once, mono→1 channel, stereo→pair,
     non-negative). Raises ValueError on an empty line, non-JSON input, a
@@ -400,6 +553,182 @@ def track_level(label: str, block: np.ndarray) -> dict:
     }
 
 
+def dry_curve(block: np.ndarray, sample_rate: int):
+    """
+    48-point spectrum (dB) of a (frames, channels) slice, or None when it is too
+    short. Built from spectrum.py's STFT and grid, scaled by the window sum as
+    stream.py does, so the numbers equal stream.analyze_signal's curve.
+    """
+    sig = block.astype(np.float64).mean(axis=1)
+    n_fft = min(N_FFT, sig.size)
+    if n_fft < MIN_CURVE_FRAMES:
+        return None
+    hop = n_fft // 4
+    # Pad so the last partial hop is analyzed too (stream.py: padded=True).
+    tail = -(sig.size + 2 * (n_fft // 2) - n_fft) % hop
+    window_sum = n_fft / 2      # of the periodic Hann in _stft_mag
+    mag = _stft_mag(np.pad(sig, (0, tail)), n_fft, hop) / window_sum
+    power = np.mean(mag ** 2, axis=1)
+    return [round(v, CURVE_ROUND_DECIMALS)
+            for v in curve_from_power(power, _fft_freqs(sample_rate, n_fft), GRID_CENTERS, GRID_EDGES)]
+
+
+class AudibleHistory:
+    """The dry blocks around the audible frame, kept only for --analyze. The
+    producer runs up to QUEUE_BLOCKS ahead of the device, so analyzing what it
+    read last would describe audio nobody has heard yet."""
+
+    def __init__(self, tracks: list[dict], sample_rate: int):
+        self._tracks = tracks
+        self._sample_rate = sample_rate
+        self._window = int(CURVE_WINDOW_SECS * sample_rate)
+        self._lock = threading.Lock()
+        self._entries: deque = deque()
+
+    def __len__(self):
+        return len(self._entries)
+
+    def add(self, start: int, blocks: list[np.ndarray], audible: list[bool], played: int) -> None:
+        """Record the block that begins at output frame `start`, and forget the
+        blocks that ended before the window behind frame `played`."""
+        with self._lock:
+            self._entries.append((start, blocks, audible))
+            while len(self._entries) > 1 and self._entries[1][0] <= played - self._window:
+                self._entries.popleft()
+
+    def levels(self, played: int) -> list[dict]:
+        """Level entries for the last block that began before output frame
+        `played`; audible tracks also get their curve."""
+        with self._lock:
+            heard = [e for e in self._entries if e[0] < played]
+        if not heard:
+            return [track_level(t["label"], np.zeros((0, 1), np.float32)) for t in self._tracks]
+        _start, latest, audible = heard[-1]
+        levels = []
+        for i, t in enumerate(self._tracks):
+            entry = track_level(t["label"], latest[i])
+            if audible[i]:
+                # Back to where the track became audible: the zeros from before
+                # a solo change would pull the curve down.
+                first = next((k + 1 for k in range(len(heard) - 1, -1, -1) if not heard[k][2][i]), 0)
+                recent = np.concatenate([blocks[i] for _s, blocks, _a in heard[first:]])[-self._window:]
+                curve = dry_curve(recent, self._sample_rate)
+                if curve is not None:
+                    entry["curve"] = curve
+            levels.append(entry)
+        return levels
+
+
+class StemReader:
+    """
+    Reads every stem in step from one session position, repeating a loop when
+    given one.
+
+    A jump (the wrap, or a new loop set elsewhere) lands on the exact frame, and
+    the audio that would have come next fades out linearly over SEAM_FADE_SECS
+    while the audio at the new position fades in. The loop therefore keeps its
+    exact length and never steps. Handles are sf.SoundFile-like.
+    """
+
+    def __init__(self, handles, start_frame: int, sample_rate: int):
+        self._handles = handles
+        self._fade_frames = max(1, int(round(SEAM_FADE_SECS * sample_rate)))
+        self._tails = None        # per-stem outgoing audio while a fade runs
+        self._faded = 0           # fade frames already used
+        self._last = [np.zeros(h.channels, np.float32) for h in handles]
+        self._seek(start_frame)
+
+    def _seek(self, frame: int) -> None:
+        self._pos = frame
+        for h in self._handles:
+            h.seek(min(frame, h.frames))  # libsndfile refuses a seek past the end
+
+    def _jump(self, frame: int) -> None:
+        tails = []
+        for h, last in zip(self._handles, self._last):
+            tail = h.read(self._fade_frames, dtype="float32", always_2d=True)
+            if tail.shape[0] < self._fade_frames:
+                # The stem ends here: hold its final sample so the fade starts
+                # from what was just heard.
+                hold = tail[-1] if tail.shape[0] else last
+                pad = np.tile(hold, (self._fade_frames - tail.shape[0], 1))
+                tail = np.concatenate([tail, pad])
+            tails.append(tail)
+        self._tails, self._faded = tails, 0
+        self._seek(frame)
+
+    def _read_run(self, frames: int) -> list[np.ndarray]:
+        """The next `frames` frames with no jump inside them (stems that have
+        ended return less), with any running fade applied."""
+        blocks = [h.read(frames, dtype="float32", always_2d=True) for h in self._handles]
+        self._pos += frames
+        if self._tails is not None:
+            k = min(frames, self._fade_frames - self._faded)
+            gain = ((np.arange(self._faded, self._faded + k) + 1) / self._fade_frames)[:, None]
+            for i, tail in enumerate(self._tails):
+                if blocks[i].shape[0] < k:
+                    blocks[i] = _padded(blocks[i], k)
+                out = tail[self._faded:self._faded + k]
+                blocks[i][:k] = out * (1.0 - gain) + blocks[i][:k] * gain
+            self._faded += k
+            if self._faded >= self._fade_frames:
+                self._tails = None
+        self._last = [b[-1].copy() if b.shape[0] == frames else np.zeros_like(last)
+                      for b, last in zip(blocks, self._last)]
+        return blocks
+
+    def read(self, frames: int, loop) -> tuple[list[np.ndarray], list[tuple[int, bool]]]:
+        """
+        One block per stem, plus the jumps inside it as (offset, wrapped);
+        `wrapped` is False for a jump into a loop from outside it. Without a
+        loop, blocks run short at the end of each stem; in a loop every block is
+        full, with ended stems padded.
+        """
+        if loop is None:
+            return self._read_run(frames), []
+        jumps, runs, filled = [], [], 0
+        while filled < frames:
+            if not loop.start_frame <= self._pos < loop.end_frame:
+                jumps.append((filled, self._pos == loop.end_frame))
+                self._jump(loop.start_frame)
+            n = min(frames - filled, loop.end_frame - self._pos)
+            runs.append([_padded(b, n) for b in self._read_run(n)])
+            filled += n
+        return [np.concatenate(parts) for parts in zip(*runs)], jumps
+
+
+def _padded(block: np.ndarray, frames: int) -> np.ndarray:
+    """`block` followed by silence up to `frames`."""
+    if block.shape[0] == frames:
+        return block
+    out = np.zeros((frames, block.shape[1]), dtype=np.float32)
+    out[:block.shape[0]] = block
+    return out
+
+
+class AudibleTimeline:
+    """Maps the count of frames the device has played to a session position. The
+    producer marks each jump at the output frame where it will be heard; the
+    tick loop applies a mark once the device gets there."""
+
+    def __init__(self, start_secs: float):
+        self._marks: deque = deque()   # appended by the producer, popped by the tick loop
+        self._frame, self._secs = 0, start_secs
+
+    def mark(self, out_frame: int, secs: float, event) -> None:
+        self._marks.append((out_frame, secs, event))
+
+    def advance(self, played: int) -> tuple[int, float, list[dict]]:
+        """(output frame, session seconds) of the last jump heard, plus the
+        events of every jump heard since the previous call."""
+        events = []
+        while self._marks and self._marks[0][0] <= played:
+            self._frame, self._secs, event = self._marks.popleft()
+            if event is not None:
+                events.append(event)
+        return self._frame, self._secs, events
+
+
 def compute_start_frame(sample_rate: int, total_frames: int, start_secs: float) -> int:
     """Seek frame for --start-at: start_secs → frame, clamped to [0, total_frames].
     Non-positive offsets return 0 (play from start)."""
@@ -433,10 +762,11 @@ def find_output_device(name_or_index: str):
 
 def play_session(session_dir: str, device_index, route_spec: str,
                  interval_secs: float, force_master: bool, start_secs: float = 0.0,
-                 mix_path=None):
+                 mix_path=None, loop_bounds=None, solo_spec: str = "", analyze: bool = False):
     manifest = load_manifest(session_dir)
     sample_rate = manifest["sampleRate"]
     tracks = manifest["tracks"]
+    solo = parse_solo_spec(solo_spec, len(tracks))
 
     # Open every stem up front so a bad file (missing, wrong SR, kind mismatch)
     # fails loudly before we touch the audio device. `always_2d` keeps mono
@@ -508,15 +838,21 @@ def play_session(session_dir: str, device_index, route_spec: str,
             gain = 1.0
 
         total_frames = max((h.frames for h in handles), default=0)
-        duration = total_frames / sample_rate if sample_rate else 0.0
 
         # A --start-at offset seeks every stem to the same frame before the
         # producer starts, so the first read (and therefore the first output
-        # block) begins at that session position. soundfile clamps the seek at
-        # EOF, which is exactly the "offset past the end" behavior we want.
+        # block) begins at that session position. StemReader clamps each seek at
+        # that stem's end, which is the "offset past the end" behavior we want.
         start_frame = compute_start_frame(sample_rate, total_frames, start_secs)
-        for h in handles:
-            h.seek(start_frame)
+        loop = None
+        if loop_bounds is not None:
+            loop = resolve_loop(loop_bounds, sample_rate, total_frames)
+            if not loop.start_frame <= start_frame < loop.end_frame:
+                if start_secs > 0:
+                    print(f"playback: --start-at {start_secs:g} is outside the loop, "
+                          f"starting at {loop.start_secs:g}", file=sys.stderr, flush=True)
+                start_frame, start_secs = loop.start_frame, loop.start_secs
+        reader = StemReader(handles, start_frame, sample_rate)
 
         print(json.dumps({
             "type": "mixdown",
@@ -530,8 +866,9 @@ def play_session(session_dir: str, device_index, route_spec: str,
             print(json.dumps(INSERTS_WARNING), flush=True)
 
         _run_output_stream(
-            handles, tracks, routes, n_out, master, gain,
-            device_index, sample_rate, duration, interval_secs, start_secs, mix,
+            reader, tracks, routes, n_out, master, gain,
+            device_index, sample_rate, total_frames, interval_secs, start_secs, mix,
+            loop, solo, analyze,
         )
     finally:
         for h in handles:
@@ -539,12 +876,13 @@ def play_session(session_dir: str, device_index, route_spec: str,
                 h.close()
 
 
-def _run_output_stream(handles, tracks, routes, n_out, master, gain,
-                       device_index, sample_rate, duration, interval_secs, start_secs,
-                       mix=None):
+def _run_output_stream(reader, tracks, routes, n_out, master, gain,
+                       device_index, sample_rate, total_frames, interval_secs, start_secs,
+                       mix=None, loop=None, solo=frozenset(), analyze=False):
     """Drive the OutputStream: a producer thread reads+mixes blocks onto a
     bounded queue, the RT callback drains it into the device, and the main loop
     emits progress/level ticks until playback ends or a stop signal arrives."""
+    duration = total_frames / sample_rate if sample_rate else 0.0
     block_q: "queue.Queue[np.ndarray | None]" = queue.Queue(maxsize=QUEUE_BLOCKS)
     stop = threading.Event()
     producer_done = threading.Event()
@@ -558,21 +896,45 @@ def _run_output_stream(handles, tracks, routes, n_out, master, gain,
     # The live SessionMix (mix mode only), swapped whole under the same lock.
     shared_mix = {"mix": mix, "warned": bool(mix and mix["hasInserts"])}
 
+    # The live loop and solo set, swapped under the same lock.
+    transport = {"loop": loop, "solo": solo}
+    timeline = AudibleTimeline(start_secs)
+    history = AudibleHistory(tracks, sample_rate) if analyze else None
+
     meter_lock = threading.Lock()
     latest_levels: list[dict] = [track_level(t["label"], np.zeros((0, 1), np.float32)) for t in tracks]
     latest_bus_levels: list[dict] = []
     played = {"frames": 0}
 
     def producer():
+        queued = 0              # output frames produced so far
+        counted, passes = loop, 0
         try:
             while not stop.is_set():
-                blocks = [h.read(BLOCKSIZE, dtype="float32", always_2d=True) for h in handles]
+                with routes_lock:
+                    loop_now = transport["loop"]
+                blocks, jumps = reader.read(BLOCKSIZE, loop_now)
                 n = max((b.shape[0] for b in blocks), default=0)
                 if n == 0:
                     break
+                if loop_now is not counted:
+                    counted, passes = loop_now, 0
+                for offset, wrapped in jumps:
+                    event = None
+                    if wrapped:
+                        passes += 1
+                        event = {"pass": passes, "startSecs": loop_now.start_secs,
+                                 "endSecs": loop_now.end_secs}
+                    timeline.mark(queued + offset, loop_now.start_secs, event)
                 with routes_lock:
                     routes_now = [list(r) for r in shared_routes]
                     mix_now = shared_mix["mix"]
+                    solo_now = transport["solo"]
+                blocks = apply_solo(blocks, solo_now)
+                if history is not None:
+                    history.add(queued, blocks, audible_flags(len(tracks), solo_now, mix_now),
+                                played["frames"])
+                queued += n
                 if mix_now is not None:
                     mixed, meters = mix_engine.render_block(mix_now, blocks, n_out)
                     bus_now = mix_engine.bus_levels(mix_now, meters)
@@ -580,8 +942,9 @@ def _run_output_stream(handles, tracks, routes, n_out, master, gain,
                     mixed = mix_block(blocks, routes_now, n_out, master, gain)
                     bus_now = []
                 with meter_lock:
-                    latest_levels[:] = [track_level(t["label"], b)
-                                        for t, b in zip(tracks, blocks)]
+                    if history is None:
+                        latest_levels[:] = [track_level(t["label"], b)
+                                            for t, b in zip(tracks, blocks)]
                     latest_bus_levels[:] = bus_now
                 while not stop.is_set():
                     try:
@@ -617,16 +980,45 @@ def _run_output_stream(handles, tracks, routes, n_out, master, gain,
         if warn:
             print(json.dumps(INSERTS_WARNING), flush=True)
 
+    def apply_transport(cmd):
+        """Apply set-loop, clear-loop or set-solo. Returns False for any other
+        command."""
+        kind = cmd["type"]
+        if kind not in ("set-loop", "clear-loop", "set-solo"):
+            return False
+        try:
+            if kind == "set-solo":
+                key, value = "solo", check_solo(cmd["tracks"], len(tracks))
+            elif kind == "set-loop":
+                bounds = check_loop_bounds(cmd["startSecs"], cmd["endSecs"])
+                key, value = "loop", resolve_loop(bounds, sample_rate, total_frames)
+            else:
+                key, value = "loop", None
+        except ValueError as e:
+            what = "solo" if kind == "set-solo" else "loop"
+            print(f"playback: {what} update rejected: {e}", file=sys.stderr, flush=True)
+            return True
+        with routes_lock:
+            transport[key] = value
+        if producer_done.is_set():
+            print(f"playback: {kind} came too late, the session has been read to its end",
+                  file=sys.stderr, flush=True)
+        return True
+
     def apply_command(line):
         # Best-effort push (#759): a malformed/unknown command is logged to
         # stderr and leaves the current routing in effect — playback never dies
         # on a bad command, and the renderer gets no error surface for it.
-        if shared_mix["mix"] is not None:
-            try:
-                cmd = command_from_line(line)
-            except ValueError as e:
-                print(f"playback: mix update rejected: {e}", file=sys.stderr, flush=True)
-                return
+        mix_mode = shared_mix["mix"] is not None
+        try:
+            cmd = command_from_line(line)
+        except ValueError as e:
+            what = e.what if isinstance(e, TransportCommandError) else ("mix" if mix_mode else "route")
+            print(f"playback: {what} update rejected: {e}", file=sys.stderr, flush=True)
+            return
+        if apply_transport(cmd):
+            return
+        if mix_mode:
             if cmd["type"] != "set-mix":
                 print("playback: mix update rejected: set-routes does not apply while a mix plays",
                       file=sys.stderr, flush=True)
@@ -651,8 +1043,9 @@ def _run_output_stream(handles, tracks, routes, n_out, master, gain,
                 if stop.is_set():
                     break
                 apply_command(line)
-        except (ValueError, OSError):
-            return
+        except (ValueError, OSError) as e:
+            print(f"playback: stdin listener stopped, no more commands: {type(e).__name__}",
+                  file=sys.stderr, flush=True)
 
     def callback(outdata, frames, time_info, status):
         if stop.is_set():
@@ -711,7 +1104,13 @@ def _run_output_stream(handles, tracks, routes, n_out, master, gain,
             if stop.wait(sleep if sleep > 0 else 0):
                 break
 
-            elapsed = session_elapsed(start_secs, played["frames"], sample_rate, duration)
+            heard = played["frames"]
+            jump_frame, jump_secs, wraps = timeline.advance(heard)
+            for wrap in wraps:
+                print(json.dumps({"type": "loop-pass", "pass": wrap["pass"], "ts": time.time(),
+                                  "startSecs": wrap["startSecs"], "endSecs": wrap["endSecs"]}),
+                      flush=True)
+            elapsed = session_elapsed(jump_secs, heard - jump_frame, sample_rate, duration)
             print(json.dumps({
                 "type": "progress",
                 "elapsed": elapsed,
@@ -720,6 +1119,8 @@ def _run_output_stream(handles, tracks, routes, n_out, master, gain,
             with meter_lock:
                 levels = [dict(l) for l in latest_levels]
                 bus_levels = [dict(l) for l in latest_bus_levels]
+            if history is not None:
+                levels = history.levels(heard)
             level_event = {"type": "level", "tracks": levels}
             if mix is not None:
                 level_event["buses"] = bus_levels
@@ -748,6 +1149,10 @@ def main():
     start_secs = 0.0
     force_master = False
     mix_arg = ""
+    loop_start_arg = ""
+    loop_end_arg = ""
+    solo_spec = ""
+    analyze = False
     positional: list[str] = []
 
     i = 0
@@ -763,6 +1168,14 @@ def main():
             start_secs = max(0.0, float(args[i + 1])); i += 2
         elif a == "--mix" and i + 1 < len(args):
             mix_arg = args[i + 1]; i += 2
+        elif a == "--loop-start" and i + 1 < len(args):
+            loop_start_arg = args[i + 1]; i += 2
+        elif a == "--loop-end" and i + 1 < len(args):
+            loop_end_arg = args[i + 1]; i += 2
+        elif a == "--solo" and i + 1 < len(args):
+            solo_spec = args[i + 1]; i += 2
+        elif a == "--analyze":
+            analyze = True; i += 1
         elif a == "--master":
             force_master = True; i += 1
         else:
@@ -794,7 +1207,8 @@ def main():
 
     try:
         play_session(session_dir, device_index, route_spec, interval_secs, force_master, start_secs,
-                     resolve_mix_path(session_dir, mix_arg))
+                     resolve_mix_path(session_dir, mix_arg),
+                     loop_from_args(loop_start_arg, loop_end_arg), solo_spec, analyze)
     except ValueError as e:
         print(json.dumps({"error": str(e)}), flush=True)
         flush_and_exit(1)

@@ -1,3 +1,5 @@
+import type { PlaybackLoop } from "./types.js";
+
 export interface PlaybackOptions {
   // Folder holding session.json + stem WAVs (from stream.py --session-dir).
   sessionDir: string;
@@ -15,6 +17,12 @@ export interface PlaybackOptions {
   // Render this SessionMix (mix.json, ADR-0173) instead of `route`. Omitted ⇒
   // playback.py uses the session's own mix.json when it exists, else `route`.
   mix?: string;
+  // Repeat this part of the session (4 to 30 seconds) until stopped.
+  loop?: PlaybackLoop;
+  // Play only these 0-based tracks. Omitted or empty plays all of them.
+  solo?: number[];
+  // Add a dry 48-point spectrum curve to each audible track's level entry.
+  analyze?: boolean;
 }
 
 export interface BounceOptions {
@@ -45,6 +53,15 @@ export function buildPlaybackArgs(opts: PlaybackOptions): string[] {
   }
   if (opts.mix) {
     args.push("--mix", opts.mix);
+  }
+  if (opts.loop) {
+    args.push("--loop-start", String(opts.loop.startSecs), "--loop-end", String(opts.loop.endSecs));
+  }
+  if (opts.solo && opts.solo.length > 0) {
+    args.push("--solo", opts.solo.join(","));
+  }
+  if (opts.analyze) {
+    args.push("--analyze");
   }
   return args;
 }
