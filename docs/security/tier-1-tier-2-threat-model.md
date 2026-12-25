@@ -4,7 +4,8 @@
 - **Source:** Council deliberation 2026-07-14 (Security Engineer proposal, 9/9)
 - **Epic:** [#383](https://github.com/on-par/sound-buddy/issues/383)
 - **Date:** 2026-07-18
-- **Status:** Approved — Patrick, 2026-10-10 CT (amended by ADR-0161)
+- **Status:** Approved — Patrick, 2026-10-10 CT (amended by ADR-0161). The ADR-0176 amendment
+  (Virtual Soundcheck writes) awaits Patrick's sign-off; see [Review & sign-off](#review--sign-off).
 - **Related:** [#371](https://github.com/on-par/sound-buddy/issues/371) (OSC feasibility
   spike — blocked on this doc), [#378](https://github.com/on-par/sound-buddy/issues/378)
   (consent modal), [#383](https://github.com/on-par/sound-buddy/issues/383) (epic)
@@ -31,8 +32,14 @@ mitigations.
   [ADR-0161](../adr/0161-ios-may-write-console-eq-only-through-a-separate-armed-writer-with-delta-limits-auto-relock-and-pre-session-undo-the-read-only-path-stays-unable-to-write.md)
   (Patrick approved, [#1660](https://github.com/on-par/sound-buddy/issues/1660)):** the iOS
   app may write channel and Main LR **EQ only**, through a separate armed writer with
-  delta limits, auto-relock and pre-session undo. All other writes, and every write from
-  the Mac app, remain out of scope.
+  delta limits, auto-relock and pre-session undo. **Amended 2026-12-20 by
+  [ADR-0171](../adr/0171-the-mac-vocal-eq-coach-may-write-one-channels-eq-and-high-pass-through-an-allowlisted-encoder-behind-consent-and-a-separate-labs-opt-in-with-explicit-apply-caps-mute-refusal-and-main-held-undo.md):** the
+  Mac vocal EQ coach may write one input channel's EQ and high-pass. **Amended 2026-12-24
+  by [ADR-0176](../adr/0176-virtual-soundcheck-may-write-allowlisted-channel-settings-through-a-separate-armed-writer-with-a-pre-session-snapshot-step-clamps-read-back-and-revert-the-read-only-path-stays-unable-to-write.md)
+  (sign-off pending):** Virtual Soundcheck on the Mac may write only the channel EQ,
+  high-pass, gate, compressor, fader, FX send and FX return settings on that ADR's
+  allowlist, through its own armed writer. Only EQ and high-pass are reachable at launch.
+  All other writes, from the Mac app or the iOS app, remain out of scope.
 
 **Key boundary nuance:** importing a `.scn` **file** is Tier 1 (file parsing, no
 network); reading the same data **live over OSC** is Tier 2. Several features therefore
@@ -192,11 +199,17 @@ above — there is no cloud relay, and console data never leaves the LAN session
    (`encodeEqWriteMessage`) is a second, separately encoded exception, covered in
    "Tier 2 write surface: vocal EQ apply (Mac)" below. The read-only path still cannot
    produce a write.*
+   *Amended by ADR-0176: the Virtual Soundcheck writer
+   (`packages/console/src/soundcheck-write.ts`) is a third, separately encoded exception,
+   covered in "Tier 2 write surface: Virtual Soundcheck (Mac)" below. It accepts no
+   caller-supplied address. The read-only path still cannot produce a write.*
 3. **Local-subnet-only enforcement.** Console IP must be RFC 1918 and on-link;
    public/off-subnet addresses are refused with an actionable error. Addresses:
    user-supplied console address (4).
 4. **No cloud relay, ever.** No raw console data is persisted or transmitted beyond
    the LAN session. Addresses: brand/privacy risk (7).
+   *Exception for local files: the scene capture (#889) and the ADR-0176 arm snapshot save console
+   settings, including channel names, under userData on this Mac. They are never transmitted.*
 5. **Defensive OSC parsing.** Bounded packet size, strict type/length validation; the
    parser is treated as an untrusted-input surface and unit-tested against malformed
    packets. Addresses: UDP spoofing/malicious responder (2), untrusted input (3).
@@ -280,6 +293,59 @@ flowchart LR
 
 ---
 
+## Tier 2 write surface: Virtual Soundcheck (Mac)
+
+Added by [ADR-0176](../adr/0176-virtual-soundcheck-may-write-allowlisted-channel-settings-through-a-separate-armed-writer-with-a-pre-session-snapshot-step-clamps-read-back-and-revert-the-read-only-path-stays-unable-to-write.md),
+which holds the full allowlist, clamps and budgets. During a Virtual Soundcheck session the
+app can change allowlisted channel and FX return settings, and revert them. It is off by
+default.
+
+```mermaid
+flowchart LR
+    UI["Renderer"] -->|"stepId or revert target only (untrusted)"| MAIN
+    subgraph App["Electron main process"]
+        MAIN["console-soundcheck-write.ts: gates, guard, clamps, ledger"]
+        ENC["soundcheck-write.ts encoder (typed allowlist)"]
+        MAIN --> ENC
+    end
+    MAIN <-->|"/node reads"| CONSOLE["Midas M32/X32 console"]
+    ENC -->|"allowlisted settings, one shared socket"| CONSOLE
+    MAIN -->|"snapshot at arm"| DISK[("userData console-captures: .local.scn")]
+```
+
+### Threats and mitigations
+
+| # | Threat | Mitigation |
+|---|--------|------------|
+| V1 | A wrong or oversized change reaches the PA. | Per-step clamps from a fresh pre-read, plus session budgets from the baseline. A switched-off EQ counts as flat, so switching it cannot bypass the gain clamp. One step at a time, at most 20 messages per second. |
+| V2 | A write reaches a mute, monitor mix, routing or scene. | A typed encoder with no caller-supplied address, its own allowlist, then the guard's 12 deny prefixes. FX sends only to a bus that feeds an FX slot. |
+| V3 | A compromised or buggy renderer sends values. | Apply carries a `stepId` only. Revert names a channel, an FX return or the session. Main uses the value it computed. Gate tests stop any other file from reaching the encoder. |
+| V4 | A silent write. | Three gates: consent, a Labs setting with no environment layer, and an arm step per session. No writes outside a Virtual Soundcheck session. Auto relock after 2 minutes idle, at session end, and on link, identity, power, consent or read-back trouble. |
+| V5 | A change on a muted or wrong channel is not heard until later. | The mute guard refuses the whole step for channel off, `-oo`, source OFF, active mute group, muted DCA or unconfirmed mapping. |
+| V6 | No way back. | A 2103-path snapshot at arm, and revert per channel or session. Revert needs consent only. It skips any value the desk changed, and a desk change seen before a step becomes the value revert restores. |
+| V7 | A lost or altered write. | Read-back after every step. A mismatch or no answer halts and disarms. A write is never retried, queued or replayed. |
+| V8 | The writer crowds out other console clients. | One shared socket per session (ADR-0175), never one per query. |
+| V9 | A hostile LAN device writes to the console or spoofs a reply. | Not mitigated: the console has no authentication. A spoofed reply can mislead a step or a revert, but each write stays inside the allowlist. Keep the console on a management VLAN ([ADR-0060 OSC spike](../adr/0060-osc-feasibility-spike-371-concludes-feasible-with-environmental-security-risk-packages-console-owns-the-wire-format-electron-main-owns-the-socket.md)). |
+
+### Residual risks
+
+- The baseline and revert ledger are in memory. A restart loses one-click revert. The saved
+  `.local.scn` file is for manual recovery only.
+- Gate, compressor, FX send and level-grid details are unverified until the ADR-0176 desk run,
+  so those kinds are unreachable at launch. The launch EQ and high-pass enums have not been
+  checked by writing to a real M32 either.
+- Some parameters have no session budget, and the high-pass switch and slope have no step clamp
+  either (ADR-0176 §7).
+- A lost write smaller than the read-back tolerance can pass as applied.
+- Sound Buddy does not check that a channel is fed by playback rather than a live input.
+- The desk may copy a write to a stereo-linked partner, which is outside the revert ledger.
+- Arming saves console data, including channel names, to local disk (Mitigation 4 exception). It is
+  never transmitted.
+- The consent modal copy still names reads only while the feature is in Labs. If writes leave
+  Labs, the modal must name them and existing grants must be confirmed again.
+
+---
+
 ## Review & sign-off
 
 Acceptance criteria from #379:
@@ -292,3 +358,6 @@ Acceptance criteria from #379:
   on 2026-10-10 CT, together with the iOS EQ-only write tier
   ([ADR-0161](../adr/0161-ios-may-write-console-eq-only-through-a-separate-armed-writer-with-delta-limits-auto-relock-and-pre-session-undo-the-read-only-path-stays-unable-to-write.md),
   [#1660](https://github.com/on-par/sound-buddy/issues/1660)).
+- [ ] **Virtual Soundcheck write tier
+  ([ADR-0176](../adr/0176-virtual-soundcheck-may-write-allowlisted-channel-settings-through-a-separate-armed-writer-with-a-pre-session-snapshot-step-clamps-read-back-and-revert-the-read-only-path-stays-unable-to-write.md))
+  reviewed and approved.** — awaiting Patrick.
