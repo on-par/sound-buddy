@@ -91,6 +91,8 @@ export interface VocalEqInput {
   /** Bands to keep as-is (a saved profile's approved EQ); the solver fits around them. */
   seedBands?: readonly EqBand[];
   limits?: Partial<VocalEqLimits>;
+  /** How much each grid point counts in the fit (0 = ignore it). Absent = every point counts fully. */
+  pointWeights?: readonly number[];
 }
 
 export interface VocalEqSuggestion {
@@ -151,6 +153,27 @@ function reasonFor(band: EqBand, peaks: readonly PersistentPeak[], spacing: numb
   return onPeak ? "resonance" : "over-target";
 }
 
+function assertPointWeights(pointWeights: readonly number[], pointCount: number): void {
+  if (pointWeights.length !== pointCount) {
+    throw new Error(
+      `There are ${pointWeights.length} point weights but the frequency grid has ${pointCount} points; pass one weight per grid point.`,
+    );
+  }
+  const bad = pointWeights.findIndex((w) => !(Number.isFinite(w) && w >= 0));
+  if (bad !== -1) {
+    throw new Error(`Point weight ${bad} is ${pointWeights[bad]}; every point weight must be finite and zero or more.`);
+  }
+}
+
+/** Where the high-pass goes for a voice's lowest note, and the frequency the bands are fitted from. */
+export function vocalLowEnd(lowFundamentalHz: number, limits: Partial<VocalEqLimits> = {}): { hpfHz: number; fitLowHz: number } {
+  const L: VocalEqLimits = { ...DEFAULT_VOCAL_LIMITS, ...limits };
+  const hpfHz = clamp(lowFundamentalHz * L.hpfFraction, L.hpfMinHz, L.hpfMaxHz);
+  // The HPF owns everything up to half an octave above its corner: fitting
+  // bands there would only boost what the HPF is about to remove.
+  return { hpfHz, fitLowHz: Math.max(L.fitLowHz, hpfHz * HPF_CLEARANCE_RATIO) };
+}
+
 export function solveVocalEq(input: VocalEqInput): VocalEqSuggestion {
   const L: VocalEqLimits = { ...DEFAULT_VOCAL_LIMITS, ...input.limits };
   const { freqs, ltasDb } = input;
@@ -159,6 +182,8 @@ export function solveVocalEq(input: VocalEqInput): VocalEqSuggestion {
       `The vocal spectrum has ${ltasDb.length} points but the frequency grid has ${freqs.length}; pass a spectrum and grid of the same length.`,
     );
   }
+  const { pointWeights } = input;
+  if (pointWeights) assertPointWeights(pointWeights, freqs.length);
 
   const backOut = input.captureIsPostEq === true && input.currentEq !== undefined;
   const mode = input.captureIsPostEq === true && !backOut ? "relative" : "absolute";
@@ -166,18 +191,18 @@ export function solveVocalEq(input: VocalEqInput): VocalEqSuggestion {
   const raw = ltasDb.map((v, i) => v - eq[i]);
 
   const lowFundamentalHz = input.lowFundamentalHz ?? estimateLowFundamentalHz(freqs, raw);
-  const hpf: HighPass = {
-    freqHz: clamp(lowFundamentalHz * L.hpfFraction, L.hpfMinHz, L.hpfMaxHz),
-    slope: L.hpfSlope,
-  };
-  // The HPF owns everything up to half an octave above its corner: fitting
-  // bands there would only boost what the HPF is about to remove.
-  const fitLow = Math.max(L.fitLowHz, hpf.freqHz * HPF_CLEARANCE_RATIO);
-  const weights: number[] = freqs.map((f) => (f >= fitLow && f <= L.fitHighHz ? 1 : 0));
+  const { hpfHz, fitLowHz: fitLow } = vocalLowEnd(lowFundamentalHz, L);
+  const hpf: HighPass = { freqHz: hpfHz, slope: L.hpfSlope };
+  const weights: number[] = freqs.map((f, i) => (f >= fitLow && f <= L.fitHighHz ? (pointWeights?.[i] ?? 1) : 0));
   const tgt = freqs.map((f) => logInterp(input.target.freqs, input.target.dbOffsets, f));
   const diff = raw.map((v, i) => v - tgt[i]);
   const wsum = weights.reduce((a, b) => a + b, 0);
   if (wsum === 0) {
+    if (pointWeights) {
+      throw new Error(
+        `No weighted spectrum points fall between ${Math.round(fitLow)} Hz and ${L.fitHighHz} Hz; raise at least one point weight there or widen the fit range.`,
+      );
+    }
     throw new Error(
       `No spectrum points fall between ${L.fitLowHz} Hz and ${L.fitHighHz} Hz; widen the fit range so it covers the vocal band.`,
     );
@@ -231,9 +256,10 @@ export function solveVocalEq(input: VocalEqInput): VocalEqSuggestion {
   };
 }
 
-const GAIN_STEP_DB = 0.5;
-const Q_STEP = 0.1;
-const FREQ_SIG_FIGS = 3;
+// The dial grid of roundSuggestion.
+export const GAIN_STEP_DB = 0.5;
+export const Q_STEP = 0.1;
+export const FREQ_SIG_FIGS = 3;
 
 /** Rounds a band to values an engineer can dial: 0.5 dB, Q 0.1, 3 significant figures. */
 export function roundSuggestion(band: SuggestedBand): SuggestedBand {
