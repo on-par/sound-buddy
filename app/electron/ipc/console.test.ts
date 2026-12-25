@@ -60,6 +60,8 @@ import {
   SCENE_CAPTURE_CANCELLED_ERROR,
 } from './console';
 import { ALL_FEATURE_FLAGS_OFF, resolveFeatureFlags } from '../feature-flags';
+import { addConsoleLiveTapListener, latestConsoleLiveTapLink, type ConsoleLiveTapEvent } from './console-live-tap';
+import { INITIAL_CONSOLE_LINK_STATE } from './console-link';
 
 type Handler = (...args: unknown[]) => Promise<Record<string, unknown>>;
 
@@ -972,5 +974,84 @@ describe('start-console-live-state /node budget per tick, scoped by the mixer fl
 
     expect(perTick).toEqual([145, 145]);
     expect(recorded.every((q) => q.startsWith('/node /'))).toBe(true);
+  });
+});
+
+describe('live tap (Virtual Soundcheck)', () => {
+  const IP = '10.0.0.5';
+  const STOPPED = { type: 'link', ip: null, link: INITIAL_CONSOLE_LINK_STATE };
+  let tapped: ConsoleLiveTapEvent[];
+  let removeListener: () => void;
+
+  beforeEach(async () => {
+    await stopLiveState(); // the watch is module state shared with the tests above
+    tapped = [];
+    removeListener = addConsoleLiveTapListener((e) => tapped.push(e));
+  });
+  afterEach(async () => {
+    removeListener();
+    await stopLiveState();
+  });
+
+  async function startWatch() {
+    startChannelStateSubscriptionMock.mockReturnValue({ stop: vi.fn() });
+    const fake = makeFakeEvent();
+    await startLiveState(fake.event, IP);
+    return {
+      ...fake,
+      onSnapshot: startChannelStateSubscriptionMock.mock.calls[0][3] as (channels: unknown, readAt: number) => void,
+      onFrame: startMeterSubscriptionMock.mock.calls[0][3] as (snapshot: unknown) => void,
+      onHeartbeat: startConsoleHeartbeatMock.mock.calls[0][3] as (status: 'online' | 'offline') => void,
+    };
+  }
+
+  const CHANNELS = [{ index: 1, name: 'Kick', faderDb: -10.5, on: true }];
+  const FRAME = { inputs: [0.5], gateGainReduction: [1], dynamicsGainReduction: [0.9] };
+  const EXPECTED = [
+    { type: 'channels', ip: IP, channels: CHANNELS, readAt: 1234 },
+    { type: 'meters', ip: IP, meters: FRAME },
+    { type: 'link', ip: IP, link: { status: 'online', metersDegraded: false } },
+  ];
+
+  it('publishes channel snapshots, meter frames and link changes beside the renderer pushes', async () => {
+    const watch = await startWatch();
+    watch.onSnapshot(CHANNELS, 1234);
+    watch.onFrame(FRAME);
+    watch.onHeartbeat('online');
+    watch.onHeartbeat('online'); // unchanged, so neither side hears it twice
+
+    expect(tapped).toEqual(EXPECTED);
+    expect(watch.sent).toHaveLength(EXPECTED.length);
+  });
+
+  it('keeps publishing when the renderer that started the watch is gone', async () => {
+    const watch = await startWatch();
+    watch.setDestroyed(true);
+    watch.onSnapshot(CHANNELS, 1234);
+    watch.onFrame(FRAME);
+    watch.onHeartbeat('online');
+
+    expect(watch.sent).toEqual([]);
+    expect(tapped).toEqual(EXPECTED);
+  });
+
+  it('says the link is unknown once when the watch stops, so no listener holds a stale online', async () => {
+    const watch = await startWatch();
+    watch.onHeartbeat('online');
+    tapped.length = 0;
+
+    await stopLiveState();
+    await stopLiveState();
+
+    expect(tapped).toEqual([STOPPED]);
+    expect(latestConsoleLiveTapLink()).toEqual(STOPPED);
+  });
+
+  it('announces the stop of a watch that sent channels before its link was known', async () => {
+    const watch = await startWatch();
+    watch.onSnapshot(CHANNELS, 1234);
+    await stopLiveState();
+    await stopLiveState();
+    expect(tapped).toEqual([EXPECTED[0], STOPPED]);
   });
 });

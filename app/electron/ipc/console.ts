@@ -34,6 +34,7 @@ import { readCardChannelMap } from './console-card-map';
 import { createManualEqTracker, advanceManualEqTracker, type ManualEqTracker } from './console-eq-signals';
 import { recordTelemetryEvent } from '../telemetry';
 import { reduceConsoleLink, INITIAL_CONSOLE_LINK_STATE, type ConsoleLinkState, type ConsoleLinkInput } from './console-link';
+import { publishConsoleLiveTap } from './console-live-tap';
 import type {
   ScanConsolesResult,
   FetchConsoleIdentityResult,
@@ -85,6 +86,7 @@ let sceneCaptureAbort: AbortController | null = null;
 let manualEqTracker: ManualEqTracker = createManualEqTracker();
 
 function stopLiveStateSubscription(): void {
+  const watchWasRunning = liveStateHandle !== null;
   liveStateHandle?.stop();
   liveStateHandle = null;
   meterHandle?.stop();
@@ -94,6 +96,9 @@ function stopLiveStateSubscription(): void {
   querySocket?.close();
   querySocket = null;
   linkState = INITIAL_CONSOLE_LINK_STATE;
+  // A tap listener must not keep trusting a watch that has ended, even one that
+  // stopped before its first link change.
+  if (watchWasRunning) publishConsoleLiveTap({ type: 'link', ip: null, link: linkState });
 }
 
 export function registerConsoleHandlers(): void {
@@ -170,6 +175,7 @@ export function registerConsoleHandlers(): void {
         if (next === linkState) return; // edge-triggered: no push when nothing changed
         linkState = next;
         if (!wc.isDestroyed()) wc.send('console-live-state', { link: next });
+        publishConsoleLiveTap({ type: 'link', ip, link: next });
       };
       const settings = getSettings();
       // The poll and the heartbeat share one socket, so the console sees one
@@ -183,6 +189,7 @@ export function registerConsoleHandlers(): void {
         ip,
         (channels, readAt) => {
           if (!wc.isDestroyed()) wc.send('console-live-state', { channels, readAt });
+          publishConsoleLiveTap({ type: 'channels', ip, channels, readAt });
         },
         (error) => {
           if (!wc.isDestroyed()) wc.send('console-live-state', { error });
@@ -217,6 +224,7 @@ export function registerConsoleHandlers(): void {
               },
             });
           }
+          publishConsoleLiveTap({ type: 'meters', ip, meters: snapshot });
         },
         // #886: liveness events are surfaced via pushLink (metersDegraded) as
         // well as logged — the channel poll keeps running either way.
