@@ -48,6 +48,7 @@ vi.mock('electron', () => {
 });
 
 import { engineParsersDir, loadEngineParsers, loadEngineUtils } from './engine-loader';
+import { loadEngineSoundcheck } from './engine-loader';
 import { bundledResourceDir } from '../bundled-cjs-loader';
 
 describe('engineParsersDir', () => {
@@ -160,5 +161,17 @@ describe('loadEngineUtils', () => {
     const first = loadEngineUtils();
     const second = loadEngineUtils();
     expect(second).toBe(first);
+  });
+});
+
+describe('loadEngineSoundcheck', () => {
+  it('loads the soundcheck barrel from the compiled CJS build', () => {
+    const soundcheck = loadEngineSoundcheck();
+    expect(soundcheck.SOUNDCHECK_ROLES).toContain('lead-vocal');
+    expect(typeof soundcheck.recommendEq).toBe('function');
+  });
+
+  it('returns the same object identity on a second call', () => {
+    expect(loadEngineSoundcheck()).toBe(loadEngineSoundcheck());
   });
 });

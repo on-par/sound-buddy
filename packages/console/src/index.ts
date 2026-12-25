@@ -228,3 +228,38 @@ export {
   EQ_WRITE_CHANNEL_COUNT,
   EQ_WRITE_BAND_COUNT,
 } from './eq-write.js'
+export type {
+  SoundcheckEqBand,
+  SoundcheckRatioToken,
+  SoundcheckGateSettings,
+  SoundcheckCompressorSettings,
+  SoundcheckWrite,
+  SoundcheckWriteKind,
+} from './soundcheck-write.js'
+export {
+  RATIO_TOKENS,
+  SOUNDCHECK_REACHABLE_KINDS,
+  buildSoundcheckWrite,
+  assertSoundcheckWriteMessage,
+  encodeSoundcheckWriteMessage,
+} from './soundcheck-write.js'
+export type {
+  ChannelInsertState,
+  GroupMembership,
+  MuteGroupsState,
+  DcaState,
+  FxSourceState,
+} from './soundcheck-read.js'
+export {
+  buildChannelInsertPath,
+  buildChannelGroupPath,
+  buildFxReturnGroupPath,
+  buildMuteGroupsPath,
+  buildDcaPath,
+  buildFxSourcePath,
+  parseChannelInsertLine,
+  parseGroupLine,
+  parseMuteGroupsLine,
+  parseDcaLine,
+  parseFxSourceLine,
+} from './soundcheck-read.js'
