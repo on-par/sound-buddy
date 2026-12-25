@@ -91,6 +91,8 @@ export interface VocalEqInput {
   /** Bands to keep as-is (a saved profile's approved EQ); the solver fits around them. */
   seedBands?: readonly EqBand[];
   limits?: Partial<VocalEqLimits>;
+  /** How much each grid point counts in the fit (0 = ignore it). Absent = every point counts fully. */
+  pointWeights?: readonly number[];
 }
 
 export interface VocalEqSuggestion {
@@ -151,6 +153,18 @@ function reasonFor(band: EqBand, peaks: readonly PersistentPeak[], spacing: numb
   return onPeak ? "resonance" : "over-target";
 }
 
+function assertPointWeights(pointWeights: readonly number[], pointCount: number): void {
+  if (pointWeights.length !== pointCount) {
+    throw new Error(
+      `There are ${pointWeights.length} point weights but the frequency grid has ${pointCount} points; pass one weight per grid point.`,
+    );
+  }
+  const bad = pointWeights.findIndex((w) => !(Number.isFinite(w) && w >= 0));
+  if (bad !== -1) {
+    throw new Error(`Point weight ${bad} is ${pointWeights[bad]}; every point weight must be finite and zero or more.`);
+  }
+}
+
 export function solveVocalEq(input: VocalEqInput): VocalEqSuggestion {
   const L: VocalEqLimits = { ...DEFAULT_VOCAL_LIMITS, ...input.limits };
   const { freqs, ltasDb } = input;
@@ -159,6 +173,8 @@ export function solveVocalEq(input: VocalEqInput): VocalEqSuggestion {
       `The vocal spectrum has ${ltasDb.length} points but the frequency grid has ${freqs.length}; pass a spectrum and grid of the same length.`,
     );
   }
+  const { pointWeights } = input;
+  if (pointWeights) assertPointWeights(pointWeights, freqs.length);
 
   const backOut = input.captureIsPostEq === true && input.currentEq !== undefined;
   const mode = input.captureIsPostEq === true && !backOut ? "relative" : "absolute";
@@ -173,11 +189,16 @@ export function solveVocalEq(input: VocalEqInput): VocalEqSuggestion {
   // The HPF owns everything up to half an octave above its corner: fitting
   // bands there would only boost what the HPF is about to remove.
   const fitLow = Math.max(L.fitLowHz, hpf.freqHz * HPF_CLEARANCE_RATIO);
-  const weights: number[] = freqs.map((f) => (f >= fitLow && f <= L.fitHighHz ? 1 : 0));
+  const weights: number[] = freqs.map((f, i) => (f >= fitLow && f <= L.fitHighHz ? (pointWeights?.[i] ?? 1) : 0));
   const tgt = freqs.map((f) => logInterp(input.target.freqs, input.target.dbOffsets, f));
   const diff = raw.map((v, i) => v - tgt[i]);
   const wsum = weights.reduce((a, b) => a + b, 0);
   if (wsum === 0) {
+    if (pointWeights) {
+      throw new Error(
+        `No weighted spectrum points fall between ${L.fitLowHz} Hz and ${L.fitHighHz} Hz; raise at least one point weight there or widen the fit range.`,
+      );
+    }
     throw new Error(
       `No spectrum points fall between ${L.fitLowHz} Hz and ${L.fitHighHz} Hz; widen the fit range so it covers the vocal band.`,
     );

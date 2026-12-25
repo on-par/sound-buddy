@@ -1,3 +1,4 @@
+import { logInterp, LTAS_FLOOR_DB } from "../vocal-eq/ltas.js";
 import type { SoundcheckEqTarget } from "./eq-targets.js";
 import type { SoundcheckPassMeasurement, SoundcheckVerdict } from "./types.js";
 
@@ -17,11 +18,114 @@ export interface PassComparison {
   /** null when either pass has no crest reading. */
   crestDeltaDb: number | null;
   loudnessRangeDeltaDb: number;
+  /** Level-matched RMS distance from the target over the usable points. 0 when there is no target or no usable point. */
   targetErrorBeforeDb: number;
   targetErrorAfterDb: number;
   verdict: SoundcheckVerdict;
 }
 
-export function comparePasses(_input: ComparePassesInput): PassComparison {
-  throw new Error("comparePasses is a contract stub. Build soundcheck/compare.ts before calling it.");
+/** The target error has to move by at least this (dB) to count as better or worse. */
+const VERDICT_MIN_ERROR_CHANGE_DB = 0.3;
+/** A pass shorter than this (seconds) says too little about the channel. */
+const MIN_PASS_SEC = 5;
+/** Room signal this far (dB) above the room noise is usable. */
+const MIN_SNR_DB = 6;
+/** Fewer usable grid points than this (about 2.5 octaves) cannot carry a verdict. */
+const MIN_USABLE_POINTS = 12;
+/** Points outside this range are the high-pass's job, or air the target barely constrains. */
+const ERROR_RANGE_HZ = { low: 100, high: 12000 } as const;
+/** The dry stems may differ by this much (RMS dB) and still be the same material. */
+const MAX_SOURCE_DRIFT_DB = 1.5;
+/** The measured change may miss the predicted one by this much (RMS dB) and still be its result. */
+const MAX_UNEXPLAINED_CHANGE_DB = 3;
+/** Two grids match when every frequency agrees within this ratio. */
+const GRID_TOLERANCE = 0.001;
+
+const finiteDb = (db: number) => (Number.isFinite(db) ? db : LTAS_FLOOR_DB);
+const difference = (after: readonly number[], before: readonly number[]) => after.map((v, i) => finiteDb(v) - finiteDb(before[i]));
+
+/** RMS (dB) over `points` with the mean removed: overall level is the fader's job. */
+function levelMatchedRms(values: readonly number[], points: readonly number[]): number {
+  if (points.length === 0) return 0;
+  const mean = points.reduce((sum, i) => sum + values[i], 0) / points.length;
+  return Math.sqrt(points.reduce((sum, i) => sum + (values[i] - mean) ** 2, 0) / points.length);
+}
+
+function assertComparable({ before, after, predictedDeltaDb }: ComparePassesInput): void {
+  if (before.channel !== after.channel) {
+    throw new Error(`Cannot compare channel ${before.channel} with channel ${after.channel}; pass two measurements of the same channel.`);
+  }
+  const { freqs } = before;
+  const sameGrid = freqs.length === after.freqs.length && freqs.every((f, i) => Math.abs(after.freqs[i] / f - 1) < GRID_TOLERANCE);
+  if (!sameGrid) {
+    throw new Error("The two passes are on different frequency grids; measure both on the same frequency grid.");
+  }
+  const curves = [
+    ...[before, after].flatMap((p) => [p.room.curveDb, p.dry?.curveDb, p.noiseCurveDb]),
+    predictedDeltaDb,
+  ];
+  const wrong = curves.find((c) => c && c.length !== freqs.length);
+  if (wrong) {
+    throw new Error(`A curve has ${wrong.length} values but the frequency grid has ${freqs.length} points; pass one value per grid point.`);
+  }
+}
+
+/** True where the pass is above its own room noise. */
+function isAudibleAt(pass: SoundcheckPassMeasurement, i: number): boolean {
+  const db = pass.room.curveDb[i];
+  if (!Number.isFinite(db)) return false;
+  return pass.noiseCurveDb === null || db - pass.noiseCurveDb[i] >= MIN_SNR_DB;
+}
+
+/**
+ * Compares two passes of one channel. Swapping the passes and negating the
+ * prediction turns improved into worse and leaves the other verdicts as they are.
+ */
+export function comparePasses(input: ComparePassesInput): PassComparison {
+  assertComparable(input);
+  const { before, after, predictedDeltaDb, target } = input;
+  const { freqs } = before;
+  const curveDeltaDb = difference(after.room.curveDb, before.room.curveDb);
+  const points = freqs.flatMap((f, i) =>
+    f >= ERROR_RANGE_HZ.low && f <= ERROR_RANGE_HZ.high && isAudibleAt(before, i) && isAudibleAt(after, i) ? [i] : [],
+  );
+
+  const hasTarget = target.freqs.length > 0;
+  const targetError = (pass: SoundcheckPassMeasurement) =>
+    hasTarget
+      ? levelMatchedRms(pass.room.curveDb.map((db, i) => db - logInterp(target.freqs, target.dbOffsets, freqs[i])), points)
+      : 0;
+  const targetErrorBeforeDb = targetError(before);
+  const targetErrorAfterDb = targetError(after);
+
+  const sourceDrift =
+    before.dry && after.dry ? levelMatchedRms(difference(after.dry.curveDb, before.dry.curveDb), points) : 0;
+  const unexplained = predictedDeltaDb
+    ? levelMatchedRms(curveDeltaDb.map((d, i) => d - predictedDeltaDb[i]), points)
+    : 0;
+  const conclusive =
+    hasTarget &&
+    points.length >= MIN_USABLE_POINTS &&
+    Math.min(before.durationSec, after.durationSec) >= MIN_PASS_SEC &&
+    sourceDrift <= MAX_SOURCE_DRIFT_DB &&
+    unexplained <= MAX_UNEXPLAINED_CHANGE_DB;
+
+  const improvement = targetErrorBeforeDb - targetErrorAfterDb;
+  let verdict: SoundcheckVerdict = "unchanged";
+  if (!conclusive) verdict = "inconclusive";
+  else if (improvement >= VERDICT_MIN_ERROR_CHANGE_DB) verdict = "improved";
+  else if (improvement <= -VERDICT_MIN_ERROR_CHANGE_DB) verdict = "worse";
+
+  const crestBefore = before.room.features.crestDb;
+  const crestAfter = after.room.features.crestDb;
+  return {
+    curveDeltaDb,
+    rmsDeltaDb: finiteDb(after.room.rmsDbfs) - finiteDb(before.room.rmsDbfs),
+    peakDeltaDb: finiteDb(after.room.peakDbfs) - finiteDb(before.room.peakDbfs),
+    crestDeltaDb: crestBefore === null || crestAfter === null ? null : crestAfter - crestBefore,
+    loudnessRangeDeltaDb: after.room.features.lraDb - before.room.features.lraDb,
+    targetErrorBeforeDb,
+    targetErrorAfterDb,
+    verdict,
+  };
 }
