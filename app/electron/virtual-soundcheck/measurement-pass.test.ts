@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Patrick Robinson (on-par). All rights reserved.
 // Licensed under the Sound Buddy Desktop Application License (app/LICENSE).
 
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import {
   extractTickListenFeatures,
   integratedLoudnessDb,
@@ -161,6 +161,13 @@ describe('createPassCollector', () => {
     expect(pass.room.loudnessDb).toBeNull();
   });
 
+  it('never calls a pass without ticks valid, even with minTicks 0', () => {
+    const collector = createPassCollector({ guardMs: 400, minTicks: 0 }, engine);
+    collector.startPass({ channel: 1, ts: START, ambient: null });
+
+    expect(collector.endPass(START + 1)).toMatchObject({ valid: false, invalidReason: 'too-few-ticks' });
+  });
+
   it('starts each pass empty', () => {
     const collector = createPassCollector({ guardMs: 400, minTicks: 20 }, engine);
     collector.startPass({ channel: 1, ts: START, ambient: null });
@@ -191,6 +198,19 @@ describe('createPassCollector', () => {
     expect(pass.room.features.plrDb).toBeCloseTo(-18 - (pass.room.loudnessDb as number), 6);
     expect(pass.room.features.lraDb).toBeGreaterThan(0.5);
     expect(pass.room.features.spectralFlatness).toBeCloseTo(1, 6);
+  });
+
+  it('does not let a partial last second weigh as much as a full one', () => {
+    // Four full seconds at -30 dBFS, then one -20 dBFS tick on the pass end.
+    const pass = measure(ticksFor(4.4, (i) => (i === 43 ? { rms: -20 } : {})), 4.4);
+
+    expect(pass.room.loudnessDb).toBeCloseTo(-29.2, 1);
+  });
+
+  it('measures loudness when the kept span is shorter than one block', () => {
+    const body = Array.from({ length: 20 }, (_, i) => tick(0.42 + i * 0.02));
+
+    expect(measure(body, 0.9).room.loudnessDb).toBeCloseTo(-30, 6);
   });
 
   it('interpolates the median level', () => {
@@ -266,20 +286,32 @@ describe('passTickFrom', () => {
   const line = { type: 'meter', ts: START, channels: [channel] };
 
   it('reads the mic strip from a meter line', () => {
-    expect(passTickFrom(line)).toEqual({ ts: START, rms: -30, peak: -18, clipping: true, curve: flat(-50) });
+    const warn = vi.fn();
+
+    expect(passTickFrom(line, warn)).toEqual({ ts: START, rms: -30, peak: -18, clipping: true, curve: flat(-50) });
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it('skips lines that are not meter ticks without a warning', () => {
+    const warn = vi.fn();
+
+    expect(passTickFrom({ ...line, type: 'window' }, warn)).toBeNull();
+    expect(warn).not.toHaveBeenCalled();
   });
 
   it.each([
-    ['a window line', { ...line, type: 'window' }],
-    ['a line without channels', { type: 'meter', ts: START }],
-    ['an empty channel list', { ...line, channels: [] }],
-    ['a missing time', { ...line, ts: undefined }],
-    ['a missing level', { ...line, channels: [{ ...channel, rms: null }] }],
-    ['a missing peak', { ...line, channels: [{ ...channel, peak: 'loud' }] }],
-    ['a missing curve', { ...line, channels: [{ ...channel, curve: undefined }] }],
-    ['a short curve', { ...line, channels: [{ ...channel, curve: [-50] }] }],
-    ['a curve with a hole', { ...line, channels: [{ ...channel, curve: [null, ...flat(-50).slice(1)] }] }],
-  ])('returns null for %s', (_name, bad) => {
-    expect(passTickFrom(bad)).toBeNull();
+    ['no channels', { type: 'meter', ts: START }, 'channels'],
+    ['an empty channel list', { ...line, channels: [] }, 'channels'],
+    ['no time', { ...line, ts: undefined }, 'ts'],
+    ['no level', { ...line, channels: [{ ...channel, rms: null }] }, 'rms'],
+    ['a bad peak', { ...line, channels: [{ ...channel, peak: 'loud' }] }, 'peak'],
+    ['no curve', { ...line, channels: [{ ...channel, curve: undefined }] }, 'curve'],
+    ['a short curve', { ...line, channels: [{ ...channel, curve: [-50] }] }, 'curve'],
+    ['a curve with a hole', { ...line, channels: [{ ...channel, curve: [null, ...flat(-50).slice(1)] }] }, 'curve'],
+  ])('drops a meter tick with %s and warns once, naming only the field', (_name, bad, field) => {
+    const warn = vi.fn();
+
+    expect(passTickFrom(bad, warn)).toBeNull();
+    expect(warn.mock.calls).toEqual([[`measurement tick dropped: missing or invalid "${field}"`]]);
   });
 });

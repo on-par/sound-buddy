@@ -83,7 +83,7 @@ export interface PassMeasurement extends SoundcheckPassMeasurement {
 export interface PassCollectorOptions {
   /** Time after the pass start whose ticks are dropped. */
   guardMs: number;
-  /** Fewer kept ticks than this make the pass invalid. */
+  /** Fewer kept ticks than this make the pass invalid. No ticks at all always does. */
   minTicks: number;
 }
 
@@ -109,16 +109,30 @@ function isFiniteNumber(value: unknown): value is number {
   return typeof value === 'number' && Number.isFinite(value);
 }
 
-/** The mic strip of one measurement line, or null when it is not a complete meter tick. */
-export function passTickFrom(line: Record<string, unknown>): PassTick | null {
-  if (line.type !== 'meter' || !Array.isArray(line.channels)) return null;
+function isCurve(value: unknown): value is number[] {
+  return Array.isArray(value) && value.length === CURVE_POINTS && value.every(isFiniteNumber);
+}
+
+/**
+ * The mic strip of one measurement line, or null when it is not a complete
+ * meter tick. Other line types are skipped quietly; a broken meter tick is
+ * reported to `warn` (the caller's logger), by field name only.
+ */
+export function passTickFrom(line: Record<string, unknown>, warn: (message: string) => void): PassTick | null {
+  if (line.type !== 'meter') return null;
+  const drop = (field: string): null => {
+    warn(`measurement tick dropped: missing or invalid "${field}"`);
+    return null;
+  };
   // The measurement stream always captures exactly one strip (#1524).
-  const strip = line.channels[0] as Record<string, unknown> | undefined;
-  if (!strip) return null;
+  const strip = Array.isArray(line.channels) ? (line.channels[0] as Record<string, unknown> | undefined) : undefined;
+  if (!strip) return drop('channels');
   const { ts } = line;
   const { rms, peak, clipping, curve } = strip;
-  if (!isFiniteNumber(ts) || !isFiniteNumber(rms) || !isFiniteNumber(peak)) return null;
-  if (!Array.isArray(curve) || curve.length !== CURVE_POINTS || !curve.every(isFiniteNumber)) return null;
+  if (!isFiniteNumber(ts)) return drop('ts');
+  if (!isFiniteNumber(rms)) return drop('rms');
+  if (!isFiniteNumber(peak)) return drop('peak');
+  if (!isCurve(curve)) return drop('curve');
   return { ts, rms, peak, clipping: clipping === true, curve };
 }
 
@@ -156,10 +170,15 @@ function levelDistribution(ticks: readonly PassTick[]): LevelDistribution {
   return { p10Dbfs: at(0.1), p50Dbfs: at(0.5), p90Dbfs: at(0.9), p99Dbfs: at(0.99) };
 }
 
-function loudnessBlocks(ticks: readonly PassTick[], startSec: number): ListenBlockSummary[] {
+/**
+ * One block per full second. The engine weighs every block equally, so a partial
+ * last second joins the block before it instead of counting as a whole one.
+ */
+function loudnessBlocks(ticks: readonly PassTick[], startSec: number, durationSec: number): ListenBlockSummary[] {
+  const lastIndex = Math.max(0, Math.floor((durationSec + TIME_EPSILON_SEC) / LOUDNESS_BLOCK_SEC) - 1);
   const blocks = new Map<number, PassTick[]>();
   for (const tick of ticks) {
-    const index = Math.floor((tick.ts - startSec + TIME_EPSILON_SEC) / LOUDNESS_BLOCK_SEC);
+    const index = Math.min(lastIndex, Math.floor((tick.ts - startSec + TIME_EPSILON_SEC) / LOUDNESS_BLOCK_SEC));
     const block = blocks.get(index);
     if (block) block.push(tick);
     else blocks.set(index, [tick]);
@@ -185,11 +204,12 @@ export function createPassCollector({ guardMs, minTicks }: PassCollectorOptions,
     const durationSec = Math.max(0, endSec - fromSec);
     const peakDbfs = maxPeak(ticks);
 
-    const blocks = loudnessBlocks(ticks, fromSec);
+    const blocks = loudnessBlocks(ticks, fromSec, durationSec);
     const loudness = engine.integratedLoudnessDb(blocks);
     const loudnessDb = Number.isFinite(loudness) ? loudness : null;
     // One call over the whole pass describes the whole pass, but it sees a
-    // single block, so the two loudness-history features come from the blocks.
+    // single block, so plrDb and lraDb come from the blocks. psrDb is left as
+    // the engine gives it: over one block it equals crestDb.
     const listenTicks: readonly ListenTick[] = ticks;
     const features: ListenFeatures = {
       ...engine.extractTickListenFeatures(listenTicks, durationSec).features,
@@ -198,7 +218,7 @@ export function createPassCollector({ guardMs, minTicks }: PassCollectorOptions,
     };
 
     let invalidReason: PassInvalidReason | null = null;
-    if (ticks.length < minTicks) invalidReason = 'too-few-ticks';
+    if (ticks.length === 0 || ticks.length < minTicks) invalidReason = 'too-few-ticks';
     else if (hasTickGap(ticks, fromSec, endSec)) invalidReason = 'tick-gap';
 
     return {
