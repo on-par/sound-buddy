@@ -24,6 +24,7 @@ import {
   maybeAutoListenAnalyzeHome,
   restoreBootMode,
   installMixerTabGuard,
+  installSoundcheckTabGuard,
   installRecordTabGuard,
   installRecordHydration,
 } from './mode-switch';
@@ -44,6 +45,9 @@ import { loadHistoryEntry } from './RecentServicesPanel';
 import { createOnboardingStore, type OnboardingApi } from './stores/onboardingStore';
 import type { AppSettings, AnalysisSummary } from '../../electron/ipc/api';
 import { ALL_FEATURE_FLAGS_OFF, resolveFeatureFlags } from '../../electron/feature-flags';
+import { SOUNDCHECK_TAB_ISLAND_ID } from '../../electron/ipc/virtual-soundcheck-contract';
+import { useVirtualSoundcheckStore } from './stores/virtualSoundcheckStore';
+import { REQUEST } from './virtual-soundcheck/view';
 import type { EqPaneRoomOverride, LiveMeterChannel } from './live-capture-panel';
 import * as fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -110,6 +114,7 @@ beforeEach(() => {
     'tab-console': makeFakeElement(),
     'tab-mixer': makeFakeElement(),
     'tab-record': makeFakeElement(),
+    [SOUNDCHECK_TAB_ISLAND_ID]: makeFakeElement(),
     'tab-recent': makeFakeElement(),
   };
   tabContentEls = [makeFakeElement(), makeFakeElement()];
@@ -162,7 +167,7 @@ function settings(overrides: Partial<AppSettings> = {}): AppSettings {
   return {
     idealProfile: '', customIdealProfiles: [], storageDir: '', rigs: [], activeRigId: null,
     usageSignalEnabled: false, channelLabels: {}, channelGroups: {}, inputInstrumentProfiles: {},
-    crashReportingEnabled: false, liveAdjustmentsEnabled: false, vocalAutoEqEnabled: false, vocalAutoEqConsoleWriteEnabled: false, vocalProfiles: [], advancedFeaturesEnabled: true, lineCheckCalibrationEnabled: false, shareChurchName: '', weeklyReminderEnabled: false,
+    crashReportingEnabled: false, liveAdjustmentsEnabled: false, vocalAutoEqEnabled: false, vocalAutoEqConsoleWriteEnabled: false, virtualSoundcheckApplyEnabled: false, vocalProfiles: [], advancedFeaturesEnabled: true, lineCheckCalibrationEnabled: false, shareChurchName: '', weeklyReminderEnabled: false,
     weeklyReminderServiceDay: 0, liveEqPaneWidth: 360,
     measurementDeviceName: '', gradingProfile: 'casual', gradingRubric: {}, consoleNetworkConsentGranted: false,
     soundcheckBuses: [],
@@ -178,12 +183,12 @@ function settings(overrides: Partial<AppSettings> = {}): AppSettings {
 }
 
 describe('resolveModeSwitch', () => {
-  it.each(['dir', 'live', 'console', 'mixer', 'record', 'recent', 'guide', 'ringout', 'reportcard'])('%s is a supported workspace mode', (mode) => {
+  it.each(['dir', 'live', 'console', 'mixer', 'soundcheck', 'record', 'recent', 'guide', 'ringout', 'reportcard'])('%s is a supported workspace mode', (mode) => {
     expect(isWorkspaceMode(mode)).toBe(true);
   });
 
   it('rejects an unsupported workspace mode', () => {
-    expect(isWorkspaceMode("soundcheck")).toBe(false);
+    expect(isWorkspaceMode('retired-mode')).toBe(false);
   });
 
   // #1485: the Analyze tab always resolves to the entry point, regardless of
@@ -221,8 +226,8 @@ describe('resolveModeSwitch', () => {
     expect(resolveModeSwitch('live', 'reportcard')).toEqual({ type: 'switch', mode: 'live' });
   });
 
-  it('no-ops for the retired legacy request', () => {
-    expect(resolveModeSwitch("soundcheck", 'reportcard')).toEqual({ type: 'noop' });
+  it('no-ops for an unknown request', () => {
+    expect(resolveModeSwitch('retired-mode', 'reportcard')).toEqual({ type: 'noop' });
   });
 });
 
@@ -694,6 +699,111 @@ describe('switchMode', () => {
       switchMode('mixer');
       showAnalyzeStage();
       expect(bodyClassList.contains('mixer-active')).toBe(false);
+    });
+
+    describe('soundcheck (ADR-0176)', () => {
+      const soundcheckOn = resolveFeatureFlags({ SOUND_BUDDY_FEATURES: 'virtualSoundcheck' });
+      const defaults = resolveFeatureFlags({});
+      const advanced = settings({ advancedFeaturesEnabled: true });
+      const simple = settings({ advancedFeaturesEnabled: false });
+      const mode = () => useLiveCaptureStore.getState().appMode;
+      const stops = () => mock.calls.filter((c) => c.method === 'stopSoundcheckSession').length;
+      const setSession = async (sessionId: string | null) => useVirtualSoundcheckStore.setState({
+        session: { ...(await mock.api.getSoundcheckState()), sessionId },
+      });
+      const openSession = () => setSession('s1');
+
+      afterEach(() => useVirtualSoundcheckStore.setState({ session: null, pending: [], requestError: null }));
+
+      it('lands on its own full-body tab with the flag on, and leaving it drops soundcheck-active', () => {
+        useSettingsStore.setState({ settings: advanced, featureFlags: soundcheckOn });
+        switchMode('soundcheck');
+        expect(mode()).toBe('soundcheck');
+        expect(bodyClassList.contains('soundcheck-active')).toBe(true);
+        expect(elements[SOUNDCHECK_TAB_ISLAND_ID].classList.contains('active')).toBe(true);
+        switchMode('recent');
+        expect(bodyClassList.contains('soundcheck-active')).toBe(false);
+        switchMode('soundcheck');
+        showAnalyzeStage();
+        expect(bodyClassList.contains('soundcheck-active')).toBe(false);
+      });
+
+      it.each([
+        ['the default flags', advanced, defaults],
+        ['Simple mode', simple, soundcheckOn],
+      ])('redirects to the Analyze stage with %s', (_name, value, featureFlags) => {
+        useSettingsStore.setState({ settings: value, featureFlags });
+        switchMode('soundcheck');
+        expect(mode()).toBe('analyze');
+        expect(bodyClassList.contains('soundcheck-active')).toBe(false);
+      });
+
+      it.each([
+        ['the flag turns off', { featureFlags: defaults }],
+        ['Simple mode turns on', { settings: simple }],
+      ])('the guard stops the session and leaves for Analyze when %s', async (_name, change) => {
+        useSettingsStore.setState({ settings: advanced, featureFlags: soundcheckOn });
+        switchMode('soundcheck');
+        await openSession();
+        const stop = installSoundcheckTabGuard();
+        try {
+          useSettingsStore.setState(change);
+          expect(mode()).toBe('analyze');
+          expect(stops()).toBe(1);
+          useSettingsStore.setState({ settingsError: 'x' });
+          expect(stops()).toBe(1);
+        } finally {
+          stop();
+        }
+      });
+
+      it('the guard stops a session left running behind another tab and keeps that tab', async () => {
+        useSettingsStore.setState({ settings: advanced, featureFlags: soundcheckOn });
+        switchMode('recent');
+        await openSession();
+        const stop = installSoundcheckTabGuard();
+        useSettingsStore.setState({ featureFlags: defaults });
+        stop();
+        expect(mode()).toBe('recent');
+        expect(stops()).toBe(1);
+      });
+
+      it('the guard stops a session whose start is still waiting for main', async () => {
+        useSettingsStore.setState({ settings: advanced, featureFlags: soundcheckOn });
+        await setSession(null);
+        useVirtualSoundcheckStore.setState({ pending: [REQUEST.start] });
+        const stop = installSoundcheckTabGuard();
+        useSettingsStore.setState({ featureFlags: defaults });
+        stop();
+        expect(stops()).toBe(1);
+      });
+
+      it('the guard asks main to stop when a reload left the session state unread', () => {
+        useSettingsStore.setState({ settings: advanced, featureFlags: soundcheckOn });
+        useVirtualSoundcheckStore.setState({ session: null });
+        const stop = installSoundcheckTabGuard();
+        useSettingsStore.setState({ settings: simple });
+        stop();
+        expect(stops()).toBe(1);
+      });
+
+      it('the guard sends nothing while the tab stays available, with no session, or after unsubscribe', async () => {
+        useSettingsStore.setState({ settings: advanced, featureFlags: soundcheckOn });
+        await setSession(null);
+        switchMode('soundcheck');
+        const stop = installSoundcheckTabGuard();
+        useSettingsStore.setState({ settings: settings({ advancedFeaturesEnabled: true, mixerTabEnabled: false }) });
+        expect(mode()).toBe('soundcheck');
+        useSettingsStore.setState({ featureFlags: defaults });
+        expect(mode()).toBe('analyze');
+        stop();
+        useSettingsStore.setState({ featureFlags: soundcheckOn });
+        switchMode('soundcheck');
+        await openSession();
+        useSettingsStore.setState({ featureFlags: defaults });
+        expect(mode()).toBe('soundcheck');
+        expect(stops()).toBe(0);
+      });
     });
 
     it("'recent' (the History path) still works with every flag off", () => {
@@ -1436,7 +1546,21 @@ describe('restoreBootMode', () => {
   // now, not just hidden Simple-mode ones — a stale saved value lands on the
   // Analyze stage rather than silently staying on the boot default.
   it('clamps a stale/unrecognized saved mode to analyze', async () => {
-    useSettingsStore.setState({ settings: settings({ lastAppMode: 'soundcheck' }) });
+    useSettingsStore.setState({ settings: settings({ lastAppMode: 'retired-mode' }) });
+
+    await restoreBootMode({
+      hydration: Promise.resolve(),
+      getLastAppMode: () => useSettingsStore.getState().settings?.lastAppMode,
+      getCurrentMode: () => 'reportcard',
+      getSettings: () => useSettingsStore.getState().settings,
+    });
+
+    expect(useLiveCaptureStore.getState().appMode).toBe('analyze');
+  });
+
+  // Builds before #1103 saved 'soundcheck' for a tab that was then removed.
+  it('lands a saved soundcheck mode on analyze while the virtualSoundcheck flag is off (ADR-0176)', async () => {
+    useSettingsStore.setState({ settings: settings({ lastAppMode: 'soundcheck' }), featureFlags: resolveFeatureFlags({}) });
 
     await restoreBootMode({
       hydration: Promise.resolve(),

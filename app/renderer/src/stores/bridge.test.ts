@@ -362,6 +362,7 @@ describe('installStoreBridge', () => {
     liveAdjustmentsEnabled: false,
     vocalAutoEqEnabled: false,
     vocalAutoEqConsoleWriteEnabled: false,
+    virtualSoundcheckApplyEnabled: false,
     vocalProfiles: [],
     advancedFeaturesEnabled: true,
     lineCheckCalibrationEnabled: false,

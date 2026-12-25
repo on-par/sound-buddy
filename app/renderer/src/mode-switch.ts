@@ -23,6 +23,8 @@ import { useRecordTakeStore } from './stores/recordTakeStore';
 import { useLicensingStore } from './stores/licensingStore';
 import { useAnalyzeRecordStore } from './stores/analyzeRecordStore';
 import { useSoundcheckStore } from './stores/soundcheckStore';
+import { useVirtualSoundcheckStore } from './stores/virtualSoundcheckStore';
+import { REQUEST as SOUNDCHECK_REQUEST } from './virtual-soundcheck/view';
 import { isProLicensed } from './stores/idealProfilesStore';
 import { audioSessionInFlight, proUiGated } from './pro-gate-hold';
 import { SPECTRUM_TITLE } from './spectrum-chrome';
@@ -33,10 +35,10 @@ import { clampBootMode, isMixerTabEnabled, isModeFlagEnabled, isRecordTabReachab
 import { decideAnalyzeHomeAutoListen } from './analyze-entry';
 import type { AppSettings } from '../../electron/ipc/api';
 
-export type WorkspaceMode = 'dir' | 'live' | 'console' | 'mixer' | 'record' | 'recent' | 'guide' | 'ringout' | 'reportcard';
+export type WorkspaceMode = 'dir' | 'live' | 'console' | 'mixer' | 'soundcheck' | 'record' | 'recent' | 'guide' | 'ringout' | 'reportcard';
 export type ModeSwitchRequest = WorkspaceMode | 'analyze' | 'history';
 
-const WORKSPACE_MODES: readonly WorkspaceMode[] = ['dir', 'live', 'console', 'mixer', 'record', 'recent', 'guide', 'ringout', 'reportcard'];
+const WORKSPACE_MODES: readonly WorkspaceMode[] = ['dir', 'live', 'console', 'mixer', 'soundcheck', 'record', 'recent', 'guide', 'ringout', 'reportcard'];
 const WORKSPACE_MODE_SET = new Set<string>(WORKSPACE_MODES);
 
 export function isWorkspaceMode(mode: string): mode is WorkspaceMode {
@@ -188,6 +190,7 @@ function landAnalyzeWorkspace(opts?: { boot?: boolean }): void {
   document.body.classList.remove('rc-active');
   document.body.classList.remove('mixer-active');
   document.body.classList.remove('record-active');
+  document.body.classList.remove('soundcheck-active');
   document.getElementById('reportcard-view')?.classList.remove('active');
   document.querySelectorAll('.tab-content').forEach((tc) => tc.classList.remove('active'));
 
@@ -250,6 +253,12 @@ export function switchMode(mode: WorkspaceMode, opts?: { boot?: boolean }): void
     return;
   }
 
+  // ADR-0176: past the flag above, Simple mode hides the Soundcheck tab too.
+  if (mode === 'soundcheck' && !soundcheckTabReachable()) {
+    showAnalyzeStage(opts);
+    return;
+  }
+
   // #1510: Report Card is no longer a visible Simple-mode tab (#1512) and its
   // results now live in Analyze's results rail (#1505) — every request to
   // switch to it while in Simple mode (the hidden tab's own programmatic
@@ -293,6 +302,7 @@ export function switchMode(mode: WorkspaceMode, opts?: { boot?: boolean }): void
   document.body.classList.toggle('live-active', mode === 'live');
   document.body.classList.toggle('mixer-active', mode === 'mixer');
   document.body.classList.toggle('record-active', mode === 'record');
+  document.body.classList.toggle('soundcheck-active', mode === 'soundcheck');
 
   if (mode === 'live' && !opts?.boot) maybeAutoStartLive();
   // Decision K: the track monitor starts lazily on Record tab entry
@@ -320,6 +330,31 @@ export function switchMode(mode: WorkspaceMode, opts?: { boot?: boolean }): void
 export function installMixerTabGuard(): () => void {
   return useSettingsStore.subscribe((state) => {
     if (useLiveCaptureStore.getState().appMode === 'mixer' && !isMixerTabEnabled(state.settings)) showAnalyzeStage();
+  });
+}
+
+function soundcheckTabReachable(): boolean {
+  const { settings, featureFlags } = useSettingsStore.getState();
+  return isModeFlagEnabled('soundcheck', featureFlags) && !isSimpleMode(settings);
+}
+
+// ADR-0176: the flag turning off (or Simple mode turning on) hides the
+// Soundcheck tab, and its Stop and Lock buttons with it. A session nobody can
+// see must not go on, so stop it, and leave the tab if it is open. An ordinary
+// tab switch keeps the session. Returns the unsubscribe.
+export function installSoundcheckTabGuard(): () => void {
+  let reachable = soundcheckTabReachable();
+  return useSettingsStore.subscribe(() => {
+    const now = soundcheckTabReachable();
+    const lost = reachable && !now;
+    reachable = now;
+    if (!lost) return;
+    // Skip the stop only when main said no session is open and no start is in
+    // flight. A null state is unread (a window reload clears it), so it stops too.
+    const { session, pending, stopSession } = useVirtualSoundcheckStore.getState();
+    const knownIdle = session !== null && session.sessionId === null && !pending.includes(SOUNDCHECK_REQUEST.start);
+    if (!knownIdle) void stopSession();
+    if (useLiveCaptureStore.getState().appMode === 'soundcheck') showAnalyzeStage();
   });
 }
 

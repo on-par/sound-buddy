@@ -33,6 +33,7 @@ const LOADED_SETTINGS: AppSettings = {
   liveAdjustmentsEnabled: false,
   vocalAutoEqEnabled: false,
   vocalAutoEqConsoleWriteEnabled: false,
+  virtualSoundcheckApplyEnabled: false,
   vocalProfiles: [],
   advancedFeaturesEnabled: true,
   lineCheckCalibrationEnabled: false,

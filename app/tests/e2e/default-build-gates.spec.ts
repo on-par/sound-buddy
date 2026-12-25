@@ -38,10 +38,12 @@ test.describe('Default build: Mixer is on, record stays behind its flag', () => 
     await electronApp.close();
   });
 
-  test('the header shows the Mixer tab, no Record tab and no Record button', async () => {
+  test('the header shows the Mixer tab, no Record or Soundcheck tab and no Record button', async () => {
     await expect(window.locator('#nav-analyze')).toHaveClass(/\bactive\b/);
     await expect(window.locator('.mode-tab[data-mode="mixer"]')).toBeVisible();
     await expect(window.locator('.mode-tab[data-mode="record"]')).toBeHidden();
+    // ADR-0176: the virtualSoundcheck flag is off by default.
+    await expect(window.locator('.mode-tab[data-mode="soundcheck"]')).toBeHidden();
     await expect(window.locator('#record-button')).toHaveCount(0);
     await expect(window.locator('#record-button-island')).toHaveCount(0);
     await expect(window.locator('#header-center')).toHaveCount(0);
@@ -51,7 +53,7 @@ test.describe('Default build: Mixer is on, record stays behind its flag', () => 
     await expect(window.locator('.mode-tab[data-mode="live"]')).toBeVisible();
   });
 
-  for (const mode of ['record']) {
+  for (const mode of ['record', 'soundcheck']) {
     test(`a programmatic switch to ${mode} lands on Analyze instead`, async () => {
       await window.evaluate((m) => {
         (window as unknown as { modeSwitch: { switchMode(mode: string): void } }).modeSwitch.switchMode(m);

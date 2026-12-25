@@ -28,6 +28,7 @@ const FULL_SETTINGS: AppSettings = {
   liveAdjustmentsEnabled: true,
   vocalAutoEqEnabled: true,
   vocalAutoEqConsoleWriteEnabled: true,
+  virtualSoundcheckApplyEnabled: true,
   vocalProfiles: [],
   advancedFeaturesEnabled: true,
   lineCheckCalibrationEnabled: false,
@@ -63,6 +64,7 @@ describe('instantSettingValues', () => {
       multitrackRecordEnabled: false,
       vocalAutoEqEnabled: false,
       vocalAutoEqConsoleWriteEnabled: false,
+      virtualSoundcheckApplyEnabled: false,
     });
   });
 
@@ -80,6 +82,7 @@ describe('instantSettingValues', () => {
       multitrackRecordEnabled: false,
       vocalAutoEqEnabled: true,
       vocalAutoEqConsoleWriteEnabled: true,
+      virtualSoundcheckApplyEnabled: true,
     });
   });
 
@@ -126,6 +129,13 @@ describe('instantSettingValues', () => {
     expect(instantSettingValues(truthy).vocalAutoEqConsoleWriteEnabled).toBe(false);
   });
 
+  it('treats only an explicit true as virtualSoundcheckApplyEnabled (ADR-0176)', () => {
+    expect(instantSettingValues(null).virtualSoundcheckApplyEnabled).toBe(false);
+    expect(instantSettingValues({ ...FULL_SETTINGS, virtualSoundcheckApplyEnabled: true }).virtualSoundcheckApplyEnabled).toBe(true);
+    const truthy = { ...FULL_SETTINGS, virtualSoundcheckApplyEnabled: 1 } as unknown as AppSettings;
+    expect(instantSettingValues(truthy).virtualSoundcheckApplyEnabled).toBe(false);
+  });
+
   it('mirrors lineCheckCalibrationEnabled true and false', () => {
     expect(instantSettingValues({ ...FULL_SETTINGS, lineCheckCalibrationEnabled: true }).lineCheckCalibrationEnabled).toBe(true);
     expect(instantSettingValues({ ...FULL_SETTINGS, lineCheckCalibrationEnabled: false }).lineCheckCalibrationEnabled).toBe(false);
@@ -145,6 +155,7 @@ describe('commitInstantSetting', () => {
     { key: 'mixerTabEnabled', value: false },
     { key: 'vocalAutoEqEnabled', value: true },
     { key: 'vocalAutoEqConsoleWriteEnabled', value: true },
+    { key: 'virtualSoundcheckApplyEnabled', value: true },
   ];
 
   for (const { key, value } of CASES) {

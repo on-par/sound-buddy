@@ -13,7 +13,8 @@
 //   ipc/settings.ts      — app settings, capture rigs, native dialogs
 //   ipc/console.ts        — console scan + identity reads (#884)
 //   ipc/mix-engine.ts     — native mix helper: AU list + offline render (#1936)
-//   ipc/console-eq-write-ipc.ts — vocal EQ apply/undo, the one console write (#1940)
+//   ipc/console-eq-write-ipc.ts — vocal EQ apply/undo console write (#1940)
+//   ipc/virtual-soundcheck-ipc.ts — Virtual Soundcheck session, armed apply, revert (ADR-0176)
 //
 // Re-exports below preserve the surface other modules import from './ipc':
 // main.ts (registerIpcHandlers), the parser drift-guard test (runSox/
@@ -34,6 +35,7 @@ import { registerConsoleEqWriteHandlers } from './ipc/console-eq-write-ipc';
 import { registerMixerAssistHandlers } from './ipc/mixer-assist';
 import { registerMixEngineHandlers } from './ipc/mix-engine';
 import { registerRecordPrintHandlers } from './ipc/record-print';
+import { registerVirtualSoundcheckHandlers } from './ipc/virtual-soundcheck-ipc';
 
 export { runSox, runFfprobe, runSpectrum, runEbur128 } from './ipc/analysis';
 export { enumerateDevices, type DeviceListResult } from './ipc/live-capture';
@@ -53,4 +55,5 @@ export function registerIpcHandlers(): void {
   registerMixerAssistHandlers();
   registerMixEngineHandlers();
   registerRecordPrintHandlers();
+  registerVirtualSoundcheckHandlers();
 }

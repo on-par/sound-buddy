@@ -39,6 +39,13 @@ import type {
   LivePrintEvent,
   SessionMixDto,
 } from './ipc/api';
+import type {
+  ApplySoundcheckStepRequest,
+  RevertSoundcheckChannelRequest,
+  SoundcheckChannelRequest,
+  SoundcheckSessionState,
+  StartSoundcheckSessionRequest,
+} from './ipc/virtual-soundcheck-contract';
 
 // The slice of Electron's IpcRenderer the bridge actually uses. Injected so
 // the bridge can be built and exercised in unit tests without an Electron
@@ -194,6 +201,23 @@ export function createBridge(ipc: IpcRendererLike, fileUtils: FilePathResolver) 
     // and holds the undo snapshot; undo carries no EQ values.
     applyVocalEqToConsole: (request: VocalEqApplyRequest) => ipc.invoke('apply-vocal-eq-to-console', request),
     undoVocalEqOnConsole: (request: VocalEqUndoRequest) => ipc.invoke('undo-vocal-eq-on-console', request),
+
+    // Virtual Soundcheck (ADR-0176 §16). Requests name a step or a strip; main
+    // holds every value it writes. The channels are literals because a sandboxed
+    // preload cannot require the contract; preload.test.ts pins them to it.
+    startSoundcheckSession: (request: StartSoundcheckSessionRequest) => ipc.invoke('start-soundcheck-session', request),
+    stopSoundcheckSession: () => ipc.invoke('stop-soundcheck-session'),
+    startSoundcheckChannel: (request: SoundcheckChannelRequest) => ipc.invoke('start-soundcheck-channel', request),
+    stopSoundcheckChannel: (request: SoundcheckChannelRequest) => ipc.invoke('stop-soundcheck-channel', request),
+    armSoundcheckApply: () => ipc.invoke('arm-soundcheck-apply'),
+    disarmSoundcheckApply: () => ipc.invoke('disarm-soundcheck-apply'),
+    applySoundcheckStep: (request: ApplySoundcheckStepRequest) => ipc.invoke('apply-soundcheck-step', request),
+    runSoundcheckAutoMix: () => ipc.invoke('run-soundcheck-auto-mix'),
+    revertSoundcheckChannel: (request: RevertSoundcheckChannelRequest) => ipc.invoke('revert-soundcheck-channel', request),
+    revertSoundcheckSession: () => ipc.invoke('revert-soundcheck-session'),
+    getSoundcheckState: () => ipc.invoke('get-soundcheck-state'),
+    onSoundcheckState: (cb: (state: SoundcheckSessionState) => void) =>
+      ipc.on('soundcheck-state', (_event, d) => cb(d)),
 
     getMixerAssistStatus: (recheck?: boolean) => ipc.invoke('get-mixer-assist-status', recheck === true),
     setMixerAssistToken: (token: string) => ipc.invoke('set-mixer-assist-token', token),

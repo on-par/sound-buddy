@@ -23,6 +23,7 @@ const mocks = vi.hoisted(() => ({
   registerMixerAssistHandlers: vi.fn(),
   registerMixEngineHandlers: vi.fn(),
   registerRecordPrintHandlers: vi.fn(),
+  registerVirtualSoundcheckHandlers: vi.fn(),
 }));
 
 vi.mock('./ipc/analysis', () => ({
@@ -73,6 +74,10 @@ vi.mock('./ipc/record-print', () => ({
   registerRecordPrintHandlers: mocks.registerRecordPrintHandlers,
 }));
 
+vi.mock('./ipc/virtual-soundcheck-ipc', () => ({
+  registerVirtualSoundcheckHandlers: mocks.registerVirtualSoundcheckHandlers,
+}));
+
 import { registerIpcHandlers } from './ipc';
 
 beforeEach(() => {
@@ -108,6 +113,7 @@ describe('registerIpcHandlers', () => {
     mocks.registerMixerAssistHandlers.mockName('registerMixerAssistHandlers');
     mocks.registerMixEngineHandlers.mockName('registerMixEngineHandlers');
     mocks.registerRecordPrintHandlers.mockName('registerRecordPrintHandlers');
+    mocks.registerVirtualSoundcheckHandlers.mockName('registerVirtualSoundcheckHandlers');
 
     registerIpcHandlers();
 
@@ -126,6 +132,7 @@ describe('registerIpcHandlers', () => {
       'registerMixerAssistHandlers',
       'registerMixEngineHandlers',
       'registerRecordPrintHandlers',
+      'registerVirtualSoundcheckHandlers',
     ]);
   });
 });
