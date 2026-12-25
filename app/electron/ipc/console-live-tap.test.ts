@@ -66,7 +66,7 @@ describe('console live tap', () => {
 
     expect(() => publishConsoleLiveTap(CHANNELS)).not.toThrow();
     expect(after).toHaveBeenCalledWith(CHANNELS);
-    expect(logWarnMock).toHaveBeenCalledWith(expect.stringMatching(/console-live-tap: .*channels.*boom/));
+    expect(logWarnMock).toHaveBeenCalledWith(expect.stringMatching(/console-live-tap: .*channels event for 10\.0\.0\.5: .*boom/));
   });
 
   it('remembers the latest link so a late listener knows where the watch stands', () => {

@@ -155,7 +155,7 @@ describe('line parsers', () => {
     ['parseDcaLine', parseDcaLine, ['/dca/1 OFF', '/dca/9 ON 0.0', '/dca/1 ON loud', '/dca/1 ON ...', '/dca/1/config "Vocals" 70 WH']],
     ['parseFxTypeLine', parseFxTypeLine, ['/fx/1', '/fx/9 VRM', '/fx/1/source MIX13 MIX13']],
     ['parseFxSourceLine', parseFxSourceLine, ['/fx/1/source MIX13', '/fx/5/source MIX13 MIX13', '/fx/1/source A B C', '/fx/1 VRM']],
-    ['parseFxParLine', parseFxParLine, ['/fx/1/par', '/fx/1/par 1 2 3', '/fx/9/par 1', '/fx/1 VRM']],
+    ['parseFxParLine', parseFxParLine, ['/fx/1/par', '/fx/1/par 1 2 3', '/fx/9/par 1', `/fx/9/par ${Array(64).fill('0').join(' ')}`, '/fx/1 VRM']],
   ])('%s returns null for a line it cannot read', (_name, parse, lines) => {
     for (const bad of ['', ...lines]) expect(parse(bad), bad).toBeNull()
   })
@@ -264,6 +264,34 @@ describe('parseSoundcheckChannel', () => {
     for (const [path, text] of swaps) {
       expect(() => parseSoundcheckChannel(1, channelLines(1, { [path]: text })), text).toThrow(`"${path}"`)
     }
+  })
+})
+
+describe('parseSoundcheckChannel on a line that is cut short or damaged', () => {
+  it.each([
+    ['/ch/05/config', '/ch/05/config "MC"'],
+    ['/ch/05/config', '/ch/05/config "MC" 1 WH'],
+    ['/ch/05/mix', '/ch/05/mix ON  -5.0 ON +0'],
+    ['/ch/05/preamp', '/ch/05/preamp +0.0 OFF ON 24 1x'],
+    ['/ch/05/gate', '/ch/05/gate ON GATE -80.0 60.0 10 50.2 258'],
+    ['/ch/05/dyn', '/ch/05/dyn ON COMP PEAK LOG -21.5 4.0 1 1'],
+    ['/ch/05/eq', '/ch/05/eq ONxyz'],
+    ['/ch/05/eq/1', '/ch/05/eq/1 PEQ junk -7.50 2.5'],
+    ['/ch/05/eq/1', '/ch/05/eq/1 PEQ 328.1 -7.5.0 2.5'],
+    ['/ch/05/mix/01', '/ch/05/mix/01 ON  -4.0'],
+    ['/ch/05/mix/02', '/ch/05/mix/02 ON -4.'],
+    ['/ch/05/mix', '/ch/05/mix\nON -5.0 ON +0 OFF -oo'],
+    ['/ch/05/eq', '/ch/05/eq ON\n/ch/05/mix ON +10.0 ON +0 OFF -oo'],
+  ])('refuses %s read as %j', (path, text) => {
+    expect(() => parseSoundcheckChannel(5, channelLines(5, { [path]: text }))).toThrow(`"${path}"`)
+  })
+
+  it('reports a source slot it cannot read as a mute, not as an open channel', () => {
+    const lines = channelLines(8, {
+      '/ch/08/config': '/ch/08/config "MC" 1 WH ??',
+      '/ch/08/mix': '/ch/08/mix ON  -5.0 ON +0 OFF   -oo',
+    })
+    expect(parseSoundcheckChannel(8, lines).mute).toEqual({ muted: true, reason: 'source-unreadable' })
   })
 })
 

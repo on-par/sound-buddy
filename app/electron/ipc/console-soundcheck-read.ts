@@ -34,7 +34,11 @@ const READ_ATTEMPTS = 1;
 
 /** createSocket is required: without it every query would open its own socket
  *  (ADR-0176 §13). Pass the session's shared socket. */
-export type SoundcheckReadDeps = ConsoleDiscoveryDeps & Required<Pick<ConsoleDiscoveryDeps, 'createSocket'>>;
+export type SoundcheckReadDeps = ConsoleDiscoveryDeps &
+  Required<Pick<ConsoleDiscoveryDeps, 'createSocket'>> & {
+    /** Takes the one line that says why a read failed. */
+    logWarn: (message: string) => void;
+  };
 
 export interface SoundcheckReadOptions {
   queryOptions?: ConsoleQueryOptions;
@@ -64,7 +68,7 @@ async function readInto(
     try {
       lines.set(path, await readNodeLine(deps, ip, path, options?.queryOptions, READ_ATTEMPTS));
     } catch (err) {
-      deps.log(`console-soundcheck-read: read of ${path} failed for ${ip}: ${String(err)}`);
+      deps.logWarn(`console-soundcheck-read: read of ${path} failed for ${ip}: ${String(err)}`);
       throw new SoundcheckReadError(
         `The console at ${ip} did not answer "${path}". Check it is powered on and reachable on the network, then try again.`,
         { cause: err }
@@ -78,7 +82,8 @@ function parseLines<T>(deps: SoundcheckReadDeps, ip: string, parse: () => T): T 
     return parse();
   } catch (err) {
     // The parser's message names the path and never quotes the line.
-    deps.log(`console-soundcheck-read: unreadable reply from ${ip}: ${String(err)}`);
+    deps.logWarn(`console-soundcheck-read: unreadable reply from ${ip}: ${String(err)}`);
+    /* c8 ignore next -- the parsers only throw OscError; String(err) is for the type of a caught value. */
     throw new SoundcheckReadError(err instanceof Error ? err.message : String(err), { cause: err });
   }
 }

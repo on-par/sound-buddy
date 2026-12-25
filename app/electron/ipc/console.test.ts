@@ -1046,4 +1046,12 @@ describe('live tap (Virtual Soundcheck)', () => {
     expect(tapped).toEqual([STOPPED]);
     expect(latestConsoleLiveTapLink()).toEqual(STOPPED);
   });
+
+  it('announces the stop of a watch that sent channels before its link was known', async () => {
+    const watch = await startWatch();
+    watch.onSnapshot(CHANNELS, 1234);
+    await stopLiveState();
+    await stopLiveState();
+    expect(tapped).toEqual([EXPECTED[0], STOPPED]);
+  });
 });

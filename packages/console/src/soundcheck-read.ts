@@ -157,11 +157,47 @@ export function buildFxParPath(slot: number): string {
   return `${buildFxTypePath(slot)}/par`
 }
 
-// The nodes parseChannelStrips reads.
-const STRIP_NODES = ['config', 'mix', 'preamp', 'gate', 'dyn', 'eq', 'eq/1', 'eq/2', 'eq/3', 'eq/4']
+const SWITCH = '(?:ON|OFF)'
+const NUMBER = '[+-]?\\d+(?:\\.\\d+)?'
+const LEVEL = `(?:-oo|${NUMBER})`
+const FREQUENCY = '(?:\\d+(?:\\.\\d+)?|\\d+k\\d*)' // 328.1, 1k09
+const TOKEN = '\\S+'
+
+// parseChannelStrips and parseChannelSendLine accept a line that is cut short
+// or carries a damaged token, and leave a default in its place. This demands
+// every field the desk sends. `.` stops at a newline, so one reply cannot
+// carry a second line.
+function lineShape(...fields: string[]): RegExp {
+  return new RegExp(`^/\\S+[ \\t]+${fields.join('[ \\t]+')}(?:[ \\t].*)?$`)
+}
+
+const EQ_BAND_SHAPE = lineShape(TOKEN, FREQUENCY, NUMBER, NUMBER)
+
+// The nodes parseChannelStrips reads, in the field order of the capture.
+const STRIP_NODE_SHAPES: ReadonlyArray<readonly [node: string, shape: RegExp]> = [
+  ['config', lineShape('"[^"\\n]*"', TOKEN, TOKEN, TOKEN)],
+  ['mix', lineShape(SWITCH, LEVEL, SWITCH, NUMBER, SWITCH, LEVEL)],
+  ['preamp', lineShape(NUMBER, SWITCH, SWITCH, '\\d+', '\\d+')],
+  ['gate', lineShape(SWITCH, TOKEN, NUMBER, NUMBER, NUMBER, NUMBER, NUMBER, TOKEN)],
+  // on, mode, det, env, thr, ratio, knee, mgain, attack, hold, release, pos, keysrc, mix, auto
+  ['dyn', lineShape(SWITCH, TOKEN, TOKEN, TOKEN, NUMBER, NUMBER, NUMBER, NUMBER, ...Array<string>(7).fill(TOKEN))],
+  ['eq', lineShape(SWITCH)],
+  ['eq/1', EQ_BAND_SHAPE],
+  ['eq/2', EQ_BAND_SHAPE],
+  ['eq/3', EQ_BAND_SHAPE],
+  ['eq/4', EQ_BAND_SHAPE],
+]
+
+// An odd bus carries the pan, tap and pan-follow of its pair.
+const ODD_SEND_SHAPE = lineShape(SWITCH, LEVEL, NUMBER, TOKEN, TOKEN)
+const EVEN_SEND_SHAPE = lineShape(SWITCH, LEVEL)
+
+function stripNodePath(channel: number, node: string): string {
+  return `/ch/${pad(channel)}/${node}`
+}
 
 function stripNodePaths(channel: number): string[] {
-  return STRIP_NODES.map((node) => `/ch/${pad(channel)}/${node}`)
+  return STRIP_NODE_SHAPES.map(([node]) => stripNodePath(channel, node))
 }
 
 function sendNodePath(channel: number, bus: number): string {
@@ -286,17 +322,12 @@ export function effectiveMute(
   return { muted: false }
 }
 
-function containsNaN(value: unknown): boolean {
-  if (typeof value === 'number') return Number.isNaN(value)
-  return typeof value === 'object' && value !== null && Object.values(value).some(containsNaN)
-}
-
 /** Parses the line read for `path`, or throws an error that names the path. */
 function requireLine<T>(lines: ReadonlyMap<string, string>, path: string, parse: (line: string) => T | null): T {
   const line = lines.get(path)
   if (line === undefined) throw new OscError(`"${path}" is missing from this console read. Read the console again.`)
   const parsed = line.trim().split(/\s/, 1)[0] === path ? parse(line) : null
-  if (parsed === null || containsNaN(parsed)) {
+  if (parsed === null) {
     throw new OscError(`"${path}" came back from the console in a form Sound Buddy does not read. Read the console again.`)
   }
   return parsed
@@ -305,15 +336,17 @@ function requireLine<T>(lines: ReadonlyMap<string, string>, path: string, parse:
 /** Builds the focused channel from the lines of soundcheckChannelNodePaths(channel). */
 export function parseSoundcheckChannel(channel: number, lines: ReadonlyMap<string, string>): SoundcheckChannelRead {
   checkIndex('channel', channel, CHANNEL_COUNT)
-  // parseChannelStrips fills anything it cannot read with defaults, so each
-  // line must first produce a strip on its own.
-  const stripPaths = stripNodePaths(channel)
-  for (const path of stripPaths) requireLine(lines, path, (line) => parseChannelStrips(line)[0] ?? null)
-  const [strip] = parseChannelStrips(stripPaths.map((path) => lines.get(path)).join('\n'))
+  const stripLines = STRIP_NODE_SHAPES.map(([node, shape]) =>
+    requireLine(lines, stripNodePath(channel, node), (line) => (shape.test(line.trim()) ? line : null)),
+  )
+  const [strip] = parseChannelStrips(stripLines.join('\n'))
 
   const insert = requireLine(lines, buildChannelInsertPath(channel), parseChannelInsertLine)
   const group = requireLine(lines, buildChannelGroupPath(channel), parseGroupLine)
-  const sends = range(BUS_COUNT).map((bus) => requireLine(lines, sendNodePath(channel, bus), parseChannelSendLine))
+  const sends = range(BUS_COUNT).map((bus) => {
+    const shape = bus % 2 === 1 ? ODD_SEND_SHAPE : EVEN_SEND_SHAPE
+    return requireLine(lines, sendNodePath(channel, bus), (line) => (shape.test(line.trim()) ? parseChannelSendLine(line) : null))
+  })
   const muteGroups = requireLine(lines, buildMuteGroupsPath(), parseMuteGroupsLine)
   const dcas = range(DCA_COUNT).map((dca) => requireLine(lines, buildDcaPath(dca), parseDcaLine))
   const mute = effectiveMute(strip, group, muteGroups, dcas, strip.source)

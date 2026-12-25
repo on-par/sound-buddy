@@ -17,7 +17,7 @@ export interface ConsoleLiveTapMeters {
   readonly dynamicsGainReduction: readonly number[];
 }
 
-/** `ip` is null when no watch is running. */
+/** `ip` is null when no watch is running, or when its link is not known yet. */
 export interface ConsoleLiveTapLink {
   type: 'link';
   ip: string | null;
@@ -56,7 +56,7 @@ export function publishConsoleLiveTap(event: ConsoleLiveTapEvent): void {
       listener(event);
     } catch (err) {
       // A broken listener must not stop the watch or the renderer pushes.
-      logWarn(`console-live-tap: a listener failed on a ${event.type} event: ${String(err)}`);
+      logWarn(`console-live-tap: a listener failed on a ${event.type} event for ${event.ip ?? 'no console'}: ${String(err)}`);
     }
   }
 }

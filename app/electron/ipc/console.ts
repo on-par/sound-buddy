@@ -86,6 +86,7 @@ let sceneCaptureAbort: AbortController | null = null;
 let manualEqTracker: ManualEqTracker = createManualEqTracker();
 
 function stopLiveStateSubscription(): void {
+  const watchWasRunning = liveStateHandle !== null;
   liveStateHandle?.stop();
   liveStateHandle = null;
   meterHandle?.stop();
@@ -94,10 +95,10 @@ function stopLiveStateSubscription(): void {
   heartbeatStop = null;
   querySocket?.close();
   querySocket = null;
-  const linkWasKnown = linkState !== INITIAL_CONSOLE_LINK_STATE;
   linkState = INITIAL_CONSOLE_LINK_STATE;
-  // A tap listener must not keep trusting the link of a watch that has ended.
-  if (linkWasKnown) publishConsoleLiveTap({ type: 'link', ip: null, link: linkState });
+  // A tap listener must not keep trusting a watch that has ended, even one that
+  // stopped before its first link change.
+  if (watchWasRunning) publishConsoleLiveTap({ type: 'link', ip: null, link: linkState });
 }
 
 export function registerConsoleHandlers(): void {

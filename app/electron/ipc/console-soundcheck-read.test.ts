@@ -61,7 +61,8 @@ function fakeDesk(changes: Record<string, string | null> = {}) {
   };
   const log = vi.fn();
   const shared = createSharedConsoleSocket({ log, createSocket: createRaw }, IP);
-  return { deps: { log, createSocket: shared.createSocket }, log, sent, stats };
+  const logWarn = vi.fn();
+  return { deps: { log, logWarn, createSocket: shared.createSocket }, log, logWarn, sent, stats };
 }
 
 async function failure(read: Promise<unknown>): Promise<SoundcheckReadError> {
@@ -76,7 +77,7 @@ async function failure(read: Promise<unknown>): Promise<SoundcheckReadError> {
 describe('readSoundcheckChannel', () => {
   it('refuses before opening a socket without consent', async () => {
     const createSocket = vi.fn();
-    await expect(readSoundcheckChannel({ createSocket, log: vi.fn() }, DENIED, IP, 1)).rejects.toBeInstanceOf(
+    await expect(readSoundcheckChannel({ createSocket, log: vi.fn(), logWarn: vi.fn() }, DENIED, IP, 1)).rejects.toBeInstanceOf(
       ConsoleNetworkConsentError
     );
     expect(createSocket).not.toHaveBeenCalled();
@@ -96,7 +97,7 @@ describe('readSoundcheckChannel', () => {
 
   it('fails the whole read on an unanswered line, even after an earlier good read', async () => {
     const changes: Record<string, string | null> = {};
-    const { deps, log, sent } = fakeDesk(changes);
+    const { deps, logWarn, sent } = fakeDesk(changes);
     await readSoundcheckChannel(deps, GRANTED, IP, 1, FAST);
     sent.length = 0;
     changes['/ch/01/gate'] = null;
@@ -105,14 +106,16 @@ describe('readSoundcheckChannel', () => {
     expect(err.message).toContain('"/ch/01/gate"');
     expect(err.cause).toBeInstanceOf(Error);
     expect(sent.at(-1)?.path).toBe('/ch/01/gate');
-    expect(log).toHaveBeenCalledWith(expect.stringMatching(/console-soundcheck-read: .*\/ch\/01\/gate/));
+    expect(logWarn).toHaveBeenCalledTimes(1);
+    expect(logWarn).toHaveBeenCalledWith(expect.stringMatching(/console-soundcheck-read: .*\/ch\/01\/gate.*192\.168\.1\.77/));
   });
 
   it('fails the read on a line that does not parse and keeps the line text out of the log', async () => {
-    const { deps, log } = fakeDesk({ '/ch/01/config': '/ch/01/config Secret' });
+    const { deps, log, logWarn } = fakeDesk({ '/ch/01/config': '/ch/01/config Secret' });
     const err = await failure(readSoundcheckChannel(deps, GRANTED, IP, 1));
     expect(err.message).toContain('"/ch/01/config"');
-    const logged = log.mock.calls.flat().join('\n');
+    expect(logWarn).toHaveBeenCalledTimes(1);
+    const logged = [...log.mock.calls, ...logWarn.mock.calls].flat().join('\n');
     expect(logged).toContain('/ch/01/config');
     expect(logged).not.toContain('Secret');
   });
@@ -127,7 +130,7 @@ describe('readSoundcheckChannel', () => {
 describe('readSoundcheckStatic', () => {
   it('refuses before opening a socket without consent', async () => {
     const createSocket = vi.fn();
-    await expect(readSoundcheckStatic({ createSocket, log: vi.fn() }, DENIED, IP)).rejects.toBeInstanceOf(
+    await expect(readSoundcheckStatic({ createSocket, log: vi.fn(), logWarn: vi.fn() }, DENIED, IP)).rejects.toBeInstanceOf(
       ConsoleNetworkConsentError
     );
     expect(createSocket).not.toHaveBeenCalled();
