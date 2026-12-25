@@ -109,10 +109,10 @@ describe('Soundcheck workspace (ADR-0176)', () => {
     expect(appSrc).toContain('modeSwitch.installSoundcheckTabGuard()');
   });
 
-  it('loads the panel stylesheet first and fills the stage in soundcheck mode', () => {
-    const [, href] = /@import '([^']+virtual-soundcheck\.css)';/.exec(css)!;
-    expect(fs.existsSync(fileURLToPath(new URL(`./styles/${href}`, import.meta.url)))).toBe(true);
-    expect(css.indexOf('@import')).toBeLessThan(css.indexOf('{'));
+  it('loads the panel stylesheet once, from the panel, and fills the stage in soundcheck mode', () => {
+    const panelSrc = fs.readFileSync(fileURLToPath(new URL('./virtual-soundcheck/VirtualSoundcheckPanel.tsx', import.meta.url)), 'utf8');
+    expect(panelSrc).toContain("import './virtual-soundcheck.css';");
+    expect(css).not.toContain('virtual-soundcheck.css');
     expect(css).toContain('body.soundcheck-active #workspace { display:none; }');
     expect(css).toContain(`#${SOUNDCHECK_TAB_ISLAND_ID}.active { display:flex;`);
   });

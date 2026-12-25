@@ -47,6 +47,7 @@ import type { AppSettings, AnalysisSummary } from '../../electron/ipc/api';
 import { ALL_FEATURE_FLAGS_OFF, resolveFeatureFlags } from '../../electron/feature-flags';
 import { SOUNDCHECK_TAB_ISLAND_ID } from '../../electron/ipc/virtual-soundcheck-contract';
 import { useVirtualSoundcheckStore } from './stores/virtualSoundcheckStore';
+import { REQUEST } from './virtual-soundcheck/view';
 import type { EqPaneRoomOverride, LiveMeterChannel } from './live-capture-panel';
 import * as fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -707,11 +708,12 @@ describe('switchMode', () => {
       const simple = settings({ advancedFeaturesEnabled: false });
       const mode = () => useLiveCaptureStore.getState().appMode;
       const stops = () => mock.calls.filter((c) => c.method === 'stopSoundcheckSession').length;
-      const openSession = async () => useVirtualSoundcheckStore.setState({
-        session: { ...(await mock.api.getSoundcheckState()), sessionId: 's1' },
+      const setSession = async (sessionId: string | null) => useVirtualSoundcheckStore.setState({
+        session: { ...(await mock.api.getSoundcheckState()), sessionId },
       });
+      const openSession = () => setSession('s1');
 
-      afterEach(() => useVirtualSoundcheckStore.setState({ session: null, requestError: null }));
+      afterEach(() => useVirtualSoundcheckStore.setState({ session: null, pending: [], requestError: null }));
 
       it('lands on its own full-body tab with the flag on, and leaving it drops soundcheck-active', () => {
         useSettingsStore.setState({ settings: advanced, featureFlags: soundcheckOn });
@@ -766,8 +768,28 @@ describe('switchMode', () => {
         expect(stops()).toBe(1);
       });
 
+      it('the guard stops a session whose start is still waiting for main', async () => {
+        useSettingsStore.setState({ settings: advanced, featureFlags: soundcheckOn });
+        await setSession(null);
+        useVirtualSoundcheckStore.setState({ pending: [REQUEST.start] });
+        const stop = installSoundcheckTabGuard();
+        useSettingsStore.setState({ featureFlags: defaults });
+        stop();
+        expect(stops()).toBe(1);
+      });
+
+      it('the guard asks main to stop when a reload left the session state unread', () => {
+        useSettingsStore.setState({ settings: advanced, featureFlags: soundcheckOn });
+        useVirtualSoundcheckStore.setState({ session: null });
+        const stop = installSoundcheckTabGuard();
+        useSettingsStore.setState({ settings: simple });
+        stop();
+        expect(stops()).toBe(1);
+      });
+
       it('the guard sends nothing while the tab stays available, with no session, or after unsubscribe', async () => {
         useSettingsStore.setState({ settings: advanced, featureFlags: soundcheckOn });
+        await setSession(null);
         switchMode('soundcheck');
         const stop = installSoundcheckTabGuard();
         useSettingsStore.setState({ settings: settings({ advancedFeaturesEnabled: true, mixerTabEnabled: false }) });

@@ -24,6 +24,7 @@ import { useLicensingStore } from './stores/licensingStore';
 import { useAnalyzeRecordStore } from './stores/analyzeRecordStore';
 import { useSoundcheckStore } from './stores/soundcheckStore';
 import { useVirtualSoundcheckStore } from './stores/virtualSoundcheckStore';
+import { REQUEST as SOUNDCHECK_REQUEST } from './virtual-soundcheck/view';
 import { isProLicensed } from './stores/idealProfilesStore';
 import { audioSessionInFlight, proUiGated } from './pro-gate-hold';
 import { SPECTRUM_TITLE } from './spectrum-chrome';
@@ -348,8 +349,11 @@ export function installSoundcheckTabGuard(): () => void {
     const lost = reachable && !now;
     reachable = now;
     if (!lost) return;
-    const { session, stopSession } = useVirtualSoundcheckStore.getState();
-    if (session?.sessionId) void stopSession();
+    // Skip the stop only when main said no session is open and no start is in
+    // flight. A null state is unread (a window reload clears it), so it stops too.
+    const { session, pending, stopSession } = useVirtualSoundcheckStore.getState();
+    const knownIdle = session !== null && session.sessionId === null && !pending.includes(SOUNDCHECK_REQUEST.start);
+    if (!knownIdle) void stopSession();
     if (useLiveCaptureStore.getState().appMode === 'soundcheck') showAnalyzeStage();
   });
 }
