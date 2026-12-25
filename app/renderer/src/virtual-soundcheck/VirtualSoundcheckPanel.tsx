@@ -278,7 +278,7 @@ function RecommendationCard({ rec, strip, actions }: { rec: RecommendationView; 
           <ReasonButton
             className="btn-primary"
             label={rec.applyLabel}
-            accessibleLabel={copy.actionLabel(rec.applyLabel, `${strip}, ${rec.title}`)}
+            accessibleLabel={copy.actionLabel(rec.applyLabel, copy.cardName(strip, rec.title))}
             reason={rec.applyDisabledReason}
             onClick={() => actions.apply(rec.stepId)}
           />
@@ -428,9 +428,14 @@ export function readViewInput(store: VirtualSoundcheckStore, now: number): Sound
     linkStatus: desk.link.status,
     consoleChannels: desk.liveChannels,
     pending: s.pending,
-    armDialogOpen: s.armDialogOpen,
+    armDialogOpen: s.armDialogSessionId !== null && s.armDialogSessionId === s.session?.sessionId,
     now,
   };
+}
+
+/** Identifiers and codes only, never a message or a path. */
+function warn(action: string, code: string): void {
+  console.warn('virtual-soundcheck-panel', { action, code });
 }
 
 export function createPanelActions(store: VirtualSoundcheckStore): PanelActions {
@@ -438,10 +443,12 @@ export function createPanelActions(store: VirtualSoundcheckStore): PanelActions 
   const recording = () => useSoundcheckStore.getState();
   const setPicks = (change: (input: SoundcheckViewInput) => MappingPicks) => {
     const input = readViewInput(store, Date.now());
-    if (input.sessionDir !== null) vsc().setPicks(input.sessionDir, change(input));
+    if (input.sessionDir === null) warn('set-picks', 'no-recording');
+    else vsc().setPicks(input.sessionDir, change(input));
   };
-  const onChannel = (target: StripView['target'], send: (channel: number) => void) => {
+  const onChannel = (action: string, target: StripView['target'], send: (channel: number) => void) => {
     if ('channel' in target) send(target.channel);
+    else warn(action, 'no-channel');
   };
   return {
     loadRecording: (dir) => void loadSetup(store, 'load-recording', () => recording().loadSession(dir)),
@@ -454,14 +461,15 @@ export function createPanelActions(store: VirtualSoundcheckStore): PanelActions 
     start: () => {
       const request = startRequest(readViewInput(store, Date.now()));
       if (request) void vsc().startSession(request);
+      else warn('start-session', 'no-recording');
     },
     stop: () => void vsc().stopSession(),
     requestArm: () => void vsc().requestArm(),
     confirmArm: () => void vsc().confirmArm(),
     cancelArm: () => vsc().cancelArm(),
     lock: () => void vsc().disarm(),
-    measure: (target) => onChannel(target, (channel) => void vsc().measureChannel(channel)),
-    stopStrip: (target) => onChannel(target, (channel) => void vsc().stopChannel(channel)),
+    measure: (target) => onChannel('measure', target, (channel) => void vsc().measureChannel(channel)),
+    stopStrip: (target) => onChannel('stop-channel', target, (channel) => void vsc().stopChannel(channel)),
     revertStrip: (target) => {
       if ('channel' in target) void vsc().revertChannel(target.channel);
       else void vsc().revertFxReturn(target.fxReturn);
@@ -476,7 +484,7 @@ export async function loadSetup(store: VirtualSoundcheckStore, action: string, l
   try {
     await load();
   } catch (err) {
-    console.warn('virtual-soundcheck-panel', { action, code: errorCode(err) });
+    warn(action, errorCode(err));
     store.setState({ requestError: copy.SETUP_FAILED_COPY });
   }
 }
@@ -485,7 +493,7 @@ export default function VirtualSoundcheckPanel({
   store = useVirtualSoundcheckStore,
 }: { store?: VirtualSoundcheckStore }): JSX.Element {
   const own = useStoreShallow(store, (s) => s);
-  const setup = useStoreShallow(useSoundcheckStore, (s) => ({
+  const loaded = useStoreShallow(useSoundcheckStore, (s) => ({
     sessionDir: s.sessionDir,
     recordings: s.recordedSessions,
     devices: s.devices,
@@ -497,6 +505,8 @@ export default function VirtualSoundcheckPanel({
   useStoreShallow(useSoundcheckStore, (s) => s.manifest);
   useStoreShallow(useConsoleStore, (s) => [s.selectedIp, s.identity, s.liveStateStatus, s.link, s.liveChannels]);
   const settings = useStoreShallow(useSettingsStore, (s) => s.settings);
+  // While a session runs, main's recording is the truth, even if the Session tab loads another.
+  const sessionDir = own.session?.sessionId ? own.session.sessionDir : loaded.sessionDir;
   const [actions] = useState(() => createPanelActions(store));
   const [now, setNow] = useState(() => Date.now());
   const relockAt = own.session?.relockAt ?? null;
@@ -519,14 +529,14 @@ export default function VirtualSoundcheckPanel({
     return () => clearInterval(timer);
   }, [relockAt]);
   useEffect(() => {
-    if (!own.armDialogOpen) return undefined;
+    if (own.armDialogSessionId === null) return undefined;
     const onKeyDown = (e: KeyboardEvent) => { if (e.key === 'Escape') store.getState().cancelArm(); };
     document.addEventListener('keydown', onKeyDown);
     return () => document.removeEventListener('keydown', onKeyDown);
-  }, [store, own.armDialogOpen]);
+  }, [store, own.armDialogSessionId]);
   /* c8 ignore stop */
 
   const view = own.available ? soundcheckView(readViewInput(store, now)) : null;
   const errors = [...new Set([own.requestError, view?.error, recordingError])].filter((e): e is string => !!e);
-  return <VirtualSoundcheckPanelView view={view} setup={setup} errors={errors} actions={actions} />;
+  return <VirtualSoundcheckPanelView view={view} setup={{ ...loaded, sessionDir }} errors={errors} actions={actions} />;
 }

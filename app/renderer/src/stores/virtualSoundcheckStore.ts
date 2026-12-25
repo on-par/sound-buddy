@@ -56,7 +56,8 @@ export interface VirtualSoundcheckState {
   /** Requests still waiting for main (REQUEST keys). */
   pending: string[];
   requestError: string | null;
-  armDialogOpen: boolean;
+  /** The session the open arm dialog asks about, or null while it is closed. */
+  armDialogSessionId: string | null;
   /** The session whose first arm the engineer already confirmed. */
   acknowledgedSessionId: string | null;
   /** Listen for state (once) and read the current one. */
@@ -117,6 +118,10 @@ export function createVirtualSoundcheckStore(getApi: () => VirtualSoundcheckApi 
       }
     }
 
+    /** A state from main also settles an earlier failed read. */
+    const receive = (session: SoundcheckSessionState) =>
+      set((s) => ({ session, requestError: s.requestError === STATE_FAILED_COPY ? null : s.requestError }));
+
     const arm = () => send(REQUEST.arm, (api) => api.armSoundcheckApply());
 
     return {
@@ -127,7 +132,7 @@ export function createVirtualSoundcheckStore(getApi: () => VirtualSoundcheckApi 
       picksDir: null,
       pending: [],
       requestError: null,
-      armDialogOpen: false,
+      armDialogSessionId: null,
       acknowledgedSessionId: null,
 
       async connect() {
@@ -142,15 +147,15 @@ export function createVirtualSoundcheckStore(getApi: () => VirtualSoundcheckApi 
           if (!bound) {
             api.onSoundcheckState((session) => {
               stateVersion += 1;
-              set({ session });
+              receive(session);
             });
             bound = true;
           }
           const session = await api.getSoundcheckState();
-          if (version === stateVersion) set({ session });
+          if (version === stateVersion) receive(session);
         } catch (err) {
           warn('get-state', errorCode(err));
-          set({ requestError: STATE_FAILED_COPY });
+          if (version === stateVersion) set({ requestError: STATE_FAILED_COPY });
         }
       },
 
@@ -163,7 +168,7 @@ export function createVirtualSoundcheckStore(getApi: () => VirtualSoundcheckApi 
 
       startSession: (request) => send(REQUEST.start, (api) => api.startSoundcheckSession(request)),
       async stopSession() {
-        set({ armDialogOpen: false });
+        set({ armDialogSessionId: null });
         await send(REQUEST.stop, (api) => api.stopSoundcheckSession());
       },
       measureChannel: (channel) => send(REQUEST.measure(channel), (api) => api.startSoundcheckChannel({ channel })),
@@ -171,19 +176,26 @@ export function createVirtualSoundcheckStore(getApi: () => VirtualSoundcheckApi 
 
       async requestArm() {
         const sessionId = get().session?.sessionId ?? null;
-        if (sessionId === null) return;
+        if (sessionId === null) {
+          warn(REQUEST.arm, 'no-session');
+          return;
+        }
         if (get().acknowledgedSessionId === sessionId) await arm();
-        else set({ armDialogOpen: true });
+        else set({ armDialogSessionId: sessionId });
       },
       async confirmArm() {
-        const sessionId = get().session?.sessionId ?? null;
-        set({ armDialogOpen: false });
-        if (sessionId === null) return;
+        const sessionId = get().armDialogSessionId;
+        set({ armDialogSessionId: null });
+        // The answer covers only the session the dialog asked about.
+        if (sessionId === null || sessionId !== get().session?.sessionId) {
+          warn(REQUEST.arm, 'session-changed');
+          return;
+        }
         set({ acknowledgedSessionId: sessionId });
         await arm();
       },
       cancelArm() {
-        set({ armDialogOpen: false });
+        set({ armDialogSessionId: null });
       },
       disarm: () => send(REQUEST.disarm, (api) => api.disarmSoundcheckApply()),
 

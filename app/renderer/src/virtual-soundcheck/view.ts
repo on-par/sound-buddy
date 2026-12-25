@@ -201,14 +201,14 @@ export function formatValue(
   switch (unit) {
     case 'dB': {
       const text = fixed(value, 1);
-      return `${parameter === 'eq-gain' && value > 0 && Number(text) > 0 ? '+' : ''}${text} dB`;
+      return copy.decibelValue(parameter === 'eq-gain' && value > 0 && Number(text) > 0 ? `+${text}` : text);
     }
     case 'Hz':
-      return value >= HZ_PER_KHZ ? `${fixed(value / HZ_PER_KHZ, DECIMALS_FINE)} kHz` : `${fixed(value, 0)} Hz`;
+      return value >= HZ_PER_KHZ ? copy.kilohertzValue(fixed(value / HZ_PER_KHZ, DECIMALS_FINE)) : copy.hertzValue(fixed(value, 0));
     case 'ms':
-      return `${fixed(value, Number.isInteger(value) ? 0 : 1)} ms`;
+      return copy.millisecondValue(fixed(value, Number.isInteger(value) ? 0 : 1));
     case 'dB/oct':
-      return `${fixed(value, 0)} dB/oct`;
+      return copy.slopeValue(fixed(value, 0));
     case 'ratio':
       return copy.ratioValue(fixed(value, 1));
     case 'q':
@@ -392,6 +392,7 @@ export function soundcheckView(input: SoundcheckViewInput): SoundcheckView {
   const mode = active ? session.mode : input.modeChoice;
   const applyMode = mode === 'apply';
   const starting = pending.includes(REQUEST.start);
+  const setupLocked = active || starting;
 
   const arm = session?.arm ?? 'disarmed';
   const armDisabledReason = firstReason(
@@ -410,14 +411,14 @@ export function soundcheckView(input: SoundcheckViewInput): SoundcheckView {
   const ctx = session && { input, session, busy, online };
   return {
     sessionActive: active,
-    setupLockedReason: firstReason([active || starting, copy.SETUP_LOCKED]),
+    setupLockedReason: firstReason([setupLocked, copy.SETUP_LOCKED]),
     consoleStatus: consoleStatus(input, online),
     consoleOnline: online,
     measurementStatus: measurementStatus(session, active),
     mapping,
     channelOptions: channelOptions(input.consoleChannels),
     assumedNote: assumedCount > 0 ? copy.assumedNote(assumedCount) : null,
-    canConfirmAll: !active && !starting && assumedCount > 0,
+    canConfirmAll: !setupLocked && assumedCount > 0,
     startLabel: starting ? copy.STARTING_SESSION_BUTTON : copy.START_SESSION_BUTTON,
     startDisabledReason: firstReason(
       [active, copy.SESSION_RUNNING],
@@ -425,13 +426,14 @@ export function soundcheckView(input: SoundcheckViewInput): SoundcheckView {
       [mapped.length === 0, copy.NEEDS_MAPPING],
       [new Set(mapped).size !== mapped.length, copy.DUPLICATE_MAPPING],
       [applyMode && !input.consentGranted, copy.NEEDS_CONSENT],
+      [applyMode && session === null, copy.NEEDS_STATE],
       [applyMode && !applyEnabled, copy.NEEDS_LABS],
       [applyMode && !online, copy.NEEDS_CONNECTION],
       [busy, copy.BUSY],
     ),
     mode,
-    modeLockedReason: firstReason([active || starting, copy.MODE_LOCKED]),
-    applyModeDisabledReason: firstReason([active || starting, copy.MODE_LOCKED], [!applyEnabled, copy.NEEDS_LABS]),
+    modeLockedReason: firstReason([setupLocked, copy.MODE_LOCKED]),
+    applyModeDisabledReason: firstReason([setupLocked, copy.MODE_LOCKED], [session === null, copy.NEEDS_STATE], [!applyEnabled, copy.NEEDS_LABS]),
     arm: {
       visible: applyMode || arm !== 'disarmed',
       disabledReason: armDisabledReason,
@@ -444,7 +446,8 @@ export function soundcheckView(input: SoundcheckViewInput): SoundcheckView {
     autoMixRunning: session?.autoMixRunning === true,
     channels: ctx ? ctx.session.channels.map((c) => channelStrip(c, ctx)) : [],
     fxReturns: ctx ? ctx.session.fxReturns.map((f) => fxStrip(f, ctx)) : [],
-    stopDisabledReason: firstReason([!active && !starting, copy.NEEDS_SESSION]),
+    // With no state from main a session may still be running, so Stop stays live.
+    stopDisabledReason: firstReason([session !== null && !setupLocked, copy.NEEDS_SESSION]),
     revertSessionDisabledReason: revertReason(input.consentGranted, strips.some((s) => s.revertAvailable)),
     error: session?.error ?? null,
   };

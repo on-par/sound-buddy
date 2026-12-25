@@ -76,6 +76,31 @@ describe('connect', () => {
     expect(warn.mock.calls).toEqual([['virtual-soundcheck-store', { action: 'get-state', code: 'E_READ' }]]);
   });
 
+  it('drops the failed read message once a state arrives, and keeps any other error', async () => {
+    const { api, push } = fakeApi();
+    const store = createVirtualSoundcheckStore(() => api);
+    api.getSoundcheckState.mockRejectedValueOnce(new Error('gone'));
+    await store.getState().connect();
+    push(state());
+    expect(store.getState().requestError).toBeNull();
+    store.setState({ requestError: REQUEST_FAILED_COPY });
+    await store.getState().connect();
+    expect(store.getState().requestError).toBe(REQUEST_FAILED_COPY);
+  });
+
+  it('logs a failed read but shows no error when a push already brought the state', async () => {
+    const { api, push } = fakeApi();
+    let fail: (err: Error) => void = () => {};
+    api.getSoundcheckState.mockReturnValueOnce(new Promise((_, reject) => { fail = reject; }));
+    const store = createVirtualSoundcheckStore(() => api);
+    const connecting = store.getState().connect();
+    push(state());
+    fail(new TypeError('gone'));
+    await connecting;
+    expect(store.getState()).toMatchObject({ session: state(), requestError: null });
+    expect(warn.mock.calls).toEqual([['virtual-soundcheck-store', { action: 'get-state', code: 'TypeError' }]]);
+  });
+
   it('marks an absent API and picks it up later', async () => {
     const { api } = fakeApi();
     let current: VirtualSoundcheckApi | null = null;
@@ -167,19 +192,19 @@ describe('arming', () => {
   it('asks on the first arm of each session only', async () => {
     const { api, push, store } = await connected();
     await store.getState().requestArm();
-    expect(store.getState().armDialogOpen).toBe(true);
+    expect(store.getState().armDialogSessionId).toBe('S');
     expect(api.armSoundcheckApply).not.toHaveBeenCalled();
     await store.getState().confirmArm();
-    expect(store.getState().armDialogOpen).toBe(false);
+    expect(store.getState().armDialogSessionId).toBeNull();
     expect(api.armSoundcheckApply).toHaveBeenCalledTimes(1);
 
     await store.getState().requestArm();
-    expect(store.getState().armDialogOpen).toBe(false);
+    expect(store.getState().armDialogSessionId).toBeNull();
     expect(api.armSoundcheckApply).toHaveBeenCalledTimes(2);
 
     push(state({ sessionId: 'S2' }));
     await store.getState().requestArm();
-    expect(store.getState().armDialogOpen).toBe(true);
+    expect(store.getState().armDialogSessionId).toBe('S2');
     expect(api.armSoundcheckApply).toHaveBeenCalledTimes(2);
   });
 
@@ -187,10 +212,10 @@ describe('arming', () => {
     const { api, store } = await connected();
     await store.getState().requestArm();
     store.getState().cancelArm();
-    expect(store.getState()).toMatchObject({ armDialogOpen: false, acknowledgedSessionId: null });
+    expect(store.getState()).toMatchObject({ armDialogSessionId: null, acknowledgedSessionId: null });
     await store.getState().requestArm();
     await store.getState().stopSession();
-    expect(store.getState().armDialogOpen).toBe(false);
+    expect(store.getState().armDialogSessionId).toBeNull();
     expect(api.armSoundcheckApply).not.toHaveBeenCalled();
   });
 
@@ -200,8 +225,21 @@ describe('arming', () => {
     push(state({ sessionId: null }));
     await store.getState().confirmArm();
     await store.getState().requestArm();
-    expect(store.getState().armDialogOpen).toBe(false);
+    expect(store.getState().armDialogSessionId).toBeNull();
     expect(api.armSoundcheckApply).not.toHaveBeenCalled();
+    expect(warn.mock.calls).toEqual([
+      ['virtual-soundcheck-store', { action: REQUEST.arm, code: 'session-changed' }],
+      ['virtual-soundcheck-store', { action: REQUEST.arm, code: 'no-session' }],
+    ]);
+  });
+
+  it('never arms a session from the dialog of an earlier one', async () => {
+    const { api, push, store } = await connected();
+    await store.getState().requestArm();
+    push(state({ sessionId: 'S2' }));
+    await store.getState().confirmArm();
+    expect(api.armSoundcheckApply).not.toHaveBeenCalled();
+    expect(store.getState()).toMatchObject({ armDialogSessionId: null, acknowledgedSessionId: null });
   });
 });
 

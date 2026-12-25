@@ -112,6 +112,7 @@ export const MEASURED_PENDING = 'Measure again after the change to compare.';
 export const KEPT_TITLE = 'Your own console changes were kept';
 export const AUTO_MIX_RUNNING = 'Smart mixing is working through your channels.';
 export const actionLabel = (action: string, target: string): string => `${action}: ${target}`;
+export const cardName = (strip: string, title: string): string => `${strip}, ${title}`;
 export const stageProgressLabel = (target: string): string => `Stages for ${target}`;
 
 export const ROLE_LABELS: Record<SoundcheckRole, string> = {
@@ -226,10 +227,17 @@ export const SWITCH_ON = 'On';
 export const SWITCH_OFF = 'Off';
 export const VALUE_UNKNOWN = 'Unknown';
 export const LEVEL_DOWN = 'All the way down';
+// The number arrives as text, already rounded and signed.
+export const decibelValue = (n: string): string => `${n} dB`;
+export const hertzValue = (n: string): string => `${n} Hz`;
+export const kilohertzValue = (n: string): string => `${n} kHz`;
+export const millisecondValue = (n: string): string => `${n} ms`;
+export const slopeValue = (n: string): string => `${n} dB/oct`;
 export const ratioValue = (ratio: string): string => `${ratio}:1`;
 export const changeSentence = (before: string, after: string): string => `${before} to ${after}`;
 
 // Why a control is waiting. Each one says what to do next.
+export const NEEDS_STATE = 'Wait for the Soundcheck status to load.';
 export const NEEDS_SESSION = 'Start a session first.';
 export const NEEDS_RECORDING = 'Choose a recording first.';
 export const NEEDS_MAPPING = 'Match at least one track to a console channel.';

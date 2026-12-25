@@ -126,7 +126,10 @@ describe('Revert and Stop stay one click away', () => {
     expect(soundcheckView(input({ session: session({ arm: 'arming' }), pending: [REQUEST.arm] })).stopDisabledReason).toBeNull();
     expect(soundcheckView(idle({ pending: [REQUEST.start] })).stopDisabledReason).toBeNull();
     expect(soundcheckView(idle()).stopDisabledReason).toBe(copy.NEEDS_SESSION);
-    expect(soundcheckView(input({ session: null })).stopDisabledReason).toBe(copy.NEEDS_SESSION);
+  });
+
+  it('Stop stays live while the state from main is unknown, because a session may be running', () => {
+    expect(soundcheckView(input({ session: null })).stopDisabledReason).toBeNull();
   });
 
   it('a channel offers Stop while it is active or its start is pending', () => {
@@ -214,6 +217,11 @@ describe('Start and mode', () => {
     expect(reason({ modeChoice: 'apply' }, { applyEnabled: false })).toBe(copy.NEEDS_LABS);
     expect(reason({ modeChoice: 'apply', linkStatus: 'offline' })).toBe(copy.NEEDS_CONNECTION);
     expect(reason({ pending: [REQUEST.stop] })).toBe(copy.BUSY);
+  });
+  it('waits for the state from main before it says anything about the Labs setting', () => {
+    const view = soundcheckView(input({ session: null, modeChoice: 'apply' }));
+    expect(view.applyModeDisabledReason).toBe(copy.NEEDS_STATE);
+    expect(view.startDisabledReason).toBe(copy.NEEDS_STATE);
   });
 
   it('shows the running session mode and locks setup until Stop', () => {
@@ -321,7 +329,7 @@ describe('Status', () => {
     expect(view.error).toBe('session trouble');
     expect(strip).toMatchObject({ verdict: copy.VERDICT_LABELS.improved, error: 'channel trouble' });
     expect(strip.recommendations[0].changes).toEqual([
-      { label: copy.parameterLabel({ parameter: 'eq-gain', band: 2 }), value: copy.changeSentence('0.0 dB', '−3.0 dB') },
+      { label: copy.parameterLabel({ parameter: 'eq-gain', band: 2 }), value: copy.changeSentence(copy.decibelValue('0.0'), copy.decibelValue('−3.0')) },
     ]);
     expect(strip.recommendations.map((r) => r.measured)).toEqual([copy.MEASURED_PENDING, copy.VERDICT_LABELS.worse]);
     expect(strip.kept).toEqual([{ label: copy.parameterLabel({ parameter: 'fader-level' }), value: copy.LEVEL_DOWN }]);
@@ -337,16 +345,16 @@ describe('formatValue', () => {
     ['3.0', 'compressor-ratio', 'ratio', copy.ratioValue('3.0')],
     [2, 'compressor-ratio', 'ratio', copy.ratioValue('2.0')],
     [-Infinity, 'fader-level', 'dB', copy.LEVEL_DOWN],
-    [2.5, 'eq-gain', 'dB', '+2.5 dB'],
-    [-0.01, 'eq-gain', 'dB', '0.0 dB'],
-    [0.01, 'eq-gain', 'dB', '0.0 dB'],
-    [2.5, 'fader-level', 'dB', '2.5 dB'],
-    [-18.25, 'gate-threshold', 'dB', '−18.3 dB'],
-    [95.2, 'hpf-freq', 'Hz', '95 Hz'],
-    [3140, 'eq-freq', 'Hz', '3.14 kHz'],
-    [120, 'gate-hold', 'ms', '120 ms'],
-    [0.52, 'gate-hold', 'ms', '0.5 ms'],
-    [18, 'hpf-slope', 'dB/oct', '18 dB/oct'],
+    [2.5, 'eq-gain', 'dB', copy.decibelValue('+2.5')],
+    [-0.01, 'eq-gain', 'dB', copy.decibelValue('0.0')],
+    [0.01, 'eq-gain', 'dB', copy.decibelValue('0.0')],
+    [2.5, 'fader-level', 'dB', copy.decibelValue('2.5')],
+    [-18.25, 'gate-threshold', 'dB', copy.decibelValue('−18.3')],
+    [95.2, 'hpf-freq', 'Hz', copy.hertzValue('95')],
+    [3140, 'eq-freq', 'Hz', copy.kilohertzValue('3.14')],
+    [120, 'gate-hold', 'ms', copy.millisecondValue('120')],
+    [0.52, 'gate-hold', 'ms', copy.millisecondValue('0.5')],
+    [18, 'hpf-slope', 'dB/oct', copy.slopeValue('18')],
     [1.44, 'eq-q', 'q', '1.4'],
     [3, 'compressor-knee', 'knee', '3'],
   ] as const)('formats %s for %s in %s', (value, parameter, unit, expected) => {

@@ -132,6 +132,14 @@ describe('VirtualSoundcheckPanel', () => {
     expect(out).toContain('data-armed="true"');
   });
 
+  it('names the recording main is using, even when the Session tab loads another', async () => {
+    useSoundcheckStore.setState({ sessionDir: '/rec/easter' });
+    const running = (await mount(session())).html();
+    expect(running).toContain('value="/rec/sunday"');
+    expect(running).not.toContain('value="/rec/easter"');
+    expect((await mount(inactive())).html()).toContain('value="/rec/easter"');
+  });
+
   it('shows the snapshot progress, a running mix and every distinct error once', async () => {
     useSoundcheckStore.setState({ statusMessage: 'same trouble' });
     const { html } = await mount(session({ arm: 'arming', relockAt: null, autoMixRunning: true, error: 'same trouble', channels: [channel({ error: 'strip trouble', recommendations: [] })] }));
@@ -174,13 +182,18 @@ describe('one click actions', () => {
     expect(api.stopSoundcheckChannel.mock.calls).toEqual([[{ channel: 3 }]]);
   });
 
-  it('ignores a channel request aimed at an FX return', async () => {
+  it('ignores a channel request aimed at an FX return, and logs it', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const { api, store } = await mount(session());
     const actions = createPanelActions(store);
     actions.measure({ fxReturn: 2 });
     actions.stopStrip({ fxReturn: 2 });
     expect(api.startSoundcheckChannel).not.toHaveBeenCalled();
     expect(api.stopSoundcheckChannel).not.toHaveBeenCalled();
+    expect(warn.mock.calls).toEqual([
+      ['virtual-soundcheck-panel', { action: 'measure', code: 'no-channel' }],
+      ['virtual-soundcheck-panel', { action: 'stop-channel', code: 'no-channel' }],
+    ]);
   });
 
   it('asks before the first arm', async () => {
@@ -193,6 +206,13 @@ describe('one click actions', () => {
     click(tree(), copy.ARM_BUTTON);
     click(tree(), copy.ARM_CONFIRM_BUTTON);
     expect(api.armSoundcheckApply).toHaveBeenCalledTimes(1);
+  });
+
+  it('closes the dialog when another session replaces the one it was opened for', async () => {
+    const { store, tree } = await mount(session({ arm: 'disarmed', relockAt: null }));
+    click(tree(), copy.ARM_BUTTON);
+    store.setState({ session: session({ sessionId: 'S2', arm: 'disarmed', relockAt: null }) });
+    expect(tree().some((e) => e.props.role === 'dialog')).toBe(false);
   });
 
   it('holds the dialog confirm when the console drops while it is open', async () => {
@@ -226,7 +246,8 @@ describe('setup actions', () => {
     expect(readViewInput(store, NOW).picks).toEqual({});
   });
 
-  it('does nothing without a recording', async () => {
+  it('does nothing without a recording, and logs it', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     useSoundcheckStore.setState({ sessionDir: null, manifest: null });
     const { api, store } = await mount(inactive());
     const actions = createPanelActions(store);
@@ -234,6 +255,10 @@ describe('setup actions', () => {
     actions.confirmAll();
     expect(api.startSoundcheckSession).not.toHaveBeenCalled();
     expect(store.getState().picksDir).toBeNull();
+    expect(warn.mock.calls).toEqual([
+      ['virtual-soundcheck-panel', { action: 'start-session', code: 'no-recording' }],
+      ['virtual-soundcheck-panel', { action: 'set-picks', code: 'no-recording' }],
+    ]);
   });
 
   it('drives the recording, output device and loop through the Session store', async () => {
