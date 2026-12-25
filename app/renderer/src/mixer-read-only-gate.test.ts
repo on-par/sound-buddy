@@ -132,3 +132,12 @@ describe('Mixer is read-only by construction', () => {
     expect(MIXER_FILES['mixer/proposed-moves.ts']).not.toContain('assist');
   });
 });
+
+// ADR-0176 §1: the Mixer tab stays read-only beside the Virtual Soundcheck
+// writer. Only app/electron/ipc/console-soundcheck-write.ts may reference the
+// soundcheck encoder.
+describe('the Mixer has no way into the Virtual Soundcheck writer (ADR-0176)', () => {
+  it.each(Object.entries(MIXER_FILES))('%s names neither the soundcheck encoder nor its write calls', (_name, source) => {
+    expect(source).not.toMatch(/soundcheck-write|SoundcheckWrite|armSoundcheckApply|applySoundcheckStep|runSoundcheckAutoMix|revertSoundcheck/);
+  });
+});

@@ -15,7 +15,12 @@
 // coach's channel EQ/HPF apply + undo. It lives in its own two files
 // (console-eq-write.ts, console-eq-write-ipc.ts), encodes only through the
 // package's encodeEqWriteMessage allowlist, and the read-only surface below
-// stays exactly as it was. The last describe block pins that boundary.
+// stays exactly as it was. Its own describe block pins that boundary.
+//
+// ADR-0176 adds the Virtual Soundcheck writer: only
+// app/electron/ipc/console-soundcheck-write.ts may reference the soundcheck
+// encoder. The last describe block pins that boundary across all of
+// app/electron and app/renderer/src.
 
 import { describe, it, expect } from 'vitest';
 import * as fs from 'node:fs';
@@ -174,5 +179,57 @@ describe('The one console write path is fenced off (#1940, ADR-0171)', () => {
       expect(src, file).not.toContain('encodeEqWriteMessage');
       expect(src, file).not.toContain('buildChannelEqWrite');
     }
+  });
+});
+
+describe('The Virtual Soundcheck writer is the only file that reaches its encoder (ADR-0176 §16)', () => {
+  const WRITER = 'electron/ipc/console-soundcheck-write.ts';
+  const appDir = fileURLToPath(new URL('../../', import.meta.url));
+  const sources = ['electron', 'renderer/src'].flatMap((dir) =>
+    fs
+      .readdirSync(`${appDir}${dir}`, { recursive: true, encoding: 'utf8' })
+      .filter((f) => /\.(ts|tsx|js|jsx|mjs|cjs)$/.test(f) && !/\.(test|spec)\.\w+$/.test(f))
+      .map((f) => `${dir}/${f.replaceAll('\\', '/')}`)
+  );
+  const read = (file: string) => fs.readFileSync(`${appDir}${file}`, 'utf8');
+  // The encoder's functions, its module (but not the writer that shares its
+  // name), and the raw byte encoder under every guard.
+  const SOUNDCHECK_ENCODER =
+    /encodeSoundcheckWriteMessage|buildSoundcheckWrite|assertSoundcheckWriteMessage|assertWithinSoundcheckCeiling|(?<!console-)soundcheck-write\b|encodeOscBytes|osc-encode/;
+
+  it('scans main, preload, the IPC modules and the renderer', () => {
+    expect(sources).toEqual(
+      expect.arrayContaining([WRITER, 'electron/main.ts', 'electron/preload.ts', 'electron/ipc/console.ts', 'renderer/src/ConsolePanel.tsx', 'renderer/src/stores/virtualSoundcheckStore.ts'])
+    );
+  });
+
+  it('no other app source names the soundcheck encoder', () => {
+    expect(sources.filter((file) => SOUNDCHECK_ENCODER.test(read(file)))).toEqual([WRITER]);
+  });
+
+  it('the writer names neither the read encoder, the EQ coach encoder nor the EQ builder', () => {
+    const writer = read(WRITER);
+    expect(writer).toContain('encodeSoundcheckWriteMessage');
+    for (const name of ['encodeOscMessage', 'encodeEqWriteMessage', 'buildChannelEqWrite', 'encodeOscBytes']) expect(writer).not.toContain(name);
+  });
+
+  it('the writer registers no IPC and opens no socket of its own', () => {
+    const writer = read(WRITER);
+    expect(writer).not.toMatch(/ipcMain|from 'electron'|dgram|createSharedConsoleSocket/);
+  });
+
+  it('pins the soundcheck write channels by name, and keeps them out of console.ts', () => {
+    const contract = read('electron/ipc/virtual-soundcheck-contract.ts');
+    const WRITE_CHANNELS = {
+      armApply: 'arm-soundcheck-apply',
+      disarmApply: 'disarm-soundcheck-apply',
+      applyStep: 'apply-soundcheck-step',
+      runAutoMix: 'run-soundcheck-auto-mix',
+      revertChannel: 'revert-soundcheck-channel',
+      revertSession: 'revert-soundcheck-session',
+    };
+    const pinned = [...contract.matchAll(/^ {2}(\w+): '((?:arm|disarm|apply|run|revert)-soundcheck-[\w-]+)',$/gm)].map((m) => [m[1], m[2]]);
+    expect(Object.fromEntries(pinned)).toEqual(WRITE_CHANNELS);
+    for (const channel of Object.values(WRITE_CHANNELS)) expect(consoleIpcTs).not.toContain(channel);
   });
 });
