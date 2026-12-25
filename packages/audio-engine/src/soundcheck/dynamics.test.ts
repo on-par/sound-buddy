@@ -40,6 +40,7 @@ describe("recommendCompressor", () => {
     [11.9, 2, -28], // -20 - 4 / 0.5
     [12, 3, -26],
     [17.9, 3, -26],
+    [-4.4 - -16.4, 3, -26], // 12 dB, less float noise
     [18, 4, -25.5], // -20 - 4 / 0.75 = -25.33, on the 0.5 dB grid
   ])("picks the ratio for a crest of %d dB and solves the threshold for it", (crestDb, ratio, thresholdDb) => {
     const rec = recommendCompressor(input({ crestDb }))!;
@@ -76,6 +77,10 @@ describe("recommendCompressor", () => {
 
   it.each(["EXP", "comp", ""])("returns nothing in mode %j", (mode) => {
     expect(recommendCompressor(input({ current: { ...input().current, mode } }))).toBeNull();
+  });
+
+  it.each(["p50Dbfs", "p90Dbfs", "p99Dbfs"] as const)("returns nothing when %s is unreadable", (key) => {
+    expect(recommendCompressor(input({ levels: { ...input().levels, [key]: Number.NaN } }))).toBeNull();
   });
 
   it("returns nothing for a role without compressor numbers", () => {

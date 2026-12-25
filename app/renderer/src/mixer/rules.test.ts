@@ -120,6 +120,11 @@ describe('inferGrDirection', () => {
     expect(inferGrDirection(observe([0, 0.01, 0], [0.5, 0.3, 0.4]))).toBe('one-is-full-reduction');
   });
 
+  it('accepts a move of exactly the minimum, despite float noise', () => {
+    expect(inferGrDirection(observe([0.95, 0.95, 0.95], [0.9, 0.9, 0.9]))).toBe('zero-is-full-reduction');
+    expect(inferGrDirection(observe([0.1, 0.1, 0.1], [0.15, 0.2, 0.3]))).toBe('one-is-full-reduction');
+  });
+
   it.each([
     ['too few idle readings', observe([1, 1], [0.5, 0.5, 0.5])],
     ['too few compressing readings', observe([1, 1, 1], [0.5, 0.5])],
@@ -128,7 +133,9 @@ describe('inferGrDirection', () => {
     ['one compressing reading that did not move', observe([1, 1, 1], [0.5, 0.5, 1])],
     ['idle readings that disagree', observe([0, 1, 1], [0.5, 0.5, 0.5])],
     ['idle readings in mid scale', observe([0.6, 0.6, 0.6], [0.2, 0.2, 0.2])],
-    ['unreadable values', observe([Number.NaN, 1, 1], [0.5, 0.5, 1.4])],
+    ['an unreadable reading', observe([Number.NaN, 1, 1], [0.5, 0.5, 0.5])],
+    ['a reading above the scale', observe([1, 1, 1.4], [0.5, 0.5, 0.5])],
+    ['a reading below the scale', observe([0, 0, -0.1], [0.5, 0.5, 0.5])],
   ])('picks neither direction for %s', (_label, observations) => {
     expect(inferGrDirection(observations)).toBeNull();
   });

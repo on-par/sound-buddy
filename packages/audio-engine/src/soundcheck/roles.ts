@@ -3,24 +3,28 @@ import type { SoundcheckRole, SoundcheckRoleProfile } from "./types.js";
 /**
  * Whole words or phrases that name a role, in match order. Playback comes first
  * so "BGV Tracks" is not a vocal. Spoken and sung roles come before instruments
- * so "Keys Vox" is the player's vocal mic. A bare "lead" comes last, after "Lead Gtr".
+ * so "Keys Vox" is the player's vocal mic. Bass and keys come before the guitars
+ * so "Acoustic Bass" and "Electric Piano" are not guitars. Words that only hint
+ * at a role come last: "Rack Synth" is keys, and "Lead Gtr" and "WL Gtr" are guitars.
  */
 const ROLE_KEYWORDS: ReadonlyArray<readonly [SoundcheckRole, readonly string[]]> = [
   ["playback", ["tracks", "trax", "playback", "click", "loop", "loops", "stems"]],
-  ["speech", ["speech", "speaker", "pastor", "preacher", "sermon", "host", "mc", "lectern", "pulpit", "podium", "lav", "headset", "announce"]],
-  ["backing-vocal", ["bgv", "bgvs", "bv", "bvs", "bkg", "backing", "background", "harmony", "choir"]],
-  ["lead-vocal", ["vox", "vocal", "vocals", "voc", "singer", "lv", "wl", "worship leader"]],
-  ["kick", ["kick", "kik", "kd", "bd", "bass drum", "kickdrum"]],
+  ["speech", ["speech", "speaker", "pastor", "preacher", "sermon", "host", "mc", "lectern", "pulpit", "podium", "lav", "lapel", "headset", "announce", "announcer", "announcement", "announcements"]],
+  ["backing-vocal", ["bgv", "bgvs", "bv", "bvs", "bvox", "bgvox", "bg vox", "bg voc", "bg vocal", "bg vocals", "back vox", "back vocal", "back vocals", "backup vox", "backup vocal", "backup vocals", "bkg", "backing", "background", "harmony", "choir"]],
+  // "HH" beside the worship leader is a handheld mic, not a hi-hat.
+  ["lead-vocal", ["vox", "vocal", "vocals", "vocalist", "voc", "singer", "singers", "lv", "wl hh"]],
+  ["kick", ["kick", "kik", "kck", "kd", "bd", "bass drum", "kickdrum"]],
   ["snare", ["snare", "snr", "sn", "sd"]],
-  ["tom", ["tom", "toms", "rack", "floor"]],
+  ["tom", ["tom", "toms"]],
   ["hi-hat", ["hat", "hats", "hh", "hihat"]],
-  ["overhead", ["overhead", "overheads", "oh", "ohs"]],
+  ["overhead", ["overhead", "overheads", "oh", "ohs", "ohl", "ohr", "ovhd"]],
   ["percussion", ["percussion", "perc", "cajon", "conga", "congas", "bongo", "bongos", "shaker", "tambourine", "tamb", "djembe"]],
-  ["acoustic-guitar", ["acoustic", "aco", "ac gtr", "ag", "agtr"]],
   ["bass", ["bass"]],
+  ["keys", ["keys", "key", "keyboard", "keyboards", "kbd", "piano", "pno", "organ", "synth", "pad", "pads", "rhodes", "nord"]],
+  ["acoustic-guitar", ["acoustic", "aco", "ac gtr", "ag", "agtr"]],
   ["electric-guitar", ["electric", "elec", "egtr", "eg", "gtr", "gtrs", "guitar", "guitars"]],
-  ["keys", ["keys", "keyboard", "piano", "pno", "organ", "synth", "pad", "pads", "rhodes", "nord"]],
-  ["lead-vocal", ["lead"]],
+  ["tom", ["rack", "floor"]],
+  ["lead-vocal", ["lead", "wl", "worship leader"]],
 ];
 
 /** Balance only: no compressor, gate or FX suggestion. */
@@ -110,9 +114,11 @@ const ROLE_TABLE: Readonly<Record<SoundcheckRole, Omit<SoundcheckRoleProfile, "r
   other: { percussive: false, balanceOffsetDb: -6, ...BALANCE_ONLY }, // provisional
 };
 
-/** "BassDI", "KICK1" and "Hi-Hat" become " bass di ", " kick 1 " and " hi hat ". */
+/** "BassDI", "KICK1", "Hi-Hat" and "Cajón" become " bass di ", " kick 1 ", " hi hat " and " cajon ". */
 function normalizeName(name: string): string {
   const words = name
+    .normalize("NFD")
+    .replace(/\p{Diacritic}/gu, "")
     .replace(/([a-z])([A-Z])/g, "$1 $2")
     .replace(/([A-Za-z])([0-9])/g, "$1 $2")
     .toLowerCase()

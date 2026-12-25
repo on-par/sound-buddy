@@ -14,6 +14,7 @@ export const METERS_UNAVAILABLE_LABEL = 'Meters unavailable';
 const GR_MIN_OBSERVATIONS_PER_STATE = 3;
 const GR_IDLE_TOLERANCE = 0.1;
 const GR_MIN_MOVE = 0.05;
+const GR_EPSILON = 1e-9;
 const DB_PER_AMPLITUDE_DECADE = 20;
 const DB_DECIMALS = 1;
 
@@ -71,10 +72,11 @@ export function inferGrDirection(observations: readonly GrObservation[]): GrDire
   const compressing = observations.filter((o) => o.compressing).map((o) => o.raw);
   if (Math.min(idle.length, compressing.length) < GR_MIN_OBSERVATIONS_PER_STATE) return null;
 
+  const minMove = GR_MIN_MOVE - GR_EPSILON;
   const idleMin = Math.min(...idle);
   const idleMax = Math.max(...idle);
-  if (idleMin >= 1 - GR_IDLE_TOLERANCE && idleMin - Math.max(...compressing) >= GR_MIN_MOVE) return 'zero-is-full-reduction';
-  if (idleMax <= GR_IDLE_TOLERANCE && Math.min(...compressing) - idleMax >= GR_MIN_MOVE) return 'one-is-full-reduction';
+  if (idleMin >= 1 - GR_IDLE_TOLERANCE - GR_EPSILON && idleMin - Math.max(...compressing) >= minMove) return 'zero-is-full-reduction';
+  if (idleMax <= GR_IDLE_TOLERANCE + GR_EPSILON && Math.min(...compressing) - idleMax >= minMove) return 'one-is-full-reduction';
   return null;
 }
 

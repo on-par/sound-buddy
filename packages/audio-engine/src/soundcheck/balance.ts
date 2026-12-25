@@ -3,6 +3,7 @@ import type { FaderRecommendation, SoundcheckRole } from "./types.js";
 
 /** Smaller errors than this are not worth a fader move. */
 const MIN_MOVE_DB = 0.5;
+const MOVE_EPSILON_DB = 1e-9;
 /** Moves are rounded to 1 / this many dB. */
 const STEPS_PER_DB = 10;
 
@@ -33,7 +34,7 @@ export function recommendBalance(input: RecommendBalanceInput): FaderRecommendat
   return input.channels.flatMap((c): FaderRecommendation[] => {
     if (c === anchor || !Number.isFinite(c.roomLoudnessDb) || !Number.isFinite(c.faderDb)) return [];
     const errorDb = leadLevelDb + soundcheckRoleProfile(c.role).balanceOffsetDb - c.roomLoudnessDb;
-    if (Math.abs(errorDb) < MIN_MOVE_DB) return [];
+    if (Math.abs(errorDb) < MIN_MOVE_DB - MOVE_EPSILON_DB) return [];
     const deltaDb = Math.round(errorDb * STEPS_PER_DB) / STEPS_PER_DB;
     return [{ kind: "fader", basis: "measured", channel: c.channel, deltaDb }];
   });

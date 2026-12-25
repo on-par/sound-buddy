@@ -29,6 +29,15 @@ describe("recommendBalance", () => {
     expect(recommendBalance({ anchorChannel: 1, channels: [anchor, at(0.62)] })[0].deltaDb).toBeCloseTo(-0.6, 9);
   });
 
+  it("moves a channel that is exactly half a dB off, despite float noise", () => {
+    // -0.2 - -0.7 is 0.49999999999999994.
+    const channels: BalanceChannel[] = [
+      { ...anchor, roomLoudnessDb: -0.2 },
+      { channel: 2, role: "lead-vocal", roomLoudnessDb: -0.7, faderDb: 0 },
+    ];
+    expect(recommendBalance({ anchorChannel: 1, channels })[0].deltaDb).toBeCloseTo(0.5, 9);
+  });
+
   it("skips a channel that is all the way down or was not measured", () => {
     const channels: BalanceChannel[] = [
       anchor,

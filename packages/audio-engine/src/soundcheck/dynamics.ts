@@ -13,6 +13,8 @@ const RATIO_BY_CREST: ReadonlyArray<{ minCrestDb: number; ratio: CompressorRecom
   { minCrestDb: 18, ratio: 4 },
   { minCrestDb: 12, ratio: 3 },
 ];
+/** dB. A crest computed from two levels can land just under its limit. */
+const CREST_EPSILON_DB = 1e-9;
 const LOWEST_RATIO: CompressorRecommendation["ratio"] = 2;
 
 /** Same limit as OVER_COMP_GR_DB_THRESHOLD in the Mixer's rules.ts. */
@@ -49,7 +51,7 @@ export interface RecommendCompressorInput {
 }
 
 function ratioForCrest(crestDb: number): CompressorRecommendation["ratio"] {
-  return RATIO_BY_CREST.find((step) => crestDb >= step.minCrestDb)?.ratio ?? LOWEST_RATIO;
+  return RATIO_BY_CREST.find((step) => crestDb >= step.minCrestDb - CREST_EPSILON_DB)?.ratio ?? LOWEST_RATIO;
 }
 
 /** Lowest grid value strictly above `db`. */
@@ -75,12 +77,13 @@ export function recommendCompressor(input: RecommendCompressorInput): Compressor
   const p50 = input.levels.p50Dbfs + input.stemToConsoleOffsetDb;
   const p90 = input.levels.p90Dbfs + input.stemToConsoleOffsetDb;
   const p99 = input.levels.p99Dbfs + input.stemToConsoleOffsetDb;
+  if (![p50, p90, p99].every(Number.isFinite)) return null;
+
   const thresholdDb = Math.max(
     toGrid(p90 - profile.targetReductionDb / slope),
     gridAbove(p99 - MAX_PREDICTED_REDUCTION_DB / slope),
   );
-  // Also false for NaN, so an unreadable level gives no recommendation.
-  if (!(thresholdDb >= THRESHOLD_MIN_DB && thresholdDb <= THRESHOLD_MAX_DB)) return null;
+  if (thresholdDb < THRESHOLD_MIN_DB || thresholdDb > THRESHOLD_MAX_DB) return null;
 
   const reductionAt = (levelDb: number): number => Math.max(0, levelDb - thresholdDb) * slope;
   return {
