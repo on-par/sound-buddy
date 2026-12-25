@@ -11,10 +11,19 @@ export const GR_DIRECTION_ESTABLISHED = false;
 export const GR_DIRECTION_HYPOTHESES = ['zero-is-full-reduction', 'one-is-full-reduction'] as const;
 export const GR_UNAVAILABLE_LABEL = 'GR unavailable';
 export const METERS_UNAVAILABLE_LABEL = 'Meters unavailable';
+const GR_MIN_OBSERVATIONS_PER_STATE = 3;
+const GR_IDLE_TOLERANCE = 0.1;
+const GR_MIN_MOVE = 0.05;
 const DB_PER_AMPLITUDE_DECADE = 20;
 const DB_DECIMALS = 1;
 
 export type GrDirectionHypothesis = (typeof GR_DIRECTION_HYPOTHESES)[number];
+
+/** One raw GR meter reading taken while the compressor was known to be working, or known to be idle. */
+export interface GrObservation {
+  raw: number;
+  compressing: boolean;
+}
 
 export interface RuleHistory {
   lastClipAt: Readonly<Record<number, number>>;
@@ -50,8 +59,28 @@ export function decodeGrDb(raw: number, direction: GrDirectionHypothesis): numbe
   return Math.abs(DB_PER_AMPLITUDE_DECADE * Math.log10(gain));
 }
 
-export function grDbFromMeters(raw: readonly number[]): Array<number | null> {
-  return raw.map(() => null);
+/**
+ * Works out which way the GR band runs from readings with a known compressor
+ * state. Idle readings must all sit at one end of the scale and every compressing
+ * reading must have moved away from it. Anything less gives null. Evidence for a
+ * desk run only: it does not set GR_DIRECTION_ESTABLISHED.
+ */
+export function inferGrDirection(observations: readonly GrObservation[]): GrDirectionHypothesis | null {
+  if (observations.some(({ raw }) => !(raw >= 0 && raw <= 1))) return null;
+  const idle = observations.filter((o) => !o.compressing).map((o) => o.raw);
+  const compressing = observations.filter((o) => o.compressing).map((o) => o.raw);
+  if (Math.min(idle.length, compressing.length) < GR_MIN_OBSERVATIONS_PER_STATE) return null;
+
+  const idleMin = Math.min(...idle);
+  const idleMax = Math.max(...idle);
+  if (idleMin >= 1 - GR_IDLE_TOLERANCE && idleMin - Math.max(...compressing) >= GR_MIN_MOVE) return 'zero-is-full-reduction';
+  if (idleMax <= GR_IDLE_TOLERANCE && Math.min(...compressing) - idleMax >= GR_MIN_MOVE) return 'one-is-full-reduction';
+  return null;
+}
+
+/** Without a direction every reading is null. Production passes none while GR_DIRECTION_ESTABLISHED is false. */
+export function grDbFromMeters(raw: readonly number[], direction: GrDirectionHypothesis | null = null): Array<number | null> {
+  return raw.map((value) => (direction === null ? null : decodeGrDb(value, direction)));
 }
 
 export function ingestMeterFrame(

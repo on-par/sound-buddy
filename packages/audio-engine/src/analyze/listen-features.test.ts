@@ -19,6 +19,7 @@ import {
   extractPcmListenFeatures,
   extractTickListenFeatures,
   integratedLoudnessDb,
+  levelDistribution,
   loudnessRangeDb,
   pcmGridCurve,
   powerToDb,
@@ -421,6 +422,49 @@ describe("listen features: live tick adapter", () => {
     const next = extractTickListenFeatures([tick(-20, -18, flat)], 1, history);
     expect(next.history.blocks.length).toBe(2);
     expect(next.features.psrDb).toBeCloseTo(-2, 10);
+  });
+});
+
+describe("listen features: level distribution", () => {
+  const tick = (rms: number, peak = rms + 10) => ({ peak, rms, curve: undefined });
+
+  it("reads a steady signal as one level with its crest", () => {
+    const d = levelDistribution(Array.from({ length: 10 }, () => tick(-20, -8)))!;
+    for (const level of [d.p10Dbfs, d.p50Dbfs, d.p90Dbfs, d.p99Dbfs]) expect(level).toBeCloseTo(-20, 9);
+    expect(d.crestDb).toBeCloseTo(12, 9);
+  });
+
+  it("matches hand-computed percentiles of the short-term level", () => {
+    // Three-tick windows over -40 x3 then -20 x3: -40, -24.70, -21.74, -20 (power means).
+    const d = levelDistribution([-40, -40, -40, -20, -20, -20].map((v) => tick(v)))!;
+    const second = 10 * Math.log10((2e-4 + 1e-2) / 3);
+    const third = 10 * Math.log10((1e-4 + 2e-2) / 3);
+    expect(d.p10Dbfs).toBeCloseTo(-40 + 0.3 * (second + 40), 9);
+    expect(d.p50Dbfs).toBeCloseTo((second + third) / 2, 9);
+    expect(d.p90Dbfs).toBeCloseTo(third + 0.7 * (-20 - third), 9);
+    expect(d.p99Dbfs).toBeCloseTo(third + 0.97 * (-20 - third), 9);
+  });
+
+  it("does not let silence pull the levels or the crest down", () => {
+    const active = Array.from({ length: 30 }, () => tick(-20, -8));
+    const silent = Array.from({ length: 60 }, () => tick(-Infinity, -Infinity));
+    const d = levelDistribution([...active, ...silent])!;
+    expect(d.p50Dbfs).toBeCloseTo(-20, 9);
+    expect(d.crestDb).toBeCloseTo(12, 9);
+  });
+
+  it("keeps bleed far under the hits, so a gate can see the spread", () => {
+    const d = levelDistribution([...Array.from({ length: 40 }, () => tick(-60)), ...Array.from({ length: 20 }, () => tick(-15))])!;
+    expect(d.p90Dbfs - d.p10Dbfs).toBeCloseTo(45, 6);
+  });
+
+  it("has no crest when no active tick carries a readable peak", () => {
+    expect(levelDistribution([{ peak: -Infinity, rms: -20 }])!.crestDb).toBeNull();
+  });
+
+  it("returns null with no ticks or no activity", () => {
+    expect(levelDistribution([])).toBeNull();
+    expect(levelDistribution([tick(-90), tick(-Infinity)])).toBeNull();
   });
 });
 

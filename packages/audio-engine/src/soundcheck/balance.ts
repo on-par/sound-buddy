@@ -1,4 +1,10 @@
+import { soundcheckRoleProfile } from "./roles.js";
 import type { FaderRecommendation, SoundcheckRole } from "./types.js";
+
+/** Smaller errors than this are not worth a fader move. */
+const MIN_MOVE_DB = 0.5;
+/** Moves are rounded to 1 / this many dB. */
+const STEPS_PER_DB = 10;
 
 export interface BalanceChannel {
   channel: number;
@@ -15,7 +21,20 @@ export interface RecommendBalanceInput {
   channels: readonly BalanceChannel[];
 }
 
-/** One entry per channel whose fader should move. */
-export function recommendBalance(_input: RecommendBalanceInput): FaderRecommendation[] {
-  throw new Error("recommendBalance is a contract stub. Build soundcheck/balance.ts before calling it.");
+/**
+ * One entry per channel whose fader should move. `deltaDb` is the whole distance
+ * to the target, not clamped to a step: the writer does that. The anchor never moves.
+ */
+export function recommendBalance(input: RecommendBalanceInput): FaderRecommendation[] {
+  const anchor = input.channels.find((c) => c.channel === input.anchorChannel);
+  if (!anchor || !Number.isFinite(anchor.roomLoudnessDb)) return [];
+  const leadLevelDb = anchor.roomLoudnessDb - soundcheckRoleProfile(anchor.role).balanceOffsetDb;
+
+  return input.channels.flatMap((c): FaderRecommendation[] => {
+    if (c === anchor || !Number.isFinite(c.roomLoudnessDb) || !Number.isFinite(c.faderDb)) return [];
+    const errorDb = leadLevelDb + soundcheckRoleProfile(c.role).balanceOffsetDb - c.roomLoudnessDb;
+    if (Math.abs(errorDb) < MIN_MOVE_DB) return [];
+    const deltaDb = Math.round(errorDb * STEPS_PER_DB) / STEPS_PER_DB;
+    return [{ kind: "fader", basis: "measured", channel: c.channel, deltaDb }];
+  });
 }
