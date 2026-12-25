@@ -53,6 +53,31 @@ export function measurementChannelToken(channel: number | undefined): string {
     : String(DEFAULT_MEASUREMENT_CHANNEL);
 }
 
+type MeasurementLineListener = (line: Record<string, unknown>) => void;
+
+const lineListeners = new Set<MeasurementLineListener>();
+
+/**
+ * Main-process tap on the measurement stream: `listener` gets every parsed
+ * line the renderer gets. Returns the unsubscribe.
+ */
+export function onMeasurementLine(listener: MeasurementLineListener): () => void {
+  lineListeners.add(listener);
+  return () => {
+    lineListeners.delete(listener);
+  };
+}
+
+function notifyLineListeners(line: Record<string, unknown>): void {
+  for (const listener of lineListeners) {
+    try {
+      listener(line);
+    } catch (err) {
+      logWarn(`measurement line listener failed: ${String(err)}`);
+    }
+  }
+}
+
 export function registerMeasurementSourceHandlers(): void {
   // start-measurement — spawn the measurement-only stream.py monitor. Gated by
   // the same Pro entitlement and TCC microphone grant as start-live; a missing
@@ -100,6 +125,7 @@ export function registerMeasurementSourceHandlers(): void {
       label: 'start-measurement',
       onLine: (data) => {
         if (!wc.isDestroyed()) wc.send('measurement-event', data);
+        notifyLineListeners(data);
       },
       onError: (err) => {
         if (!wc.isDestroyed()) wc.send('measurement-event', { error: err.message });
