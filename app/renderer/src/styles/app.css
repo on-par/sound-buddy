@@ -1,6 +1,8 @@
 /* Copyright (c) 2026 Patrick Robinson (on-par). All rights reserved. */
 /* Licensed under the Sound Buddy Desktop Application License (app/LICENSE). */
 
+@import '../virtual-soundcheck/virtual-soundcheck.css';
+
     /* ── Base ─────────────────────────────────────────────────────── */
     *,*::before,*::after { box-sizing:border-box; margin:0; padding:0; }
     html { -webkit-font-smoothing:antialiased; -moz-osx-font-smoothing:grayscale; text-rendering:optimizeLegibility; }
@@ -1951,6 +1953,11 @@
     body.mixer-active #workspace { display:none; }
     #tab-mixer { gap:0; }
     #tab-mixer.active { display:flex; flex:1; min-width:0; min-height:0; overflow:hidden; background:var(--bg-app); }
+    /* The Soundcheck tab (ADR-0176) fills the stage the same way. */
+    body.soundcheck-active #workspace { display:none; }
+    #tab-soundcheck { gap:0; }
+    #tab-soundcheck.active { display:flex; flex:1; min-width:0; min-height:0; overflow:hidden; background:var(--bg-app); }
+    #tab-soundcheck > .vsc-panel { flex:1; min-width:0; }
     /* The Record tab is a full-stage sibling of #tab-mixer: body.record-active
        (mode-switch.ts) folds the workspace away and the tab fills the stage. */
     body.record-active #workspace { display:none; }

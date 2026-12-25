@@ -76,6 +76,9 @@ import LicenseChrome from './LicenseChrome';
 import ConsoleNetworkConsentDialog from './ConsoleNetworkConsentDialog';
 import ConsolePanel from './ConsolePanel';
 import MixerPanel from './MixerPanel';
+import VirtualSoundcheckPanel from './virtual-soundcheck/VirtualSoundcheckPanel';
+import { SOUNDCHECK_MODE_ID, SOUNDCHECK_TAB_ISLAND_ID } from '../../electron/ipc/virtual-soundcheck-contract';
+import { useStoreShallow } from './stores/useStoreShallow';
 import UpdateBanner from './UpdateBanner';
 import WhatsNewBanner from './WhatsNewBanner';
 import OnboardingDialog from './OnboardingDialog';
@@ -167,6 +170,14 @@ const BOOT_SCRIPTS = [
   skillTreeStateSrc,
   inlineAppSrc,
 ];
+
+// Mounted only while its tab is open: the panel asks main for the soundcheck
+// state on mount, and main loads its engines on that first request. The panel's
+// state lives in its store, so a running session survives a tab switch.
+export function SoundcheckIsland() {
+  const open = useStoreShallow(useLiveCaptureStore, (s) => s.appMode === SOUNDCHECK_MODE_ID);
+  return open ? <VirtualSoundcheckPanel /> : null;
+}
 
 export default function App() {
   const bootedOnce = useRef(false);
@@ -333,6 +344,8 @@ export default function App() {
     const unsubscribeSimpleModeBodyClass = installSimpleModeBodyClassSync();
     // #1843: leave Mixer for the Analyze stage if its tab gets hidden.
     const unsubscribeMixerTabGuard = modeSwitch.installMixerTabGuard();
+    // ADR-0176: stop the session and leave Soundcheck if its tab gets hidden.
+    const unsubscribeSoundcheckTabGuard = modeSwitch.installSoundcheckTabGuard();
     // Record tab: suspend the track monitor and leave for the Analyze stage
     // if the tab becomes unavailable (setting off with no take, or Free).
     const unsubscribeRecordTabGuard = modeSwitch.installRecordTabGuard();
@@ -359,6 +372,7 @@ export default function App() {
     return () => {
       unsubscribeSimpleModeBodyClass();
       unsubscribeMixerTabGuard();
+      unsubscribeSoundcheckTabGuard();
       unsubscribeRecordTabGuard();
       recordHydration.stop();
     };
@@ -435,6 +449,7 @@ export default function App() {
       {/* #989: the Console panel moved to its own workspace, away from Live. */}
       {booted && createPortal(<ConsolePanel />, document.getElementById('tab-console')!)}
       {booted && createPortal(<MixerPanel />, document.getElementById('tab-mixer')!)}
+      {booted && createPortal(<SoundcheckIsland />, document.getElementById(SOUNDCHECK_TAB_ISLAND_ID)!)}
       {booted && createPortal(<WindowBadge />, document.getElementById('window-badge-island')!)}
       {booted && createPortal(<LiveMixAlert />, document.getElementById('live-mix-alert-island')!)}
       {booted && createPortal(<RigDialog />, document.getElementById('rig-dialog-island')!)}

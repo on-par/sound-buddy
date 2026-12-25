@@ -26,6 +26,8 @@ interface TabDef {
   isNew?: boolean;
 }
 
+export const SOUNDCHECK_TAB_LABEL = 'Soundcheck';
+
 // Verbatim port of root-markup.html's 9 buttons, minus Report Card, which
 // #1507 removed from the top bar. It stays reachable via
 // switchMode('reportcard') / openReportCard() (see mode-switch.ts).
@@ -39,6 +41,7 @@ const TABS: TabDef[] = [
   { mode: 'live', icon: 'radio', label: 'Session', lock: true },
   { mode: 'console', icon: 'sliders', label: 'Console' },
   { mode: 'mixer', icon: 'mixer', label: 'Mixer', isNew: true },
+  { mode: 'soundcheck', icon: 'play', label: SOUNDCHECK_TAB_LABEL },
   { mode: 'recent', icon: 'clock', label: 'Recent' },
   { mode: 'guide', icon: 'clipboard-check', label: 'Build Guide' },
   { mode: 'ringout', icon: 'waves', label: 'Ring Out' },

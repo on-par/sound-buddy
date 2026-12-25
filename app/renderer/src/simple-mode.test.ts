@@ -23,7 +23,7 @@ function settings(overrides: Partial<AppSettings> = {}): AppSettings {
 describe('simple-mode', () => {
   it('treats null settings as Advanced while the store is still loading', () => {
     expect(isSimpleMode(null)).toBe(false);
-    expect(visibleTabModes(null)).toEqual(['analyze', 'record', 'history', 'dir', 'live', 'console', 'mixer', 'recent', 'guide', 'ringout']);
+    expect(visibleTabModes(null)).toEqual(['analyze', 'record', 'history', 'dir', 'live', 'console', 'mixer', 'soundcheck', 'recent', 'guide', 'ringout']);
   });
 
   it('is Simple mode only when advanced features are disabled', () => {
@@ -51,7 +51,7 @@ describe('simple-mode', () => {
   });
 
   it('falls back to analyze for an unrecognized mode in Advanced mode too (#1510)', () => {
-    expect(clampBootMode('soundcheck', settings())).toBe('analyze');
+    expect(clampBootMode('retired-mode', settings())).toBe('analyze');
   });
 
   it('clamps reportcard to analyze in Advanced mode too (#1507)', () => {
@@ -60,7 +60,7 @@ describe('simple-mode', () => {
 });
 
 describe('isModeFlagEnabled (#1520)', () => {
-  const GATED_MODES = ['reportcard', 'dir', 'live', 'console', 'mixer', 'guide', 'ringout'];
+  const GATED_MODES = ['reportcard', 'dir', 'live', 'console', 'mixer', 'soundcheck', 'guide', 'ringout'];
 
   it.each(GATED_MODES)('%s is disabled with all flags off', (mode) => {
     expect(isModeFlagEnabled(mode, ALL_FEATURE_FLAGS_OFF)).toBe(false);
@@ -85,6 +85,14 @@ describe('isModeFlagEnabled (#1520)', () => {
 
   it.each(GATED_MODES.filter((m) => m !== 'live' && m !== 'mixer'))('mixerListen alone opens no tab (%s stays disabled)', (mode) => {
     expect(isModeFlagEnabled(mode, resolveFeatureFlags({ SOUND_BUDDY_FEATURES: 'mixerListen' }))).toBe(false);
+  });
+
+  it('soundcheck follows only the virtualSoundcheck flag, which is off by default', () => {
+    expect(isModeFlagEnabled('soundcheck', resolveFeatureFlags({}))).toBe(false);
+    expect(isModeFlagEnabled('soundcheck', resolveFeatureFlags({ SOUND_BUDDY_FEATURES: 'console,mixer,session' }))).toBe(false);
+    expect(isModeFlagEnabled('soundcheck', resolveFeatureFlags({ SOUND_BUDDY_FEATURES: 'virtualSoundcheck' }))).toBe(true);
+    expect(clampBootMode('soundcheck', settings())).toBe('soundcheck');
+    expect(clampBootMode('soundcheck', settings({ advancedFeaturesEnabled: false }))).toBe('analyze');
   });
 
   it('mixer follows its own flag: on by default (v0.10.2), off with -mixer, even with console on', () => {

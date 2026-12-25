@@ -4,6 +4,7 @@
 import { describe, it, expect } from 'vitest';
 import * as fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { SOUNDCHECK_TAB_ISLAND_ID } from '../../electron/ipc/virtual-soundcheck-contract';
 import { createElement } from 'react';
 import { renderToString } from 'react-dom/server';
 import ModeTabs from './ModeTabs';
@@ -89,6 +90,31 @@ describe('Mixer workspace', () => {
   it('portals MixerPanel onto #tab-mixer', () => {
     const appSrc = fs.readFileSync(fileURLToPath(new URL('./App.tsx', import.meta.url)), 'utf8');
     expect(appSrc).toContain("createPortal(<MixerPanel />, document.getElementById('tab-mixer')!)");
+  });
+});
+
+describe('Soundcheck workspace (ADR-0176)', () => {
+  const appSrc = fs.readFileSync(fileURLToPath(new URL('./App.tsx', import.meta.url)), 'utf8');
+  const css = fs.readFileSync(fileURLToPath(new URL('./styles/app.css', import.meta.url)), 'utf8');
+
+  it('has one full-stage island beside the workspace', () => {
+    const stage = markup.slice(markup.indexOf('<div id="stage">'), markup.indexOf('<div id="reportcard-view">'));
+    const island = `<div class="tab-content" id="${SOUNDCHECK_TAB_ISLAND_ID}"></div>`;
+    expect(stage.indexOf(island)).toBeGreaterThan(stage.indexOf('id="live-eq-pane"'));
+    expect(markup.split(island)).toHaveLength(2);
+  });
+
+  it('portals the panel through SoundcheckIsland and installs the tab guard', () => {
+    expect(appSrc).toContain('createPortal(<SoundcheckIsland />, document.getElementById(SOUNDCHECK_TAB_ISLAND_ID)!)');
+    expect(appSrc).toContain('modeSwitch.installSoundcheckTabGuard()');
+  });
+
+  it('loads the panel stylesheet first and fills the stage in soundcheck mode', () => {
+    const [, href] = /@import '([^']+virtual-soundcheck\.css)';/.exec(css)!;
+    expect(fs.existsSync(fileURLToPath(new URL(`./styles/${href}`, import.meta.url)))).toBe(true);
+    expect(css.indexOf('@import')).toBeLessThan(css.indexOf('{'));
+    expect(css).toContain('body.soundcheck-active #workspace { display:none; }');
+    expect(css).toContain(`#${SOUNDCHECK_TAB_ISLAND_ID}.active { display:flex;`);
   });
 });
 
@@ -312,8 +338,7 @@ describe('Existing tabs stay intact under the unified Analyze picker (#543)', ()
     expect(modeTabsMarkup).not.toContain('data-mode="reportcard"');
   });
 
-  it('has no retired standalone tab or portal island', () => {
-    expect(markup).not.toContain(`tab-${"soundcheck"}`);
+  it('has no retired portal island', () => {
     expect(markup).not.toContain(`${"soundcheck"}-island`);
   });
 

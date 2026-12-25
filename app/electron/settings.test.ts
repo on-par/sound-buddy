@@ -26,6 +26,7 @@ vi.mock('fs', async (importOriginal) => {
   };
 });
 
+import { VIRTUAL_SOUNDCHECK_APPLY_SETTING } from './ipc/virtual-soundcheck-contract';
 import {
   getSettings,
   updateSettings,
@@ -1719,6 +1720,7 @@ describe('SETTING_SPECS — the single owner of every field invariant (#747)', (
     liveAdjustmentsEnabled: false,
     vocalAutoEqEnabled: false,
     vocalAutoEqConsoleWriteEnabled: false,
+    virtualSoundcheckApplyEnabled: false,
     vocalProfiles: [],
     advancedFeaturesEnabled: false,
     lineCheckCalibrationEnabled: false,
@@ -1953,6 +1955,46 @@ describe('vocalAutoEqConsoleWriteEnabled (#1940 — Labs apply-to-console, defau
   it('accepts only booleans through the IPC patch sanitizer', () => {
     expect(SETTING_SPECS.vocalAutoEqConsoleWriteEnabled.sanitizePatch!(true)).toBe(true);
     expect(SETTING_SPECS.vocalAutoEqConsoleWriteEnabled.sanitizePatch!(1)).toBeUndefined();
+  });
+});
+
+describe('virtualSoundcheckApplyEnabled (ADR-0176 §8: Labs apply to console, default off)', () => {
+  it('is registered under the name main reads it by', () => {
+    expect(Object.keys(SETTING_SPECS)).toContain(VIRTUAL_SOUNDCHECK_APPLY_SETTING);
+  });
+
+  it('defaults to false on a fresh install and for a file without the key', () => {
+    expect(getSettings().virtualSoundcheckApplyEnabled).toBe(false);
+    writeFile({ idealProfile: '' });
+    expect(getSettings().virtualSoundcheckApplyEnabled).toBe(false);
+  });
+
+  it('repairs a non-boolean file value to false', () => {
+    writeFile({ virtualSoundcheckApplyEnabled: 'yes' });
+    expect(getSettings().virtualSoundcheckApplyEnabled).toBe(false);
+  });
+
+  it('flips on and off through updateSettings, persisting to the raw file', () => {
+    expect(updateSettings({ virtualSoundcheckApplyEnabled: true }).virtualSoundcheckApplyEnabled).toBe(true);
+    expect(readFile().virtualSoundcheckApplyEnabled).toBe(true);
+    expect(updateSettings({ virtualSoundcheckApplyEnabled: false }).virtualSoundcheckApplyEnabled).toBe(false);
+  });
+
+  it('accepts only booleans through the IPC patch sanitizer', () => {
+    expect(SETTING_SPECS.virtualSoundcheckApplyEnabled.sanitizePatch!(true)).toBe(true);
+    expect(SETTING_SPECS.virtualSoundcheckApplyEnabled.sanitizePatch!(1)).toBeUndefined();
+  });
+
+  it('has no environment layer: no launch variable turns it on', () => {
+    vi.stubEnv('SOUND_BUDDY_FEATURES', 'all');
+    vi.stubEnv('VIRTUAL_SOUNDCHECK_APPLY_ENABLED', '1');
+    vi.stubEnv('SOUND_BUDDY_VIRTUAL_SOUNDCHECK_APPLY', '1');
+    try {
+      expect(getSettings().virtualSoundcheckApplyEnabled).toBe(false);
+      expect(SETTING_SPECS.virtualSoundcheckApplyEnabled).not.toHaveProperty('envRead');
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 });
 

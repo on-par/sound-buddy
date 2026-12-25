@@ -50,6 +50,7 @@ import type {
   SessionMixDto,
   LoadSessionMixResult,
 } from './api';
+import type { VirtualSoundcheckApi } from './virtual-soundcheck-contract';
 import { createMockSoundBuddy, DEFAULT_MIXER_ASSIST_STATUS } from '../../renderer/src/mock-sound-buddy';
 
 // Type-only imports of the actual producing functions. `import type` is
@@ -81,6 +82,7 @@ type SubInterfaceIntersection = AppInfoApi &
   LiveApi &
   ConsoleApi &
   VocalEqConsoleApi &
+  VirtualSoundcheckApi &
   MixerAssistApi &
   PlaybackApi &
   MixEngineApi &
@@ -266,6 +268,7 @@ describe('SoundBuddyApi composition (TD-011, #405)', () => {
     const analysisSlice: AnalysisApi = api;
     const liveSlice: LiveApi = api;
     const consoleSlice: ConsoleApi = api;
+    const virtualSoundcheckSlice: VirtualSoundcheckApi = api;
     const mixerAssistSlice: MixerAssistApi = api;
     const playbackSlice: PlaybackApi = api;
     const mixEngineSlice: MixEngineApi = api;
@@ -284,6 +287,7 @@ describe('SoundBuddyApi composition (TD-011, #405)', () => {
       analysisSlice,
       liveSlice,
       consoleSlice,
+      virtualSoundcheckSlice,
       mixerAssistSlice,
       playbackSlice,
       mixEngineSlice,
@@ -294,7 +298,7 @@ describe('SoundBuddyApi composition (TD-011, #405)', () => {
       listenerSlice,
     ];
 
-    expect(slices).toHaveLength(16);
+    expect(slices).toHaveLength(17);
     for (const slice of slices) expect(slice).toBeTruthy();
   });
 
