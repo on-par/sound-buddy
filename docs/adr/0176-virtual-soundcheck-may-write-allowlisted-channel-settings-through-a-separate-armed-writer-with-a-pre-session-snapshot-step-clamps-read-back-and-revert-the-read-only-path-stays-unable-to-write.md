@@ -21,8 +21,9 @@ Existing records limit that:
 - ADR-0171 is built. It writes one channel's EQ and high-pass for the vocal EQ coach.
 
 Two facts differ from what ADR-0163 assumed. `packages/console/src/osc-encode.ts` now holds a
-shared internal byte encoder, so a second serializer is no longer needed. And ADR-0175 showed
-that one socket per query fails on this console family; that was the v0.10.2 failure.
+shared internal byte encoder, so a second serializer is no longer needed. And ADR-0175 moved the
+console watch to one shared socket after the v0.10.2 failure. One socket per query is the documented
+theory for that failure, not a packet-captured cause.
 
 The X32/M32 has no authentication. The rails must be structural, not a habit.
 
@@ -35,6 +36,10 @@ document and is not grounded in this repo. It is unverified until the desk run i
 
 - The tier covers X32/M32 input channels 01 to 32 and the FX returns in §3, from the Electron
   main process, during a Virtual Soundcheck session only.
+- A **session** starts when the engineer opens Virtual Soundcheck on a recording and ends when they
+  close it or the app quits. Main tracks it. With no active session, main refuses to arm or apply.
+- A **step** is one computed suggestion for one channel or one FX return. It can change several
+  parameters. Each one must pass its own clamp and budget, or the whole step is refused.
 - It amends ADR-0161 §1 ("The Electron/Mac console surface stays read-only"), ADR-0075's
   read-only IPC surface, and ADR-0163 §5 (no snapshot revert). A soundcheck is not a live
   service, so a bounded session revert is acceptable here. **These amendments apply to this tier
@@ -118,6 +123,9 @@ fader-to-float inverse and its step grid are also [DESK] (ADR-0163 §10).
 All are read from the fresh pre-read (§11), never from a cached value.
 
 - Compressor writes need the mode token `COMP`. On an expander the same change does the opposite.
+- An EQ step is refused when it would change an active low cut or high cut band (`LCut`, `HCut`), or
+  switch the EQ on or off while one is stored. No step sets a band to a cut type. This extends
+  ADR-0171 §6. Revert may restore a cut type.
 - Gate writes are refused when the mode token is `DUCK`.
 - FX send writes need `isActiveSend` (the send is on and above `-oo`) and a bus that an
   `/fx/N/source` line names.
@@ -125,14 +133,18 @@ All are read from the fresh pre-read (§11), never from a cached value.
 
 ### 7. Step clamps and session budgets
 
-- A step clamp is measured from the pre-read value. A session budget is measured from the baseline
-  taken at arm (§10). Both must pass.
+- A step clamp is measured from the pre-read value. A session budget is measured from the ledger
+  baseline (§10), so arming again does not reset it. Both must pass.
+- **A switched-off EQ counts as flat** (ADR-0171 §6). Every band's gain change is measured between
+  what is heard before and after the step. Switching the EQ on or off is therefore refused when any
+  band would move more than the gain clamp or land outside the gain budget.
 - Some budget cells are fixed limits on the value sent, as in ADR-0171 §5: EQ gain −6 to +3 dB,
   EQ Q 0.7 to 4, HPF 20 to 400 Hz, gate threshold and range, makeup 0 to 12 dB, and every
   "at most". The ± figures and the HPF 1.5 octaves are distances from the baseline.
 - Clamps work in both directions. ADR-0163's gentler-only rule for dynamics does not apply here.
 - Where §3 gives a parameter no budget (EQ frequency, compressor ratio, gate and compressor
-  times), only the step clamp and the argument's own range limit it.
+  times), only the step clamp and the argument's own range limit it. EQ band type, HPF slope and the
+  on switches have neither a clamp nor a budget. Only the rules above and in §6 limit them.
 - Main computes, clamps and quantizes. A step whose quantized value equals the pre-read value is
   refused as a no-op.
 
@@ -171,6 +183,9 @@ checked the same way. The bit order of the group masks is [DESK]; the desk run c
 - The result is saved under userData `console-captures/` as a `.local.scn` file. It is for manual
   recovery by the engineer. **The app never loads a scene.**
 - The same lines are parsed into an in-memory baseline for every writable parameter.
+- If a pre-read shows that the desk changed a parameter since arm, or since Sound Buddy last wrote it,
+  the desk value becomes that parameter's baseline. Budgets and revert use the new baseline, so
+  revert never throws away the engineer's own change.
 - If the walk is incomplete, or the file cannot be saved, arming fails and nothing is writable.
 
 ### 11. Apply sequence
@@ -183,10 +198,13 @@ One step runs at a time.
 4. Quantize to the console grid. Refuse a no-op.
 5. Encode **every** message. If one is refused, nothing is sent.
 6. Record the attempted values in the ledger (§14), so a lost reply can still be reverted.
-7. Send in order, at most 20 messages per second.
-8. Settle, then read back.
+7. Send in order, at most 20 messages per second. Check the arm and link state again before each
+   message. If either is lost, send nothing more.
+8. Settle, then read back, also after a send that stopped part way. If the console cannot be read,
+   the write stays unconfirmed (§14).
 
-A write datagram is **never retried, queued or replayed**. A lost write shows up in the read-back.
+A write datagram is **never retried, queued or replayed**. A lost write shows up in the read-back,
+unless the change was smaller than the §12 tolerance.
 
 ### 12. Read-back tolerances
 
@@ -219,7 +237,10 @@ session, disarms it, and keeps revert available.
   - If the value already equals the baseline, there is nothing to send.
   - If the desk changed it, the desk value stays and is listed for the engineer. **The desk wins**
     (ADR-0163 §5).
-- After an unconfirmed write, the attempted value also counts as Sound Buddy's.
+- "Equals" means within the §12 tolerance.
+- After an unconfirmed write, the attempted value also counts as Sound Buddy's. After a read-back
+  mismatch, so does the value that was read back. Otherwise revert would mistake a write that landed
+  wrong for a desk change and leave it in place.
 - **Revert needs consent only.** It does not need the arm state or the Labs setting, so it
   survives a relock.
 - Revert is exempt from step clamps, session budgets and the mute guard. It still uses the same
@@ -232,11 +253,14 @@ session, disarms it, and keeps revert available.
 
 The session disarms on any of these:
 
-- 2 minutes without a write or a measured pass;
+- the Virtual Soundcheck session ends (§1);
+- 2 minutes without a write or a completed Smart mixing measurement;
 - the link is not online;
 - the console IP or identity changes;
 - Electron `powerMonitor` reports `suspend` or `lock-screen`;
-- consent is revoked, the feature flag is off, or the Labs setting is off;
+- consent is revoked, or the Labs setting is off;
+- the feature flag for Virtual Soundcheck is off, if it has one (ADR-0148). The flag only hides the
+  feature and never counts as a write gate (§8);
 - any read-back failure.
 
 Reconnecting never re-arms. Arming again takes a new snapshot file, but the ledger keeps the
@@ -245,8 +269,8 @@ revert return to Sound Buddy's own value.
 
 ### 16. Renderer isolation and gate tests
 
-- IPC carries `{ stepId }` or `{ channel }` only. Main looks up the value it computed itself
-  (ADR-0163 §15). The renderer cannot supply an address, value or IP. An unknown or stale id is
+- Apply carries `{ stepId }` only. Revert names one channel, one FX return or the whole session.
+  Main looks up the value it computed itself (ADR-0163 §15). The renderer cannot supply an address, value or IP. An unknown or stale id is
   refused.
 - The gate tests are **extended in the same PR as the writer, and no existing assertion is
   loosened**:
@@ -301,7 +325,7 @@ Positive:
 Negative:
 
 - **The console has no authentication.** These rails stop our own mistakes, not a hostile device on
-  the LAN. ADR-0060's management-VLAN advice still stands.
+  the LAN. The management-VLAN advice in the ADR-0060 OSC spike still stands.
 - **Snapshots are in memory.** The baseline and the ledger are lost when the app quits or crashes,
   and one-click revert goes with them. The saved `.local.scn` file remains, but the engineer must
   restore it by hand.
@@ -312,6 +336,12 @@ Negative:
   the dialog must name them and existing grants must be confirmed again.
 - Compressor ratio, EQ frequency and gate and compressor times have no session budget. Repeated
   steps can move them across their full range.
+- Switching the high-pass on or changing its slope has no step clamp. One step can engage a high-pass
+  anywhere in its 20 to 400 Hz limit.
+- The read-back tolerance is about one console grid step or wider, so a lost one-step change can pass
+  as applied.
+- Sound Buddy does not check that a channel is fed by playback. The engineer must not arm during a
+  live service.
 - Channel and FX return linking is not guarded. If the desk copies a write to a linked partner, the
   partner is outside the ledger and revert may not restore it. The desk run records the behavior.
 - `/node` text can be truncated (ADR-0163 §18), so revert restores the nearest grid value to the
@@ -324,8 +354,10 @@ Negative:
 
 - [ADR-0006: consent modal only](0006-tier-2-console-network-consent-is-granted-only-by-the-first-run-modal-never-by-a-settings-toggle.md)
 - [ADR-0060: read-only guardrail inside encodeOscMessage](0060-read-only-guardrail-is-enforced-inside-encodeoscmessage-itself-not-by-callers.md)
+- [ADR-0060: OSC spike, write threat model and management VLAN](0060-osc-feasibility-spike-371-concludes-feasible-with-environmental-security-risk-packages-console-owns-the-wire-format-electron-main-owns-the-socket.md)
 - [ADR-0063: four-client cap](0063-silent-four-client-cap-refusal-is-detected-via-absence-of-meters-frames-not-absence-of-xremote-pushes.md)
 - [ADR-0075: read-only console IPC surface](0075-the-console-ipc-surface-is-read-only-by-construction-two-read-channels-guarded-by-a-source-scan-gate.md)
+- [ADR-0148: feature flags](0148-non-hedgehog-workspaces-sit-behind-an-env-only-feature-flag-registry-default-off-enforced-at-switchmode.md)
 - [ADR-0161: iOS EQ-only writer](0161-ios-may-write-console-eq-only-through-a-separate-armed-writer-with-delta-limits-auto-relock-and-pre-session-undo-the-read-only-path-stays-unable-to-write.md)
 - [ADR-0163: Mac Mixer armed writer](0163-the-mac-mixer-may-write-seven-channel-parameters-only-through-a-separate-armed-writer-with-read-back-and-per-move-undo-the-read-only-path-stays-unable-to-write.md)
 - [ADR-0171: Mac vocal EQ coach writer](0171-the-mac-vocal-eq-coach-may-write-one-channels-eq-and-high-pass-through-an-allowlisted-encoder-behind-consent-and-a-separate-labs-opt-in-with-explicit-apply-caps-mute-refusal-and-main-held-undo.md)
