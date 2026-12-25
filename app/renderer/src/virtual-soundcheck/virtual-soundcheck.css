@@ -1,0 +1,98 @@
+/* Copyright (c) 2026 Patrick Robinson (on-par). All rights reserved. */
+/* Licensed under the Sound Buddy Desktop Application License (app/LICENSE). */
+
+/* Soundcheck panel (ADR-0176). Every class starts with vsc- so nothing leaks. */
+.vsc-panel { display:flex; flex-direction:column; gap:12px; height:100%; padding:16px; overflow:auto; color:var(--text-primary); font-size:var(--fs-body-sm); }
+.vsc-head h2 { font-size:var(--fs-h3); font-weight:var(--fw-semibold); }
+.vsc-head p { color:var(--text-tertiary); }
+.vsc-heading { font-size:var(--fs-body); font-weight:var(--fw-semibold); }
+.vsc-subheading { font-size:var(--fs-label); font-weight:var(--fw-semibold); color:var(--text-secondary); }
+.vsc-panel ul,
+.vsc-panel ol { list-style:none; margin:0; padding:0; }
+
+/* Stays in view while the channel list scrolls, so the armed state, Revert
+   session and Stop are always one click away. */
+.vsc-bar { position:sticky; top:-16px; z-index:2; flex-shrink:0; display:flex; align-items:center; flex-wrap:wrap; gap:8px 16px; padding:10px 12px; background:var(--bg-panel-2); border:1px solid var(--border-default); border-radius:var(--radius-md); }
+.vsc-bar[data-armed="true"] { border-color:var(--issue-500); box-shadow:inset 3px 0 0 var(--issue-500); }
+.vsc-modes { display:flex; align-items:center; gap:14px; border:none; }
+.vsc-modes legend { float:left; margin-right:12px; color:var(--text-tertiary); }
+.vsc-modes label,
+.vsc-check { display:flex; align-items:center; gap:6px; color:var(--text-secondary); }
+/* Drawn by hand: a native disabled radio hides which mode a session runs in. */
+.vsc-modes input { appearance:none; width:14px; height:14px; border:1px solid var(--neutral-400); border-radius:var(--radius-full); }
+.vsc-modes input:checked { border:4px solid var(--primary); }
+.vsc-modes label:has(input:checked) { color:var(--text-primary); font-weight:var(--fw-semibold); }
+.vsc-modes label:has(input:disabled:not(:checked)) { opacity:0.45; }
+.vsc-check input { accent-color:var(--primary); }
+.vsc-arm { display:flex; align-items:center; flex-wrap:wrap; gap:8px 12px; }
+.vsc-armed { display:flex; align-items:center; gap:10px; color:var(--issue-text); }
+.vsc-armed strong { font-weight:var(--fw-semibold); }
+.vsc-countdown { font-family:var(--font-mono); font-size:var(--fs-data-sm); font-variant-numeric:tabular-nums; }
+.vsc-snapshot { display:flex; flex-direction:column; gap:4px; color:var(--text-secondary); }
+.vsc-snapshot progress { width:100%; height:4px; accent-color:var(--primary); }
+.vsc-bar-end { display:flex; gap:8px; margin-left:auto; }
+.vsc-bar .vsc-reason { flex-basis:100%; }
+
+.vsc-body { display:grid; grid-template-columns:minmax(380px,460px) minmax(0,1fr); gap:12px; align-items:start; }
+.vsc-setup { display:flex; flex-direction:column; align-items:flex-start; gap:12px; padding:14px; background:var(--bg-panel); border:1px solid var(--border-subtle); border-radius:var(--radius-md); }
+.vsc-setup > * { max-width:100%; }
+.vsc-field { display:flex; flex-direction:column; gap:4px; width:100%; }
+.vsc-field > label { font-size:var(--fs-label); color:var(--text-tertiary); }
+.vsc-field-row { display:flex; gap:8px; }
+.vsc-panel select { min-width:0; width:100%; height:var(--control-h-sm); padding:0 8px; background:var(--surface-inset); color:var(--text-primary); border:1px solid var(--border-default); border-radius:var(--radius-sm); font:inherit; }
+.vsc-panel select:disabled { opacity:0.6; }
+.vsc-status { display:grid; grid-template-columns:auto 1fr; gap:4px 12px; }
+.vsc-status dt { color:var(--text-tertiary); }
+.vsc-status dd { color:var(--text-secondary); }
+.vsc-status .vsc-online { color:var(--good-text); }
+.vsc-mapping { display:flex; flex-direction:column; gap:6px; width:100%; }
+.vsc-mapping-head { display:flex; align-items:center; justify-content:space-between; min-height:var(--control-h-sm); }
+.vsc-mapping table { width:100%; border-collapse:collapse; table-layout:fixed; }
+.vsc-mapping th { padding:4px 6px; text-align:left; font-size:var(--fs-micro); font-weight:var(--fw-medium); color:var(--text-tertiary); }
+.vsc-mapping td { padding:4px 6px; border-top:1px solid var(--border-subtle); color:var(--text-secondary); overflow-wrap:anywhere; }
+.vsc-col-channel { width:36%; }
+.vsc-col-match { width:92px; }
+.vsc-match { display:block; font-size:var(--fs-label); }
+.vsc-mapping tr[data-assumed="true"] .vsc-match,
+.vsc-assumed-note { color:var(--check-text); }
+
+.vsc-main,
+.vsc-main > section,
+.vsc-strips { display:flex; flex-direction:column; gap:10px; min-width:0; }
+.vsc-strip { display:flex; flex-direction:column; gap:10px; padding:12px 14px; background:var(--bg-panel); border:1px solid var(--border-subtle); border-radius:var(--radius-md); }
+.vsc-strip[data-active="true"] { border-color:var(--gold-500); }
+.vsc-strip-head { display:flex; align-items:center; flex-wrap:wrap; gap:6px 12px; }
+.vsc-strip-title { font-size:var(--fs-body); font-weight:var(--fw-semibold); }
+.vsc-role,
+.vsc-activity,
+.vsc-rec-basis { color:var(--text-tertiary); }
+.vsc-strip-actions { display:flex; gap:8px; margin-left:auto; }
+.vsc-badge { padding:1px 8px; font-size:var(--fs-micro); color:var(--text-secondary); background:var(--surface-raised); border-radius:var(--radius-pill); }
+.vsc-stages { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:4px; }
+.vsc-stages li { padding-top:4px; font-size:var(--fs-micro); color:var(--text-tertiary); border-top:3px solid var(--meter-idle); }
+.vsc-stages li[data-progress="done"] { border-color:var(--good-500); }
+.vsc-stages li[data-progress="reached"] { border-color:var(--gold-700); color:var(--text-secondary); }
+.vsc-stages li[data-progress="active"] { border-color:var(--gold-500); color:var(--gold-text); }
+
+.vsc-recs { display:grid; grid-template-columns:repeat(auto-fill,minmax(270px,1fr)); gap:8px; }
+.vsc-rec { display:flex; flex-direction:column; gap:8px; padding:10px 12px; background:var(--bg-panel-2); border-radius:var(--radius-sm); }
+.vsc-rec-head { display:flex; align-items:baseline; flex-wrap:wrap; gap:2px 8px; }
+.vsc-rec-title { font-weight:var(--fw-semibold); }
+.vsc-rec-head .vsc-badge { margin-left:auto; }
+.vsc-rec-body dt { font-size:var(--fs-micro); color:var(--text-tertiary); }
+.vsc-rec-body dd { color:var(--text-secondary); }
+.vsc-rec-body dd + dt { margin-top:6px; }
+.vsc-changes li { display:flex; justify-content:space-between; flex-wrap:wrap; gap:0 12px; }
+.vsc-value { font-family:var(--font-mono); font-size:var(--fs-data-sm); color:var(--gold-text); }
+.vsc-rec-foot { display:flex; align-items:center; gap:10px; margin-top:auto; }
+
+.vsc-reason,
+.vsc-empty,
+.vsc-note { color:var(--text-secondary); }
+.vsc-reason { font-size:var(--fs-label); }
+.vsc-error { color:var(--issue-text); }
+.vsc-kept { padding-top:8px; border-top:1px solid var(--border-subtle); color:var(--text-secondary); }
+.rig-dialog-card.vsc-arm-card { width:min(440px,calc(100vw - 48px)); }
+.vsc-sr { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
+
+@media (max-width:960px) { .vsc-body { grid-template-columns:minmax(0,1fr); } }
