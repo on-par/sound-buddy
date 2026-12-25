@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { GRID_FREQS, getProfile } from "../profiles/index.js";
 import { bandResponseDb, eqCurveDb, type ChannelEq } from "./peq.js";
-import { solveVocalEq, DEFAULT_VOCAL_LIMITS, vocalTarget, DEFAULT_VOCAL_TARGET_ID, roundSuggestion } from "./solve.js";
+import { solveVocalEq, vocalLowEnd, DEFAULT_VOCAL_LIMITS, vocalTarget, DEFAULT_VOCAL_TARGET_ID, roundSuggestion } from "./solve.js";
 
 const target = vocalTarget();
 const LEVEL = -30;
@@ -304,5 +304,19 @@ describe("pointWeights", () => {
       expect(() => solveVocalEq({ ...base, pointWeights: GRID_FREQS.map(() => bad) })).toThrow(/finite and zero or more/);
     }
     expect(() => solveVocalEq({ ...base, pointWeights: GRID_FREQS.map(() => 0) })).toThrow(/raise at least one point weight/);
+  });
+});
+
+describe("vocalLowEnd", () => {
+  it("puts the high-pass under the lowest note and starts the bands half an octave above it", () => {
+    const { hpfHz, fitLowHz } = vocalLowEnd(150);
+    expect(hpfHz).toBeCloseTo(120, 9);
+    expect(fitLowHz).toBeCloseTo(120 * Math.SQRT2, 9);
+  });
+
+  it("holds the corner inside the limits and never fits below fitLowHz", () => {
+    expect(vocalLowEnd(300).hpfHz).toBe(150);
+    expect(vocalLowEnd(70)).toEqual({ hpfHz: 60, fitLowHz: 100 });
+    expect(vocalLowEnd(70, { hpfMinHz: 80 }).hpfHz).toBe(80);
   });
 });

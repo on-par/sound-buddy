@@ -1,6 +1,8 @@
 import { describe, it, expect } from "vitest";
 import { GRID_FREQS } from "../profiles/index.js";
+import { eqCurveDb, type ChannelEq } from "../vocal-eq/peq.js";
 import { comparePasses, type ComparePassesInput } from "./compare.js";
+import { recommendEq } from "./eq.js";
 import { eqTargetForRole } from "./eq-targets.js";
 import type { SoundcheckPassMeasurement, SoundcheckSignalMeasurement } from "./types.js";
 
@@ -92,6 +94,47 @@ describe("comparePasses", () => {
     // The hump sits in the noise, so what is left has not changed.
     const maskHump = GRID_FREQS.map((f, i) => (f > 500 && f < 8000 ? HUMP[i] : HUMP[i] - 30));
     expect(compare(pass(HUMP, { noiseCurveDb: maskHump }), pass(HUMP)).verdict).toBe("unchanged");
+  });
+
+  it.each([120, 150, 200])("does not call a recommended high-pass worse when the voice starts at %i Hz", (lowHz) => {
+    const bands = [125, 500, 2000, 8000].map((freqHz) => ({ type: "peq" as const, freqHz, gainDb: 0, q: 1 }));
+    const rollOff = GRID_FREQS.map((f) => (f < lowHz ? -24 * Math.log2(lowHz / f) : 0));
+    for (const hpf of [null, { freqHz: 80, slope: 18 as const }]) {
+      const currentEq: ChannelEq = { hpf, bands };
+      const before = plus(ON_TARGET, rollOff, eqCurveDb(currentEq, GRID_FREQS));
+      const r = recommendEq({
+        channel: 1,
+        freqs: GRID_FREQS,
+        roomCurveDb: before,
+        systemResponse: null,
+        currentEq,
+        role: "lead-vocal",
+        pointWeights: GRID_FREQS.map(() => 1),
+      })!;
+      expect(r.hpf).not.toBeNull();
+      const c = compare(pass(before), pass(plus(before, r.predictedDeltaDb)), { predictedDeltaDb: r.predictedDeltaDb });
+      expect(c.verdict).toBe("unchanged");
+    }
+  });
+
+  it("still sees a low band move that is inside the voice", () => {
+    const boomy = plus(ON_TARGET, bell(160, 6));
+    expect(compare(pass(boomy), pass(ON_TARGET), { predictedDeltaDb: bell(160, -6) }).verdict).toBe("improved");
+  });
+
+  it("ignores changes outside the range the bands are fitted in", () => {
+    const outside = GRID_FREQS.map((f) => (f < 100 || f > 12000 ? 9 : 0));
+    const r = compare(pass(ON_TARGET), pass(plus(ON_TARGET, outside)));
+    expect(r.verdict).toBe("unchanged");
+    expect(r.targetErrorAfterDb).toBeCloseTo(r.targetErrorBeforeDb, 9);
+  });
+
+  it("rejects a reading that is not a number instead of treating it as silence", () => {
+    const broken = HUMP.map((v, i) => (i === 20 ? NaN : v));
+    expect(() => compare(pass(broken), pass(HALF))).toThrow(/room curve of the first pass.*measure the pass again/);
+    expect(() => compare(pass(HUMP), pass(HALF, { noiseCurveDb: broken }))).toThrow(/noise curve of the second pass/);
+    expect(() => compare(pass(HUMP), pass(HALF), { predictedDeltaDb: broken })).toThrow(/predicted EQ change/);
+    expect(() => compare(pass(HUMP, { room: signal(HUMP, { rmsDbfs: NaN }) }), pass(HALF))).toThrow(/RMS level of the first pass/);
   });
 
   it("is inconclusive when the two passes played different material", () => {

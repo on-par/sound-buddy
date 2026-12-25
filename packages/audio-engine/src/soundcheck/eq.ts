@@ -1,6 +1,6 @@
-import { estimateLowFundamentalHz, LTAS_FLOOR_DB } from "../vocal-eq/ltas.js";
+import { estimateLowFundamentalHz, logInterp, LTAS_FLOOR_DB } from "../vocal-eq/ltas.js";
 import { eqCurveDb, type ChannelEq, type EqBand, type HighPass } from "../vocal-eq/peq.js";
-import { roundSuggestion, solveVocalEq, type VocalEqInput } from "../vocal-eq/solve.js";
+import { FREQ_SIG_FIGS, GAIN_STEP_DB, Q_STEP, roundSuggestion, solveVocalEq, type VocalEqInput } from "../vocal-eq/solve.js";
 import { eqTargetForRole } from "./eq-targets.js";
 import type { SystemResponse } from "./system-response.js";
 import type { EqRecommendation, SoundcheckRole } from "./types.js";
@@ -14,6 +14,8 @@ export interface RecommendEqInput {
   /**
    * Bands in console order (1 to 4). A switched-off EQ counts as flat: pass its
    * bands with 0 dB gain so the frequency and Q clamps still see the desk values.
+   * That does not work for a stored low or high cut, which has no gain to zero:
+   * make no EQ recommendation then, because ADR-0176 §6 refuses the step.
    */
   currentEq: ChannelEq;
   role: SoundcheckRole;
@@ -74,7 +76,7 @@ interface Dial {
 /**
  * `wanted` as far as one step from `current` gets it, on the dial. A value
  * that rounds out of range moves one position back in. A current value that
- * one step cannot bring inside the limits stays, so it is never sent.
+ * one step cannot bring inside the limits comes back unchanged.
  */
 function stepToward(dial: Dial, wanted: number, current: number | undefined): number {
   const range = current === undefined ? dial.limits : reachable(dial.step(current), dial.limits);
@@ -86,9 +88,6 @@ function stepToward(dial: Dial, wanted: number, current: number | undefined): nu
   return rounded;
 }
 
-const GAIN_DIAL_DB = 0.5;
-const Q_DIAL = 0.1;
-const FREQ_SIG_FIGS = 3;
 const FLAT_BELL: EqBand = { type: "peq", freqHz: 1000, gainDb: 0, q: 1 };
 
 const roundBand = (over: Partial<EqBand>) => roundSuggestion({ ...FLAT_BELL, ...over, reason: "over-target" });
@@ -97,13 +96,13 @@ const GAIN: Dial = {
   limits: GAIN_LIMITS_DB,
   step: gainStep,
   round: (gainDb) => roundBand({ gainDb }).gainDb,
-  position: () => GAIN_DIAL_DB,
+  position: () => GAIN_STEP_DB,
 };
 const Q: Dial = {
   limits: Q_LIMITS,
   step: (q) => ratioStep(q, Q_STEP_CLAMP_RATIO),
   round: (q) => roundBand({ q }).q,
-  position: () => Q_DIAL,
+  position: () => Q_STEP,
 };
 const FREQ: Dial = {
   limits: FREQ_LIMITS_HZ,
@@ -155,27 +154,21 @@ function assignments(freeCount: number, wantedCount: number): Array<Array<number
   });
 }
 
-/** Room minus the shape of the system response, and what each point is worth. */
+/** Room minus the system response, and what each point is worth. */
 function channelView(input: RecommendEqInput): { viewDb: number[]; weights: number[] } {
   const { freqs, roomCurveDb, pointWeights, systemResponse } = input;
-  const systemDb = freqs.map((f) => {
-    if (!systemResponse) return null;
-    const at = systemResponse.freqs.findIndex((s) => Math.max(s / f, f / s) < SAME_POINT_RATIO);
-    return at === -1 ? null : systemResponse.magnitudeDb[at];
-  });
-  // Only the shape is taken out. Its level would show up as a step in the
-  // spectrum where the estimate starts and ends.
-  const known = systemDb.filter((v): v is number => v !== null);
-  const systemLevel = known.reduce((a, b) => a + b, 0) / Math.max(1, known.length);
+  const system = systemResponse && systemResponse.freqs.length > 0 ? systemResponse : null;
+  const isCovered = (f: number) => system !== null && system.freqs.some((s) => Math.max(s / f, f / s) < SAME_POINT_RATIO);
   return {
+    // Points without an estimate use the nearest ones, so the spectrum has no
+    // step where the estimate starts and ends. Overall level does not matter.
     viewDb: roomCurveDb.map((room, i) => {
-      const system = systemDb[i];
-      const v = system === null ? room : room - (system - systemLevel);
-      return Number.isFinite(v) ? v : LTAS_FLOOR_DB;
+      if (!Number.isFinite(room)) return LTAS_FLOOR_DB;
+      return system ? room - logInterp(system.freqs, system.magnitudeDb, freqs[i]) : room;
     }),
     weights: roomCurveDb.map((room, i) => {
       if (!Number.isFinite(room)) return 0;
-      return systemDb[i] === null ? pointWeights[i] * NO_SYSTEM_ESTIMATE_WEIGHT : pointWeights[i];
+      return isCovered(freqs[i]) ? pointWeights[i] : pointWeights[i] * NO_SYSTEM_ESTIMATE_WEIGHT;
     }),
   };
 }
@@ -191,6 +184,16 @@ function assertInput(input: RecommendEqInput): void {
   if (input.roomCurveDb.length !== points || input.pointWeights.length !== points) {
     throw new Error(
       `The frequency grid has ${points} points but channel ${input.channel} has ${input.roomCurveDb.length} room values and ${input.pointWeights.length} weights; pass one value per grid point.`,
+    );
+  }
+  const bad = input.roomCurveDb.findIndex((db) => Number.isNaN(db));
+  if (bad !== -1) {
+    throw new Error(`The room value of channel ${input.channel} at ${input.freqs[bad]} Hz is not a number; measure the channel again.`);
+  }
+  const system = input.systemResponse;
+  if (system && system.freqs.length !== system.magnitudeDb.length) {
+    throw new Error(
+      `The system response has ${system.magnitudeDb.length} values for ${system.freqs.length} frequencies; pass one value per frequency.`,
     );
   }
   if (input.currentEq.bands.length > MAX_BANDS) {

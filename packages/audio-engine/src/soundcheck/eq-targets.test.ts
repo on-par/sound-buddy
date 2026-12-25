@@ -34,6 +34,12 @@ describe("eqTargetForRole", () => {
     }
   });
 
+  it("keeps the high-pass at 80 Hz or above for supporting voices only", () => {
+    expect(eqTargetForRole("backing-vocal").limits).toEqual({ hpfMinHz: 80 });
+    expect(eqTargetForRole("speech").limits).toEqual({ hpfMinHz: 80 });
+    expect(eqTargetForRole("lead-vocal").limits).toEqual({});
+  });
+
   it("returns a fresh target each time, so a caller cannot change the table", () => {
     const first = eqTargetForRole("speech");
     (first.dbOffsets as number[])[0] = 99;

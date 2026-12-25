@@ -90,6 +90,25 @@ describe("recommendEq", () => {
     expect(recommendEq(input(bell(2000, 8), FLAT_FOUR, { roomCurveDb: GRID_FREQS.map(() => -Infinity) }))).toBeNull();
   });
 
+  it("ignores silent points in an otherwise usable curve", () => {
+    const i = input(bell(2000, 8));
+    const silentTop = (f: number) => f > 9000;
+    const roomCurveDb = i.roomCurveDb.map((v, k) => (silentTop(GRID_FREQS[k]) ? -Infinity : v));
+    const pointWeights = GRID_FREQS.map((f) => (silentTop(f) ? 0 : 1));
+    expect(recommendEq({ ...i, roomCurveDb })).toEqual(recommendEq({ ...i, pointWeights }));
+  });
+
+  it("rejects a room value that is not a number", () => {
+    const roomCurveDb = input(() => 0).roomCurveDb.map((v, k) => (k === 20 ? NaN : v));
+    expect(() => recommendEq(input(() => 0, FLAT_FOUR, { roomCurveDb }))).toThrow(/not a number.*measure the channel again/);
+  });
+
+  it("leaves the bands alone when the improvement is too small to hear", () => {
+    // Taking back 0.4 dB lowers the error, but by less than the 0.15 dB minimum.
+    const eq: ChannelEq = { hpf: { freqHz: 80.6, slope: 18 }, bands: [peq(125, 0), peq(500, 0), peq(2000, 0.4), peq(8000, 0)] };
+    expect(recommendEq(input(() => 0, eq))).toBeNull();
+  });
+
   it("takes back an engineer's band the target does not ask for, one step at a time", () => {
     const eq: ChannelEq = { ...FLAT_FOUR, bands: [peq(125, 0), peq(500, 0), peq(2000, 5), peq(8000, 0)] };
     const r = recommendEq(input(() => 0, eq))!;
@@ -197,6 +216,25 @@ describe("recommendEq", () => {
       const freqs = GRID_FREQS.filter((f) => f >= 400);
       const systemResponse = { freqs, magnitudeDb: freqs.map(() => -25), channelCount: 3 };
       expect(recommendEq(input(() => 0, settled, { systemResponse }))).toBeNull();
+    });
+
+    it("does not turn a tilted system into a boost where its coverage ends", () => {
+      const settled: ChannelEq = { ...FLAT_FOUR, hpf: { freqHz: 80.6, slope: 18 } };
+      const tilt = (f: number) => -4 * Math.log2(f / 1000);
+      const freqs = GRID_FREQS.filter((f) => f >= 300);
+      const systemResponse = { freqs, magnitudeDb: freqs.map(tilt), channelCount: 3 };
+      const bands = recommendEq(input(tilt, settled, { systemResponse }))?.bands ?? [];
+      expect(bands.filter((b) => b.gainDb > 0)).toEqual([]);
+    });
+
+    it("treats an estimate with no points as no estimate", () => {
+      const empty: SystemResponse = { freqs: [], magnitudeDb: [], channelCount: 0 };
+      expect(recommendEq(input(hump, FLAT_FOUR, { systemResponse: empty }))).toEqual(recommendEq(input(hump)));
+    });
+
+    it("rejects an estimate whose values do not match its frequencies", () => {
+      const systemResponse: SystemResponse = { freqs: GRID_FREQS, magnitudeDb: [0], channelCount: 3 };
+      expect(() => recommendEq(input(hump, FLAT_FOUR, { systemResponse }))).toThrow(/system response has 1 values/);
     });
 
     it("gives points without an estimate half the weight", () => {

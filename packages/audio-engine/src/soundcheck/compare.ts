@@ -1,7 +1,13 @@
-import { logInterp, LTAS_FLOOR_DB } from "../vocal-eq/ltas.js";
+import { estimateLowFundamentalHz, logInterp, LTAS_FLOOR_DB } from "../vocal-eq/ltas.js";
+import { DEFAULT_VOCAL_LIMITS, vocalLowEnd } from "../vocal-eq/solve.js";
 import type { SoundcheckEqTarget } from "./eq-targets.js";
 import type { SoundcheckPassMeasurement, SoundcheckVerdict } from "./types.js";
 
+/**
+ * The room curves are scored as given. When recommendEq was given a system
+ * response, take the same response out of both room curves first. Otherwise a
+ * change can land as predicted and still count as worse.
+ */
 export interface ComparePassesInput {
   before: SoundcheckPassMeasurement;
   after: SoundcheckPassMeasurement;
@@ -32,8 +38,6 @@ const MIN_PASS_SEC = 5;
 const MIN_SNR_DB = 6;
 /** Fewer usable grid points than this (about 2.5 octaves) cannot carry a verdict. */
 const MIN_USABLE_POINTS = 12;
-/** Points outside this range are the high-pass's job, or air the target barely constrains. */
-const ERROR_RANGE_HZ = { low: 100, high: 12000 } as const;
 /** The dry stems may differ by this much (RMS dB) and still be the same material. */
 const MAX_SOURCE_DRIFT_DB = 1.5;
 /** The measured change may miss the predicted one by this much (RMS dB) and still be its result. */
@@ -51,6 +55,11 @@ function levelMatchedRms(values: readonly number[], points: readonly number[]): 
   return Math.sqrt(points.reduce((sum, i) => sum + (values[i] - mean) ** 2, 0) / points.length);
 }
 
+/** Silence is -Infinity. NaN is a broken measurement and must not pass for silence. */
+function assertNumbers(what: string, values: readonly number[]): void {
+  if (values.some((v) => Number.isNaN(v))) throw new Error(`The ${what} holds a value that is not a number; measure the pass again.`);
+}
+
 function assertComparable({ before, after, predictedDeltaDb }: ComparePassesInput): void {
   if (before.channel !== after.channel) {
     throw new Error(`Cannot compare channel ${before.channel} with channel ${after.channel}; pass two measurements of the same channel.`);
@@ -60,13 +69,28 @@ function assertComparable({ before, after, predictedDeltaDb }: ComparePassesInpu
   if (!sameGrid) {
     throw new Error("The two passes are on different frequency grids; measure both on the same frequency grid.");
   }
-  const curves = [
-    ...[before, after].flatMap((p) => [p.room.curveDb, p.dry?.curveDb, p.noiseCurveDb]),
-    predictedDeltaDb,
+  const passes = [
+    { pass: before, name: "first" },
+    { pass: after, name: "second" },
   ];
-  const wrong = curves.find((c) => c && c.length !== freqs.length);
-  if (wrong) {
-    throw new Error(`A curve has ${wrong.length} values but the frequency grid has ${freqs.length} points; pass one value per grid point.`);
+  const curves = [
+    ...passes.flatMap(({ pass, name }) => [
+      { what: `room curve of the ${name} pass`, db: pass.room.curveDb },
+      { what: `dry curve of the ${name} pass`, db: pass.dry?.curveDb },
+      { what: `noise curve of the ${name} pass`, db: pass.noiseCurveDb },
+    ]),
+    { what: "predicted EQ change", db: predictedDeltaDb },
+  ];
+  for (const { what, db } of curves) {
+    if (!db) continue;
+    if (db.length !== freqs.length) {
+      throw new Error(`The ${what} has ${db.length} values but the frequency grid has ${freqs.length} points; pass one value per grid point.`);
+    }
+    assertNumbers(what, db);
+  }
+  for (const { pass, name } of passes) {
+    assertNumbers(`RMS level of the ${name} pass`, [pass.room.rmsDbfs]);
+    assertNumbers(`peak level of the ${name} pass`, [pass.room.peakDbfs]);
   }
 }
 
@@ -78,6 +102,20 @@ function isAudibleAt(pass: SoundcheckPassMeasurement, i: number): boolean {
 }
 
 /**
+ * The range the solver fits bands in for this voice. Below it is the
+ * high-pass's job, so a high-pass that moved must not count as an error. The
+ * lower of the two passes counts: a high-pass can only hide the lowest note.
+ */
+function errorRangeHz({ before, after, target }: ComparePassesInput): { low: number; high: number } {
+  const lowestNoteHz = (pass: SoundcheckPassMeasurement) =>
+    estimateLowFundamentalHz(pass.freqs, pass.room.curveDb.map((db, i) => (isAudibleAt(pass, i) ? db : LTAS_FLOOR_DB)));
+  return {
+    low: vocalLowEnd(Math.min(lowestNoteHz(before), lowestNoteHz(after)), target.limits).fitLowHz,
+    high: target.limits?.fitHighHz ?? DEFAULT_VOCAL_LIMITS.fitHighHz,
+  };
+}
+
+/**
  * Compares two passes of one channel. Swapping the passes and negating the
  * prediction turns improved into worse and leaves the other verdicts as they are.
  */
@@ -86,8 +124,9 @@ export function comparePasses(input: ComparePassesInput): PassComparison {
   const { before, after, predictedDeltaDb, target } = input;
   const { freqs } = before;
   const curveDeltaDb = difference(after.room.curveDb, before.room.curveDb);
+  const range = errorRangeHz(input);
   const points = freqs.flatMap((f, i) =>
-    f >= ERROR_RANGE_HZ.low && f <= ERROR_RANGE_HZ.high && isAudibleAt(before, i) && isAudibleAt(after, i) ? [i] : [],
+    f >= range.low && f <= range.high && isAudibleAt(before, i) && isAudibleAt(after, i) ? [i] : [],
   );
 
   const hasTarget = target.freqs.length > 0;
