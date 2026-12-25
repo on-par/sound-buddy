@@ -1152,5 +1152,397 @@ class LiveStdinSetMix(unittest.TestCase):
             shutil.rmtree(work, ignore_errors=True)
 
 
+# ─── Loop, solo and dry analysis (ADR-0176) ─────────────────────────────────
+
+class LoopCommands(unittest.TestCase):
+    def test_set_loop_and_clear_loop_and_set_solo_parse(self):
+        self.assertEqual(
+            playback.command_from_line('{"type":"set-loop","startSecs":0,"endSecs":4}')["endSecs"], 4)
+        self.assertEqual(playback.command_from_line('{"type":"clear-loop"}'), {"type": "clear-loop"})
+        self.assertEqual(playback.command_from_line('{"type":"set-solo","tracks":[0,2]}')["tracks"], [0, 2])
+
+    def test_bad_loops_raise(self):
+        for body in ('"startSecs":1', '"startSecs":"0","endSecs":5', '"startSecs":true,"endSecs":9',
+                     '"startSecs":NaN,"endSecs":9', '"startSecs":0,"endSecs":Infinity',
+                     '"startSecs":0,"endSecs":1' + "0" * 400, '"startSecs":-1,"endSecs":5',
+                     '"startSecs":9,"endSecs":4', '"startSecs":0,"endSecs":3.99',
+                     '"startSecs":0,"endSecs":30.01'):
+            with self.subTest(body=body[:40]), self.assertRaises(ValueError):
+                playback.command_from_line('{"type":"set-loop",' + body + "}")
+
+    def test_bad_solos_raise(self):
+        for tracks in ("null", '"0"', "[true]", "[1.5]", "[-1]"):
+            with self.subTest(tracks=tracks), self.assertRaises(ValueError):
+                playback.command_from_line('{"type":"set-solo","tracks":' + tracks + "}")
+
+    def test_length_limits_are_inclusive_despite_float_error(self):
+        self.assertEqual(playback.check_loop_bounds(0.1, 4.1), (0.1, 4.1))
+        self.assertEqual(playback.check_loop_bounds(0, 30), (0.0, 30.0))
+
+    def test_loop_from_args(self):
+        self.assertIsNone(playback.loop_from_args("", ""))
+        self.assertEqual(playback.loop_from_args("1", "5.5"), (1.0, 5.5))
+        for pair in (("1", ""), ("", "5"), ("x", "5"), ("0", "2")):
+            with self.subTest(pair=pair), self.assertRaises(ValueError):
+                playback.loop_from_args(*pair)
+
+    def test_resolve_loop_maps_to_frames_and_rejects_past_the_end(self):
+        loop = playback.resolve_loop((1.0, 5.0), 8000, 40000)
+        self.assertEqual((loop.start_frame, loop.end_frame), (8000, 40000))
+        with self.assertRaises(ValueError):
+            playback.resolve_loop((2.0, 6.0), 8000, 40000)
+
+    def test_parse_solo_spec(self):
+        self.assertEqual(playback.parse_solo_spec("", 3), frozenset())
+        self.assertEqual(playback.parse_solo_spec("0, 2", 3), {0, 2})
+        for spec in ("3", "-1", "a", "0,,1"):
+            with self.subTest(spec=spec), self.assertRaises(ValueError):
+                playback.parse_solo_spec(spec, 3)
+
+    def test_apply_solo_zeroes_inactive_tracks_and_keeps_lengths(self):
+        blocks = [np.ones((8, 1), np.float32), np.ones((5, 2), np.float32)]
+        self.assertIs(playback.apply_solo(blocks, frozenset()), blocks)
+        out = playback.apply_solo(blocks, frozenset({0}))
+        self.assertTrue(np.all(out[0] == 1))
+        self.assertEqual(out[1].shape, (5, 2))
+        self.assertTrue(np.all(out[1] == 0))
+        self.assertTrue(np.all(blocks[1] == 1))  # the source block is not modified
+
+
+class _ArrayStem:
+    """The slice of sf.SoundFile that StemReader uses, over an array."""
+
+    def __init__(self, data):
+        self._data = np.asarray(data, dtype=np.float32).reshape(len(data), -1)
+        self.frames, self.channels = self._data.shape
+        self._pos = 0
+
+    def seek(self, frame):
+        if frame > self.frames:
+            raise RuntimeError("seek past the end")
+        self._pos = frame
+
+    def read(self, n, dtype, always_2d):
+        out = self._data[self._pos:self._pos + n].copy()
+        self._pos += out.shape[0]
+        return out
+
+
+class StemReaderLoop(unittest.TestCase):
+    SR = 1000                      # 10 ms fade = 10 frames; 4 s loop = 4000 frames
+    N = 1024
+
+    def _read(self, reader, loop, blocks):
+        out, jumps, base = [], [], 0
+        for _ in range(blocks):
+            got, js = reader.read(self.N, loop)
+            jumps += [(base + off, wrapped) for off, wrapped in js]
+            base += got[0].shape[0]
+            out.append(got)
+        return [np.concatenate([b[i] for b in out])[:, 0] for i in range(len(out[0]))], jumps
+
+    def test_wraps_on_the_exact_frame_and_every_block_stays_full(self):
+        ramp = np.arange(6000) / 6000.0
+        reader = playback.StemReader([_ArrayStem(ramp)], 1000, self.SR)
+        loop = playback.resolve_loop((1.0, 5.0), self.SR, 6000)
+        (out,), jumps = self._read(reader, loop, 12)
+        self.assertEqual(out.shape[0], 12 * self.N)
+        self.assertEqual(jumps, [(4000, True), (8000, True), (12000, True)])
+        want = ramp[1000 + (np.arange(out.shape[0]) % 4000)].astype(np.float32)
+        clear = (np.arange(out.shape[0]) < 4000) | (np.arange(out.shape[0]) % 4000 >= 10)
+        np.testing.assert_allclose(out[clear], want[clear], atol=1e-6)
+
+    def test_seam_is_a_linear_crossfade(self):
+        # 0.8 before and just past the loop end, 0.2 at the loop start.
+        data = np.full(6000, 0.2)
+        data[3000:] = 0.8
+        reader = playback.StemReader([_ArrayStem(data)], 1000, self.SR)
+        (out,), _ = self._read(reader, playback.resolve_loop((1.0, 5.0), self.SR, 6000), 5)
+        np.testing.assert_allclose(out[3999:4010], np.linspace(0.8, 0.2, 11), atol=1e-6)
+
+    def test_seam_at_the_end_of_the_file_does_not_step(self):
+        data = np.full(5000, 0.2)
+        data[3000:] = 0.8
+        reader = playback.StemReader([_ArrayStem(data)], 1000, self.SR)
+        (out,), _ = self._read(reader, playback.resolve_loop((1.0, 5.0), self.SR, 5000), 5)
+        self.assertLess(float(np.max(np.abs(np.diff(out[3990:4020])))), 0.07)
+
+    def test_fade_longer_than_a_block_continues_into_the_next(self):
+        sr, n = 192000, 1024       # 10 ms = 1920 frames
+        data = np.full(5 * sr, 0.2)
+        data[4 * sr - 5000:] = 0.8
+        reader = playback.StemReader([_ArrayStem(data)], 4 * sr - n, sr)
+        loop = playback.resolve_loop((0.0, 4.0), sr, 5 * sr)
+        out = np.concatenate([reader.read(n, loop)[0][0] for _ in range(4)])[:, 0]
+        np.testing.assert_allclose(out[n - 1:n + 1920], np.linspace(0.8, 0.2, 1921), atol=1e-5)
+
+    def test_short_stem_is_padded_and_rejoins_at_the_loop_start(self):
+        long, short = np.full(6000, 0.5), np.full(2000, 0.25)
+        reader = playback.StemReader([_ArrayStem(long), _ArrayStem(short)], 1000, self.SR)
+        (_, out), _ = self._read(reader, playback.resolve_loop((1.0, 5.0), self.SR, 6000), 6)
+        self.assertTrue(np.all(out[1000:4000] == 0))
+        np.testing.assert_allclose(out[4010:5000], 0.25, atol=1e-6)
+
+    def test_loop_that_starts_after_a_short_stem_ends(self):
+        long, short = np.full(9000, 0.5), np.full(500, 0.25)
+        reader = playback.StemReader([_ArrayStem(long), _ArrayStem(short)], 0, self.SR)
+        loop = playback.resolve_loop((4.0, 8.0), self.SR, 9000)
+        (a, b), jumps = self._read(reader, loop, 5)
+        self.assertEqual(jumps, [(0, False), (4000, True)])   # the jump in is not a pass
+        self.assertEqual(float(np.abs(b[10:]).max()), 0.0)     # silent once faded out
+
+    def test_clearing_the_loop_plays_on_to_the_end(self):
+        reader = playback.StemReader([_ArrayStem(np.arange(6000) / 6000.0)], 1000, self.SR)
+        reader.read(self.N, playback.resolve_loop((1.0, 5.0), self.SR, 6000))
+        rest = []
+        while True:
+            (b,), jumps = reader.read(self.N, None)
+            self.assertEqual(jumps, [])
+            if b.shape[0] == 0:
+                break
+            rest.append(b)
+        self.assertEqual(sum(b.shape[0] for b in rest), 5000 - self.N)
+
+
+class AudibleTimelineTest(unittest.TestCase):
+    def test_marks_take_effect_only_once_audible(self):
+        tl = playback.AudibleTimeline(1.0)
+        tl.mark(4000, 1.0, {"pass": 1})
+        self.assertEqual(tl.advance(3999), (0, 1.0, []))
+        self.assertEqual(tl.advance(4000), (4000, 1.0, [{"pass": 1}]))
+        self.assertEqual(tl.advance(4100), (4000, 1.0, []))
+
+    def test_one_tick_reports_every_wrap_it_missed(self):
+        tl = playback.AudibleTimeline(0.0)
+        tl.mark(10, 0.0, {"pass": 1})
+        tl.mark(15, 2.0, None)     # a jump that is not a pass
+        tl.mark(20, 0.0, {"pass": 2})
+        self.assertEqual(tl.advance(25), (20, 0.0, [{"pass": 1}, {"pass": 2}]))
+
+
+class DryAnalysis(unittest.TestCase):
+    SR = 48000
+
+    def _tone(self, frames, ch=1):
+        t = np.arange(frames) / self.SR
+        return np.repeat((0.5 * np.sin(2 * np.pi * 1000 * t))[:, None], ch, axis=1).astype(np.float32)
+
+    def test_curve_matches_the_live_analyzer(self):
+        # The dry curve is only useful next to the room curve, so it has to be
+        # stream.py's own numbers, not merely the same shape.
+        spec = importlib.util.spec_from_file_location("stream_for_parity", os.path.join(_HERE, "stream.py"))
+        stream = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(stream)
+        rng = np.random.default_rng(1)
+        for frames in (9600, 9999, 4096, 1025, 40):
+            with self.subTest(frames=frames):
+                block = rng.normal(0, 0.1, (frames, 2)).astype(np.float32)
+                want = stream.analyze_signal(block.astype(np.float64).mean(axis=1), self.SR)["curve"]
+                got = playback.dry_curve(block, self.SR)
+                self.assertEqual(len(got), 48)
+                np.testing.assert_allclose(got, want, atol=1e-9)
+
+    def test_too_little_audio_has_no_curve(self):
+        self.assertIsNone(playback.dry_curve(np.zeros((8, 1), np.float32), self.SR))
+
+    def test_levels_follow_the_audible_frame_and_skip_silent_tracks(self):
+        tracks = _tracks("mono", "mono")
+        h = playback.AudibleHistory(tracks, self.SR)
+        quiet, loud = self._tone(1024) * 0.01, self._tone(1024)
+        h.add(0, [quiet, quiet], [True, False], 0)
+        h.add(1024, [loud, loud], [True, False], 0)
+        self.assertNotIn("curve", h.levels(0)[0])            # nothing audible yet
+        first, second = h.levels(1024)                       # the queued loud block is not heard yet
+        self.assertLess(first["peak"], -40)
+        self.assertEqual(len(first["curve"]), 48)
+        self.assertNotIn("curve", second)
+        self.assertGreater(h.levels(2048)[0]["peak"], -7)
+
+    def test_history_is_bounded_by_the_window(self):
+        h = playback.AudibleHistory(_tracks("mono"), self.SR)
+        for i in range(200):
+            h.add(i * 1024, [self._tone(1024)], [True], i * 1024)
+        self.assertLess(len(h), 15)
+
+    def test_audible_flags_combine_solo_and_mix_mutes(self):
+        self.assertEqual(playback.audible_flags(3, frozenset(), None), [True] * 3)
+        self.assertEqual(playback.audible_flags(3, frozenset({1}), None), [False, True, False])
+        tracks = [{"id": f"t{i}", "label": "x", "kind": "mono", "file": "x"} for i in range(1, 4)]
+        mix = playback.mix_engine.compile_mix(
+            _mix_json([_mix_strip("t1", mute=True), _mix_strip("t2"), _mix_strip("t3")]), tracks)
+        self.assertEqual(playback.audible_flags(3, frozenset({0, 1}), mix), [False, True, False])
+
+
+@unittest.skipUnless(HAVE_SOUNDFILE, "soundfile not installed")
+class LoopSoloPlayback(unittest.TestCase):
+    """The real playback.py process on a 3-track synthetic session. At 16 kHz
+    the fake device drains a 4 s pass in under a second."""
+
+    SR = 16000
+    SECS = 6
+    VALUES = (0.2, 0.4, 0.6)
+
+    def setUp(self):
+        self.work = tempfile.mkdtemp()
+        self.session = os.path.join(self.work, "session")
+        os.makedirs(self.session)
+        tracks = []
+        for i, v in enumerate(self.VALUES):
+            name = f"{i:02d}.wav"
+            data = np.full(self.SR * self.SECS, v, np.float32)
+            if i == 0:                                       # position-coded, never zero
+                data = np.linspace(0.1, 0.7, data.size, dtype=np.float32)
+            sf.write(os.path.join(self.session, name), data, self.SR, subtype="PCM_24")
+            tracks.append({"id": f"t{i + 1}", "label": f"T{i}", "kind": "mono", "file": name})
+        with open(os.path.join(self.session, "session.json"), "w") as f:
+            json.dump({"sampleRate": self.SR, "tracks": tracks}, f)
+        fake = os.path.join(self.work, "fake")
+        os.makedirs(fake)
+        with open(os.path.join(fake, "sounddevice.py"), "w") as f:
+            f.write(_FAKE_SOUNDDEVICE)
+        self.capture = os.path.join(self.work, "capture.npy")
+        self.env = dict(os.environ, PYTHONPATH=fake, PLAYBACK_CAPTURE=self.capture, FAKE_DEVICE_CHANNELS="4")
+        self.proc = None
+
+    def tearDown(self):
+        if self.proc is not None:
+            if self.proc.poll() is None:
+                self.proc.kill()
+                self.proc.wait()
+            for stream in (self.proc.stdin, self.proc.stdout, self.proc.stderr):
+                stream.close()
+        shutil.rmtree(self.work, ignore_errors=True)
+
+    def _start(self, *args, route=True):
+        base = ["--route", "0:0,1:1,2:2"] if route else []
+        self.proc = subprocess.Popen(
+            [sys.executable, os.path.join(_HERE, "playback.py"), self.session, "--device", "0",
+             "--interval", "0.02", *base, *args],
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=self.env)
+        self.out, self.err = _LineReader(self.proc.stdout), _LineReader(self.proc.stderr)
+
+    def _send(self, cmd):
+        self.proc.stdin.write((json.dumps(cmd) + "\n").encode())
+        self.proc.stdin.flush()
+
+    def _stop(self):
+        self.proc.send_signal(signal.SIGTERM)
+        self.assertEqual(self.proc.wait(timeout=5), 0)
+        self.out.join()
+        cap = np.load(self.capture)
+        # Drop whole blocks of silence: the fake device's under-runs.
+        blocks = [cap[i:i + 1024] for i in range(0, len(cap), 1024)]
+        return np.concatenate([b for b in blocks if np.any(b)])
+
+    def _wait_pass(self, n):
+        return self.out.wait_for(lambda e: e.get("type") == "loop-pass" and e["pass"] >= n, timeout=30)
+
+    def _wait_level(self, pred):
+        return self.out.wait_for(lambda e: e.get("type") == "level" and pred(e["tracks"]), timeout=15)
+
+    def test_five_passes_with_an_event_in_the_tick_of_each_wrap(self):
+        t0 = time.time()
+        self._start("--loop-start", "1", "--loop-end", "5")
+        self._wait_pass(5)
+        out = self._stop()
+        events = self.out.events()
+        passes = [e for e in events if e.get("type") == "loop-pass"]
+        self.assertEqual([p["pass"] for p in passes[:5]], [1, 2, 3, 4, 5])
+        for p in passes:
+            self.assertEqual((p["startSecs"], p["endSecs"]), (1.0, 5.0))
+            self.assertTrue(t0 <= p["ts"] <= time.time())
+        # elapsed wraps in exactly the ticks that carry a loop-pass.
+        last, pending, wraps = None, 0, 0
+        for e in events:
+            if e.get("type") == "loop-pass":
+                pending += 1
+            elif e.get("type") == "progress":
+                self.assertTrue(1.0 <= e["elapsed"] < 5.0, e)
+                self.assertEqual(pending, int(last is not None and e["elapsed"] < last))
+                wraps += pending
+                last, pending = e["elapsed"], 0
+        self.assertGreaterEqual(wraps, 5)
+        self.assertNotIn("ended", [e.get("type") for e in events])
+        # The audio repeats every 4 s from the loop start.
+        period, fade = 4 * self.SR, self.SR // 100
+        ramp = np.linspace(0.1, 0.7, self.SR * self.SECS)[self.SR:5 * self.SR]
+        self.assertGreaterEqual(len(out), 5 * period)
+        for k in range(5):
+            np.testing.assert_allclose(out[k * period + fade:(k + 1) * period, 0], ramp[fade:], atol=1e-5)
+
+    def test_solo_flag_silences_the_other_outputs(self):
+        self._start("--solo", "1", "--loop-start", "0", "--loop-end", "4", "--analyze")
+        level = self._wait_level(lambda t: "curve" in t[1])
+        out = self._stop()
+        np.testing.assert_allclose(out[:, 1], 0.4, atol=1e-5)
+        self.assertEqual(float(np.abs(out[:, [0, 2, 3]]).max()), 0.0)
+        self.assertEqual([("curve" in t) for t in level["tracks"]], [False, True, False])
+        self.assertEqual(len(level["tracks"][1]["curve"]), 48)
+
+    def test_levels_have_no_curve_without_analyze(self):
+        self._start()
+        self._wait_level(lambda t: t[1]["peak"] > -20)
+        self._stop()
+        self.assertFalse(any("curve" in t for e in self.out.events() if e.get("type") == "level"
+                             for t in e["tracks"]))
+
+    def test_set_solo_applies_live_in_mix_mode_and_empty_means_all(self):
+        with open(os.path.join(self.session, "mix.json"), "w") as f:
+            json.dump(_mix_json([_mix_strip("t1", mute=True), _mix_strip("t2", pan=-1),
+                                 _mix_strip("t3", pan=1)]), f)
+        self._start("--loop-start", "0", "--loop-end", "4", route=False)
+        self._wait_level(lambda t: t[1]["peak"] > -20 and t[2]["peak"] > -20)
+        self._send({"type": "set-solo", "tracks": [2]})
+        self._wait_level(lambda t: t[1]["peak"] < -100 and t[2]["peak"] > -20)
+        solo_at = len(self.out.events())
+        self._send({"type": "set-solo", "tracks": []})
+        deadline = time.monotonic() + 10
+        while time.monotonic() < deadline and not any(
+                e.get("type") == "level" and e["tracks"][1]["peak"] > -20 for e in self.out.events()[solo_at:]):
+            time.sleep(0.02)
+        self._wait_pass(1)
+        out = self._stop()
+        self.assertTrue(np.any((np.abs(out[:, 0]) < 1e-6) & (out[:, 1] > 0.5)))   # only T2 heard
+        np.testing.assert_allclose(out[-1, :2], [0.4, 0.6], atol=1e-3)  # both again
+
+    def test_live_loop_commands_and_bad_ones_change_nothing(self):
+        self._start("--loop-start", "0", "--loop-end", "4")
+        self._send({"type": "set-loop", "startSecs": 0, "endSecs": 2})      # too short
+        self._send({"type": "set-loop", "startSecs": 1, "endSecs": 7})      # past the end
+        self._send({"type": "set-solo", "tracks": [9]})
+        self.err.wait_for_text("loop update rejected")
+        self.err.wait_for_text("solo update rejected")
+        first = self._wait_pass(1)
+        self.assertEqual((first["startSecs"], first["endSecs"]), (0.0, 4.0))
+        self._send({"type": "set-loop", "startSecs": 1.5, "endSecs": 5.5})
+        moved = self.out.wait_for(lambda e: e.get("type") == "loop-pass" and e["endSecs"] == 5.5, timeout=15)
+        self.assertEqual((moved["pass"], moved["startSecs"]), (1, 1.5))
+        self._send({"type": "clear-loop"})
+        self.assertEqual(self.proc.wait(timeout=15), 0)
+        self.out.wait_for(lambda e: e.get("type") == "ended")
+
+    def test_start_at_inside_the_loop_is_kept_and_outside_moves_to_its_start(self):
+        for start_at, low in (("3", 3.0), ("5.5", 1.0)):
+            with self.subTest(start_at=start_at):
+                self._start("--start-at", start_at, "--loop-start", "1", "--loop-end", "5")
+                first = self.out.wait_for(lambda e: e.get("type") == "progress")
+                self.assertTrue(low <= first["elapsed"] < low + 1.5, first)
+                self._stop()
+                for stream in (self.proc.stdin, self.proc.stdout, self.proc.stderr):
+                    stream.close()
+
+    def test_bad_flags_error_and_exit_1(self):
+        for args in (["--loop-start", "1"], ["--loop-start", "0", "--loop-end", "3"],
+                     ["--loop-start", "0", "--loop-end", "31"], ["--loop-start", "2", "--loop-end", "7"],
+                     ["--solo", "3"]):
+            with self.subTest(args=args):
+                proc = subprocess.run(
+                    [sys.executable, os.path.join(_HERE, "playback.py"), self.session, "--device", "0",
+                     "--route", "0:0,1:1,2:2", *args],
+                    stdin=subprocess.DEVNULL, capture_output=True, env=self.env, timeout=15)
+                self.assertEqual(proc.returncode, 1)
+                self.assertIn("error", json.loads(proc.stdout.decode().splitlines()[0]))
+
+
 if __name__ == "__main__":
     unittest.main()
