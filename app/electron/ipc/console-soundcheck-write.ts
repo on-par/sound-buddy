@@ -480,7 +480,9 @@ function planStep(target: SoundcheckTarget, wanted: readonly Change[], readings:
     if (!budgets.every((range) => inside(value, range))) return refuse(COPY.overBudget(label));
     if (!steps.every((range) => inside(value, range))) return refuse(COPY.overStep(label));
     const position = quantize(codec.grid, value, [...steps, ...budgets]);
-    if (position !== null && position !== codec.position(current)) changes.push({ setting, value: gridValue(codec.grid, position) });
+    // No console position meets every limit: the whole step goes, not just this setting (§1).
+    if (position === null) return refuse(COPY.overStep(label));
+    if (position !== codec.position(current)) changes.push({ setting, value: gridValue(codec.grid, position) });
   }
 
   if (isChannel) {
@@ -696,9 +698,10 @@ export function createSoundcheckConsoleWriter(deps: SoundcheckConsoleWriterDeps)
     publish();
   }
 
-  /** Restarts the idle relock. */
+  /** Restarts the idle relock. An arm that already ran out ends here: the timer can be late. */
   function touch(): void {
     if (!armed) return;
+    if (deps.now() >= armed.relockAt) return relock('idle');
     armed.cancelTimer();
     armed.relockAt = deps.now() + SOUNDCHECK_IDLE_RELOCK_MS;
     armed.cancelTimer = deps.startTimer(SOUNDCHECK_IDLE_RELOCK_MS, () => relock('idle'));
@@ -942,7 +945,7 @@ export function createSoundcheckConsoleWriter(deps: SoundcheckConsoleWriterDeps)
       return fail(COPY.armStopped);
     }
     arming = null;
-    armed = { sessionId: session.sessionId, ip: session.ip, consoleKey, relockAt: 0, cancelTimer: () => undefined };
+    armed = { sessionId: session.sessionId, ip: session.ip, consoleKey, relockAt: deps.now() + SOUNDCHECK_IDLE_RELOCK_MS, cancelTimer: () => undefined };
     deps.log(`console-soundcheck-write: armed for ${session.ip}`);
     touch();
     return { success: true, snapshotPath };
@@ -974,6 +977,9 @@ export function createSoundcheckConsoleWriter(deps: SoundcheckConsoleWriterDeps)
       warn(`read of ${targetKey(target)} at ${session.ip} before step ${step!.stepId} failed: ${errorText(err)}`);
       return refuse(COPY.unreadable);
     }
+    // Before the ledger is touched: after a relock these lines may come from another console.
+    const lost = applyGate();
+    if (lost) return refuse(lost);
     const readings = readTargetSettings(target, lines);
     if (typeof readings === 'string') {
       warn(`"${readings}" at ${session.ip} does not read; step ${step!.stepId} refused`);
@@ -1059,6 +1065,8 @@ export function createSoundcheckConsoleWriter(deps: SoundcheckConsoleWriterDeps)
     if (written.length === 0) return fail(COPY.nothingToRevert);
 
     let mismatched = false;
+    /** Blocks that still hold a wrong value. */
+    const wrongBlocks = new Set<string>();
     try {
       const consoleKey = await readConsoleKey(session);
       const mine = written.filter((w) => w.consoleKey === consoleKey).map((w) => w.entry);
@@ -1072,6 +1080,13 @@ export function createSoundcheckConsoleWriter(deps: SoundcheckConsoleWriterDeps)
           return reading;
         };
         const now = await read();
+        // Asked again for every setting, and before the ledger learns from the
+        // reading: a session revert is long enough for the console to be swapped.
+        if ((await readConsoleKey(session)) !== consoleKey) {
+          warn(`revert stopped after ${restored} settings: a different console answered at ${session.ip}`);
+          relock('a different console answered');
+          return fail(COPY.revertOtherConsole);
+        }
         const holder = reconcile(entry, now);
         if (holder === 'baseline') {
           restored += 1;
@@ -1083,6 +1098,11 @@ export function createSoundcheckConsoleWriter(deps: SoundcheckConsoleWriterDeps)
             target: setting.target,
             change: { parameter: id, ...(band && { band }), ...(bus && { bus }), unit: specOf(setting).unit, deskValue: now.value },
           });
+          continue;
+        }
+        // Switching on now would make the wrong value heard. The switch stays revertible.
+        if (isSwitch(setting) && entry.baseline === true && wrongBlocks.has(blockKey(setting))) {
+          warn(`${settingKey(setting)} at ${session.ip} stays off: another setting behind it did not go back`);
           continue;
         }
         const { sent, stopped } = await transmit(session, [encodeChange({ setting, value: entry.baseline })], gate);
@@ -1099,13 +1119,14 @@ export function createSoundcheckConsoleWriter(deps: SoundcheckConsoleWriterDeps)
         warn(`${settingKey(setting)} at ${session.ip} reads ${after.token} after a revert to ${String(entry.baseline)}`);
         relock('a revert read back differs');
         mismatched = true;
+        wrongBlocks.add(blockKey(setting));
         // With its switch in the wrong state, the rest of a block could be heard.
         if (isSwitch(setting)) break;
       }
     } catch (err) {
       warn(`revert at ${session.ip} stopped after ${restored} settings: ${errorText(err)}`);
       relock('a revert read failed');
-      return fail(COPY.revertStopped);
+      return fail(gate() ?? COPY.revertStopped);
     }
     return mismatched ? fail(COPY.revertMismatch) : { success: true, restored, kept };
   }

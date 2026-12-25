@@ -393,6 +393,15 @@ describe('an unarmed writer emits no datagram on any write address (§8)', () =>
     expect(rig.writer.getArmState().arm).toBe('armed');
   });
 
+  it('a measurement that ends after the idle limit does not extend the arm, also when the timer comes late', async () => {
+    const rig = await armed();
+    rig.clock.now += SOUNDCHECK_IDLE_RELOCK_MS;
+    rig.writer.handleEvent({ type: 'measurement-completed' });
+    expect(rig.writer.getArmState()).toEqual({ arm: 'disarmed', relockAt: null });
+    expect(await rig.apply(gain(-1))).toEqual(refused(COPY.needsArm));
+    expect(rig.desk.sent).toEqual([]);
+  });
+
   it('a measurement does not arm a disarmed session', () => {
     const rig = setup();
     rig.writer.handleEvent({ type: 'measurement-completed' });
@@ -597,6 +606,13 @@ describe('clamps and budgets at their edges (§3, §7): launch set', () => {
     const [q, hz] = rig.desk.writes().map((w) => w.value as number);
     expect(G.eqQ.toValue(q)).toBeGreaterThanOrEqual(0.7);
     expect(G.hpfHz.toValue(hz)).toBeLessThanOrEqual(141.43);
+  });
+
+  it('refuses the whole step when no console position fits every limit', async () => {
+    // From Q 8 only exactly 4 passes both limits, and the console has 3.9 and 4.1.
+    const rig = await armed(eqLine('PEQ 202.3 +0.00 8.0'));
+    expect(await rig.apply(...band1({ q: 4, gainDb: -2 }))).toEqual(refused(step('Band 1 Q')));
+    expect(rig.desk.writes()).toEqual([]);
   });
 
   it('refuses a value that is not a number', async () => {
@@ -824,8 +840,9 @@ describe('revert (§14)', () => {
     rig.desk.sent.length = 0;
     expect(await rig.writer.revertChannel({ channel: CH })).toEqual({ success: true, restored: 3, kept: [] });
     expect(addresses(rig)).toEqual(['/ch/05/eq/2/g', '/ch/05/eq/1/g', '/ch/05/preamp/hpf']);
-    const kinds = rig.desk.sent.slice(1).map((s) => (s.address === '/node' ? 'read' : 'write'));
-    expect(kinds).toEqual(Array(3).fill(['read', 'write', 'read']).flat());
+    const names: Record<string, string> = { '/node': 'read', '/xinfo': 'identity' };
+    const kinds = rig.desk.sent.slice(1).map((s) => names[s.address] ?? 'write');
+    expect(kinds).toEqual(Array(3).fill(['read', 'identity', 'write', 'read']).flat());
     expect(rig.desk.text('/ch/05/eq/2')).toBe(OPEN_CHANNEL['/ch/05/eq/2']);
     expect(rig.desk.text('/ch/05/preamp')).toBe(OPEN_CHANNEL['/ch/05/preamp']);
     expect(rig.writer.canRevert()).toBe(false);
@@ -928,6 +945,57 @@ describe('revert (§14)', () => {
     rig.held.session = { ...rig.session, ip: '192.168.1.78' };
     expect(await rig.writer.revertSession()).toMatchObject({ success: false, error: COPY.nothingToRevert });
     expect(rig.desk.writes()).toEqual([]);
+  });
+
+  it('stops when a different console takes over the IP part way, and keeps the rest for the first one', async () => {
+    const rig = await armed();
+    await rig.apply(gain(-3), gain(-3, 2));
+    rig.desk.sent.length = 0;
+    const first = rig.desk.identity;
+    rig.desk.onWrite = () => {
+      rig.desk.identity = ['192.168.1.77', 'Monitors', 'X32', '4.06'];
+      return true;
+    };
+    // The other console holds its own value, which must not become our baseline.
+    rig.desk.onRead = (path) => path === '/ch/05/eq/1' && rig.desk.set(path, 'PEQ 202.3 -9.00 2.0');
+    expect(await rig.writer.revertSession()).toEqual({ success: false, error: COPY.revertOtherConsole, restored: 1, kept: [] });
+    expect(addresses(rig)).toEqual(['/ch/05/eq/2/g']);
+    expect(rig.deps.logWarn).toHaveBeenCalledWith(expect.stringContaining(IP));
+
+    rig.desk.identity = first;
+    rig.desk.onWrite = () => true;
+    rig.desk.onRead = () => undefined;
+    rig.desk.set('/ch/05/eq/1', 'PEQ 202.3 -3.00 2.0');
+    expect(await rig.writer.revertSession()).toEqual({ success: true, restored: 1, kept: [] });
+    expect(rig.desk.text('/ch/05/eq/1')).toBe('PEQ 202.3 +0.00 2.0');
+  });
+
+  it('a console change during a pre-read leaves the ledger alone', async () => {
+    const rig = await armed();
+    await rig.apply(gain(-3));
+    rig.desk.onRead = (path) => {
+      if (path !== '/ch/05/eq/1') return;
+      rig.desk.set(path, 'PEQ 202.3 -9.00 2.0');
+      rig.writer.handleEvent({ type: 'console-changed' });
+    };
+    expect(await rig.apply(gain(-4))).toEqual(refused(COPY.needsArm));
+    rig.desk.onRead = () => undefined;
+    rig.desk.set('/ch/05/eq/1', 'PEQ 202.3 -3.00 2.0');
+    expect(await rig.writer.revertSession()).toEqual({ success: true, restored: 1, kept: [] });
+    expect(rig.desk.text('/ch/05/eq/1')).toBe('PEQ 202.3 +0.00 2.0');
+  });
+
+  it('does not switch an EQ back on while one of its bands is still wrong', async () => {
+    const rig = await armed();
+    await rig.apply({ kind: 'eq-on', channel: CH, on: false });
+    await rig.apply(gain(-6));
+    rig.desk.sent.length = 0;
+    rig.desk.onWrite = (address) => address !== '/ch/05/eq/1/g';
+    expect(await rig.writer.revertSession()).toEqual({ success: false, error: COPY.revertMismatch, restored: 0, kept: [] });
+    expect(addresses(rig)).toEqual(['/ch/05/eq/1/g']);
+    rig.desk.onWrite = () => true;
+    expect(await rig.writer.revertSession()).toEqual({ success: true, restored: 2, kept: [] });
+    expect(addresses(rig)).toEqual(['/ch/05/eq/1/g', '/ch/05/eq/1/g', '/ch/05/eq/on']);
   });
 
   it('a mismatch disarms and keeps that setting, and the other settings still go back', async () => {
