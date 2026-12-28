@@ -173,6 +173,10 @@ For automated check arbitration (e.g. the software factory's boss agent):
 ## License
 
 Dual-licensed (#55): `app/` is proprietary source-available (Sound Buddy Desktop Application
-License, `app/LICENSE` — use requires a license key, no redistribution); everything outside
-`app/`, including all `packages/*`, is MIT. `app/electron/licensing.test.ts` guards the
-structure — new app source files need the proprietary header.
+License, `app/LICENSE` — use requires a license key, no redistribution). `apps/ios/` is
+proprietary source-available too (Sound Buddy iOS Application License, `apps/ios/LICENSE` —
+free, no license key, App Store copies under Apple's standard EULA, no redistribution;
+versions of `apps/ios` published under MIT before that file was added stay MIT). Everything
+else, including all `packages/*`, `worker/` and `site/`, is MIT.
+`app/electron/licensing.test.ts` guards the structure — new `app/` source files need the
+proprietary header; `apps/ios/` sources do not carry per-file headers.

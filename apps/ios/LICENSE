@@ -1,0 +1,113 @@
+Sound Buddy iOS Application License
+===================================
+
+Copyright (c) 2026 Patrick Robinson (on-par). All rights reserved.
+
+This license governs the Sound Buddy iOS application: all source code,
+assets, and configuration in the apps/ios/ directory of the Sound Buddy
+repository, and any application built from them (together, the "Software").
+The rest of the repository is licensed separately: the desktop application
+under app/ is covered by app/LICENSE, and everything else, including the
+packages under packages/, is under the MIT License (see the LICENSE file at
+the repository root). None of that is covered by this license.
+
+1. Definitions
+
+   "Licensor" means Patrick Robinson (on-par).
+
+   "App Store Copy" means a copy of the Software that the Licensor
+   distributes through Apple's App Store or TestFlight.
+
+2. Effective date and earlier versions
+
+   This license applies to the Software from the commit that added this file
+   to the repository, and to every later version.
+
+   Versions of apps/ios already published under the MIT License, meaning
+   every version of that directory published in the repository before that
+   commit, remain available under the MIT License. That grant is not
+   withdrawn, and this license does not limit it. It covers those earlier
+   versions only; it does not extend to changes made in or after that commit.
+
+3. Source availability
+
+   The Licensor makes the source code of the Software available for reading
+   and reference. Availability of the source code does not grant any right to
+   use, copy, modify, or redistribute the Software except as expressly stated
+   in this license.
+
+4. App Store Copies
+
+   The Software is offered free of charge. No purchase and no key is needed
+   to use it.
+
+   An App Store Copy is licensed to you under Apple's standard EULA, the
+   Licensed Application End User License Agreement that Apple publishes for
+   apps on the App Store, and a TestFlight build is also subject to Apple's
+   terms for TestFlight. For an App Store Copy, those
+   terms govern your use, and nothing in this license reduces the rights they
+   give you. As between Apple's agreement and this license, the Licensor, not
+   Apple, is the licensor of the Software.
+
+5. License grant for the source code
+
+   Subject to the terms of this license, you are granted a personal,
+   non-exclusive, non-transferable, non-sublicensable license to:
+
+   (a) read the source code of the Software;
+
+   (b) build the Software from that source code, and install and run the
+       result on devices you own or control, for your own use; and
+
+   (c) modify the source code for your own use under (b), and to prepare a
+       contribution that you submit to the Licensor's repository.
+
+6. Restrictions
+
+   Except as expressly permitted by this license, by the terms that govern an
+   App Store Copy, or in writing by the Licensor, you may not:
+
+   (a) redistribute, sell, resell, rent, lease, sublicense, publish, or
+       otherwise make the Software, or any modified version of it, available
+       to any third party, including by submitting it to any app store or
+       other distribution service;
+
+   (b) use the Software's source code to build a competing product;
+
+   (c) remove or alter any copyright or license notice in the Software;
+
+   (d) use the names "Sound Buddy" or "on-par", or the Software's icons and
+       other branding, for anything you build from the source code, except to
+       refer to the Licensor's own application.
+
+   Forking the repository on the service that hosts it, where that service's
+   terms require the Licensor to permit it, is not a breach of (a); a fork
+   gives you no rights beyond those in this license.
+
+7. Third-party components
+
+   The Software may include or depend on third-party components, and on
+   MIT-licensed code from elsewhere in the repository, that remain under
+   their own licenses. Nothing in this license alters or restricts the rights
+   granted by those licenses.
+
+8. Termination
+
+   This license terminates automatically if you breach it. Upon termination
+   you must stop using the Software under this license and destroy all copies
+   you made under it. Sections 2, 9 and 10 survive termination. Termination of
+   this license does not end your rights in an App Store Copy; those end only
+   as the terms that govern that copy provide.
+
+9. Disclaimer of warranty
+
+   THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+   IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+   FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.
+
+10. Limitation of liability
+
+   IN NO EVENT SHALL THE LICENSOR BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+   LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+   FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+   DEALINGS IN THE SOFTWARE.

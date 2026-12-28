@@ -147,9 +147,16 @@ Sound Buddy is dual-licensed:
 - **Desktop app (`app/`)** — proprietary, source-available, under the
   [Sound Buddy Desktop Application License](app/LICENSE). Using the app requires a
   valid license key (issued on purchase); redistribution is not permitted.
-- **Packages (`packages/*`)** — [MIT](packages/shared/LICENSE): `@sound-buddy/shared`,
-  `@sound-buddy/scene-inspector`, `@sound-buddy/audio-engine`, and `@sound-buddy/cli`.
-  Each package carries its own MIT `LICENSE` file.
+- **iOS app (`apps/ios/`)** — proprietary, source-available, under the
+  [Sound Buddy iOS Application License](apps/ios/LICENSE). The app is free and needs
+  no license key; copies from the App Store are covered by Apple's standard EULA.
+  Redistribution is not permitted. Versions of `apps/ios` already published under the
+  MIT License remain MIT; the new terms apply from the change that added
+  `apps/ios/LICENSE` forward.
+- **Everything else** — [MIT](LICENSE), including `worker/`, `site/`, and the
+  packages under `packages/*` (`@sound-buddy/shared`, `@sound-buddy/scene-inspector`,
+  `@sound-buddy/audio-engine`, `@sound-buddy/console`, `@sound-buddy/license-policy`,
+  and `@sound-buddy/cli`). Each package carries its own MIT `LICENSE` file.
 
 See [LICENSE](LICENSE) at the repo root for the overview. Bundled third-party tools
 (sox, FFmpeg, the Python runtime and libraries) remain under their own licenses.
