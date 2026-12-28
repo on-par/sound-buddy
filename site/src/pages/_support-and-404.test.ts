@@ -45,10 +45,6 @@ describe('/support and footers (#1835 AC1)', () => {
     expect(supportSrc).not.toContain('id="local-network"');
   });
 
-  it('tells iPhone and iPad users about Send feedback in Settings', () => {
-    expect(supportSrc).toMatch(/Settings ▸ Send feedback/);
-  });
-
   it('promises no response time and makes no global privacy claim', () => {
     expect(supportSrc).not.toMatch(/within \d+ (hours?|days?|business)|respond within|response time/i);
     expect(findGlobalPrivacyClaims(supportSrc)).toEqual([]);

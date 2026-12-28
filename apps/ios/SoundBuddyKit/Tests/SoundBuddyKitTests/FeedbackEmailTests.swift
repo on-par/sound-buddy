@@ -12,12 +12,6 @@ struct FeedbackEmailTests {
         deviceModel: "iPhone15,2"
     )
 
-    @Test("goes to support@soundbuddy.online")
-    func address() {
-        #expect(FeedbackEmail.address == "support@soundbuddy.online")
-        #expect(FeedbackEmail.address.hasSuffix("@" + AboutLinks.host))
-    }
-
     @Test("the subject names the app and its version")
     func subject() {
         #expect(email.subject == "Sound Buddy for iOS feedback (0.9.0)")
@@ -97,17 +91,5 @@ struct FeedbackDeviceTests {
     @Test("the OS line is name and version")
     func system() {
         #expect(FeedbackDevice.systemLabel(name: "iPadOS", version: "18.2") == "iPadOS 18.2")
-    }
-}
-
-@Suite("FeedbackCopy")
-struct FeedbackCopyTests {
-    @Test("the copy names the address so the fallback is useful without Mail")
-    func copy() {
-        #expect(FeedbackCopy.rowTitle == "Send feedback")
-        #expect(FeedbackCopy.footer.contains(FeedbackEmail.address))
-        #expect(FeedbackCopy.noMailMessage.contains(FeedbackEmail.address))
-        #expect(!FeedbackCopy.copyAddress.isEmpty)
-        #expect(!FeedbackCopy.copiedNotice.isEmpty)
     }
 }

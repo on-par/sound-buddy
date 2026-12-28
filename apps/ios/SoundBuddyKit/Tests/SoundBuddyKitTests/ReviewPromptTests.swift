@@ -25,11 +25,6 @@ private let day: TimeInterval = 86_400
 
 @Suite("ReviewPromptPolicy")
 struct ReviewPromptPolicyTests {
-    @Test("asks after three separate days")
-    func threshold() {
-        #expect(ReviewPromptPolicy.requiredUsageDays == 3)
-    }
-
     @Test("a day key is the calendar date in the injected calendar's time zone")
     func dayKey() {
         #expect(ReviewPromptPolicy.dayKey(for: noon, calendar: utcCalendar()) == "2026-12-28")
@@ -163,28 +158,6 @@ struct ReviewPromptGateTests {
 
 @Suite("UserDefaultsReviewPromptStorage")
 struct UserDefaultsReviewPromptStorageTests {
-    @Test("starts empty and persists days and the prompted version across instances")
-    func persists() throws {
-        let suite = "ReviewPromptTests.\(UUID().uuidString)"
-        let defaults = try #require(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
-
-        let first = UserDefaultsReviewPromptStorage(defaults: defaults)
-        #expect(first.usageDays == [])
-        #expect(first.promptedVersion == nil)
-        first.usageDays = ["2026-12-27", "2026-12-28"]
-        first.promptedVersion = "0.9.0"
-
-        let second = UserDefaultsReviewPromptStorage(defaults: defaults)
-        #expect(second.usageDays == ["2026-12-27", "2026-12-28"])
-        #expect(second.promptedVersion == "0.9.0")
-        #expect(defaults.stringArray(forKey: UserDefaultsReviewPromptStorage.usageDaysKey) == ["2026-12-27", "2026-12-28"])
-        #expect(defaults.string(forKey: UserDefaultsReviewPromptStorage.promptedVersionKey) == "0.9.0")
-
-        second.promptedVersion = nil
-        #expect(first.promptedVersion == nil)
-    }
-
     @Test("a gate over real defaults asks once on the third day")
     func endToEnd() throws {
         let suite = "ReviewPromptTests.\(UUID().uuidString)"

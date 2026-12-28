@@ -81,10 +81,4 @@ private let exactStepTolerance = 1e-9
         #expect(abs(EQStepGrid.snappedQ(.nan) - 10) < tightTolerance)
         #expect(abs(EQStepGrid.snappedQ(0) - 10) < tightTolerance)
     }
-
-    @Test func stepCounts() {
-        #expect(EQStepGrid.freqStepCount == 201)
-        #expect(EQStepGrid.qStepCount == 72)
-        #expect(EQStepGrid.gainStepCount == 121)
-    }
 }

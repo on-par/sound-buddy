@@ -1176,6 +1176,10 @@ describe('silent showAnalyzeStage redirects (#1579)', () => {
   // #1619: static guard keeping the auto-listen call site (and the decision
   // helper it consults) unique, so a future redirect can't silently re-wire
   // itself onto the cold-boot auto-listen path without this suite going red.
+  // It reads every renderer source file twice. On a loaded machine or a slow
+  // disk that outruns vitest's 5 s default, so it gets its own budget. The scan
+  // is synchronous, so this cannot hide a hang.
+  const TREE_SCAN_TIMEOUT_MS = 60_000;
   it('redirect guard: maybeAutoListenAnalyzeHome is called only from restoreBootMode and decideAnalyzeHomeAutoListen only from mode-switch.ts', () => {
     const srcDir = fileURLToPath(new URL('.', import.meta.url));
 
@@ -1233,7 +1237,7 @@ describe('silent showAnalyzeStage redirects (#1579)', () => {
     });
     const referencingBasenames = referencingFiles.map((f) => f.slice(f.lastIndexOf('/') + 1)).sort();
     expect(referencingBasenames).toEqual(['analyze-entry.ts', 'mode-switch.ts']);
-  });
+  }, TREE_SCAN_TIMEOUT_MS);
 
   it("restoreBootMode's restored-analyze redirect stays silent", async () => {
     useSettingsStore.setState({ settings: settings({ lastAppMode: 'reportcard', advancedFeaturesEnabled: false }) });

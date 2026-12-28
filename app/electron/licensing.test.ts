@@ -25,9 +25,9 @@ const APPLE_STANDARD_EULA = 'Licensed Application End User License Agreement';
 // Whitespace-tolerant: the license texts are hard-wrapped.
 const PRIOR_MIT_STAYS_MIT = /already\s+published\s+under\s+the\s+MIT\s+License[\s\S]{0,200}remain/i;
 
-// The two file scans below do a lot of synchronous disk reads: the header scan
-// reads every source file in app/electron and app/renderer, and the key guard
-// reads every git-tracked file. On a loaded machine or a slow disk that outruns
+// The two file scans below touch a lot of the tree: the header scan reads every
+// source file in app/electron and app/renderer, and the key guard has git
+// search every tracked file. On a loaded machine or a slow disk that outruns
 // vitest's 5 s default while the rest of the suite runs in parallel, so they
 // get their own budget. Both scans are synchronous, so this budget cannot hide
 // a hang: vitest only checks it after the test body returns.
@@ -148,9 +148,22 @@ function hasPrivateKeyBlock(text: string): boolean {
   return PRIVATE_KEY_ARMOR.test(text);
 }
 
-// Skip known-binary tracked fixtures (audio, images, fonts) — they never carry
-// PEM armor and decoding them as utf8 is wasted work.
-const BINARY_EXT = /\.(wav|flac|mp3|aiff|png|jpe?g|gif|ico|icns|pdf|zip|woff2?|ttf|otf)$/i;
+/**
+ * Tracked files whose text contains `needle`, found with one `git grep` rather
+ * than by reading every tracked file from the test (which took over a minute
+ * on a loaded machine). `-I` skips binary files, which never carry PEM armor.
+ */
+function trackedFilesContaining(needle: string): string[] {
+  try {
+    return execFileSync('git', ['grep', '-l', '-I', '-z', '-F', '-e', needle], { cwd: repoRoot, encoding: 'utf8' })
+      .split('\0')
+      .filter(Boolean);
+  } catch (err) {
+    // git grep exits 1 when nothing matches; anything else is a real failure.
+    if ((err as { status?: number }).status === 1) return [];
+    throw err;
+  }
+}
 
 describe.runIf(hasMonorepo)('key-material guard (#124)', () => {
   it('detects armored private-key blocks (and ignores public keys / prose)', () => {
@@ -165,26 +178,11 @@ describe.runIf(hasMonorepo)('key-material guard (#124)', () => {
   });
 
   it('no git-tracked file contains a private-key block', () => {
-    const tracked = execFileSync('git', ['ls-files', '-z'], { cwd: repoRoot, encoding: 'utf8' })
-      .split('\0')
-      .filter(Boolean);
-    const offenders: string[] = [];
-    for (const rel of tracked) {
-      if (BINARY_EXT.test(rel)) continue;
-      const abs = path.join(repoRoot, rel);
-      let stat: fs.Stats;
-      try {
-        stat = fs.statSync(abs);
-      } catch {
-        continue; // tracked-but-absent (deleted, submodule gitlink) — nothing to read
-      }
-      if (!stat.isFile() || stat.size > 1_000_000) continue;
-      // Not exploitable: this is a synchronous, single-process CI/local test
-      // reading files from the developer's own checkout — there is no
-      // adversary positioned to swap the file between the stat and the read.
-      // codeql[js/file-system-race]
-      if (hasPrivateKeyBlock(fs.readFileSync(abs, 'utf8'))) offenders.push(rel);
-    }
+    // Every armor header contains PRIV, so the files git finds are a superset
+    // of the offenders; the exact pattern then runs on those few.
+    const offenders = trackedFilesContaining(PRIV).filter((rel) =>
+      hasPrivateKeyBlock(fs.readFileSync(path.join(repoRoot, rel), 'utf8'))
+    );
     expect(offenders, `tracked files contain private-key material: ${offenders.join(', ')}`).toEqual(
       []
     );
