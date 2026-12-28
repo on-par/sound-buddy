@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { expect, it } from 'vitest';
 import { findGlobalPrivacyClaims } from '../lib/packaging-copy';
 import { check404Page, checkRedirects } from '../../scripts/lib/routing-invariants.mjs';
-import { checkIosSectionInvariants } from '../../scripts/lib/ios-section-invariants.mjs';
+import { checkNoIosMarketing } from '../../scripts/lib/no-ios-marketing-invariants.mjs';
 
 const STALE_AI_CLAIMS = /Ollama|AI analyst|(?<!no )API key|AI you already have/i;
 const FREE_TIER_CLAIMS = /uploads a month|Browser Lite|href="\/browser|Start free|Try it free|free in your browser|\$0|free account/i;
@@ -61,7 +61,7 @@ it('renders all live checkout links and only shipped features', () => {
     expect(terms).not.toMatch(/free to download and use on the free tier|Browser Lite/);
     expect(terms).not.toMatch(FREE_TIER_CLAIMS);
 
-    expect(checkIosSectionInvariants(html)).toEqual([]);
+    expect(checkNoIosMarketing(html)).toEqual([]);
     expect(html).toContain('href="/support#install-walkthrough"');
     expect(html).not.toContain('href="mailto:support@soundbuddy.online">Support');
 

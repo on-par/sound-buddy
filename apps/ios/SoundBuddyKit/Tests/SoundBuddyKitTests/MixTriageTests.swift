@@ -164,68 +164,10 @@ struct SermonQuietTests {
     }
 }
 
-@Suite("MixChannelList")
-struct MixChannelListTests {
-    @Test func blankCatalogHasNoRows() {
-        #expect(MixChannelList.rows(from: ConsoleTargetCatalog()).isEmpty)
-    }
-
-    @Test func keepsNamedOrColouredStripsInDeskOrder() {
-        var catalog = ConsoleTargetCatalog()
-        catalog.apply(nodeLine: "/main/st/config \"\" 66 WH")
-        catalog.apply(nodeLine: "/ch/02/config \"Vox 1\" 1 MG 2")
-        catalog.apply(nodeLine: "/ch/04/config \"Pastor\" 1 RDi 4")
-        catalog.apply(nodeLine: "/ch/09/config \"\" 1 OFF 9")
-        let rows = MixChannelList.rows(from: catalog)
-        #expect(rows.map(\.displayName) == ["Main LR", "Vox 1", "Pastor"])
-        #expect(rows.map(\.color) == [.white, .magenta, .redInverted])
-    }
-}
-
-@Suite("MixChannelsState")
-struct MixChannelsStateTests {
-    @Test func noConsoleModelIsALabelledUnavailableState() {
-        let state = MixChannelsState(catalog: nil)
-        #expect(state == .unavailable)
-        #expect(state.rows.isEmpty)
-        #expect(state.emptyMessage == MixCopy.channelsUnavailable)
-    }
-
-    @Test func aConsoleWithAnEmptyCatalogKeepsTheDiscoverCopy() {
-        let state = MixChannelsState(catalog: ConsoleTargetCatalog())
-        #expect(state == .empty)
-        #expect(state.rows.isEmpty)
-        #expect(state.emptyMessage == MixCopy.noChannels)
-    }
-
-    @Test func aConsoleWithOnlyBlankStripsIsStillEmpty() {
-        var catalog = ConsoleTargetCatalog()
-        catalog.apply(nodeLine: "/ch/09/config \"\" 1 OFF 9")
-        #expect(MixChannelsState(catalog: catalog) == .empty)
-    }
-
-    @Test func aFilledCatalogListsItsRowsWithNoMessage() {
-        var catalog = ConsoleTargetCatalog()
-        catalog.apply(nodeLine: "/ch/02/config \"Vox 1\" 1 MG 2")
-        let state = MixChannelsState(catalog: catalog)
-        #expect(state == .rows(MixChannelList.rows(from: catalog)))
-        #expect(state.rows.map(\.displayName) == ["Vox 1"])
-        #expect(state.emptyMessage == nil)
-    }
-
-    @Test func unavailableCopyNeverPointsAtASettingsRowThatMayNotExist() {
-        #expect(MixCopy.channelsUnavailable == "Channel names need a live console link. Not in this build.")
-        #expect(!MixCopy.channelsUnavailable.contains("Discover"))
-        #expect(MixCopy.noChannels == "No channel list yet. Run Discover channel setup in Settings › Console (beta).")
-    }
-}
-
 @Suite("MixCopy")
 struct MixCopyTests {
     @Test func segmentTitles() {
         #expect(MixCopy.attentionSegment(count: 2) == "Attention 2")
-        #expect(MixCopy.channelsSegment(count: 6) == "Channels 6")
-        #expect(MixCopy.channelsSegment(count: 0) == "Channels")
     }
 
     @Test func heldFooter() {
@@ -233,13 +175,12 @@ struct MixCopyTests {
         #expect(MixCopy.heldFooter(count: 2) == "2 held by Sermon Quiet")
     }
 
-    @Test func sublineUsesTheConsoleChipWhenPresent() {
-        #expect(MixCopy.subline(chipTitle: "M32R · Main LR", chipStatus: .live) == "M32R · Main LR · Live")
-        #expect(MixCopy.subline(chipTitle: nil, chipStatus: nil) == "Room mic · phone estimate")
+    @Test func sublineNamesTheRoomMicEstimate() {
+        #expect(MixCopy.subline(isPad: false) == "Room mic · phone estimate")
+        #expect(MixCopy.subline(isPad: true) == "Room mic · iPad estimate")
     }
 
     @Test func honestCopyNeverNamesAFabricatedSource() {
-        #expect(MixCopy.meterUnavailable == "Fader, level and GR need console meters. Not in this build.")
         #expect(MixCopy.sermonQuietCaption == "This device only. Changes what you see here, not the console.")
         #expect(MixCopy.sourceLine == "Room mic · Main LR")
         #expect(MixCopy.onTarget == CoachingStabilizer.onTargetMessage)

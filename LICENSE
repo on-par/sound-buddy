@@ -14,21 +14,37 @@ of the tree the code lives in:
    but the application may only be used with a valid license key, and it may
    not be redistributed.
 
-2. Everything else — MIT
+2. iOS application — proprietary (source-available)
 
-   Everything in this repository outside app/ is licensed under the MIT
-   License (reproduced below). That includes the packages under packages/ —
-   each of which also carries its own copy of the MIT License —
+   Everything under apps/ios/ — the iOS app and any application built from
+   it — is licensed under the Sound Buddy iOS Application License. See
+   apps/ios/LICENSE. In short: the source may be read, and the app is free
+   with no license key (copies from Apple's App Store are covered by Apple's
+   standard Licensed Application End User License Agreement), but it may not
+   be redistributed.
+
+   Versions of apps/ios already published under the MIT License — every
+   version of that directory published in this repository before
+   apps/ios/LICENSE was added — remain available under the MIT License. The
+   iOS Application License applies from that change forward.
+
+3. Everything else — MIT
+
+   Everything in this repository outside app/ and apps/ios/ is licensed under
+   the MIT License (reproduced below). That includes the packages under
+   packages/ — each of which also carries its own copy of the MIT License —
 
      packages/shared            @sound-buddy/shared
      packages/scene-inspector   @sound-buddy/scene-inspector
      packages/audio-engine      @sound-buddy/audio-engine
-     packages/ai-analyst        @sound-buddy/ai-analyst
+     packages/console           @sound-buddy/console
+     packages/license-policy    @sound-buddy/license-policy
      packages/cli               @sound-buddy/cli
 
-   as well as the build and release scripts, CI configuration, shared
-   TypeScript configuration, and documentation, so the MIT packages can be
-   built and reused outside this repository.
+   as well as the licensing Worker under worker/, the marketing site under
+   site/, the build and release scripts, CI configuration, shared TypeScript
+   configuration, and documentation, so the MIT packages can be built and
+   reused outside this repository.
 
 Third-party software bundled with or used by Sound Buddy (including sox,
 FFmpeg, the relocatable Python runtime, and Python libraries such as librosa,

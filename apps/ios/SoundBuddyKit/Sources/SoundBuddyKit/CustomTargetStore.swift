@@ -6,7 +6,7 @@ import os
 /// only in `AnalyzeModel.sessionCustomTarget` today and are lost on relaunch;
 /// this store gives them a durable, injected-UserDefaults-backed home behind
 /// a schema-versioned envelope, independent of `IdealCurve`'s own contract
-/// version. Same injected-dependencies idiom as `ConsoleConsentStore`.
+/// version.
 @Observable
 public final class CustomTargetStore {
     public static let defaultsKey = "customTargetCurves"

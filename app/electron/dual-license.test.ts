@@ -9,8 +9,9 @@ import { fileURLToPath } from 'url';
 // Pins #1186's two acceptance criteria as executable assertions, alongside the
 // broader drift guard in licensing.test.ts. AC1 proves the proprietary header
 // predicate both accepts and rejects (the existing guard only checks
-// positively); AC2 proves the license split for app/, root, and every
-// packages/* directory.
+// positively); AC2 proves the license split for app/, apps/ios/, root, and
+// every packages/* directory. The header predicate applies to app/ sources
+// only — apps/ios is covered by apps/ios/LICENSE, with no per-file headers.
 const appRoot = path.resolve(fileURLToPath(new URL('.', import.meta.url)), '..');
 const repoRoot = path.resolve(appRoot, '..');
 const hasMonorepo = fs.existsSync(path.join(repoRoot, 'packages'));
@@ -21,6 +22,7 @@ const readPkg = (...parts: string[]) => JSON.parse(read(...parts, 'package.json'
 const PROPRIETARY_HEADER = 'Licensed under the Sound Buddy Desktop Application License (app/LICENSE).';
 const MIT_GRANT = 'Permission is hereby granted, free of charge';
 const APP_LICENSE_TITLE = 'Sound Buddy Desktop Application License';
+const IOS_LICENSE_TITLE = 'Sound Buddy iOS Application License';
 const HEADER_SCAN_BYTES = 400;
 
 /** True if the first HEADER_SCAN_BYTES of `text` carry the proprietary header. */
@@ -50,7 +52,7 @@ describe('#1186 AC1 — new app source requires the proprietary header', () => {
   });
 });
 
-describe('#1186 AC2 — app/ is proprietary, everything else is MIT', () => {
+describe('#1186 AC2 — app/ is proprietary', () => {
   it('app/LICENSE carries proprietary terms, not MIT', () => {
     const text = fs.readFileSync(path.join(appRoot, 'LICENSE'), 'utf8');
     expect(text).toContain(APP_LICENSE_TITLE);
@@ -65,9 +67,20 @@ describe('#1186 AC2 — app/ is proprietary, everything else is MIT', () => {
   });
 });
 
-describe.runIf(hasMonorepo)('#1186 AC2 — everything outside app/ is MIT', () => {
+describe.runIf(hasMonorepo)('#1186 AC2 — apps/ios/ is proprietary, with no license key', () => {
+  it('apps/ios/LICENSE carries proprietary terms, not MIT', () => {
+    const text = read('apps', 'ios', 'LICENSE');
+    expect(text).toContain(IOS_LICENSE_TITLE);
+    expect(text).toMatch(/redistribute/i);
+    expect(text).not.toMatch(/License\s+Key/i);
+    expect(text).not.toContain(MIT_GRANT);
+  });
+});
+
+describe.runIf(hasMonorepo)('#1186 AC2 — everything outside app/ and apps/ios/ is MIT', () => {
   it('root LICENSE grants MIT and root package.json is MIT', () => {
     const text = read('LICENSE');
+    expect(text).toContain('apps/ios/LICENSE');
     expect(text).toContain('MIT License');
     expect(text).toContain(MIT_GRANT);
     expect(readPkg().license).toBe('MIT');

@@ -5,35 +5,11 @@ import Testing
 private let tolerance = 1e-9
 private let maxStepDb = 3.0
 
-private let freeMainLR = ConsoleEQ.parse(nodeLines: [
-    "/main/st/eq ON",
-    "/main/st/eq/1 LShv 80 +0.00 0.7",
-    "/main/st/eq/2 PEQ 250 +0.00 1.4",
-    "/main/st/eq/3 PEQ 1000 +0.00 2.0",
-    "/main/st/eq/4 PEQ 2500 +0.00 1.0",
-    "/main/st/eq/5 PEQ 8000 +0.00 3.0",
-    "/main/st/eq/6 HShv 12000 +0.00 0.7",
-], for: .mainLR)
-
-private let busyMainLR = ConsoleEQ.parse(nodeLines: [
-    "/main/st/eq ON",
-    "/main/st/eq/1 LShv 80 +0.00 0.7",
-    "/main/st/eq/2 PEQ 250 +1.50 1.4",
-    "/main/st/eq/3 PEQ 1000 -2.00 2.0",
-    "/main/st/eq/4 PEQ 2500 +0.80 1.0",
-    "/main/st/eq/5 PEQ 8000 -1.20 3.0",
-    "/main/st/eq/6 HShv 12000 +0.00 0.7",
-], for: .mainLR)
-
 private func bandEvent(_ band: Band, deviation: Double) -> CoachingEvent {
     CoachingEvent(
         id: "band-deviation-\(band.rawValue)", ruleType: .bandDeviation, severity: .suggestion, band: band,
         message: "\(band.label) message", data: ["deviationDb": .number(deviation)], source: .phoneMicEstimate, sessionTime: 1
     )
-}
-
-private func armedWriter() -> ConsoleEQWriter {
-    ConsoleEQWriter(now: { 0 }, isArmed: { true }, send: { _ in })
 }
 
 private let bass = bandEvent(.bass, deviation: 7)
@@ -43,12 +19,9 @@ private let presence = bandEvent(.presence, deviation: -6.5)
 private func model(
     events: [CoachingEvent] = [bass, lowMid, presence],
     selectedID: String? = nil,
-    dismissedIDs: Set<String> = [],
-    mainLR: ConsoleEQ? = nil,
-    phase: ConsoleSessionPhase = .idle,
-    writer: ConsoleEQWriter? = nil
+    dismissedIDs: Set<String> = []
 ) -> SmartMixingModel {
-    SmartMixingModel(events: events, selectedID: selectedID, dismissedIDs: dismissedIDs, mainLR: mainLR, phase: phase, writer: writer)
+    SmartMixingModel(events: events, selectedID: selectedID, dismissedIDs: dismissedIDs)
 }
 
 @Suite("SmartMixingModel selection")
@@ -101,68 +74,37 @@ struct SmartMixingModelSelectionTests {
 
 @Suite("SmartMixingModel move")
 struct SmartMixingModelMoveTests {
-    @Test func withoutConsoleEQTheBandIsUnavailableAndTheMapperSetsFreqQAndGain() throws {
+    @Test func theMoveCarriesTheSuggestersFrequencyQAndGain() throws {
         let move = try #require(model().move)
-        let expected = try #require(ConsoleCoachingMapper.suggestion(for: bass, mainLR: ConsoleEQ.flat(for: .mainLR)))
-        #expect(move.bandNumber == nil)
-        #expect(move.bandText == SmartMixingCopy.unavailableBand)
-        #expect(abs(move.freqHz - expected.band.freqHz) < tolerance)
-        #expect(abs(move.q - expected.band.q) < tolerance)
-        #expect(abs(move.gainDb - expected.band.gainDb) < tolerance)
-        #expect(move.retuneNote == nil)
-        #expect(move.preview == nil)
-        #expect(move.undoNote == nil)
+        let expected = try #require(EQMoveSuggester.suggestion(for: bass))
+        #expect(abs(move.freqHz - expected.freqHz) < tolerance)
+        #expect(abs(move.q - expected.q) < tolerance)
+        #expect(abs(move.gainDb - expected.gainDb) < tolerance)
     }
 
-    @Test func withConsoleEQTheGainIsWhatTheWriterWillLand() throws {
-        let move = try #require(model(mainLR: freeMainLR, phase: .live).move)
-        let suggestion = try #require(ConsoleCoachingMapper.suggestion(for: bass, mainLR: freeMainLR))
-        let written = ConsoleCoachingMapper.applied(suggestion, to: freeMainLR).written
-        #expect(move.bandNumber == suggestion.bandNumber)
-        #expect(move.bandText == "Band \(suggestion.bandNumber)")
-        #expect(abs(move.gainDb - written.gainDb) < tolerance)
-        #expect(abs(move.freqHz - written.freqHz) < tolerance)
-        #expect(abs(move.q - written.q) < tolerance)
+    @Test func theMoveFollowsTheSelectedEvent() throws {
+        let move = try #require(model(selectedID: presence.id).move)
+        let expected = try #require(EQMoveSuggester.suggestion(for: presence))
+        #expect(move == SmartMixingMove(suggestion: expected))
+        #expect(move.gainDb > 0)
     }
 
-    @Test func retuneShowsTheLimitedValueAndTheMapperNote() throws {
-        let move = try #require(model(mainLR: busyMainLR, phase: .live).move)
-        let suggestion = try #require(ConsoleCoachingMapper.suggestion(for: bass, mainLR: busyMainLR))
-        let applied = ConsoleCoachingMapper.applied(suggestion, to: busyMainLR)
-        #expect(suggestion.retunesBandInUse)
-        #expect(move.retuneNote == suggestion.retuneNote)
-        #expect(abs(move.gainDb - applied.written.gainDb) < tolerance)
-        #expect(abs(move.gainDb - suggestion.band.gainDb) > tolerance)
-        #expect(abs(move.gainDb - -1.5) < tolerance)
-        #expect(abs(applied.prior.gainDb - move.gainDb) <= maxStepDb + tolerance)
+    @Test func anEventWithNoUsableDeviationHasNoMove() {
+        let harsh = CoachingEvent(
+            id: "harsh", ruleType: .harshness, severity: .warning, band: .presence,
+            message: "Harsh", data: nil, source: .phoneMicEstimate, sessionTime: 1
+        )
+        let smartMixing = model(events: [harsh])
+        #expect(smartMixing.selected?.id == harsh.id)
+        #expect(smartMixing.move == nil)
     }
 
-    @Test func previewDrawsTheWrittenBandNotTheUnlimitedGhost() throws {
-        let move = try #require(model(mainLR: busyMainLR, phase: .live).move)
-        let preview = try #require(move.preview)
-        let suggestion = try #require(ConsoleCoachingMapper.suggestion(for: bass, mainLR: busyMainLR))
-        let written = ConsoleCoachingMapper.applied(suggestion, to: busyMainLR).written
-        #expect(preview.target == .mainLR)
-        #expect(preview.eq == busyMainLR)
-        #expect(preview.coaching?.band == written)
-        #expect(preview.coaching?.bandIndex == suggestion.bandIndex)
-    }
-
-    @Test func undoNoteNamesTheBandAndThePriorValueUndoRestores() throws {
-        let move = try #require(model(mainLR: busyMainLR, phase: .live).move)
-        #expect(move.undoNote == "Undo puts Main LR Band 2 back to +1.5 dB at 250 Hz.")
-    }
-
-    @Test(
-        "gain never exceeds the ±3 dB step for deviations from −20 to +20",
-        arguments: [nil, freeMainLR, busyMainLR] as [ConsoleEQ?]
-    )
-    func gainNeverExceedsTheSafeStep(mainLR: ConsoleEQ?) {
+    @Test("gain never exceeds the ±3 dB step for deviations from −20 to +20")
+    func gainNeverExceedsTheSafeStep() {
         for tenth in -200...200 where tenth != 0 {
             for band in Band.allCases {
                 let event = bandEvent(band, deviation: Double(tenth) / 10)
-                let smartMixing = model(events: [event], mainLR: mainLR, phase: .live)
-                guard let move = smartMixing.move else {
+                guard let move = model(events: [event]).move else {
                     Issue.record("no move for \(band) at \(tenth)")
                     continue
                 }
@@ -171,49 +113,15 @@ struct SmartMixingModelMoveTests {
         }
     }
 
-    @Test func tileTextUsesMonospaceFriendlyFormats() throws {
-        let move = try #require(model(mainLR: freeMainLR, phase: .live).move)
+    @Test func tileTextShowsFrequencyQAndGain() throws {
+        let move = try #require(model().move)
+        #expect(move.freqText == "121 Hz")
+        #expect(move.qText == "0.6")
         #expect(move.gainText == "\u{2212}3.0 dB")
-        #expect(move.qText == String(format: "%.1f", move.q))
-        #expect(move.freqText.hasSuffix("Hz"))
-    }
-}
-
-@Suite("SmartMixingModel apply state")
-struct SmartMixingModelApplyStateTests {
-    @Test func noConsoleEQIsNoConsoleLink() {
-        #expect(model(phase: .live, writer: armedWriter()).applyState == .noConsoleLink)
-    }
-
-    @Test(
-        "a console EQ with the link down is no console link",
-        arguments: [ConsoleSessionPhase.idle, .connecting, .syncing, .reconnecting, .suspended, .noNetwork, .permissionDenied]
-    )
-    func linkDown(phase: ConsoleSessionPhase) {
-        #expect(model(mainLR: freeMainLR, phase: phase, writer: armedWriter()).applyState == .noConsoleLink)
-    }
-
-    @Test(
-        "link up without a writer is locked",
-        arguments: [ConsoleSessionPhase.live, .liveDegraded]
-    )
-    func locked(phase: ConsoleSessionPhase) {
-        #expect(model(mainLR: freeMainLR, phase: phase).applyState == .locked)
-    }
-
-    @Test(
-        "link up with a writer is ready",
-        arguments: [ConsoleSessionPhase.live, .liveDegraded]
-    )
-    func ready(phase: ConsoleSessionPhase) {
-        #expect(model(mainLR: freeMainLR, phase: phase, writer: armedWriter()).applyState == .ready)
-    }
-
-    @Test func aChannelEQIsNotAMainLRLink() {
-        let channel = ConsoleEQ.flat(for: .channel(2))
-        let smartMixing = model(mainLR: channel, phase: .live, writer: armedWriter())
-        #expect(smartMixing.applyState == .noConsoleLink)
-        #expect(smartMixing.move?.bandNumber == nil)
+        let high = try #require(model(selectedID: presence.id).move)
+        #expect(high.freqText == "4.9 kHz")
+        #expect(high.qText == "2.5")
+        #expect(high.gainText == "+3.0 dB")
     }
 }
 
@@ -259,35 +167,24 @@ struct SmartMixingSelectionTests {
 
 @Suite("SmartMixingCopy")
 struct SmartMixingCopyTests {
-    @Test func applyTitleUsesTheConsoleModelOrConsole() {
-        #expect(SmartMixingCopy.applyTitle(consoleModel: "M32R") == "Apply to M32R")
-        #expect(SmartMixingCopy.applyTitle(consoleModel: nil) == "Apply to console")
-        #expect(SmartMixingCopy.applyTitle(consoleModel: "  ") == "Apply to console")
+    @Test func diagnosisSourceNamesTheDevice() {
+        #expect(SmartMixingCopy.diagnosisSource(isPad: false) == "Phone mic estimate")
+        #expect(SmartMixingCopy.diagnosisSource(isPad: true) == "iPad mic estimate")
     }
 
     @Test func honestCopy() {
         #expect(!SmartMixingCopy.title.isEmpty)
-        #expect(SmartMixingCopy.subtitle == "Suggest & Approve · nothing changes until you tap Apply")
+        #expect(SmartMixingCopy.subtitle == "On-device suggestions. Make the move on your console.")
         #expect(SmartMixingCopy.badge == "On-device rules")
         #expect(SmartMixingCopy.badgeDetail == "Suggestions come from rules on this device.")
-        #expect(SmartMixingCopy.diagnosisSource == "Phone mic estimate")
+        #expect(SmartMixingCopy.diagnosisSource(isPad: false) == "Phone mic estimate")
         #expect(SmartMixingCopy.safeStep == "Inside the ±3 dB safe step")
-        #expect(SmartMixingCopy.noConsoleLink == "Apply needs a linked, armed console. Make this move on the desk.")
-        #expect(SmartMixingCopy.previewUnavailable == "Preview needs the console's current EQ")
-        #expect(SmartMixingCopy.footer == "Chat and Mac Companion are not in this build.")
-        #expect(SmartMixingCopy.applyLocked == ConsoleCoachingMapper.applyLabelDisarmed)
     }
 
     @Test func moveTitleFollowsTheGainSign() {
         #expect(SmartMixingCopy.moveTitle(gainDb: -3, band: .bass) == "Cut bass")
         #expect(SmartMixingCopy.moveTitle(gainDb: 2.5, band: .presence) == "Boost presence")
         #expect(SmartMixingCopy.moveTitle(gainDb: -1, band: nil) == "Cut")
-    }
-
-    @Test func undoSentenceForAnAppliedMove() throws {
-        let suggestion = try #require(ConsoleCoachingMapper.suggestion(for: bass, mainLR: busyMainLR))
-        let applied = ConsoleCoachingMapper.applied(suggestion, to: busyMainLR)
-        #expect(SmartMixingCopy.undoSentence(for: applied) == "Undo puts Main LR Band 2 back to +1.5 dB at 250 Hz.")
     }
 }
 
@@ -305,5 +202,16 @@ struct SmartMixingFormatTests {
     )
     func signedDb(value: Double, expected: String) {
         #expect(SmartMixingFormat.signedDb(value) == expected)
+    }
+}
+
+@Suite("SmartMixingFormat frequency")
+struct SmartMixingFormatFrequencyTests {
+    @Test(
+        "whole Hz below 1 kHz, one decimal of kHz from there up",
+        arguments: [(80.0, "80 Hz"), (250.0, "250 Hz"), (999.4, "999 Hz"), (1000.0, "1.0 kHz"), (2500.0, "2.5 kHz"), (12000.0, "12.0 kHz")]
+    )
+    func freqText(hz: Double, expected: String) {
+        #expect(SmartMixingFormat.freqText(hz) == expected)
     }
 }

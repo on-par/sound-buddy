@@ -98,7 +98,7 @@ Owns: the marketing pages, pricing and checkout links, the Founding count displa
 
 ### 1.12 iOS app
 
-Owns: the iPhone and iPad app (Analyze, Mix, Smart Mixing tabs), its own RTA, target curves, channel setup and console target selection for X32/M32.
+Owns: the iPhone and iPad app (Analyze, Mix, Smart Mixing tabs), its own RTA and target curves. Channel setup and console target selection for X32/M32 were removed for the 0.9.0 launch (ADR-0161 as amended).
 
 - `apps/ios/SoundBuddyKit/Sources/SoundBuddyKit/` (72 Swift files, 10,823 lines; largest `AnalyzeModel.swift` 744), `apps/ios/SoundBuddy/` (largest `AnalyzeView.swift` 1601). It shares no source with the Mac app; shared words are listed in the glossary.
 

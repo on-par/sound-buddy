@@ -8,12 +8,10 @@
 # asc-distribute.mjs to wait for processing, fix export compliance if still
 # missing, set What to Test, and add the build to every configured internal
 # and external tester group (submitting beta app review once when needed).
+# With --internal-only the build goes to the internal tester groups only: the
+# external groups and the external beta app review are skipped.
 #
-# Build kind: by default the archive is the App Store RELEASE CANDIDATE, with
-# console features compiled off. --console-preview makes a TestFlight tester
-# build with the SOUNDBUDDY_CONSOLE_PREVIEW compile condition (console on in
-# TestFlight only). Never submit a console-preview build to App Review. Before
-# 2026-11-30 every archive was a tester build; tester builds now need the flag.
+# Every archive is the App Store release candidate: there is one kind of build.
 #
 # It never creates certificates or provisioning profiles: Xcode's automatic
 # provisioning updates and automatic signing are only used with the explicit
@@ -21,8 +19,8 @@
 #
 # Usage:
 #   apps/ios/scripts/testflight.sh [--build-number N] [--notes "..."] [--dry-run]
-#       [--no-upload] [--console-preview] [--team ID] [--profile NAME] [--identity NAME]
-#       [--keychain PATH] [--allow-provisioning-updates]
+#       [--no-upload] [--team ID] [--profile NAME] [--identity NAME]
+#       [--keychain PATH] [--allow-provisioning-updates] [--internal-only]
 #
 # Required env for an upload: ASC_KEY_ID, ASC_ISSUER_ID, and either
 # ASC_KEY_PATH (path to the .p8 private key) or ASC_KEYCHAIN_SERVICE (a
@@ -40,13 +38,11 @@ set -euo pipefail
 usage() {
   cat <<'USAGE'
 Usage: testflight.sh [--build-number N] [--notes "..."] [--dry-run] [--no-upload]
-                     [--console-preview]
                      [--team ID] [--profile NAME] [--identity NAME] [--keychain PATH]
-                     [--allow-provisioning-updates]
+                     [--allow-provisioning-updates] [--internal-only]
 
-Default: App Store release candidate (console features compiled off).
---console-preview: TestFlight tester build with console features.
-                   Never submit a console-preview build to App Review.
+  --internal-only  Distribute to the internal tester groups only. Skips the
+                   external tester groups and the external beta app review.
 USAGE
 }
 
@@ -61,6 +57,7 @@ BUILD_ARG=""
 NOTES_ARG=""
 DRY_RUN=0
 NO_UPLOAD=0
+INTERNAL_ONLY=0
 SIGNING_ARGS=()
 
 while [[ $# -gt 0 ]]; do
@@ -68,8 +65,9 @@ while [[ $# -gt 0 ]]; do
     --build-number) need_value "$@"; BUILD_ARG="$2"; shift 2 ;;
     --notes) need_value "$@"; NOTES_ARG="$2"; shift 2 ;;
     --team|--profile|--identity|--keychain) need_value "$@"; SIGNING_ARGS+=("$1" "$2"); shift 2 ;;
-    --allow-provisioning-updates|--console-preview) SIGNING_ARGS+=("$1"); shift ;;
+    --allow-provisioning-updates) SIGNING_ARGS+=("$1"); shift ;;
     --dry-run) DRY_RUN=1; shift ;;
+    --internal-only) INTERNAL_ONLY=1; shift ;;
     --no-upload) NO_UPLOAD=1; SIGNING_ARGS+=("$1"); shift ;;
     -h|--help) usage; exit 0 ;;
     *)
@@ -143,6 +141,9 @@ if [[ "$DRY_RUN" -eq 1 ]]; then
   if [[ -n "$NOTES_ARG" ]]; then
     DISTRIBUTE_ARGS+=(--notes "$NOTES_ARG")
   fi
+  if [[ "$INTERNAL_ONLY" -eq 1 ]]; then
+    DISTRIBUTE_ARGS+=(--internal-only)
+  fi
   node "$IOS_DIR/scripts/asc-distribute.mjs" "${DISTRIBUTE_ARGS[@]}" --dry-run
   exit 0
 fi
@@ -215,6 +216,13 @@ DISTRIBUTE_ARGS=(--version "$VERSION" --build-number "$BUILD")
 if [[ -n "$NOTES_ARG" ]]; then
   DISTRIBUTE_ARGS+=(--notes "$NOTES_ARG")
 fi
+if [[ "$INTERNAL_ONLY" -eq 1 ]]; then
+  DISTRIBUTE_ARGS+=(--internal-only)
+fi
 node "$IOS_DIR/scripts/asc-distribute.mjs" "${DISTRIBUTE_ARGS[@]}"
 
-echo "Sound Buddy $VERSION ($BUILD) distributed."
+if [[ "$INTERNAL_ONLY" -eq 1 ]]; then
+  echo "Sound Buddy $VERSION ($BUILD) distributed to internal testers only."
+else
+  echo "Sound Buddy $VERSION ($BUILD) distributed."
+fi

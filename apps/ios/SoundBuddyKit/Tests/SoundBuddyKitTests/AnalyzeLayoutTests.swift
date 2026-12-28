@@ -138,34 +138,6 @@ struct AnalyzeLayoutTests {
         #expect(AnalyzeLayout.peekOpen(afterEditingChange: isEditingTarget, wasOpen: wasOpen) == expected)
     }
 
-    @Test(
-        "consoleEQPlacement(isRegularWidth:)",
-        arguments: [
-            (AnalyzeLayout.landscape, true, AnalyzeLayout.ConsoleEQPlacement.sideColumn),
-            (AnalyzeLayout.landscape, false, AnalyzeLayout.ConsoleEQPlacement.sheet),
-            (AnalyzeLayout.portrait, true, AnalyzeLayout.ConsoleEQPlacement.sheet),
-            (AnalyzeLayout.portrait, false, AnalyzeLayout.ConsoleEQPlacement.sheet),
-            // #1659: iPad landscape is now `.wide`, and keeps #1685's column.
-            (AnalyzeLayout.wide, true, AnalyzeLayout.ConsoleEQPlacement.sideColumn),
-            (AnalyzeLayout.wide, false, AnalyzeLayout.ConsoleEQPlacement.sheet),
-            (AnalyzeLayout.tallPortrait, true, AnalyzeLayout.ConsoleEQPlacement.sheet),
-            (AnalyzeLayout.tallPortrait, false, AnalyzeLayout.ConsoleEQPlacement.sheet),
-        ]
-    )
-    func consoleEQPlacement(layout: AnalyzeLayout, isRegularWidth: Bool, expected: AnalyzeLayout.ConsoleEQPlacement) {
-        #expect(layout.consoleEQPlacement(isRegularWidth: isRegularWidth) == expected)
-    }
-
-    @Test("regularWidthLandscapePlacesConsoleEQBesideRTA")
-    func regularWidthLandscapePlacesConsoleEQBesideRTA() {
-        #expect(AnalyzeLayout.landscape.consoleEQPlacement(isRegularWidth: true) == .sideColumn)
-    }
-
-    @Test("console EQ column leaves the RTA the majority of the width")
-    func consoleEQColumnFractionLeavesRTAMajority() {
-        #expect(AnalyzeLayout.consoleEQColumnWidthFraction < 0.5)
-    }
-
     @Test("landscape peek locks closed across an edit, then resumes tap/swipe behavior (#1562)")
     func landscapePeekAroundAnEdit() {
         var isOpen = AnalyzeLayout.peekOpen(afterDrag: -AnalyzeLayout.peekDragThreshold, wasOpen: false)
@@ -294,116 +266,6 @@ struct AnalyzeLayoutTests {
         }
     }
 
-    // MARK: - iPad wide + console EQ column (#1659 x #1669)
-
-    @Test("a full-screen iPad landscape container still gets the console EQ column (#1669)")
-    func fullScreenIPadLandscapeKeepsConsoleEQColumn() {
-        for (width, height) in [(1336.0, 948.0), (1093.0, 660.0)] {
-            let layout = AnalyzeLayout(width: width, height: height)
-            #expect(layout == .wide)
-            #expect(layout.consoleEQPlacement(isRegularWidth: true) == .sideColumn)
-        }
-    }
-
-    @Test(
-        "the console EQ column shows only when the chip is visible and the placement is the side column",
-        arguments: [
-            (AnalyzeLayout.wide, true, true, true),
-            (AnalyzeLayout.wide, true, false, false),
-            (AnalyzeLayout.wide, false, true, false),
-            (AnalyzeLayout.landscape, true, true, true),
-            (AnalyzeLayout.landscape, false, true, false),
-            (AnalyzeLayout.tallPortrait, true, true, false),
-            (AnalyzeLayout.portrait, true, true, false),
-        ]
-    )
-    func showsConsoleEQColumn(layout: AnalyzeLayout, isRegularWidth: Bool, consoleVisible: Bool, expected: Bool) {
-        #expect(layout.showsConsoleEQColumn(isRegularWidth: isRegularWidth, consoleVisible: consoleVisible) == expected)
-    }
-
-    @Test("wide RTA share: 70% alone, the console EQ column's complement with it, dominant either way")
-    func wideRTAShare() {
-        #expect(AnalyzeLayout.wideRTAShare(showsConsoleEQ: false) == AnalyzeLayout.wideRTAWidthFraction)
-        #expect(abs(AnalyzeLayout.wideRTAShare(showsConsoleEQ: true) - (1 - AnalyzeLayout.consoleEQColumnWidthFraction)) < 0.0001)
-        #expect(AnalyzeLayout.wideRTAShare(showsConsoleEQ: true) > 0.5)
-        #expect(AnalyzeLayout.wideRTAShare(showsConsoleEQ: true) <= AnalyzeLayout.wideRTAShare(showsConsoleEQ: false))
-    }
-
-    @Test(
-        "wide trailing column width: the rest after the RTA share and the gap, with or without the console EQ",
-        arguments: [
-            (1336.0, 16.0, false),
-            (1336.0, 16.0, true),
-            (1093.0, 16.0, false),
-            (1093.0, 16.0, true),
-            (AnalyzeLayout.wideMinWidth, 16.0, true),
-        ]
-    )
-    func wideTrailingColumnWidth(width: Double, spacing: Double, showsConsoleEQ: Bool) {
-        let column = AnalyzeLayout.wideTrailingColumnWidth(containerWidth: width, spacing: spacing, showsConsoleEQ: showsConsoleEQ)
-        let rta = width - spacing - column
-        #expect(column > 0)
-        #expect(abs(rta - width * AnalyzeLayout.wideRTAShare(showsConsoleEQ: showsConsoleEQ)) < 0.001)
-        #expect(rta > column)
-    }
-
-    @Test("without the console EQ the trailing column is exactly the #1659 coaching column")
-    func wideTrailingColumnMatchesCoachingColumnWithoutConsoleEQ() {
-        for width in [AnalyzeLayout.wideMinWidth, 1093.0, 1336.0] {
-            #expect(
-                AnalyzeLayout.wideTrailingColumnWidth(containerWidth: width, spacing: 16, showsConsoleEQ: false)
-                    == AnalyzeLayout.wideCoachingColumnWidth(containerWidth: width, spacing: 16)
-            )
-        }
-    }
-
-    @Test("the console EQ column is wider than the plain coaching column, so the panel has room")
-    func consoleEQColumnIsWiderThanCoachingColumn() {
-        #expect(
-            AnalyzeLayout.wideTrailingColumnWidth(containerWidth: 1093, spacing: 16, showsConsoleEQ: true)
-                > AnalyzeLayout.wideTrailingColumnWidth(containerWidth: 1093, spacing: 16, showsConsoleEQ: false)
-        )
-    }
-
-    @Test(
-        "wide trailing column width is zero, never negative, for empty or non-finite input",
-        arguments: [
-            (0.0, true), (0.0, false), (-10.0, true), (Double.nan, true), (Double.infinity, false), (10.0, true),
-        ]
-    )
-    func wideTrailingColumnWidthEdges(width: Double, showsConsoleEQ: Bool) {
-        let column = AnalyzeLayout.wideTrailingColumnWidth(containerWidth: width, spacing: 16, showsConsoleEQ: showsConsoleEQ)
-        #expect(column >= 0)
-        if !(width.isFinite && width > 0) {
-            #expect(column == 0)
-        }
-    }
-
-    @Test("with the console EQ, the panel takes the top share of the trailing column and coaching the rest")
-    func wideConsoleEQPanelHeight() {
-        let columnHeight = 560.0
-        let spacing = 12.0
-        let panel = AnalyzeLayout.wideConsoleEQPanelHeight(columnHeight: columnHeight, spacing: spacing)
-        let coaching = columnHeight - spacing - panel
-        #expect(abs(panel - (columnHeight - spacing) * AnalyzeLayout.wideConsoleEQHeightFraction) < 0.001)
-        #expect(panel > coaching)
-        #expect(coaching > 0)
-        #expect(AnalyzeLayout.wideConsoleEQHeightFraction > 0.5)
-        #expect(AnalyzeLayout.wideConsoleEQHeightFraction < 1)
-    }
-
-    @Test(
-        "console EQ panel height is zero, never negative, for empty, tiny or non-finite columns",
-        arguments: [0.0, 5.0, -1.0, Double.nan, Double.infinity]
-    )
-    func wideConsoleEQPanelHeightEdges(columnHeight: Double) {
-        let panel = AnalyzeLayout.wideConsoleEQPanelHeight(columnHeight: columnHeight, spacing: 12)
-        #expect(panel >= 0)
-        if !(columnHeight.isFinite && columnHeight > 12) {
-            #expect(panel == 0)
-        }
-    }
-
     // MARK: - Target controls under the RTA (#1744)
 
     @Test("iPad layouts (tall portrait, wide) count as regular width for the target controls; iPhone layouts do not")
@@ -480,48 +342,29 @@ struct AnalyzeLayoutTests {
         #expect(layout.showsTargetTray == expected)
     }
 
-    @Test("the tray never changes the RTA's share of the row")
-    func trayKeepsRTAShare() {
-        #expect(AnalyzeLayout.wideRTAShare(showsConsoleEQ: false) == AnalyzeLayout.wideRTAWidthFraction)
-        #expect(abs(AnalyzeLayout.wideRTAShare(showsConsoleEQ: true) - (1 - AnalyzeLayout.consoleEQColumnWidthFraction)) < 0.0001)
-    }
-
-    @Test("the tray is two 44 pt rows alone, and collapses to one row above the console EQ")
+    @Test("the tray is two 44 pt rows")
     func trayHeight() {
-        let full = AnalyzeLayout.wideTargetTrayHeight(showsConsoleEQ: false)
-        let collapsed = AnalyzeLayout.wideTargetTrayHeight(showsConsoleEQ: true)
-        #expect(AnalyzeLayout.wideTargetTrayRows(showsConsoleEQ: false) == 2)
-        #expect(AnalyzeLayout.wideTargetTrayRows(showsConsoleEQ: true) == 1)
-        #expect(full >= 2 * TargetControlMetrics.minimumHitTarget)
-        #expect(collapsed >= TargetControlMetrics.minimumHitTarget)
-        #expect(collapsed < full)
+        #expect(AnalyzeLayout.wideTargetTrayRows == 2)
+        #expect(AnalyzeLayout.wideTargetTrayHeight >= 2 * TargetControlMetrics.minimumHitTarget)
     }
 
     @Test(
-        "tray + (console EQ +) coaching fit the column with nothing clipped, from iPad mini to iPad Pro 13 inch",
-        arguments: [(560.0, false), (560.0, true), (900.0, false), (900.0, true)]
+        "tray + coaching fit the column with nothing clipped, from iPad mini to iPad Pro 13 inch",
+        arguments: [560.0, 900.0]
     )
-    func trayFitsTheColumn(columnHeight: Double, showsConsoleEQ: Bool) {
+    func trayFitsTheColumn(columnHeight: Double) {
         let spacing = 12.0
-        let split = AnalyzeLayout.wideTrailingColumnSplit(columnHeight: columnHeight, spacing: spacing, showsConsoleEQ: showsConsoleEQ)
-        #expect(split.tray == AnalyzeLayout.wideTargetTrayHeight(showsConsoleEQ: showsConsoleEQ))
-        #expect(split.consoleEQ >= 0)
+        let split = AnalyzeLayout.wideTrailingColumnSplit(columnHeight: columnHeight, spacing: spacing)
+        #expect(split.tray == AnalyzeLayout.wideTargetTrayHeight)
         #expect(split.coaching > 0)
-        let gaps = spacing * (showsConsoleEQ ? 2 : 1)
-        #expect(split.tray + split.consoleEQ + split.coaching + gaps <= columnHeight + 0.001)
-        if showsConsoleEQ {
-            #expect(split.consoleEQ > split.coaching, "the EQ panel keeps the larger share below the tray")
-        } else {
-            #expect(split.consoleEQ == 0)
-        }
+        #expect(abs(split.tray + split.coaching + spacing - columnHeight) < 0.001)
     }
 
     @Test("a tiny or non-finite column never yields negative heights", arguments: [0.0, 40.0, Double.nan, Double.infinity])
     func traySplitEdges(columnHeight: Double) {
-        let split = AnalyzeLayout.wideTrailingColumnSplit(columnHeight: columnHeight, spacing: 12, showsConsoleEQ: true)
+        let split = AnalyzeLayout.wideTrailingColumnSplit(columnHeight: columnHeight, spacing: 12)
         #expect(split.tray >= 0)
-        #expect(split.consoleEQ >= 0)
-        #expect(split.coaching >= 0)
+        #expect(split.coaching == 0)
     }
 
     @Test(
@@ -585,5 +428,20 @@ struct AnalyzeLayoutTests {
     )
     func roomLegend(isEditingTarget: Bool, mode: RTAViewMode, expected: Bool) {
         #expect(AnalyzeLayout.showsRoomLegend(isEditingTarget: isEditingTarget, requestedMode: mode) == expected)
+    }
+
+    @Test("A compact-width iPad window leaves room for the system window controls")
+    func windowControlsInset() {
+        // iPad at compact width is always a multitasking window, whose
+        // close / minimise / full-screen controls sit over the top-leading
+        // corner of the content.
+        #expect(AnalyzeLayout.windowControlsTopInset(isPad: true, isCompactWidth: true, hasWindowControls: true) == AnalyzeLayout.windowControlsClearance)
+        #expect(AnalyzeLayout.windowControlsClearance > 0)
+        // Full-width iPad puts the tab bar on that row; iPhone has no controls.
+        #expect(AnalyzeLayout.windowControlsTopInset(isPad: true, isCompactWidth: false, hasWindowControls: true) == 0)
+        #expect(AnalyzeLayout.windowControlsTopInset(isPad: false, isCompactWidth: true, hasWindowControls: true) == 0)
+        #expect(AnalyzeLayout.windowControlsTopInset(isPad: false, isCompactWidth: false, hasWindowControls: true) == 0)
+        // Before iPadOS 26 there are no window controls in that corner.
+        #expect(AnalyzeLayout.windowControlsTopInset(isPad: true, isCompactWidth: true, hasWindowControls: false) == 0)
     }
 }

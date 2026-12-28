@@ -33,18 +33,23 @@ public enum AnalyzeLayout: Equatable, Sendable {
     /// column gets the rest, less the gap.
     public static let wideRTAWidthFraction = 0.7
 
-    /// Where the read-only console EQ panel (#1669) renders: a sheet from
-    /// the console chip, or a fixed-fraction column beside the RTA.
-    public enum ConsoleEQPlacement: Equatable, Sendable {
-        case sheet
-        case sideColumn
+    /// Height (points) kept clear at the top of a compact-width iPad window so
+    /// the system window controls (close, minimise, full screen) do not cover
+    /// the brand mark or a screen title.
+    public static let windowControlsClearance = 28.0
+
+    /// Extra top inset for the tab content. An iPad at compact width is always
+    /// a multitasking window (Split View, Slide Over or a resized window), and
+    /// iPadOS draws its window controls over the top-leading corner there. At
+    /// regular width the tab bar occupies that row, and iPhone has no controls.
+    /// `hasWindowControls` is false before iPadOS 26, which draws no controls
+    /// in that corner, so older iPads get no empty strip.
+    public static func windowControlsTopInset(isPad: Bool, isCompactWidth: Bool, hasWindowControls: Bool) -> Double {
+        isPad && isCompactWidth && hasWindowControls ? windowControlsClearance : 0
     }
 
     /// Minimum vertical drag (points) on the peek handle that opens or closes the peek.
     public static let peekDragThreshold = 24.0
-    /// Fraction of the landscape width the console EQ side column takes,
-    /// leaving the RTA the majority of the space.
-    public static let consoleEQColumnWidthFraction = 0.36
     static let coachingPeekTitle = "Coaching"
     static let coachingPeekSeparator = " · "
 
@@ -99,39 +104,6 @@ public enum AnalyzeLayout: Equatable, Sendable {
         return max(0, containerWidth * (1 - wideRTAWidthFraction) - spacing)
     }
 
-    /// Share of the wide layout's row width the RTA takes. Alone it is
-    /// `wideRTAWidthFraction`; with the console EQ column (#1669) the
-    /// trailing column widens to `consoleEQColumnWidthFraction` so the panel
-    /// keeps the room #1685 gave it, and the RTA keeps the rest (still the
-    /// majority).
-    public static func wideRTAShare(showsConsoleEQ: Bool) -> Double {
-        showsConsoleEQ ? 1 - consoleEQColumnWidthFraction : wideRTAWidthFraction
-    }
-
-    /// Width of the wide layout's single trailing column — coaching alone, or
-    /// the console EQ panel stacked above coaching — for a container
-    /// `containerWidth` wide with `spacing` between the RTA and the column:
-    /// whatever the RTA's `wideRTAShare(showsConsoleEQ:)` leaves. Zero for
-    /// empty or non-finite input.
-    public static func wideTrailingColumnWidth(containerWidth: Double, spacing: Double, showsConsoleEQ: Bool) -> Double {
-        guard containerWidth.isFinite, containerWidth > 0 else { return 0 }
-        return max(0, containerWidth * (1 - wideRTAShare(showsConsoleEQ: showsConsoleEQ)) - spacing)
-    }
-
-    /// Share of the wide trailing column's height (less the gap) the console
-    /// EQ panel takes when it is stacked above the coaching cards; the cards
-    /// scroll in the rest. Both halves scroll on their own, so neither is
-    /// ever clipped.
-    public static let wideConsoleEQHeightFraction = 0.58
-
-    /// Height of the console EQ panel in the wide trailing column
-    /// `columnHeight` tall with `spacing` between the panel and the coaching
-    /// cards. Zero for empty, too-small or non-finite input.
-    public static func wideConsoleEQPanelHeight(columnHeight: Double, spacing: Double) -> Double {
-        guard columnHeight.isFinite, columnHeight > spacing else { return 0 }
-        return (columnHeight - spacing) * wideConsoleEQHeightFraction
-    }
-
     public static let compactInlineCoachingCardLimit = 1
 
     public var inlineCoachingCardLimit: Int {
@@ -164,22 +136,6 @@ public enum AnalyzeLayout: Equatable, Sendable {
     /// strip always keeps the listening indicator — so entering or leaving
     /// target-edit mode never moves the RTA (#1565).
     public var targetControlsUnderRTA: Bool { true }
-
-    /// `.sideColumn` only in a landscape variant (`.landscape`, or `.wide`
-    /// since #1659 — full-screen iPad landscape) on a regular-width size
-    /// class; every other combination — including iPhone landscape, which
-    /// stays compact-width, and every portrait variant — gets the sheet.
-    public func consoleEQPlacement(isRegularWidth: Bool) -> ConsoleEQPlacement {
-        usesCompactStrip && isRegularWidth ? .sideColumn : .sheet
-    }
-
-    /// Whether the console EQ panel is drawn as a column beside the RTA:
-    /// the chip is visible (`consoleVisible`) and the placement is the side
-    /// column. In `.wide` it stacks above the coaching cards in the one
-    /// trailing column; in `.landscape` it sits beside the RTA on its own.
-    public func showsConsoleEQColumn(isRegularWidth: Bool, consoleVisible: Bool) -> Bool {
-        consoleVisible && consoleEQPlacement(isRegularWidth: isRegularWidth) == .sideColumn
-    }
 
     /// Label on the landscape peek handle: "Coaching · 2", or just "Coaching" when there are none.
     public static func coachingPeekLabel(count: Int) -> String {
@@ -221,42 +177,31 @@ public enum AnalyzeLayout: Equatable, Sendable {
     /// Gap between the tray's two rows.
     public static let wideTargetTrayRowSpacing = 8.0
 
-    /// Rows in the tray: two (name + Edit curve, then the picker) when it has
-    /// the column to itself; one (name, picker, Edit curve) above the console
-    /// EQ panel, so the EQ keeps the room #1685 gave it.
-    public static func wideTargetTrayRows(showsConsoleEQ: Bool) -> Int {
-        showsConsoleEQ ? 1 : 2
-    }
+    /// Rows in the tray: name + Edit curve, then the picker.
+    public static let wideTargetTrayRows = 2
 
     /// The tray's fixed height: its rows at 44 pt each, the row gap and the
     /// card padding.
-    public static func wideTargetTrayHeight(showsConsoleEQ: Bool) -> Double {
-        let rows = Double(wideTargetTrayRows(showsConsoleEQ: showsConsoleEQ))
+    public static var wideTargetTrayHeight: Double {
+        let rows = Double(wideTargetTrayRows)
         return rows * TargetControlMetrics.minimumHitTarget
             + (rows - 1) * wideTargetTrayRowSpacing
             + 2 * wideTargetTrayPadding
     }
 
-    /// Heights in the wide trailing column (top to bottom): tray, console EQ
-    /// panel (0 when hidden), coaching (scrolls). The tray is fixed; the EQ
-    /// panel takes `wideConsoleEQHeightFraction` of what is left; coaching
-    /// gets the rest. Nothing goes negative for tiny or non-finite input.
+    /// Heights in the wide trailing column (top to bottom): tray, then
+    /// coaching (scrolls). The tray is fixed; coaching gets the rest. Nothing
+    /// goes negative for tiny or non-finite input.
     public struct WideTrailingColumnSplit: Equatable, Sendable {
         public let tray: Double
-        public let consoleEQ: Double
         public let coaching: Double
     }
 
-    public static func wideTrailingColumnSplit(columnHeight: Double, spacing: Double, showsConsoleEQ: Bool) -> WideTrailingColumnSplit {
-        let tray = wideTargetTrayHeight(showsConsoleEQ: showsConsoleEQ)
+    public static func wideTrailingColumnSplit(columnHeight: Double, spacing: Double) -> WideTrailingColumnSplit {
+        let tray = wideTargetTrayHeight
         guard columnHeight.isFinite, columnHeight > tray + spacing else {
-            return WideTrailingColumnSplit(tray: tray, consoleEQ: 0, coaching: 0)
+            return WideTrailingColumnSplit(tray: tray, coaching: 0)
         }
-        let below = columnHeight - tray - spacing
-        guard showsConsoleEQ else {
-            return WideTrailingColumnSplit(tray: tray, consoleEQ: 0, coaching: below)
-        }
-        let eq = wideConsoleEQPanelHeight(columnHeight: below, spacing: spacing)
-        return WideTrailingColumnSplit(tray: tray, consoleEQ: eq, coaching: max(0, below - spacing - eq))
+        return WideTrailingColumnSplit(tray: tray, coaching: columnHeight - tray - spacing)
     }
 }

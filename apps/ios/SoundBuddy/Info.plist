@@ -2,16 +2,9 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <!--
   Merged with the build-setting-generated keys (GENERATE_INFOPLIST_FILE = YES).
-  NSLocalNetworkUsageDescription is present for the console link (#1665,
-  ADR-0161): iOS shows it right after the in-app consent sheet
-  (ConsoleConsentView), never before, and only in builds where the console
-  flag is on (Debug and console-preview TestFlight builds; never the App
-  Store build). It names reads only, matching ConsoleConsentCopy, until EQ
-  writes ship (ADR-0161 §8, 2026-11-30 amendment). NSBonjourServices and any
-  com.apple.developer.networking.* entitlement are still deliberately
-  absent — multicast discovery awaits Apple's grant of
-  com.apple.developer.networking.multicast; the console link is unicast
-  only until then.
+  No local network keys: the app has no mixing-console link (removed for
+  0.9.0, ADR-0161), and scripts/test_app_store_guards.py fails if one
+  comes back.
   UILaunchScreen paints the LaunchBackground color (Palette.background,
   0x0B0C0F) so launch has no white flash before the dark UI.
   Deliberately absent for P0: UIBackgroundModes "audio" (the mic stops when
@@ -21,8 +14,6 @@
 <dict>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Sound Buddy listens through the microphone to estimate your room's tonal balance and suggest EQ changes. The audio Sound Buddy analyzes stays on this device.</string>
-	<key>NSLocalNetworkUsageDescription</key>
-	<string>Sound Buddy connects to your X32 or M32 on your local network to read channel names, EQ and levels.</string>
 	<key>UILaunchScreen</key>
 	<dict>
 		<key>UIColorName</key>

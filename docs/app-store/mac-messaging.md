@@ -30,4 +30,5 @@ Avoid everywhere (app, metadata, `/mac`):
   the app.
 - Accepting a Mac license key in the iOS app.
 - Collecting waitlist emails in the app (that would change the App Privacy
-  label).
+  label). Settings > Send feedback is different: it opens a draft in the
+  Mail app that the person sends themselves.

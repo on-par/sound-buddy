@@ -194,7 +194,8 @@ above — there is no cloud relay, and console data never leaves the LAN session
    write/set commands exist anywhere in the codebase (#378 "read-only scope enforced
    in code"). Addresses: unauthenticated/unencrypted protocol (1), untrusted input (3).
    *Amended by ADR-0161: the iOS EQ-only writer (`ConsoleEQWriter`) is the single exception;
-   the read-only path still cannot produce a write.*
+   the read-only path still cannot produce a write. That writer is not in the iOS app since
+   the console link was removed for the 0.9.0 launch (ADR-0161, 2026-12-28 amendment).*
    *Amended by ADR-0171: on the Mac, the vocal EQ coach's channel EQ/high-pass write
    (`encodeEqWriteMessage`) is a second, separately encoded exception, covered in
    "Tier 2 write surface: vocal EQ apply (Mac)" below. The read-only path still cannot

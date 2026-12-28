@@ -57,7 +57,16 @@ public final class AnalyzeModel {
     /// Short honesty label: a phone mic is not a measurement mic, so readings
     /// are estimates. No longer a header badge (#1594) — the caveat lives in
     /// Settings (MicInputPolicy.honestyFootnote) and the level's a11y label.
-    public static let honestyCue = "Phone mic estimate"
+    /// The device is named honestly too: an iPad says "iPad", not "Phone".
+    /// The kit has no UIKit, so the app target decides `isPad`.
+    public nonisolated static func honestyCue(isPad: Bool) -> String {
+        isPad ? "iPad mic estimate" : "Phone mic estimate"
+    }
+    /// The same cue for the end of a spoken accessibility label, where it
+    /// follows a comma and so does not start with a capital.
+    public nonisolated static func honestyCueInSentence(isPad: Bool) -> String {
+        isPad ? "iPad mic estimate" : "phone mic estimate"
+    }
     /// The coaching stack changes at most this often, so its text stays
     /// readable while the meter runs at 20 Hz.
     public static let coachingRefreshSeconds = 1.0

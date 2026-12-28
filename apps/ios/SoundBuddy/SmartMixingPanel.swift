@@ -10,33 +10,15 @@ struct SmartMixingPanel: View {
 
     let host: Host
     let model: AnalyzeModel
-    let console: ConsoleTargetModel?
-    let writer: ConsoleEQWriter?
     @Binding var selection: SmartMixingSelection
     var onClose: (() -> Void)? = nil
-    @State private var applyError: String?
-    @Environment(\.consoleSurfaces) private var surfaces
-
-    private var phase: ConsoleSessionPhase { console?.phase ?? .idle }
-
-    private var mainLR: ConsoleEQ? {
-        guard let console, console.selected == .mainLR else { return nil }
-        return console.eq
-    }
 
     private var smartMixing: SmartMixingModel {
         SmartMixingModel(
             events: model.coaching,
             selectedID: selection.selectedID,
-            dismissedIDs: selection.dismissedIDs,
-            mainLR: mainLR,
-            phase: phase,
-            writer: writer
+            dismissedIDs: selection.dismissedIDs
         )
-    }
-
-    private var isArmed: Bool {
-        ConsoleCoachingMapper.isArmed(writer: writer, phase: phase)
     }
 
     var body: some View {
@@ -45,31 +27,15 @@ struct SmartMixingPanel: View {
             VStack(alignment: .leading, spacing: Layout.sectionSpacing) {
                 header
                 badges
-                if let console, let applied = console.appliedCoaching {
-                    SmartMixingAppliedRow(applied: applied, isArmed: isArmed) { undo(on: console) }
-                }
-                if let error = applyError {
-                    Label(error, systemImage: "exclamationmark.triangle.fill")
-                        .font(.footnote.weight(.semibold))
-                        .foregroundStyle(Palette.issueText)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .accessibilityIdentifier("smartMixing.error")
-                }
                 if let event = smartMixing.selected, let move = smartMixing.move, let diagnosis = smartMixing.diagnosis {
                     diagnosisCard(diagnosis)
-                    moveCard(event: event, move: move, applyState: smartMixing.applyState)
+                    moveCard(event: event, move: move)
                     if let next = smartMixing.next {
                         nextRow(next)
                     }
                 } else {
                     emptyCard
                 }
-                Text(SmartMixingCopy.footer)
-                    .font(.caption)
-                    .foregroundStyle(Palette.tertiaryText)
-                    .shown(if: surfaces.showsUnreleasedFooter)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .accessibilityIdentifier("smartMixing.footer")
             }
             .padding(host == .tab ? Layout.tabPadding : Layout.padding)
             .frame(maxWidth: host == .tab ? Layout.tabMaxWidth : .infinity, alignment: .leading)
@@ -104,7 +70,7 @@ struct SmartMixingPanel: View {
                     .font(.title3.weight(.bold))
                     .foregroundStyle(Palette.primaryText)
                     .accessibilityAddTraits(.isHeader)
-                Text(surfaces.showsApplyCopy ? SmartMixingCopy.subtitle : ConsoleSurfaceCopy.moveSubtitleWithoutConsole)
+                Text(SmartMixingCopy.subtitle)
                     .font(.footnote)
                     .foregroundStyle(Palette.secondaryText)
                     .fixedSize(horizontal: false, vertical: true)
@@ -126,27 +92,38 @@ struct SmartMixingPanel: View {
     }
 
     private var badges: some View {
-        HStack(spacing: Layout.rowSpacing) {
-            Label(SmartMixingCopy.badge, systemImage: "checklist")
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(Palette.goodText)
-                .padding(.horizontal, Layout.badgePaddingH)
-                .padding(.vertical, Layout.badgePaddingV)
-                .background(Palette.good.opacity(ThemeMetrics.pillTintOpacity), in: Capsule())
-                .overlay(Capsule().strokeBorder(Palette.good.opacity(ThemeMetrics.pillBorderOpacity), lineWidth: ThemeMetrics.hairline))
-            Text(SmartMixingCopy.badgeDetail)
-                .font(.caption.monospaced())
-                .foregroundStyle(Palette.tertiaryText)
-                .lineLimit(1)
-                .minimumScaleFactor(Layout.minScale)
-            Spacer(minLength: 0)
-            if writer != nil {
-                StatusPill(text: SmartMixingCopy.armed, tone: .gold)
-                    .accessibilityIdentifier("smartMixing.armed")
+        // One row where the detail fits; on a narrow iPhone it wraps under
+        // the badge instead of truncating.
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: Layout.rowSpacing) {
+                badgeLabel
+                badgeDetail.lineLimit(1)
+                Spacer(minLength: 0)
             }
+            VStack(alignment: .leading, spacing: Layout.rowSpacing) {
+                badgeLabel
+                badgeDetail.fixedSize(horizontal: false, vertical: true)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("smartMixing.badge")
+    }
+
+    private var badgeLabel: some View {
+        Label(SmartMixingCopy.badge, systemImage: "checklist")
+            .font(.caption.weight(.semibold))
+            .foregroundStyle(Palette.goodText)
+            .padding(.horizontal, Layout.badgePaddingH)
+            .padding(.vertical, Layout.badgePaddingV)
+            .background(Palette.good.opacity(ThemeMetrics.pillTintOpacity), in: Capsule())
+            .overlay(Capsule().strokeBorder(Palette.good.opacity(ThemeMetrics.pillBorderOpacity), lineWidth: ThemeMetrics.hairline))
+    }
+
+    private var badgeDetail: some View {
+        Text(SmartMixingCopy.badgeDetail)
+            .font(.caption.monospaced())
+            .foregroundStyle(Palette.tertiaryText)
     }
 
     private func diagnosisCard(_ message: String) -> some View {
@@ -155,7 +132,7 @@ struct SmartMixingPanel: View {
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(Palette.primaryText)
                 .fixedSize(horizontal: false, vertical: true)
-            Text(SmartMixingCopy.diagnosisSource)
+            Text(SmartMixingCopy.diagnosisSource(isPad: DeviceIdiom.isPad))
                 .font(.caption)
                 .foregroundStyle(Palette.tertiaryText)
         }
@@ -167,7 +144,7 @@ struct SmartMixingPanel: View {
         .accessibilityIdentifier("smartMixing.diagnosis")
     }
 
-    private func moveCard(event: CoachingEvent, move: SmartMixingMove, applyState: SmartMixingApplyState) -> some View {
+    private func moveCard(event: CoachingEvent, move: SmartMixingMove) -> some View {
         VStack(alignment: .leading, spacing: Layout.rowSpacing) {
             HStack(spacing: Layout.rowSpacing) {
                 Text(SmartMixingCopy.mainLRTag)
@@ -183,86 +160,25 @@ struct SmartMixingPanel: View {
                 Spacer(minLength: 0)
                 StatusPill(text: SmartMixingCopy.proposed, tone: .gold)
             }
-            if let preview = move.preview {
-                EQCurveView(eqPanel: preview, analyze: model, style: .proposal)
-            } else {
-                Text(SmartMixingCopy.previewUnavailable)
-                    .font(.footnote)
-                    .foregroundStyle(Palette.tertiaryText)
-                    .shown(if: surfaces.showsApplyCopy)
-                    .frame(maxWidth: .infinity, minHeight: Layout.previewPlaceholderHeight)
-                    .background(Palette.inset, in: RoundedRectangle(cornerRadius: ThemeMetrics.tileRadius))
-                    .accessibilityIdentifier("smartMixing.previewUnavailable")
-            }
             HStack(spacing: Layout.tileSpacing) {
-                SmartMixingTile(label: "PEQ", value: move.bandText).shown(if: surfaces.showsApplyCopy)
                 SmartMixingTile(label: "FREQ", value: move.freqText)
                 SmartMixingTile(label: "Q", value: move.qText)
                 SmartMixingTile(label: "GAIN", value: move.gainText, highlight: true)
             }
-            if let retune = move.retuneNote {
-                Text(retune)
-                    .font(.caption)
-                    .foregroundStyle(Palette.checkText)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
             Label(SmartMixingCopy.safeStep, systemImage: "checkmark.shield")
                 .font(.caption)
                 .foregroundStyle(Palette.goodText)
-            if let undoNote = move.undoNote {
-                Text(undoNote)
-                    .font(.caption)
-                    .foregroundStyle(Palette.tertiaryText)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityIdentifier("smartMixing.undoNote")
+            Button { selection.dismiss(event.id) } label: {
+                Text(SmartMixingCopy.dismiss)
+                    .font(.headline)
+                    .foregroundStyle(Palette.primaryText)
+                    .frame(maxWidth: .infinity, minHeight: ThemeMetrics.primaryActionHeight)
+                    .background(Palette.surfaceRaised, in: RoundedRectangle(cornerRadius: Layout.buttonRadius))
+                    .overlay(RoundedRectangle(cornerRadius: Layout.buttonRadius).strokeBorder(Palette.borderStrong, lineWidth: ThemeMetrics.hairline))
+                    .contentShape(Rectangle())
             }
-            if applyState == .noConsoleLink {
-                Label(SmartMixingCopy.noConsoleLink, systemImage: "link")
-                    .font(.footnote.weight(.semibold))
-                    .foregroundStyle(Palette.secondaryText)
-                    .shown(if: surfaces.showsApplyCopy)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityIdentifier("smartMixing.noConsoleLink")
-            }
-            HStack(spacing: Layout.rowSpacing) {
-                switch applyState {
-                case .ready:
-                    Button { apply(event) } label: {
-                        Label(SmartMixingCopy.applyTitle(consoleModel: console?.console?.model), systemImage: "checkmark")
-                            .font(.headline)
-                            .foregroundStyle(Palette.onAccent)
-                            .frame(maxWidth: .infinity, minHeight: ThemeMetrics.primaryActionHeight)
-                            .background(Palette.accent, in: RoundedRectangle(cornerRadius: Layout.buttonRadius))
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityIdentifier("smartMixing.apply")
-                case .locked:
-                    Button {} label: {
-                        Label(SmartMixingCopy.applyLocked, systemImage: "lock.fill")
-                            .font(.headline)
-                            .foregroundStyle(Palette.tertiaryText)
-                            .frame(maxWidth: .infinity, minHeight: ThemeMetrics.primaryActionHeight)
-                            .background(Palette.surfaceRaised, in: RoundedRectangle(cornerRadius: Layout.buttonRadius))
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(true)
-                    .accessibilityIdentifier("smartMixing.apply.locked")
-                case .noConsoleLink:
-                    EmptyView()
-                }
-                Button { dismiss(event) } label: {
-                    Text(SmartMixingCopy.dismiss)
-                        .font(.headline)
-                        .foregroundStyle(Palette.primaryText)
-                        .frame(maxWidth: applyState == .noConsoleLink ? .infinity : Layout.dismissWidth, minHeight: ThemeMetrics.primaryActionHeight)
-                        .background(Palette.surfaceRaised, in: RoundedRectangle(cornerRadius: Layout.buttonRadius))
-                        .overlay(RoundedRectangle(cornerRadius: Layout.buttonRadius).strokeBorder(Palette.borderStrong, lineWidth: ThemeMetrics.hairline))
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("smartMixing.dismiss")
-            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("smartMixing.dismiss")
         }
         .padding(Layout.cardPadding)
         .background(Palette.panel2, in: RoundedRectangle(cornerRadius: ThemeMetrics.cardRadius))
@@ -315,39 +231,6 @@ struct SmartMixingPanel: View {
             .accessibilityIdentifier("smartMixing.empty")
     }
 
-    private func apply(_ event: CoachingEvent) {
-        guard let console else { return }
-        let before = console.appliedCoaching
-        console.showCoaching(event)
-        do {
-            try console.applyCoaching(using: writer)
-        } catch {
-            applyError = String(describing: error)
-            return
-        }
-        guard let after = console.appliedCoaching, after != before else {
-            applyError = SmartMixingCopy.applyNothingSent
-            return
-        }
-        applyError = nil
-        selection.dismiss(event.id)
-    }
-
-    private func undo(on console: ConsoleTargetModel) {
-        do {
-            try console.undoAppliedCoaching(using: writer)
-            applyError = nil
-        } catch {
-            applyError = String(describing: error)
-        }
-    }
-
-    private func dismiss(_ event: CoachingEvent) {
-        selection.dismiss(event.id)
-        console?.clearCoaching()
-        applyError = nil
-    }
-
     private enum Layout {
         static let sectionSpacing: CGFloat = 14
         static let rowSpacing: CGFloat = 10
@@ -362,8 +245,6 @@ struct SmartMixingPanel: View {
         static let tagPaddingH: CGFloat = 7
         static let tagRadius: CGFloat = 5
         static let buttonRadius: CGFloat = 14
-        static let dismissWidth: CGFloat = 120
-        static let previewPlaceholderHeight: CGFloat = 80
         static let emptyMinHeight: CGFloat = 64
         static let minScale: CGFloat = 0.8
     }
@@ -396,54 +277,5 @@ private struct SmartMixingTile: View {
         static let spacing: CGFloat = 4
         static let padding: CGFloat = 8
         static let minScale: CGFloat = 0.7
-    }
-}
-
-private struct SmartMixingAppliedRow: View {
-    let applied: ConsoleCoachingApplied
-    let isArmed: Bool
-    let onUndo: () -> Void
-
-    var body: some View {
-        HStack(spacing: Layout.spacing) {
-            Image(systemName: "checkmark.circle.fill")
-                .foregroundStyle(Palette.goodText)
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: Layout.tightSpacing) {
-                Text(applied.confirmation)
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(Palette.goodText)
-                Text(SmartMixingCopy.undoSentence(for: applied))
-                    .font(.caption)
-                    .foregroundStyle(Palette.secondaryText)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            Spacer(minLength: 0)
-            Button(action: onUndo) {
-                Label(ConsoleCoachingMapper.undoLabel(isArmed: isArmed), systemImage: "arrow.uturn.backward")
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(isArmed ? Palette.primaryText : Palette.tertiaryText)
-                    .padding(.horizontal, Layout.buttonPaddingH)
-                    .frame(minHeight: ThemeMetrics.minimumHitTarget)
-                    .background(Palette.surfaceRaised, in: RoundedRectangle(cornerRadius: ThemeMetrics.tileRadius))
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .disabled(!isArmed)
-            .accessibilityIdentifier("smartMixing.applied.undo")
-        }
-        .padding(Layout.padding)
-        .background(Palette.good.opacity(Layout.tintOpacity), in: RoundedRectangle(cornerRadius: ThemeMetrics.cardRadius))
-        .overlay(RoundedRectangle(cornerRadius: ThemeMetrics.cardRadius).strokeBorder(Palette.good.opacity(ThemeMetrics.pillBorderOpacity), lineWidth: ThemeMetrics.hairline))
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("smartMixing.applied")
-    }
-
-    private enum Layout {
-        static let spacing: CGFloat = 10
-        static let tightSpacing: CGFloat = 3
-        static let padding: CGFloat = 14
-        static let buttonPaddingH: CGFloat = 12
-        static let tintOpacity = 0.08
     }
 }

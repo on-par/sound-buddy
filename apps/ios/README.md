@@ -3,15 +3,16 @@
 A standalone iPhone and iPad app: the built-in mic feeds an always-on,
 console-style RTA (1/6-octave bars, 20 Hz-20 kHz, dBFS), with EQ coaching
 from the same 7-band rules the Mac uses. All analysis runs on the device. No
-audio leaves the device, and the app has no upload path and no networking
-code (`scripts/test_app_store_guards.py` keeps it that way).
+audio leaves the device, and the app has no upload path, no networking code
+and no local network access (`scripts/test_app_store_guards.py` keeps it
+that way).
 
-The X32/M32 console link (ADR-0161) is behind the `console` feature flag. It
-is on only in Debug and in console-preview TestFlight builds (see
-[App Store build vs TestFlight preview build](#app-store-build-vs-testflight-preview-build)).
-`Info.plist` carries `NSLocalNetworkUsageDescription` for it; iOS only asks
-once a flagged build connects. There are still no Bonjour keys and no
-multicast entitlement: the link is unicast to a manual or last-known IP.
+The app has no mixing-console link. It was removed for the 0.9.0 launch
+(ADR-0161) and is archived on branch `archive/ios-console`. `Info.plist` has
+no `NSLocalNetworkUsageDescription`, no Bonjour keys and no multicast
+entitlement, so iOS never asks for local network access. Smart Mixing shows
+the frequency, Q and gain of each suggested move; you make the move on your
+own console.
 
 Settings > About links to the privacy policy, terms and support pages on
 soundbuddy.online (opened in Safari) and shows the version and build. The
@@ -142,10 +143,7 @@ check it runs natively rather than in the iPhone compatibility window:
    "Listening" never flickers and there is no restart or permission re-prompt.
    Landscape (in any rotation) shows the big RTA on the left, about 70% of
    the width and nearly the full height, with the Coaching cards inline in a
-   column on the right and no Coaching peek (#1659). With a console linked
-   (Debug, chip visible), the right column widens to about 36% and shows the
-   read-only console EQ panel (#1669) on top with the Coaching cards
-   scrolling beneath it; the RTA keeps the rest (about 64%). Portrait (either way up)
+   column on the right and no Coaching peek (#1659). Portrait (either way up)
    shows the brand header, an RTA that grows to fill the height, and the
    Coaching cards directly under it with no empty band below.
 3. In either orientation, tap the Target legend. The Editing chip and preset
@@ -161,8 +159,7 @@ check it runs natively rather than in the iPhone compatibility window:
    picker (Auto, then the built-in curves). Picking a curve applies it at
    once (the legend drops "(auto)" and coaching restarts against it); Auto
    returns to the Speech/Music target. Edit curve enters the same edit mode
-   as the legend. With the console EQ panel shown, the tray is one row above
-   it. The RTA's width does not change.
+   as the legend. The RTA's width does not change.
 4. Tap the gear. The Settings sheet presents (a form sheet on iPad is
    expected), the microphone picker and **Keep screen awake** toggle work,
    and dismissing it returns to Analyze, still listening.
@@ -170,41 +167,19 @@ check it runs natively rather than in the iPhone compatibility window:
    iPhone portrait layout (fixed-height RTA). A short, wide Stage Manager
    window shows the iPhone landscape layout with the Coaching peek. In both
    cases nothing is clipped: header, RTA and Coaching all stay fully visible.
+   The system window controls at the top-left do not cover the brand mark or
+   a screen title: a compact-width iPad window gets a top inset
+   (`AnalyzeLayout.windowControlsTopInset`).
    The thresholds live in `AnalyzeLayout` (`regularMinWidth`,
    `wideMinWidth`, `wideMinHeight`).
 6. iPhone is unchanged: no upside-down orientation, same layouts, same RTA
    position rules.
 
-## App Store build vs TestFlight preview build
+## App Store build
 
-There are two kinds of archive. They are separate builds: a TestFlight
-tester build cannot be promoted to the App Store.
-
-| | App Store release candidate | Console-preview tester build |
-| --- | --- | --- |
-| Command | `testflight.sh` (default) | `testflight.sh --console-preview` |
-| Compile condition | none | `SOUNDBUDDY_CONSOLE_PREVIEW` |
-| Console flag | always off, including in App Review | on in TestFlight (StoreKit sandbox), off in production |
-| Submit to App Review | yes | **never** |
-
-App Review installs builds in the StoreKit sandbox, just like TestFlight, so
-the store environment alone cannot tell a tester from a reviewer (ADR-0161
-§8, 2026-11-30 amendment). The default archive therefore compiles the
-console flag off, and nothing turns it on: not a launch argument and not the
-sandbox. Debug builds keep every flag on (`-soundBuddyFeatures none` turns
-them off for screenshots).
-
-**Changed 2026-11-30:** before this, every `testflight.sh` archive was a
-tester build with the console on in TestFlight. Tester builds now need
-`--console-preview`. The plan and the dry run print which kind of build you
-are making.
-
-The compile condition reaches only the app target, through
-`SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) $(SOUNDBUDDY_CONSOLE_PREVIEW_CONDITION)"`
-in `project.yml`, and the kit gets the answer injected as
-`FeatureFlagEnvironment.isConsolePreviewBuild`. Never define
-`SOUNDBUDDY_CONSOLE_PREVIEW_CONDITION` in `project.yml`;
-`scripts/test_app_store_project_settings.py` fails if you do.
+There is one kind of archive: `testflight.sh` builds the App Store release
+candidate, and the same build goes to TestFlight testers and to App Review.
+There are no feature flags and no preview build.
 
 The App Store submission pack (metadata, review notes, screenshot list) is in
 [`docs/app-store/`](../../docs/app-store/README.md).
@@ -270,12 +245,14 @@ Never commit the `.p8` key or echo these values; `.gitignore` already blocks
 **Upload:**
 
 ```bash
-apps/ios/scripts/testflight.sh [--build-number N] [--notes "What changed"]   # App Store release candidate
-apps/ios/scripts/testflight.sh --console-preview [--build-number N]          # TestFlight tester build
+apps/ios/scripts/testflight.sh [--build-number N] [--notes "What changed"]
 ```
 
 The build number defaults to the latest App Store Connect build for this
 version plus one.
+
+Add `--internal-only` to send the build to the internal tester groups only.
+It skips the external tester groups and the external beta app review.
 
 **Dry run** (no writes, no archive, no upload):
 
@@ -291,7 +268,7 @@ set it then prints the next build number and the read-only distribution plan
 for the latest build already in App Store Connect. The distributor alone:
 
 ```bash
-node apps/ios/scripts/asc-distribute.mjs --dry-run --version 0.1.0 --build-number N
+node apps/ios/scripts/asc-distribute.mjs --dry-run --version 0.9.0 --build-number N
 ```
 
 **Local archive, no upload:** `testflight.sh --no-upload --build-number N`
@@ -330,11 +307,14 @@ python3 apps/ios/scripts/test_testflight_signing.py   # signing plan + dry-run (
   required-reason API (UserDefaults, boot time, file timestamps, disk space,
   active keyboards) whose category the manifest does not declare.
 - `test_app_store_guards.py`: no networking APIs and no web URLs other than
-  soundbuddy.online in Release Swift, and no purchase wording in Release
-  Swift strings or Info.plist.
+  soundbuddy.online in Release Swift, no purchase wording in Release Swift
+  strings or Info.plist, and no local network access: no `import Network`
+  in Release Swift, and no `NSLocalNetworkUsageDescription`,
+  `NSBonjourServices` or multicast entitlement in `Info.plist`,
+  `project.yml`, the generated project or an entitlements file.
 - `test_app_store_project_settings.py`: "Designed for iPhone/iPad" is off on
-  Mac and Vision Pro, the launch screen is the dark brand color, and the
-  console-preview condition is plumbed but never hard-set.
+  Mac and Vision Pro, the launch screen is the dark brand color, and there
+  is no console-preview build condition.
 - `test_app_store_pack.py`: the `docs/app-store/` pack exists, fits App Store
   Connect's length limits and has no forbidden wording.
 

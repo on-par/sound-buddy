@@ -164,7 +164,7 @@ private func speechOverAPadFeatures(levelDb: Double = -47) -> ProgramFeatures {
         #expect(m.coaching.isEmpty)
         #expect(m.problemMarkers.isEmpty)
         #expect(m.measurementSource == .phoneMicEstimate)
-        #expect(AnalyzeModel.honestyCue == "Phone mic estimate")
+        #expect(AnalyzeModel.honestyCue(isPad: false) == "Phone mic estimate")
         #expect(source.startCount == 0, "nothing listens until the screen appears")
         #expect(m.overallDb == nil)
         #expect(m.overallSplDb == nil)
@@ -173,6 +173,13 @@ private func speechOverAPadFeatures(levelDb: Double = -47) -> ProgramFeatures {
     }
 
     // MARK: Always listening
+
+    @Test func honestyCueNamesTheDevice() {
+        #expect(AnalyzeModel.honestyCue(isPad: false) == "Phone mic estimate")
+        #expect(AnalyzeModel.honestyCue(isPad: true) == "iPad mic estimate")
+        #expect(AnalyzeModel.honestyCueInSentence(isPad: false) == "phone mic estimate")
+        #expect(AnalyzeModel.honestyCueInSentence(isPad: true) == "iPad mic estimate")
+    }
 
     @Test func appearingStartsListeningWithNoTap() async {
         let m = model()

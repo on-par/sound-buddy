@@ -28,7 +28,7 @@ const GOOD_REDIRECTS = `# deliberate redirects
 /contact /support 301
 /help    /support 301
 
-/waitlist /#ios 302
+/waitlist / 302
 `;
 
 const GOOD_404 = `<html><head><meta name="robots" content="noindex"><title>Page not found — Sound Buddy</title></head>
@@ -79,7 +79,7 @@ describe('parseRedirects', () => {
     expect(parseRedirects(GOOD_REDIRECTS)).toEqual([
       { from: '/contact', to: '/support', status: 301 },
       { from: '/help', to: '/support', status: 301 },
-      { from: '/waitlist', to: '/#ios', status: 302 },
+      { from: '/waitlist', to: '/', status: 302 },
     ]);
   });
 
@@ -119,13 +119,13 @@ describe('checkRedirects', () => {
     expect(REQUIRED_REDIRECTS).toEqual([
       { from: '/contact', to: '/support' },
       { from: '/help', to: '/support' },
-      { from: '/waitlist', to: '/#ios' },
+      { from: '/waitlist', to: '/' },
     ]);
     expect(MUST_404_PATHS).toEqual(['/about', '/faq', '/account', '/login']);
   });
 
   it('flags a missing required redirect', () => {
-    expect(checkRedirects('/contact /support 301\n/waitlist /#ios 302').join(' ')).toMatch(/\/help/);
+    expect(checkRedirects('/contact /support 301\n/waitlist / 302').join(' ')).toMatch(/\/help/);
   });
 
   it('flags a required redirect pointing at the wrong place', () => {

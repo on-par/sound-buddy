@@ -17,7 +17,7 @@ options:
 settings:
   base:
     SWIFT_VERSION: "6.0"
-    MARKETING_VERSION: "0.1.0"
+    MARKETING_VERSION: "0.9.0"
     CURRENT_PROJECT_VERSION: "1"
 packages:
   SoundBuddyKit:
@@ -58,11 +58,8 @@ targets:
         # App Store Connect > Pricing and Availability).
         SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD: NO
         SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD: NO
-        # No team and no entitlements file: Simulator builds need no signing,
-        # and there is no multicast entitlement yet (the console link uses
-        # unicast only until Apple grants
-        # com.apple.developer.networking.multicast). Pick your own team in
-        # Xcode to run on a device.
+        # No team and no entitlements file: Simulator builds need no signing.
+        # Pick your own team in Xcode to run on a device.
         CODE_SIGN_STYLE: Automatic
         DEVELOPMENT_TEAM: ""
         # testflight.sh (#1696) hands the App Store profile to the app target
@@ -71,16 +68,6 @@ targets:
         # package targets, which reject provisioning profiles. Empty (no
         # profile) for everyday builds.
         PROVISIONING_PROFILE_SPECIFIER: $(SOUNDBUDDY_PROVISIONING_PROFILE)
-        # Console preview is a build-time switch (ADR-0161 §8, 2026-11-30
-        # amendment). `testflight.sh --console-preview` passes
-        # SOUNDBUDDY_CONSOLE_PREVIEW_CONDITION=SOUNDBUDDY_CONSOLE_PREVIEW so a
-        # TestFlight tester archive compiles the SOUNDBUDDY_CONSOLE_PREVIEW
-        # condition in. Leave the variable undefined here: the default
-        # archive is the App Store release candidate, with console off. Like
-        # SOUNDBUDDY_PROVISIONING_PROFILE, the variable reaches the app target
-        # only, never the SoundBuddyKit package, which gets the answer
-        # injected through FeatureFlagEnvironment.isConsolePreviewBuild.
-        SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) $(SOUNDBUDDY_CONSOLE_PREVIEW_CONDITION)"
 schemes:
   SoundBuddy:
     build:

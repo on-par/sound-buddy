@@ -3,7 +3,6 @@ import SwiftUI
 
 struct MixView<Rail: View>: View {
     let model: AnalyzeModel
-    let console: ConsoleTargetModel?
     let triage: MixTriage
     let layout: MixLayout
     @Binding var sermonQuiet: Bool
@@ -11,7 +10,6 @@ struct MixView<Rail: View>: View {
     let onReviewFix: (CoachingEvent) -> Void
     @ViewBuilder let rail: () -> Rail
     @State private var segment = MixSegment.attention
-    @Environment(\.consoleSurfaces) private var surfaces
 
     var body: some View {
         HStack(alignment: .top, spacing: MixMetrics.columnSpacing) {
@@ -19,10 +17,7 @@ struct MixView<Rail: View>: View {
                 VStack(alignment: .leading, spacing: MixMetrics.sectionSpacing) {
                     header
                     controls
-                    switch visibleSegment {
-                    case .attention: attention
-                    case .channels: channels
-                    }
+                    attention
                 }
                 .padding(MixMetrics.screenPadding)
             }
@@ -39,24 +34,6 @@ struct MixView<Rail: View>: View {
         .animation(.snappy, value: railOpen)
     }
 
-    /// Segments this build can show: Channels needs a console link.
-    private var visibleSegments: [MixSegment] {
-        MixSegment.allCases.filter { $0 != .channels || surfaces.showsMixChannels }
-    }
-
-    /// The selection, never a hidden segment (falls back to Attention).
-    private var visibleSegment: MixSegment {
-        visibleSegments.contains(segment) ? segment : .attention
-    }
-
-    private var visibleSegmentBinding: Binding<MixSegment> {
-        Binding(get: { visibleSegment }, set: { segment = $0 })
-    }
-
-    private var channelsState: MixChannelsState {
-        MixChannelsState(catalog: console?.catalog)
-    }
-
     private var header: some View {
         HStack(alignment: .firstTextBaseline) {
             VStack(alignment: .leading, spacing: MixMetrics.headerSpacing) {
@@ -66,9 +43,9 @@ struct MixView<Rail: View>: View {
                     .accessibilityAddTraits(.isHeader)
                 HStack(spacing: MixMetrics.dotSpacing) {
                     Circle()
-                        .fill(subtitleDot)
+                        .fill(Palette.accent)
                         .frame(width: MixMetrics.dotSize, height: MixMetrics.dotSize)
-                    Text(MixCopy.subline(chipTitle: console?.chipTitle, chipStatus: console?.chipStatus))
+                    Text(MixCopy.subline(isPad: DeviceIdiom.isPad))
                         .font(.subheadline)
                         .foregroundStyle(Palette.secondaryText)
                 }
@@ -88,15 +65,6 @@ struct MixView<Rail: View>: View {
                 .accessibilityLabel("Show Smart Mixing")
                 .accessibilityIdentifier("mix.rail.open")
             }
-        }
-    }
-
-    private var subtitleDot: Color {
-        guard let console else { return Palette.accent }
-        switch console.chipStatus.tint {
-        case .green: return Palette.good
-        case .amber: return Palette.check
-        case .grey: return Palette.tertiaryText
         }
     }
 
@@ -122,14 +90,9 @@ struct MixView<Rail: View>: View {
 
     private var segmentPicker: some View {
         SegmentedPills(
-            options: visibleSegments,
-            selection: visibleSegmentBinding,
-            title: { option in
-                switch option {
-                case .attention: MixCopy.attentionSegment(count: triage.badgeCount)
-                case .channels: MixCopy.channelsSegment(count: channelsState.rows.count)
-                }
-            },
+            options: MixSegment.allCases,
+            selection: $segment,
+            title: { _ in MixCopy.attentionSegment(count: triage.badgeCount) },
             identifier: { "mix.segment.\($0.rawValue)" }
         )
         .fixedSize()
@@ -184,28 +147,6 @@ struct MixView<Rail: View>: View {
                 .accessibilityIdentifier("mix.heldFooter")
         }
     }
-
-    @ViewBuilder
-    private var channels: some View {
-        let state = channelsState
-        let rows = state.rows
-        if let message = state.emptyMessage {
-            MixEmptyCard(text: message, isCalm: false)
-                .accessibilityIdentifier(state == .unavailable ? "mix.channels.unavailable" : "mix.channels.empty")
-        } else {
-            VStack(spacing: 0) {
-                ForEach(rows, id: \.target) { label in
-                    ChannelRow(label: label)
-                    if label.target != rows.last?.target {
-                        Divider().overlay(Palette.borderSubtle)
-                    }
-                }
-            }
-            .background(Palette.panel2, in: RoundedRectangle(cornerRadius: ThemeMetrics.cardRadius))
-            .overlay(RoundedRectangle(cornerRadius: ThemeMetrics.cardRadius).strokeBorder(Palette.borderSubtle, lineWidth: ThemeMetrics.hairline))
-            .accessibilityIdentifier("mix.channels")
-        }
-    }
 }
 
 private enum MixMetrics {
@@ -224,13 +165,11 @@ private enum MixMetrics {
 
 private enum MixSegment: String, CaseIterable, Hashable {
     case attention
-    case channels
 }
 
 private struct AttentionCard: View {
     let item: AttentionItem
     let onReviewFix: () -> Void
-    @Environment(\.consoleSurfaces) private var surfaces
 
     var body: some View {
         HStack(spacing: 0) {
@@ -272,13 +211,7 @@ private struct AttentionCard: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(Palette.inset, in: RoundedRectangle(cornerRadius: ThemeMetrics.tileRadius))
                 .accessibilityElement(children: .combine)
-                .accessibilityLabel("Versus target, \(item.deviationText), phone mic estimate")
-                Label(MixCopy.meterUnavailable, systemImage: "gauge.with.dots.needle.bottom.0percent")
-                    .font(.caption)
-                    .foregroundStyle(Palette.tertiaryText)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityIdentifier("mix.card.metersUnavailable")
-                    .shown(if: surfaces.showsMixMeterLine)
+                .accessibilityLabel("Versus target, \(item.deviationText), \(AnalyzeModel.honestyCueInSentence(isPad: DeviceIdiom.isPad))")
                 Button(action: onReviewFix) {
                     Label(MixCopy.reviewFix, systemImage: "sparkles")
                         .font(.subheadline.weight(.semibold))
@@ -338,45 +271,6 @@ private struct MixEmptyCard: View {
     private enum Layout {
         static let spacing: CGFloat = 10
         static let minHeight: CGFloat = 64
-        static let padding: CGFloat = 14
-    }
-}
-
-private struct ChannelRow: View {
-    let label: ConsoleTargetLabel
-
-    var body: some View {
-        HStack(spacing: Layout.spacing) {
-            RoundedRectangle(cornerRadius: Layout.barRadius)
-                .fill(label.color.scribbleTint)
-                .overlay {
-                    if label.color.isInverted {
-                        RoundedRectangle(cornerRadius: Layout.barRadius)
-                            .strokeBorder(Color.black.opacity(Layout.invertedBorderOpacity), lineWidth: ThemeMetrics.hairline)
-                    }
-                }
-                .frame(width: Layout.barWidth, height: Layout.barHeight)
-            Text(label.displayName)
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(Palette.primaryText)
-                .lineLimit(1)
-            Spacer(minLength: 0)
-            Text(label.fallbackName)
-                .font(.caption.monospacedDigit())
-                .foregroundStyle(Palette.tertiaryText)
-        }
-        .padding(.horizontal, Layout.padding)
-        .frame(minHeight: ThemeMetrics.minimumHitTarget)
-        .accessibilityElement(children: .combine)
-        .accessibilityIdentifier("mix.channel")
-    }
-
-    private enum Layout {
-        static let spacing: CGFloat = 10
-        static let barRadius: CGFloat = 3
-        static let barWidth: CGFloat = 6
-        static let barHeight: CGFloat = 24
-        static let invertedBorderOpacity: Double = 0.3
         static let padding: CGFloat = 14
     }
 }

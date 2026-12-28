@@ -106,14 +106,7 @@ struct DebugLaunchOptionsTabsTests {
         #expect(!DebugLaunchOptions.forcesSermonQuiet([]))
     }
 
-    @Test func consoleArmedDemoNeedsALiveConsoleDemo() {
-        #expect(DebugLaunchOptions.armsConsoleDemo(["-consoleDemo", "live", "-consoleArmedDemo"]))
-        #expect(!DebugLaunchOptions.armsConsoleDemo(["-consoleArmedDemo"]))
-        #expect(!DebugLaunchOptions.armsConsoleDemo(["-consoleDemo", "offline", "-consoleArmedDemo"]))
-        #expect(!DebugLaunchOptions.armsConsoleDemo(["-consoleDemo", "live"]))
-    }
-
     @Test func newProofFlagsNeverSkipTheMicPromptOnTheirOwn() {
-        #expect(!DebugLaunchOptions.skipsMicPermissionPrompt(["-startTab", "mix", "-smartMixingSheet", "-sermonQuiet", "-consoleArmedDemo"]))
+        #expect(!DebugLaunchOptions.skipsMicPermissionPrompt(["-startTab", "mix", "-smartMixingSheet", "-sermonQuiet"]))
     }
 }

@@ -4,10 +4,12 @@ import * as path from 'path';
 import { execFileSync } from 'child_process';
 import { fileURLToPath } from 'url';
 
-// Guards the dual-license structure (#55): the Electron app is proprietary,
-// everything outside app/ is MIT. If a LICENSE file, package.json license
+// Guards the dual-license structure (#55): the Electron app (app/) and the
+// iOS app (apps/ios/) are proprietary source-available; everything else —
+// packages/*, worker/, site/ — is MIT. If a LICENSE file, package.json license
 // field, or source header drifts, this fails before anything ships under the
-// wrong terms. Repo-level checks are skipped when app/ is checked out without
+// wrong terms. Per-file headers are required for app/ sources only: apps/ios
+// is covered by apps/ios/LICENSE alone, so no header scan runs there. Repo-level checks are skipped when app/ is checked out without
 // the surrounding monorepo (e.g. an app-only source export).
 const appRoot = path.resolve(fileURLToPath(new URL('.', import.meta.url)), '..');
 const repoRoot = path.resolve(appRoot, '..');
@@ -16,8 +18,20 @@ const hasMonorepo = fs.existsSync(path.join(repoRoot, 'packages'));
 const read = (...parts: string[]) => fs.readFileSync(path.join(repoRoot, ...parts), 'utf8');
 const readPkg = (...parts: string[]) => JSON.parse(read(...parts, 'package.json'));
 
-const MIT_PACKAGES = ['shared', 'scene-inspector', 'audio-engine', 'cli', 'license-policy'];
+const MIT_PACKAGES = ['shared', 'scene-inspector', 'audio-engine', 'cli', 'console', 'license-policy'];
 const MIT_GRANT = 'Permission is hereby granted, free of charge';
+const IOS_LICENSE_TITLE = 'Sound Buddy iOS Application License';
+const APPLE_STANDARD_EULA = 'Licensed Application End User License Agreement';
+// Whitespace-tolerant: the license texts are hard-wrapped.
+const PRIOR_MIT_STAYS_MIT = /already\s+published\s+under\s+the\s+MIT\s+License[\s\S]{0,200}remain/i;
+
+// The two file scans below do a lot of synchronous disk reads: the header scan
+// reads every source file in app/electron and app/renderer, and the key guard
+// reads every git-tracked file. On a loaded machine or a slow disk that outruns
+// vitest's 5 s default while the rest of the suite runs in parallel, so they
+// get their own budget. Both scans are synchronous, so this budget cannot hide
+// a hang: vitest only checks it after the test body returns.
+const TREE_SCAN_TIMEOUT_MS = 60_000;
 
 describe('app/ proprietary license', () => {
   it('carries the proprietary license, not MIT', () => {
@@ -50,13 +64,38 @@ describe('app/ proprietary license', () => {
       const head = fs.readFileSync(path.join(appRoot, file), 'utf8').slice(0, 400);
       expect(head, `${file} is missing the proprietary license header`).toContain(header);
     }
+  }, TREE_SCAN_TIMEOUT_MS);
+});
+
+describe.runIf(hasMonorepo)('apps/ios proprietary license', () => {
+  it('carries the iOS proprietary license, not MIT', () => {
+    const text = read('apps', 'ios', 'LICENSE');
+    expect(text).toContain(IOS_LICENSE_TITLE);
+    expect(text).toMatch(/redistribute/i);
+    expect(text).toMatch(/source\s+code/i);
+    expect(text).not.toContain(MIT_GRANT);
+  });
+
+  it('needs no license key: the app is free and App Store users get the Apple EULA', () => {
+    const text = read('apps', 'ios', 'LICENSE');
+    expect(text).not.toMatch(/License\s+Key/i);
+    expect(text).toMatch(/free of charge/i);
+    expect(text).toContain(APPLE_STANDARD_EULA);
+  });
+
+  it('says versions already published under MIT stay MIT', () => {
+    expect(read('apps', 'ios', 'LICENSE')).toMatch(PRIOR_MIT_STAYS_MIT);
   });
 });
 
 describe.runIf(hasMonorepo)('repo-wide dual-license structure', () => {
-  it('root LICENSE explains the split: proprietary app, MIT everything else', () => {
+  it('root LICENSE explains the split: proprietary apps, MIT everything else', () => {
     const text = read('LICENSE');
     expect(text).toContain('app/LICENSE');
+    expect(text).toContain('apps/ios/LICENSE');
+    expect(text).toMatch(PRIOR_MIT_STAYS_MIT);
+    expect(text).toMatch(/outside app\/ and\s+apps\/ios\//);
+    for (const mitDir of ['packages/', 'worker/', 'site/']) expect(text).toContain(mitDir);
     expect(text).toContain('MIT License');
     expect(text).toContain(MIT_GRANT);
     expect(readPkg().license).toBe('MIT');
@@ -74,7 +113,21 @@ describe.runIf(hasMonorepo)('repo-wide dual-license structure', () => {
     expect(readme).toContain('## License');
     expect(readme).toMatch(/proprietary/i);
     expect(readme).toContain('app/LICENSE');
+    expect(readme).toContain('apps/ios/LICENSE');
+    expect(readme).toMatch(PRIOR_MIT_STAYS_MIT);
     expect(readme).toContain('MIT');
+  });
+
+  it('worker/ stays MIT', () => {
+    expect(readPkg('worker').license).toBe('MIT');
+  });
+
+  it('CLAUDE.md License section documents both proprietary apps', () => {
+    const section = read('CLAUDE.md').split('## License')[1] ?? '';
+    expect(section).toContain('app/LICENSE');
+    expect(section).toContain('apps/ios/LICENSE');
+    expect(section).toMatch(/worker\//);
+    expect(section).toMatch(/site\//);
   });
 });
 
@@ -135,5 +188,5 @@ describe.runIf(hasMonorepo)('key-material guard (#124)', () => {
     expect(offenders, `tracked files contain private-key material: ${offenders.join(', ')}`).toEqual(
       []
     );
-  });
+  }, TREE_SCAN_TIMEOUT_MS);
 });
