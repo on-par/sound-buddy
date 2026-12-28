@@ -5,7 +5,7 @@ Dedicated, isolated Worker for Sound Buddy's Stripe / licensing endpoints
 marketing site** (`site/`, which stays assets-only) so payment and licensing
 logic has its own home, deploy, and blast radius.
 
-This package is MIT-licensed like everything outside `app/` — no proprietary
+This package is MIT-licensed like everything outside `app/` and `apps/ios/` — no proprietary
 header required.
 
 ## Status

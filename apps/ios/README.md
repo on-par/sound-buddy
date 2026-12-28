@@ -262,7 +262,7 @@ set it then prints the next build number and the read-only distribution plan
 for the latest build already in App Store Connect. The distributor alone:
 
 ```bash
-node apps/ios/scripts/asc-distribute.mjs --dry-run --version 0.1.0 --build-number N
+node apps/ios/scripts/asc-distribute.mjs --dry-run --version 0.9.0 --build-number N
 ```
 
 **Local archive, no upload:** `testflight.sh --no-upload --build-number N`

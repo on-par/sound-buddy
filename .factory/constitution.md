@@ -48,8 +48,10 @@ The factory leases each lane a dedicated port and injects `PORT`,
 
 ### Licensing and dual-license structure
 
-- `app/` is proprietary source-available under `app/LICENSE`. Everything
-  outside `app/`, including all `packages/*`, is MIT.
+- `app/` is proprietary source-available under `app/LICENSE`, and `apps/ios/`
+  is proprietary source-available under `apps/ios/LICENSE` (no license key;
+  versions already published under MIT stay MIT). Everything else, including
+  all `packages/*`, `worker/` and `site/`, is MIT.
 - Every new source file under `app/` needs the proprietary header.
   `app/electron/licensing.test.ts` guards this — do not weaken that test to
   make a build pass.
