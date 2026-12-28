@@ -37,63 +37,22 @@ import UIKit
 /// input and carries the honesty copy that used to be a header badge;
 /// choosing an input restarts listening on the new route.
 ///
-/// The console chip opens the read-only EQ panel (#1669) as a sheet, except
-/// on an iPad in regular-width landscape, where the EQ panel is a column
-/// beside the RTA and the chip keeps opening the target picker instead —
-/// AnalyzeLayout.consoleEQPlacement(isRegularWidth:) decides.
-///
-/// The coaching stack shows an applied note with Undo, from
-/// `console.appliedCoaching` (#1676, ADR-0161).
-///
 /// iPad (#1659): AnalyzeLayout also picks tallPortrait (regular-width
 /// portrait — the RTA fills the height above the coaching cards instead of
 /// the fixed 300 pt) and wide (iPad landscape — the RTA takes about 70% of
 /// the width with the coaching cards inline in a trailing column, no peek).
-/// In wide with the console EQ column up, that one trailing column widens to
-/// the EQ column's share and stacks the EQ panel above the coaching cards,
-/// so the RTA keeps the majority of the width and never gets squeezed by a
-/// third column. Every layout keeps the same header / strip content, the
-/// target band under the RTA and the edit rules above. iPhones and narrow
-/// Split View windows stay on portrait / landscape, unchanged.
+/// Every layout keeps the same header / strip content, the target band under
+/// the RTA and the edit rules above. iPhones and narrow Split View windows
+/// stay on portrait / landscape, unchanged.
 struct AnalyzeView: View {
     let model: AnalyzeModel
     let micInputs: MicInputController
-    /// Injected until the heartbeat/session slice (#1667) wires a live
-    /// `ConsoleSessionReducer` in: Release passes `console: nil`, so the
-    /// chip never shows there.
-    let console: ConsoleTargetModel?
-    let featureFlags: FeatureFlags
-    let consoleConsent: ConsoleConsentStore
-    var onConsoleConsentRevoked: () -> Void = {}
-    var onConsoleConnect: () -> Void = {}
-    var onDiscoverChannelSetup: () -> Void = {}
-    /// The reconnect re-check's own banner (#1796): offer Discover, a
-    /// "quick re-check" notice, or a list of what changed with Review.
-    /// `nil` hides it entirely — Release passes `nil` while the flag is off.
-    var channelSetupBanner: ChannelSetupBanner? = nil
-    var onReviewChannelSetup: () -> Void = {}
-    /// Settings > Console (beta)'s saved-setup list (#1797): the rows, Redo
-    /// setup and Forget this console. `nil` hides the block — Release
-    /// passes `nil` while the flag is off.
-    let channelSetups: ChannelSetupSettingsModel?
-    var onRedoChannelSetup: () -> Void = {}
-    /// Injected until the #1667/#1674 adapter hands over a live armed
-    /// writer; Release passes `nil`, so Apply always reads "Unlock to
-    /// apply" there.
-    var consoleEQWriter: ConsoleEQWriter? = nil
     var onReviewFix: (CoachingEvent) -> Void = { _ in }
     var onShowMore: () -> Void = {}
-    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @State private var coachingPeekOpen = false
     @State private var settingsOpen = false
-    @State private var consolePickerOpen = false
-    @State private var consoleEQOpen = false
     @AppStorage(KeepAwakePolicy.defaultsKey) private var keepAwakeEnabled = KeepAwakePolicy.defaultValue
     @AppStorage(RTAViewMode.defaultsKey) private var rtaViewMode = RTAViewMode.defaultValue
-
-    private var showsConsoleChip: Bool {
-        ConsoleChipStatus.isVisible(flagEnabled: featureFlags.isEnabled(.console), consentGranted: consoleConsent.isGranted, console: console?.console)
-    }
 
     var body: some View {
         GeometryReader { proxy in
@@ -104,35 +63,16 @@ struct AnalyzeView: View {
                     coachingPeekOpen = AnalyzeLayout.peekOpen(afterEditingChange: editing, wasOpen: coachingPeekOpen)
                 }
         }
-        .safeAreaInset(edge: .top) { channelSetupBannerView }
         .padding(Layout.screenPadding)
         .background(Palette.background.ignoresSafeArea())
         .preferredColorScheme(.dark)
         .sheet(isPresented: $settingsOpen) {
             SettingsView(
                 keepAwakeEnabled: $keepAwakeEnabled,
-                micInputs: micInputs,
-                showsConsoleSection: featureFlags.isEnabled(.console),
-                consent: consoleConsent,
-                onConnect: onConsoleConnect,
-                onRevoke: onConsoleConsentRevoked,
-                onDiscoverChannelSetup: onDiscoverChannelSetup,
-                channelSetups: channelSetups,
-                onRedoChannelSetup: onRedoChannelSetup
+                micInputs: micInputs
             ) { id in
                 micInputs.select(id)
                 Task { await model.restartListening() }
-            }
-        }
-        .sheet(isPresented: $consolePickerOpen) {
-            if let console {
-                ConsoleTargetPickerView(model: console) { consolePickerOpen = false }
-            }
-        }
-        .sheet(isPresented: $consoleEQOpen, onDismiss: { console?.clearCoaching() }) {
-            if let console {
-                ConsoleEQPanel(console: console, analyze: model, showsTargetButton: true, eqWriter: consoleEQWriter) { consoleEQOpen = false }
-                    .presentationDetents([.medium, .large])
             }
         }
         .onAppear {
@@ -145,84 +85,21 @@ struct AnalyzeView: View {
         }
     }
 
-    /// The reconnect re-check banner, inset above the RTA (#1796). Always
-    /// actionable: its one button either opens the filtered review or offers
-    /// Discover, per `channelSetupBanner.action`.
-    @ViewBuilder
-    private var channelSetupBannerView: some View {
-        if let channelSetupBanner {
-            VStack(alignment: .leading, spacing: Layout.cardSpacing) {
-                Text(channelSetupBanner.message)
-                    .font(.subheadline.weight(.semibold))
-                if let detail = channelSetupBanner.detail {
-                    Text(detail)
-                        .font(.footnote)
-                        .foregroundStyle(Palette.secondaryText)
-                }
-                Button(channelSetupBanner.actionTitle, action: channelSetupBannerTapped)
-                    .font(.footnote.weight(.semibold))
-                    .foregroundStyle(Palette.accent)
-                    .accessibilityIdentifier("analyze.channelSetupBanner.action")
-            }
-            .padding(Layout.cardPadding)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Palette.surface, in: RoundedRectangle(cornerRadius: Layout.cornerRadius))
-            .padding(.bottom, Layout.cardSpacing)
-            .accessibilityElement(children: .contain)
-            .accessibilityIdentifier("analyze.channelSetupBanner")
-        }
-    }
-
-    private func channelSetupBannerTapped() {
-        guard let channelSetupBanner else { return }
-        switch channelSetupBanner.action {
-        case .review: onReviewChannelSetup()
-        case .discover: onDiscoverChannelSetup()
-        }
-    }
-
     @ViewBuilder
     private func content(for layout: AnalyzeLayout, proxy: GeometryProxy) -> some View {
-        let placement = layout.consoleEQPlacement(isRegularWidth: horizontalSizeClass == .regular)
         switch layout {
-        case .portrait, .tallPortrait: portraitBody(layout: layout, placement: placement)
-        case .landscape: landscapeBody(proxy: proxy, placement: placement)
-        case .wide: wideBody(proxy: proxy, placement: placement)
+        case .portrait, .tallPortrait: portraitBody(layout: layout)
+        case .landscape: landscapeBody(proxy: proxy)
+        case .wide: wideBody(proxy: proxy)
         }
-    }
-
-    private func consoleChipTapped(placement: AnalyzeLayout.ConsoleEQPlacement) {
-        switch placement {
-        case .sheet: consoleEQOpen = true
-        case .sideColumn: consolePickerOpen = true
-        }
-    }
-
-    private func showsConsoleAction(for event: CoachingEvent) -> Bool {
-        ConsoleCoachingMapper.showsAction(for: event, consoleVisible: showsConsoleChip, phase: console?.phase ?? .idle)
-    }
-
-    /// The same armed-writer-and-live-link gate `ConsoleEQPanel` uses for
-    /// Apply (#1676 rework) — Undo in the coaching stack shares it so a tap
-    /// while disarmed never fires the `.disarmed` throw into the void.
-    /// Delegates to `ConsoleCoachingMapper.isArmed` so the rule lives once.
-    private var canUndoApplied: Bool {
-        ConsoleCoachingMapper.isArmed(writer: consoleEQWriter, phase: console?.phase ?? .idle)
-    }
-
-    private func reviewFix(_ event: CoachingEvent) {
-        if showsConsoleAction(for: event) {
-            console?.showCoaching(event)
-        }
-        onReviewFix(event)
     }
 
     /// iPhone portrait (fixed-height RTA, slack below the cards) and iPad
     /// tall portrait (#1659: the RTA takes the slack, so there is no empty
     /// band under the cards).
-    private func portraitBody(layout: AnalyzeLayout, placement: AnalyzeLayout.ConsoleEQPlacement) -> some View {
+    private func portraitBody(layout: AnalyzeLayout) -> some View {
         VStack(alignment: .leading, spacing: Layout.sectionSpacing) {
-            header(placement: placement)
+            header
                 .fixedSize(horizontal: false, vertical: true)
             VStack(alignment: .leading, spacing: Layout.legendSpacing) {
                 RTAView(
@@ -239,11 +116,8 @@ struct AnalyzeView: View {
             CoachingStackView(
                 model: model,
                 layout: layout,
-                onReviewFix: reviewFix,
-                onShowMore: onShowMore,
-                applied: console?.appliedCoaching,
-                canUndoApplied: canUndoApplied,
-                onUndoApplied: { try? console?.undoAppliedCoaching(using: consoleEQWriter) }
+                onReviewFix: onReviewFix,
+                onShowMore: onShowMore
             )
             .fixedSize(horizontal: false, vertical: true)
             if !layout.rtaFillsHeight {
@@ -254,25 +128,17 @@ struct AnalyzeView: View {
     }
 
     /// iPad landscape (#1659): the status strip on top, then the big RTA and
-    /// its target band on the leading side and one trailing column. Without
-    /// the console EQ column the trailing column is just the coaching cards
-    /// (about 30% of the width). With it (#1669, regular width + chip
-    /// visible) the trailing column widens to the EQ column's share and
-    /// stacks the EQ panel on top with the coaching cards scrolling beneath,
-    /// so the RTA keeps the majority. The column's width never depends on
-    /// edit state, so the RTA does not move or resize when editing starts or
-    /// ends.
-    private func wideBody(proxy: GeometryProxy, placement: AnalyzeLayout.ConsoleEQPlacement) -> some View {
+    /// its target band on the leading side and one trailing column: the Target
+    /// tray, then the coaching cards (about 30% of the width). The column's
+    /// width never depends on edit state, so the RTA does not move or resize
+    /// when editing starts or ends.
+    private func wideBody(proxy: GeometryProxy) -> some View {
         let layout = AnalyzeLayout.wide
-        let showsConsoleEQ = layout.showsConsoleEQColumn(
-            isRegularWidth: horizontalSizeClass == .regular,
-            consoleVisible: showsConsoleChip && console != nil
-        )
         let coaching = ScrollView {
-            CoachingStackView(model: model, layout: layout, onReviewFix: reviewFix)
+            CoachingStackView(model: model, layout: layout, onReviewFix: onReviewFix)
         }
         return VStack(spacing: Layout.landscapeSpacing) {
-            landscapeStrip(placement: placement)
+            landscapeStrip
             HStack(alignment: .top, spacing: Layout.wideColumnSpacing) {
                 VStack(spacing: Layout.landscapeSpacing) {
                     RTAView(
@@ -286,35 +152,24 @@ struct AnalyzeView: View {
                     }
                 }
                 // Trailing column, top to bottom (#1745): the Target tray
-                // (fixed height; one row above the console EQ), the console
-                // EQ panel when shown, then coaching (scrolls). Heights come
-                // from AnalyzeLayout.wideTrailingColumnSplit, so nothing clips.
+                // (fixed height), then coaching (scrolls). Heights come from
+                // AnalyzeLayout.wideTrailingColumnSplit, so nothing clips.
                 GeometryReader { column in
                     let split = AnalyzeLayout.wideTrailingColumnSplit(
                         columnHeight: column.size.height,
-                        spacing: Layout.landscapeSpacing,
-                        showsConsoleEQ: showsConsoleEQ
+                        spacing: Layout.landscapeSpacing
                     )
                     VStack(spacing: Layout.landscapeSpacing) {
                         if layout.showsTargetTray {
-                            TargetTray(
-                                model: model,
-                                rows: AnalyzeLayout.wideTargetTrayRows(showsConsoleEQ: showsConsoleEQ),
-                                onEdit: beginTargetEdit
-                            )
-                            .frame(height: split.tray)
-                        }
-                        if showsConsoleEQ, let console {
-                            ConsoleEQPanel(console: console, analyze: model, showsTargetButton: false)
-                                .frame(height: split.consoleEQ)
+                            TargetTray(model: model, onEdit: beginTargetEdit)
+                                .frame(height: split.tray)
                         }
                         coaching
                     }
                 }
-                .frame(width: AnalyzeLayout.wideTrailingColumnWidth(
+                .frame(width: AnalyzeLayout.wideCoachingColumnWidth(
                     containerWidth: proxy.size.width,
-                    spacing: Layout.wideColumnSpacing,
-                    showsConsoleEQ: showsConsoleEQ
+                    spacing: Layout.wideColumnSpacing
                 ))
             }
             StatusMessageView(model: model)
@@ -326,26 +181,15 @@ struct AnalyzeView: View {
         withAnimation(.snappy) { model.beginTargetEdit() }
     }
 
-    private func landscapeBody(proxy: GeometryProxy, placement: AnalyzeLayout.ConsoleEQPlacement) -> some View {
+    private func landscapeBody(proxy: GeometryProxy) -> some View {
         let rta = RTAView(
             model: model,
             heightRange: AnalyzeLayout.landscape.rtaHeightRange,
             showsProblemMarkers: AnalyzeLayout.landscape.showsProblemMarkers(isEditingTarget: model.isEditingTarget)
         )
         return VStack(spacing: Layout.landscapeSpacing) {
-            landscapeStrip(placement: placement)
-            if AnalyzeLayout.landscape.showsConsoleEQColumn(
-                isRegularWidth: horizontalSizeClass == .regular,
-                consoleVisible: showsConsoleChip
-            ), let console {
-                HStack(spacing: Layout.landscapeSpacing) {
-                    rta
-                    ConsoleEQPanel(console: console, analyze: model, showsTargetButton: false, eqWriter: consoleEQWriter)
-                        .frame(width: proxy.size.width * AnalyzeLayout.consoleEQColumnWidthFraction)
-                }
-            } else {
-                rta
-            }
+            landscapeStrip
+            rta
             if AnalyzeLayout.landscape.targetControlsUnderRTA {
                 TargetControlsBand(model: model, metrics: AnalyzeLayout.landscape.targetControlMetrics, onEdit: beginTargetEdit)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -361,22 +205,16 @@ struct AnalyzeView: View {
                     maxHeight: proxy.size.height * Layout.peekMaxHeightFraction,
                     onReviewFix: { event in
                         coachingPeekOpen = false
-                        reviewFix(event)
-                    },
-                    applied: console?.appliedCoaching,
-                    canUndoApplied: canUndoApplied,
-                    onUndoApplied: { try? console?.undoAppliedCoaching(using: consoleEQWriter) }
+                        onReviewFix(event)
+                    }
                 )
             }
         }
     }
 
-    private func landscapeStrip(placement: AnalyzeLayout.ConsoleEQPlacement) -> some View {
+    private var landscapeStrip: some View {
         HStack(spacing: Layout.landscapeStripSpacing) {
             ListeningIndicator(state: model.state)
-            if showsConsoleChip, let console, let chipTitle = console.chipTitle {
-                ConsoleChip(title: chipTitle, status: console.chipStatus) { consoleChipTapped(placement: placement) }
-            }
             Spacer()
             rtaModeSegment
             OverallLevelReadout(model: model, font: .headline.monospacedDigit())
@@ -388,13 +226,10 @@ struct AnalyzeView: View {
     /// Brand first: the Mac icon's mark and "Sound Buddy", with the Analyze
     /// section label and listening status beneath; the level readout and the
     /// settings gear stay on the right.
-    private func header(placement: AnalyzeLayout.ConsoleEQPlacement) -> some View {
+    private var header: some View {
         VStack(alignment: .leading, spacing: Layout.headerRowSpacing) {
             brandRow
             HStack(spacing: Layout.landscapeStripSpacing) {
-                if showsConsoleChip, let console, let chipTitle = console.chipTitle {
-                    ConsoleChip(title: chipTitle, status: console.chipStatus) { consoleChipTapped(placement: placement) }
-                }
                 Spacer(minLength: 0)
                 rtaModeSegment
             }
@@ -493,8 +328,7 @@ private struct SettingsButton: View {
 /// through RootTabView's onChange. `onSelectMic` persists and routes the
 /// choice (nil = system default) and restarts listening.
 /// Settings > About (App Store guideline 5.1.1(i)): privacy, terms, support
-/// and the informational Mac page open in Safari; the Version row marks a
-/// console-preview build.
+/// and the informational Mac page open in Safari.
 private struct AboutSection: View {
     static let scrollID = "settings.about"
     #if DEBUG
@@ -519,10 +353,7 @@ private struct AboutSection: View {
             }
             LabeledContent(
                 AboutCopy.versionTitle,
-                value: AboutVersion.label(
-                    infoDictionary: Bundle.main.infoDictionary,
-                    isConsolePreviewBuild: SoundBuddyApp.isConsolePreviewBuild
-                )
+                value: AboutVersion.label(infoDictionary: Bundle.main.infoDictionary)
             )
             .accessibilityIdentifier("settings.about.version")
         } header: {
@@ -535,22 +366,11 @@ private struct AboutSection: View {
 private struct SettingsView: View {
     @Binding var keepAwakeEnabled: Bool
     let micInputs: MicInputController
-    let showsConsoleSection: Bool
-    let consent: ConsoleConsentStore
-    let onConnect: () -> Void
-    let onRevoke: () -> Void
-    let onDiscoverChannelSetup: () -> Void
-    /// Settings > Console (beta)'s saved-setup list (#1797). `nil` hides the
-    /// whole block, same as `showsConsoleSection` hides the connect section.
-    let channelSetups: ChannelSetupSettingsModel?
-    var onRedoChannelSetup: () -> Void = {}
     let onSelectMic: (String?) -> Void
     @Environment(\.dismiss) private var dismiss
     /// RTA display choices (#1707), read directly by RTAView and AnalyzeView.
     @AppStorage(RTAViewMode.defaultsKey) private var rtaViewMode = RTAViewMode.defaultValue
     @AppStorage(RTABallisticsMode.defaultsKey) private var rtaBallistics = RTABallisticsMode.defaultValue
-    @State private var consentSheetOpen = false
-    @State private var pendingForget: ChannelSetupSettingsRow?
 
     var body: some View {
         NavigationStack {
@@ -606,51 +426,6 @@ private struct SettingsView: View {
 
                 MicPathSection(diagnostics: micInputs.diagnostics)
 
-                if showsConsoleSection {
-                    Section {
-                        if consent.isGranted {
-                            LabeledContent("Access", value: ConsoleConsentCopy.grantedStatus)
-                                .accessibilityIdentifier("settings.console.status")
-                            Button(ConsoleConsentCopy.connectTitle) {
-                                onConnect()
-                            }
-                            .accessibilityIdentifier("settings.console.connect")
-                            Button(ConsoleConsentCopy.revokeButton, role: .destructive) {
-                                consent.revoke()
-                                onRevoke()
-                            }
-                            .accessibilityIdentifier("settings.console.revoke")
-                        } else {
-                            Button(ConsoleConsentCopy.connectTitle) {
-                                switch consent.connectStep() {
-                                case .showConsentSheet: consentSheetOpen = true
-                                case .proceed: onConnect()
-                                }
-                            }
-                            .accessibilityIdentifier("settings.console.connect")
-                        }
-                        Button(ChannelSetupCopy.rowTitle) {
-                            onDiscoverChannelSetup()
-                        }
-                        .accessibilityIdentifier("settings.console.discoverChannelSetup")
-                    } header: {
-                        Text(ConsoleSettingsCopy.sectionTitle)
-                    } footer: {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(ConsoleSettingsCopy.footer)
-                            if consent.isGranted {
-                                Text(ConsoleConsentCopy.revokeFooter)
-                            }
-                        }
-                    }
-                    .accessibilityIdentifier("settings.console")
-                    .listRowBackground(Palette.surface)
-
-                    if let channelSetups, ChannelSetupSettingsModel.isSectionVisible(flagEnabled: showsConsoleSection, consentGranted: consent.isGranted) {
-                        channelSetupSection(channelSetups)
-                    }
-                }
-
                 AboutSection()
                     .id(AboutSection.scrollID)
             }
@@ -679,7 +454,6 @@ private struct SettingsView: View {
         .preferredColorScheme(.dark)
         .onAppear {
             micInputs.refresh()
-            channelSetups?.refresh()
         }
         #if canImport(UIKit)
         // A mic plugged in or pulled while the sheet is up.
@@ -687,81 +461,6 @@ private struct SettingsView: View {
             micInputs.refresh()
         }
         #endif
-        .sheet(isPresented: $consentSheetOpen) {
-            ConsoleConsentView(
-                onAllow: {
-                    consent.grant()
-                    consentSheetOpen = false
-                    onConnect()
-                },
-                onCancel: { consentSheetOpen = false }
-            )
-        }
-        .confirmationDialog(
-            pendingForget.map { ChannelSetupSettingsCopy.forgetTitle(consoleName: $0.title) } ?? "",
-            isPresented: Binding(get: { pendingForget != nil }, set: { if !$0 { pendingForget = nil } }),
-            titleVisibility: .visible,
-            presenting: pendingForget
-        ) { row in
-            Button(ChannelSetupSettingsCopy.forgetConfirm, role: .destructive) {
-                channelSetups?.forget(row.console)
-            }
-            Button("Cancel", role: .cancel) {}
-        } message: { _ in
-            Text(ChannelSetupSettingsCopy.forgetMessage)
-        }
-    }
-
-    /// The Channel setup block (#1797): the saved-setup rows (or the empty
-    /// copy), each with Redo setup and Forget this console.
-    @ViewBuilder
-    private func channelSetupSection(_ channelSetups: ChannelSetupSettingsModel) -> some View {
-        Section {
-            if channelSetups.rows.isEmpty {
-                Text(ChannelSetupSettingsCopy.empty)
-                    .foregroundStyle(Palette.secondaryText)
-                    .accessibilityIdentifier("settings.console.channelSetup.empty")
-            } else {
-                ForEach(channelSetups.rows) { row in
-                    ChannelSetupSettingsRowView(row: row, onRedo: onRedoChannelSetup, onForget: { pendingForget = row })
-                }
-            }
-        } header: {
-            Text(ChannelSetupSettingsCopy.header)
-        }
-        .listRowBackground(Palette.surface)
-    }
-}
-
-/// One saved-console row in the Channel setup block (#1797): its title and
-/// detail, then Redo setup and Forget this console.
-private struct ChannelSetupSettingsRowView: View {
-    let row: ChannelSetupSettingsRow
-    let onRedo: () -> Void
-    let onForget: () -> Void
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            VStack(alignment: .leading) {
-                Text(row.title)
-                    .font(.body)
-                Text(row.detail)
-                    .font(.footnote)
-                    .foregroundStyle(Palette.secondaryText)
-            }
-            .accessibilityElement(children: .combine)
-            .accessibilityLabel(row.accessibilityLabel)
-            .accessibilityIdentifier("settings.console.channelSetup.row")
-            HStack {
-                Button(ChannelSetupSettingsCopy.redo, action: onRedo)
-                    .accessibilityHint("Redoes channel setup for \(row.title)")
-                    .accessibilityIdentifier("settings.console.channelSetup.redo")
-                Spacer()
-                Button(ChannelSetupSettingsCopy.forget, role: .destructive, action: onForget)
-                    .accessibilityIdentifier("settings.console.channelSetup.forget")
-            }
-            .buttonStyle(.borderless)
-        }
     }
 }
 
@@ -843,9 +542,6 @@ private struct CoachingPeekPanel: View {
     @Binding var isOpen: Bool
     let maxHeight: CGFloat
     var onReviewFix: ((CoachingEvent) -> Void)? = nil
-    var applied: ConsoleCoachingApplied? = nil
-    var canUndoApplied = false
-    var onUndoApplied: (() -> Void)? = nil
 
     var body: some View {
         VStack(spacing: Layout.landscapeSpacing) {
@@ -853,10 +549,7 @@ private struct CoachingPeekPanel: View {
                 CoachingStackView(
                     model: model,
                     layout: .landscape,
-                    onReviewFix: onReviewFix,
-                    applied: applied,
-                    canUndoApplied: canUndoApplied,
-                    onUndoApplied: onUndoApplied
+                    onReviewFix: onReviewFix
                 )
             }
             .frame(maxHeight: maxHeight)
@@ -1175,38 +868,26 @@ private struct TargetPresetPill: View {
 // MARK: - Target tray (iPad landscape, #1745)
 
 /// A compact card at the top of the wide layout's trailing column for
-/// picking and editing the target curve on the right-hand side. Two rows
-/// alone: the current target (with an "auto" badge) and **Edit curve**, then
-/// the picker. One row above the console EQ panel. Picking applies the curve
+/// picking and editing the target curve on the right-hand side. Two rows:
+/// the current target (with an "auto" badge) and **Edit curve**, then the
+/// picker. Picking applies the curve
 /// directly (no edit mode); **Auto** returns to the program-mode target.
 /// Every control is at least 44 pt. Disabled while editing: the band under
 /// the RTA owns the edit (Cancel / Done).
 private struct TargetTray: View {
     let model: AnalyzeModel
-    let rows: Int
     let onEdit: () -> Void
 
     var body: some View {
-        Group {
-            if rows >= 2 {
-                VStack(alignment: .leading, spacing: AnalyzeLayout.wideTargetTrayRowSpacing) {
-                    HStack(spacing: Layout.legendSwatchGap) {
-                        name
-                        Spacer(minLength: Layout.legendSwatchGap)
-                        editButton
-                    }
-                    picker
-                    // Slot for Duplicate / Rename / Delete, filled by the
-                    // manage-targets issue.
-                }
-            } else {
-                HStack(spacing: Layout.legendSwatchGap) {
-                    name
-                    Spacer(minLength: Layout.legendSwatchGap)
-                    picker
-                    editButton
-                }
+        VStack(alignment: .leading, spacing: AnalyzeLayout.wideTargetTrayRowSpacing) {
+            HStack(spacing: Layout.legendSwatchGap) {
+                name
+                Spacer(minLength: Layout.legendSwatchGap)
+                editButton
             }
+            picker
+            // Slot for Duplicate / Rename / Delete, filled by the
+            // manage-targets issue.
         }
         .padding(.horizontal, Layout.cardPadding)
         .padding(.vertical, AnalyzeLayout.wideTargetTrayPadding)
@@ -1313,14 +994,6 @@ struct CoachingStackView: View {
     let layout: AnalyzeLayout
     var onReviewFix: ((CoachingEvent) -> Void)? = nil
     var onShowMore: (() -> Void)? = nil
-    /// The last coaching suggestion Apply wrote to Main LR (#1676), or `nil`
-    /// before any Apply (or after Undo/a console change clears it).
-    var applied: ConsoleCoachingApplied? = nil
-    /// The same armed-writer-and-live-link gate `ConsoleEQPanel` uses for
-    /// Apply (#1676 rework) — while false, Undo reads "Unlock to undo" and
-    /// is disabled, so a tap never fires the `.disarmed` throw into the void.
-    var canUndoApplied = false
-    var onUndoApplied: (() -> Void)? = nil
 
     var body: some View {
         let limit = layout.inlineCoachingCardLimit
@@ -1340,9 +1013,6 @@ struct CoachingStackView: View {
                         .accessibilityIdentifier("coaching.showMore")
                 }
             }
-            if let applied, let onUndoApplied {
-                AppliedCoachingNote(applied: applied, canUndo: canUndoApplied, onUndo: onUndoApplied)
-            }
             ForEach(shown) { event in
                 CoachingCard(event: event, onReviewFix: onReviewFix)
             }
@@ -1358,36 +1028,6 @@ struct CoachingStackView: View {
             }
         }
         .transaction { $0.animation = nil }
-    }
-}
-
-/// The applied-coaching note in the coaching stack (#1676): a checkmark, the
-/// confirmation copy, and an Undo button that writes that one band back to
-/// its prior value. `canUndo` gates the button the same way `canApply` gates
-/// Apply in `ConsoleEQPanel` (#1676 rework) — while false, the label reads
-/// "Unlock to undo" and the button is disabled.
-private struct AppliedCoachingNote: View {
-    let applied: ConsoleCoachingApplied
-    let canUndo: Bool
-    let onUndo: () -> Void
-
-    var body: some View {
-        HStack(alignment: .center, spacing: Layout.cardSpacing) {
-            Image(systemName: "checkmark.circle.fill")
-                .foregroundStyle(Palette.accent)
-            Text(applied.confirmation)
-                .font(.subheadline)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            Button(ConsoleCoachingMapper.undoLabel(isArmed: canUndo), action: onUndo)
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(Palette.accent)
-                .disabled(!canUndo)
-                .accessibilityIdentifier("coaching.applied.undo")
-        }
-        .padding(.horizontal, Layout.cardPadding)
-        .frame(minHeight: Layout.coachingSlotMinHeight)
-        .background(Palette.surface, in: RoundedRectangle(cornerRadius: Layout.cornerRadius))
-        .accessibilityElement(children: .combine)
     }
 }
 

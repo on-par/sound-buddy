@@ -50,35 +50,23 @@ struct AboutLinksTests {
 
 @Suite("AboutVersion")
 struct AboutVersionTests {
-    @Test("a release-candidate label has version and build and no preview marker")
-    func releaseCandidate() {
-        let label = AboutVersion.label(version: "0.1.0", build: "18", isConsolePreviewBuild: false)
-        #expect(label.contains("0.1.0"))
-        #expect(label.contains("18"))
-        #expect(!label.contains(AboutVersion.consolePreviewMarker))
-    }
-
-    @Test("a console-preview label carries the visible marker")
-    func preview() {
-        let label = AboutVersion.label(version: "0.1.0", build: "18", isConsolePreviewBuild: true)
-        #expect(label.contains("0.1.0"))
-        #expect(label.contains("18"))
-        #expect(label.contains(AboutVersion.consolePreviewMarker))
-        #expect(label != AboutVersion.label(version: "0.1.0", build: "18", isConsolePreviewBuild: false))
+    @Test("the label has version and build")
+    func versionAndBuild() {
+        #expect(AboutVersion.label(version: "0.1.0", build: "18") == "0.1.0 (18)")
     }
 
     @Test("missing or empty bundle values still give a readable label", arguments: [nil as String?, ""])
     func missing(value: String?) {
-        let label = AboutVersion.label(version: value, build: value, isConsolePreviewBuild: false)
+        let label = AboutVersion.label(version: value, build: value)
         #expect(label.contains(AboutVersion.unknownPart))
     }
 
     @Test("reads CFBundleShortVersionString and CFBundleVersion from an info dictionary")
     func fromInfoDictionary() {
         let info: [String: Any] = ["CFBundleShortVersionString": "1.2.3", "CFBundleVersion": "42"]
-        #expect(AboutVersion.label(infoDictionary: info, isConsolePreviewBuild: false)
-            == AboutVersion.label(version: "1.2.3", build: "42", isConsolePreviewBuild: false))
-        #expect(AboutVersion.label(infoDictionary: nil, isConsolePreviewBuild: false).contains(AboutVersion.unknownPart))
+        #expect(AboutVersion.label(infoDictionary: info)
+            == AboutVersion.label(version: "1.2.3", build: "42"))
+        #expect(AboutVersion.label(infoDictionary: nil).contains(AboutVersion.unknownPart))
     }
 }
 

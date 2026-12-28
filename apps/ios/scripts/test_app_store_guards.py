@@ -5,6 +5,12 @@ Keeps what App Review and the privacy label rely on true in code:
 - no networking API (URLSession, URLRequest, NSURLConnection, WKWebView) in
   Release Swift, so analysis stays on the device and "Data Not Collected"
   stays accurate. Web links open in Safari through SwiftUI Link/openURL.
+- no local network access either: no `import Network` (or NetworkExtension,
+  MultipeerConnectivity) in Release Swift, and no local network key
+  (NSLocalNetworkUsageDescription, NSBonjourServices, the multicast
+  entitlement) in Info.plist, project.yml, the generated project or an
+  entitlements file. The mixing-console link was removed for the 0.9.0
+  launch (ADR-0161; archived on branch archive/ios-console).
 - no purchase wording in Release Swift string literals or Info.plist (App
   Store guidelines 3.1.1 and 3.1.3: the iOS app never sells or steers to the
   Mac app): buy, purchase, Pro, license, subscribe/subscription, price,
@@ -20,13 +26,28 @@ from __future__ import annotations
 
 import plistlib
 import re
+import shutil
+import tempfile
 import unittest
 from pathlib import Path
 
 from ios_release_sources import IOS_ROOT, lex_swift, release_sources, strip_debug_blocks
 
 FORBIDDEN_NETWORK_APIS = ("URLSession", "URLRequest", "NSURLConnection", "WKWebView")
+# Frameworks that talk to devices on the local network.
+FORBIDDEN_NETWORK_MODULES = ("Network", "NetworkExtension", "MultipeerConnectivity")
+# Info.plist keys and the entitlement that make iOS ask for (or allow) local
+# network access.
+LOCAL_NETWORK_KEYS = (
+    "NSLocalNetworkUsageDescription",
+    "NSBonjourServices",
+    "com.apple.developer.networking.multicast",
+)
 INFO_PLIST = IOS_ROOT / "SoundBuddy" / "Info.plist"
+PROJECT_YML = IOS_ROOT / "project.yml"
+PBXPROJ = IOS_ROOT / "SoundBuddy.xcodeproj" / "project.pbxproj"
+# Build output and package checkouts are not project configuration.
+_SKIPPED_DIRS = frozenset({".build", "build", "DerivedData"})
 ALLOWED_URL_HOST = "soundbuddy.online"
 
 # Case-insensitive purchase words. "Pro" is checked separately, case-sensitive,
@@ -40,14 +61,6 @@ _PRO_WORD = re.compile(r"\bPRO\b|\bPro\b")
 # interpolations (`\($0)`, `$0.word`) are not amounts.
 _DOLLAR_AMOUNT = re.compile(r"(?:^|[^\w(\\])\$\s?\d+(?:[.,]\d+)?(?![\w.)])")
 
-# "Unlock to apply/undo" re-arms the console EQ writer (ADR-0161); it is not
-# purchase copy and is only reachable with the console flag on. Allowed by
-# constant name in ConsoleCoachingMapper.swift, nowhere else.
-UNLOCK_ALLOWLIST: dict[str, frozenset[str]] = {
-    "ConsoleCoachingMapper.swift": frozenset({"applyLabelDisarmed", "undoLabelDisarmed"}),
-}
-_STATIC_LET = re.compile(r"^\s*(?:public\s+)?static\s+let\s+(\w+)\s*=")
-
 _URL = re.compile(r"\b(?:https?|ftp|wss?)://([^/\s\"\\)]+)", re.I)
 
 
@@ -56,18 +69,6 @@ def purchase_words_in(text: str) -> list[str]:
     found += [match.group(0) for match in _PRO_WORD.finditer(text)]
     found += [match.group(0).strip() for match in _DOLLAR_AMOUNT.finditer(text)]
     return found
-
-
-def drop_allowlisted_lines(file_name: str, text: str) -> str:
-    """Blank `static let <name> = "..."` lines allowlisted for this file."""
-    allowed = UNLOCK_ALLOWLIST.get(file_name, frozenset())
-    if not allowed:
-        return text
-    lines = []
-    for line in text.splitlines(keepends=True):
-        match = _STATIC_LET.match(line)
-        lines.append("\n" if match and match.group(1) in allowed else line)
-    return "".join(lines)
 
 
 def url_hosts_in(text: str) -> list[str]:
@@ -85,13 +86,60 @@ def info_plist_strings(value) -> list[str]:
 
 
 def release_literals(path: Path) -> tuple[str, ...]:
-    text = drop_allowlisted_lines(path.name, strip_debug_blocks(path.read_text()))
-    return lex_swift(text).literals
+    return lex_swift(strip_debug_blocks(path.read_text())).literals
 
 
 def network_apis_in(code: str) -> list[str]:
     """Forbidden networking API names used in already-lexed code."""
     return [name for name in FORBIDDEN_NETWORK_APIS if re.search(rf"\b{name}\b", code)]
+
+
+# `import Network`, `@preconcurrency import Network`, `import class Network.NWConnection`.
+_IMPORT_KINDS = "typealias|struct|class|enum|protocol|let|var|func"
+_IMPORT = re.compile(rf"^\s*(?:@\w+\s+)*import\s+(?:(?:{_IMPORT_KINDS})\s+)?(\w+)", re.M)
+
+
+def network_imports_in(code: str) -> list[str]:
+    """Forbidden local-network modules imported in already-lexed code."""
+    return [name for name in _IMPORT.findall(code) if name in FORBIDDEN_NETWORK_MODULES]
+
+
+def plist_keys(value) -> list[str]:
+    """Every dictionary key in a parsed plist, at any depth."""
+    if isinstance(value, dict):
+        return [k for key, v in value.items() for k in (key, *plist_keys(v))]
+    if isinstance(value, list):
+        return [k for v in value for k in plist_keys(v)]
+    return []
+
+
+def strip_yaml_comments(text: str) -> str:
+    """Drop whole-line and trailing `#` comments (project.yml quotes no `#`)."""
+    return "\n".join(line.split("#", 1)[0] for line in text.splitlines())
+
+
+def local_network_keys_in(text: str) -> list[str]:
+    return [key for key in LOCAL_NETWORK_KEYS if key in text]
+
+
+def entitlements_files(root: Path) -> list[Path]:
+    return sorted(
+        path for path in root.rglob("*.entitlements") if not _SKIPPED_DIRS.intersection(path.relative_to(root).parts)
+    )
+
+
+def local_network_offenders(info_plist: Path, project_yml: Path, pbxproj: Path, root: Path) -> dict[str, list[str]]:
+    """Local network keys per project file (file name -> keys). Empty = clean."""
+    with info_plist.open("rb") as handle:
+        plist = plistlib.load(handle)
+    found = {
+        info_plist.name: [key for key in plist_keys(plist) if key in LOCAL_NETWORK_KEYS],
+        project_yml.name: local_network_keys_in(strip_yaml_comments(project_yml.read_text())),
+        pbxproj.name: local_network_keys_in(pbxproj.read_text()),
+    }
+    for path in entitlements_files(root):
+        found[str(path.relative_to(root))] = local_network_keys_in(path.read_text())
+    return {name: keys for name, keys in found.items() if keys}
 
 
 class NetworkScannerTest(unittest.TestCase):
@@ -103,6 +151,83 @@ class NetworkScannerTest(unittest.TestCase):
     def test_ignores_comments_and_strings(self) -> None:
         lexed = lex_swift('// no URLSession here\nlet s = "WKWebView"\n')
         self.assertEqual(network_apis_in(lexed.code), [])
+
+
+class LocalNetworkScannerTest(unittest.TestCase):
+    """Seeded fixtures: each way local network access could come back fails."""
+
+    CLEAN_PLIST = {"NSMicrophoneUsageDescription": "mic", "UILaunchScreen": {"UIColorName": "LaunchBackground"}}
+
+    def seed(self, plist: dict, yml: str = "name: SoundBuddy\n", pbx: str = "", entitlements: str | None = None):
+        root = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, root)
+        info = root / "Info.plist"
+        with info.open("wb") as handle:
+            plistlib.dump(plist, handle)
+        (root / "project.yml").write_text(yml)
+        (root / "project.pbxproj").write_text(pbx)
+        if entitlements is not None:
+            (root / "App.entitlements").write_text(entitlements)
+        return local_network_offenders(info, root / "project.yml", root / "project.pbxproj", root)
+
+    def test_flags_import_network_in_code(self) -> None:
+        for source in (
+            "import Network\n",
+            "@preconcurrency import Network\n",
+            "import class Network.NWConnection\n",
+            "  import NetworkExtension\n",
+            "import MultipeerConnectivity\n",
+        ):
+            with self.subTest(source=source):
+                self.assertTrue(network_imports_in(lex_swift(source).code), source)
+
+    def test_other_imports_comments_and_debug_blocks_pass(self) -> None:
+        for source in (
+            "import Foundation\nimport SwiftUI\n",
+            "// import Network\n",
+            'let s = "import Network"\n',
+            "#if DEBUG\nimport Network\n#endif\n",
+            "let networkImport = 1\n",
+        ):
+            with self.subTest(source=source):
+                self.assertEqual(network_imports_in(lex_swift(strip_debug_blocks(source)).code), [])
+
+    def test_clean_project_files_pass(self) -> None:
+        self.assertEqual(self.seed(self.CLEAN_PLIST), {})
+
+    def test_flags_each_local_network_key_in_info_plist(self) -> None:
+        for key, value in (
+            ("NSLocalNetworkUsageDescription", "Sound Buddy connects to your mixer."),
+            ("NSBonjourServices", ["_osc._udp"]),
+        ):
+            with self.subTest(key=key):
+                self.assertEqual(self.seed({**self.CLEAN_PLIST, key: value}), {"Info.plist": [key]})
+
+    def test_flags_a_nested_plist_key(self) -> None:
+        self.assertEqual(
+            self.seed({"Outer": [{"NSBonjourServices": ["_x._udp"]}]}), {"Info.plist": ["NSBonjourServices"]}
+        )
+
+    def test_flags_local_network_keys_in_project_yml(self) -> None:
+        yml = "settings:\n  INFOPLIST_KEY_NSLocalNetworkUsageDescription: Reads your mixer\n"
+        self.assertEqual(self.seed(self.CLEAN_PLIST, yml=yml), {"project.yml": ["NSLocalNetworkUsageDescription"]})
+        yml = "entitlements:\n  properties:\n    com.apple.developer.networking.multicast: true\n"
+        self.assertEqual(
+            self.seed(self.CLEAN_PLIST, yml=yml), {"project.yml": ["com.apple.developer.networking.multicast"]}
+        )
+
+    def test_a_yml_comment_naming_a_key_passes(self) -> None:
+        yml = "name: SoundBuddy # no NSBonjourServices here\n# NSLocalNetworkUsageDescription is gone\n"
+        self.assertEqual(self.seed(self.CLEAN_PLIST, yml=yml), {})
+
+    def test_flags_the_generated_project_and_entitlements_files(self) -> None:
+        pbx = 'INFOPLIST_KEY_NSLocalNetworkUsageDescription = "x";\n'
+        self.assertEqual(self.seed(self.CLEAN_PLIST, pbx=pbx), {"project.pbxproj": ["NSLocalNetworkUsageDescription"]})
+        entitlements = "<key>com.apple.developer.networking.multicast</key><true/>"
+        self.assertEqual(
+            self.seed(self.CLEAN_PLIST, entitlements=entitlements),
+            {"App.entitlements": ["com.apple.developer.networking.multicast"]},
+        )
 
 
 class PurchaseWordScannerTest(unittest.TestCase):
@@ -122,12 +247,6 @@ class PurchaseWordScannerTest(unittest.TestCase):
         ):
             with self.subTest(text=text):
                 self.assertEqual(purchase_words_in(text), [], text)
-
-    def test_allowlist_is_by_constant_name_and_file(self) -> None:
-        source = 'public static let applyLabelDisarmed = "Unlock to apply"\nstatic let other = "Unlock it"\n'
-        kept = drop_allowlisted_lines("ConsoleCoachingMapper.swift", source)
-        self.assertEqual(lex_swift(kept).literals, ("Unlock it",))
-        self.assertEqual(drop_allowlisted_lines("Other.swift", source), source)
 
     def test_url_hosts(self) -> None:
         self.assertEqual(
@@ -160,6 +279,27 @@ class ReleaseSourceGuardsTest(unittest.TestCase):
             "the openURL environment action (Safari), or move the code under #if DEBUG.",
         )
 
+    def test_no_local_network_import_in_release_code(self) -> None:
+        offenders = {
+            str(path.relative_to(IOS_ROOT)): found
+            for path, lexed in self.sources.items()
+            if (found := network_imports_in(lexed.code))
+        }
+        self.assertEqual(
+            offenders,
+            {},
+            "Release Swift must not import a local network framework: the iOS app has no mixing-console "
+            "link (ADR-0161; archived on branch archive/ios-console). Remove the import.",
+        )
+
+    def test_no_local_network_key_in_project_files(self) -> None:
+        self.assertEqual(
+            local_network_offenders(INFO_PLIST, PROJECT_YML, PBXPROJ, IOS_ROOT),
+            {},
+            "The iOS app must not ask for local network access (ADR-0161; the console link is archived on "
+            "branch archive/ios-console). Remove these keys from the files named.",
+        )
+
     def test_no_purchase_wording_in_release_string_literals(self) -> None:
         offenders = {
             str(path.relative_to(IOS_ROOT)): hits
@@ -169,14 +309,8 @@ class ReleaseSourceGuardsTest(unittest.TestCase):
         self.assertEqual(
             offenders,
             {},
-            "Release strings must not sell or steer to a purchase (guidelines 3.1.1/3.1.3). Reword them; "
-            "'unlock' is allowed only for the console re-arm labels in UNLOCK_ALLOWLIST.",
+            "Release strings must not sell or steer to a purchase (guidelines 3.1.1/3.1.3). Reword them.",
         )
-
-    def test_unlock_allowlist_still_matches_real_constants(self) -> None:
-        mapper = IOS_ROOT / "SoundBuddyKit/Sources/SoundBuddyKit/Console/ConsoleCoachingMapper.swift"
-        names = {m.group(1) for line in mapper.read_text().splitlines() if (m := _STATIC_LET.match(line))}
-        self.assertLessEqual(UNLOCK_ALLOWLIST["ConsoleCoachingMapper.swift"], names)
 
     def test_no_purchase_wording_in_info_plist(self) -> None:
         with INFO_PLIST.open("rb") as handle:

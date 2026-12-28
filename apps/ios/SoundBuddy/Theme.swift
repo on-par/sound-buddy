@@ -3,7 +3,7 @@ import SwiftUI
 
 /// Mirrors the Mac renderer's design tokens (app/renderer :root) — dark
 /// neutrals with the gold accent. Internal (not file-private) so other
-/// Analyze-adjacent views (e.g. ConsoleChip) share the same tokens.
+/// Analyze-adjacent views share the same tokens.
 enum Palette {
     static let background = hex(0x0B0C0F) // --neutral-950 (--bg-app)
     static let surface = hex(0x1B1F26) // --neutral-800 (--surface)
@@ -149,21 +149,5 @@ struct SegmentedPills<Value: Hashable>: View {
         .padding(ThemeMetrics.segmentInset)
         .background(Palette.panel2, in: Capsule())
         .overlay(Capsule().strokeBorder(Palette.borderSubtle, lineWidth: ThemeMetrics.hairline))
-    }
-}
-
-extension ConsoleChannelColor {
-    var scribbleTint: Color {
-        switch base {
-        case .off: return Palette.secondaryText
-        case .red: return .red
-        case .green: return .green
-        case .yellow: return .yellow
-        case .blue: return .blue
-        case .magenta: return .pink
-        case .cyan: return .cyan
-        case .white: return .white
-        default: return Palette.secondaryText
-        }
     }
 }

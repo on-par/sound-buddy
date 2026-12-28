@@ -1,42 +1,12 @@
 import SoundBuddyKit
-import StoreKit
 import SwiftUI
 import UIKit
-
-/// Lets `channelSetupRecheck`'s `isEnabled` closure (built once in `init`,
-/// before `self` is fully initialized) see `featureFlags` update once the
-/// async `.task` resolves the real store environment (#1796) — a plain
-/// `@State` read isn't available that early.
-private final class ConsoleFeatureFlagBox {
-    var isEnabled = false
-}
 
 @main
 struct SoundBuddyApp: App {
     @State private var model: AnalyzeModel
     @State private var micInputs: MicInputController
     @State private var keepAwake = KeepAwakeController(timer: UIApplication.shared)
-    /// nil until the heartbeat/session slice (#1667) wires a live
-    /// `ConsoleSessionReducer` in; the chip stays hidden without one.
-    @State private var console: ConsoleTargetModel?
-    @State private var featureFlags: FeatureFlags
-    @State private var consoleConsent: ConsoleConsentStore
-    /// Drives the manual-IP / last-known-console connect sheet (#1666).
-    @State private var consoleStore: ConsoleStore
-    @State private var consoleConnectOpen = false
-    /// Drives "Discover channel setup" (#1781).
-    @State private var channelSetupFlow: ChannelSetupFlow
-    @State private var channelSetupOpen = false
-    /// One saved setup per console (#1794).
-    @State private var channelSetupStore: ChannelSetupStore
-    /// Re-checks the saved setup against the desk on every reconnect (#1796).
-    @State private var channelSetupRecheck: ChannelSetupRecheck
-    /// Settings > Console (beta)'s saved-setup list, Redo setup and Forget
-    /// this console (#1797).
-    @State private var channelSetupSettings: ChannelSetupSettingsModel
-    @State private var consoleSession: ConsoleSessionModel?
-    @State private var consoleEQWriter: ConsoleEQWriter?
-    private let consoleFlagBox = ConsoleFeatureFlagBox()
 
     init() {
         // #1772: Absolute became the default; reset build 14's stored
@@ -46,27 +16,6 @@ struct SoundBuddyApp: App {
         // (lists and changes it).
         let inputs = MicInputController(session: SystemMicInputSession())
         _micInputs = State(initialValue: inputs)
-        let consent = ConsoleConsentStore()
-        _consoleConsent = State(initialValue: consent)
-        let store = ConsoleStore(
-            transport: ConsoleNWTransport(),
-            currentWiFi: WiFiInterfaceReader.current,
-            isConsentGranted: { consent.isGranted },
-            defaults: .standard
-        )
-        _consoleStore = State(initialValue: store)
-        _channelSetupFlow = State(initialValue: ChannelSetupFlow(store: store, consent: consent))
-        let setupStore = ChannelSetupStore()
-        _channelSetupStore = State(initialValue: setupStore)
-        // The flag box, not a captured `featureFlags` snapshot, so the
-        // recheck's `isEnabled` sees the real flag once `.task` resolves it
-        // (see `ConsoleFeatureFlagBox`'s own doc comment).
-        let flagBox = consoleFlagBox
-        let resolvedFlags = FeatureFlags.resolve(Self.launchEnvironment(store: nil))
-        flagBox.isEnabled = resolvedFlags.isEnabled(.console)
-        let recheck = ChannelSetupRecheck(store: store, setupStore: setupStore, isEnabled: { flagBox.isEnabled })
-        _channelSetupRecheck = State(initialValue: recheck)
-        _channelSetupSettings = State(initialValue: ChannelSetupSettingsModel(setupStore: setupStore, forget: { recheck.forget($0) }))
         var target = IdealCurveLibrary.liveDefault()
         var targetIsAuto = true
         // Demo sources replace the mic entirely: MicCapture (and its
@@ -108,124 +57,6 @@ struct SoundBuddyApp: App {
         TargetEditDemo.apply(ProcessInfo.processInfo.arguments, to: analyze)
         #endif
         _model = State(initialValue: analyze)
-
-        #if DEBUG
-        if let demo = ConsoleDemoSeed.fromLaunchArguments(ProcessInfo.processInfo.arguments) {
-            _console = State(initialValue: demo)
-            // DEBUG-only fixture seed so the demo can be screenshotted without
-            // tapping through the consent sheet; the Release grant path is
-            // only ConsoleConsentView's Allow button.
-            let demoConsent = ConsoleConsentStore(defaults: UserDefaults(suiteName: "consoleDemo") ?? .standard)
-            demoConsent.grant()
-            _consoleConsent = State(initialValue: demoConsent)
-            if DebugLaunchOptions.armsConsoleDemo(ProcessInfo.processInfo.arguments), let identity = demo.console {
-                let session = ConsoleArmedDemo.session(for: identity)
-                _consoleSession = State(initialValue: session)
-                _consoleEQWriter = State(initialValue: session.eqWriter)
-            }
-        }
-        #endif
-
-        #if DEBUG
-        // `-channelSetupFixture spike|synthetic` (#1793): opens "Discover
-        // channel setup" straight into the review screen, with no desk and no
-        // consent tap, for Simulator screenshots of both layouts. Granting
-        // consent in a throwaway UserDefaults suite (never `.standard`) keeps
-        // this from ever marking the real app as consented. The console
-        // feature flag is left alone: the sheet opens directly below, so the
-        // flag-gated Settings row isn't on the path.
-        if let fixture = ChannelSetupFixture.requested(by: ProcessInfo.processInfo.arguments, isDebugBuild: Self.isDebugBuild) {
-            let fixtureDefaults = UserDefaults(suiteName: "channelSetupFixture") ?? .standard
-            let fixtureConsent = ConsoleConsentStore(defaults: fixtureDefaults)
-            fixtureConsent.grant()
-            let fixtureStore = ConsoleStore(
-                transport: ConsoleNWTransport(),
-                currentWiFi: WiFiInterfaceReader.current,
-                isConsentGranted: { fixtureConsent.isGranted },
-                defaults: fixtureDefaults
-            )
-            let fixtureFlow = ChannelSetupFlow(store: fixtureStore, consent: fixtureConsent)
-            fixtureFlow.loadFixture(fixture)
-            _channelSetupFlow = State(initialValue: fixtureFlow)
-            _channelSetupOpen = State(initialValue: true)
-        }
-        #endif
-
-        #if DEBUG
-        // `-channelSetupRecheckFixture spike|synthetic` (#1796): seeds the
-        // Analyze banner through `ChannelSetupRecheck.evaluate` with ch 3
-        // renamed — no desk, no transport call — for Simulator screenshots of
-        // the "1 channel changed" banner and its filtered Review. A
-        // throwaway UserDefaults suite (never `.standard`) keeps this from
-        // ever marking the real app as having a saved setup.
-        if let flagIndex = ProcessInfo.processInfo.arguments.firstIndex(of: "-channelSetupRecheckFixture"), Self.isDebugBuild,
-           flagIndex + 1 < ProcessInfo.processInfo.arguments.count,
-           let recheckFixture = ChannelSetupFixture(rawValue: ProcessInfo.processInfo.arguments[flagIndex + 1]) {
-            let fixtureDefaults = UserDefaults(suiteName: "channelSetupRecheckFixture") ?? .standard
-            let fixtureConsent = ConsoleConsentStore(defaults: fixtureDefaults)
-            fixtureConsent.grant()
-            let fixtureConsoleStore = ConsoleStore(
-                transport: ConsoleNWTransport(),
-                currentWiFi: WiFiInterfaceReader.current,
-                isConsentGranted: { fixtureConsent.isGranted },
-                defaults: fixtureDefaults
-            )
-            let fixtureSetupStore = ChannelSetupStore(defaults: fixtureDefaults)
-            let unedited = recheckFixture.readResult()
-            var seedReview = ChannelSetupReview(
-                console: ConsoleIdentity(recheckFixture.xInfo), inventory: unedited.inventory,
-                guesses: unedited.guesses, roomMicCandidates: unedited.roomMicCandidates
-            )
-            seedReview.confirmAll()
-            if let seedSetup = seedReview.done(confirmedAt: Date()) {
-                try? fixtureSetupStore.save(seedSetup, ipHint: recheckFixture.xInfo.ip)
-                let fixtureRecheck = ChannelSetupRecheck(store: fixtureConsoleStore, setupStore: fixtureSetupStore, isEnabled: { true })
-                let saved = SavedChannelSetup(setup: seedSetup, ipHint: recheckFixture.xInfo.ip)
-                let renamedID = ConsoleStripID(kind: .ch, number: 3)
-                fixtureRecheck.evaluate(saved, info: recheckFixture.xInfo, read: recheckFixture.readResult(renaming: renamedID, to: "Guest Vocal"))
-                _channelSetupRecheck = State(initialValue: fixtureRecheck)
-            }
-        }
-        #endif
-
-        #if DEBUG
-        // `-channelSetupSettingsFixture spike|synthetic` (#1797): seeds
-        // Settings > Console (beta)'s Channel setup block with one saved
-        // setup — no desk, no transport call — for Simulator screenshots of
-        // the saved-setup row and its Forget confirmation. Combine with
-        // `-openSettings` to land straight on the sheet. A throwaway
-        // UserDefaults suite (never `.standard`) keeps this from ever
-        // marking the real app as having a saved setup.
-        if let flagIndex = ProcessInfo.processInfo.arguments.firstIndex(of: "-channelSetupSettingsFixture"), Self.isDebugBuild,
-           flagIndex + 1 < ProcessInfo.processInfo.arguments.count,
-           let settingsFixture = ChannelSetupFixture(rawValue: ProcessInfo.processInfo.arguments[flagIndex + 1]) {
-            let fixtureDefaults = UserDefaults(suiteName: "channelSetupSettingsFixture") ?? .standard
-            let fixtureConsent = ConsoleConsentStore(defaults: fixtureDefaults)
-            fixtureConsent.grant()
-            let fixtureConsoleStore = ConsoleStore(
-                transport: ConsoleNWTransport(),
-                currentWiFi: WiFiInterfaceReader.current,
-                isConsentGranted: { fixtureConsent.isGranted },
-                defaults: fixtureDefaults
-            )
-            let fixtureSetupStore = ChannelSetupStore(defaults: fixtureDefaults)
-            let read = settingsFixture.readResult()
-            var seedReview = ChannelSetupReview(
-                console: ConsoleIdentity(settingsFixture.xInfo), inventory: read.inventory,
-                guesses: read.guesses, roomMicCandidates: read.roomMicCandidates
-            )
-            seedReview.confirmAll()
-            if let seedSetup = seedReview.done(confirmedAt: Date()) {
-                try? fixtureSetupStore.save(seedSetup, ipHint: settingsFixture.xInfo.ip)
-                let fixtureRecheck = ChannelSetupRecheck(store: fixtureConsoleStore, setupStore: fixtureSetupStore, isEnabled: { true })
-                _consoleConsent = State(initialValue: fixtureConsent)
-                _channelSetupRecheck = State(initialValue: fixtureRecheck)
-                _channelSetupSettings = State(initialValue: ChannelSetupSettingsModel(setupStore: fixtureSetupStore, forget: { fixtureRecheck.forget($0) }))
-            }
-        }
-        #endif
-
-        _featureFlags = State(initialValue: resolvedFlags)
     }
 
     var body: some Scene {
@@ -233,196 +64,11 @@ struct SoundBuddyApp: App {
             RootTabView(
                 model: model,
                 keepAwake: keepAwake,
-                micInputs: micInputs,
-                console: console,
-                featureFlags: featureFlags,
-                consoleConsent: consoleConsent,
-                onConsoleConsentRevoked: {
-                    console = nil
-                    consoleSession?.consentRevoked()
-                    consoleEQWriter = nil
-                    consoleStore.disconnect()
-                    channelSetupRecheck.reset()
-                },
-                onConsoleConnect: {
-                    consoleConnectOpen = true
-                },
-                onDiscoverChannelSetup: openChannelSetup,
-                channelSetupBanner: featureFlags.isEnabled(.console) ? channelSetupRecheck.banner : nil,
-                onReviewChannelSetup: {
-                    guard case let .needsReview(info, read, diff) = channelSetupRecheck.state else { return }
-                    channelSetupFlow.beginRecheckReview(info: info, read: read, diff: diff)
-                    channelSetupOpen = true
-                },
-                channelSetups: channelSetupSettings,
-                onRedoChannelSetup: openChannelSetup,
-                consoleEQWriter: consoleEQWriter
+                micInputs: micInputs
             )
-            .environment(\.consoleSurfaces, ConsoleSurfaces(flags: featureFlags))
-            .task {
-                // Default (App Store) and Debug builds never ask StoreKit:
-                // their answer cannot depend on it (ADR-0161 §8 amendment).
-                guard FeatureFlags.needsStoreEnvironment(
-                    isDebugBuild: Self.isDebugBuild,
-                    isConsolePreviewBuild: Self.isConsolePreviewBuild
-                ) else { return }
-                let store = await Self.storeEnvironment()
-                let resolved = FeatureFlags.resolve(Self.launchEnvironment(store: store))
-                featureFlags = resolved
-                consoleFlagBox.isEnabled = resolved.isEnabled(.console)
-            }
-            .onChange(of: consoleStore.phase) { old, new in
-                if let info = ChannelSetupRecheck.connectedInfo(from: old, to: new), !channelSetupOpen {
-                    Task { await channelSetupRecheck.connected(info) }
-                }
-            }
-            .sheet(isPresented: $consoleConnectOpen) {
-                ConsoleConnectView(store: consoleStore) { consoleConnectOpen = false }
-            }
-            .sheet(isPresented: $channelSetupOpen) {
-                ChannelSetupFlowView(
-                    flow: channelSetupFlow,
-                    onDismiss: { channelSetupOpen = false },
-                    onConfirmed: {
-                        channelSetupRecheck.adopt($0, ipHint: consoleStore.savedConsole?.ip)
-                        channelSetupSettings.refresh()
-                    }
-                )
-            }
-        }
-    }
-
-    /// "Discover channel setup" (#1781) and Settings' "Redo setup" (#1797)
-    /// share this: drop any in-flight recheck, restart the flow fresh, and
-    /// open it.
-    private func openChannelSetup() {
-        channelSetupRecheck.cancel()
-        channelSetupFlow.restart()
-        channelSetupOpen = true
-    }
-
-    private static func launchEnvironment(store: StoreEnvironment?) -> FeatureFlagEnvironment {
-        FeatureFlagEnvironment(
-            isDebugBuild: isDebugBuild,
-            isConsolePreviewBuild: isConsolePreviewBuild,
-            storeEnvironment: store,
-            launchArguments: ProcessInfo.processInfo.arguments
-        )
-    }
-
-    static var isDebugBuild: Bool {
-        #if DEBUG
-        true
-        #else
-        false
-        #endif
-    }
-
-    /// Set only by `testflight.sh --console-preview`, which passes
-    /// `SOUNDBUDDY_CONSOLE_PREVIEW_CONDITION=SOUNDBUDDY_CONSOLE_PREVIEW` (see
-    /// project.yml). The default archive, the App Store one, is false.
-    static var isConsolePreviewBuild: Bool {
-        #if SOUNDBUDDY_CONSOLE_PREVIEW
-        true
-        #else
-        false
-        #endif
-    }
-
-    /// Only a console-preview archive asks (see
-    /// `FeatureFlags.needsStoreEnvironment`): it is on in sandbox (TestFlight)
-    /// and stays dark in production. Any throw or unverified result keeps
-    /// flags off.
-    private static func storeEnvironment() async -> StoreEnvironment? {
-        guard let result = try? await AppTransaction.shared, case .verified(let transaction) = result else {
-            return nil
-        }
-        return StoreEnvironment(rawValue: transaction.environment.rawValue)
-    }
-}
-
-#if DEBUG
-/// `-consoleDemo live|reconnecting|degraded|offline`: seeds a fixture
-/// `ConsoleTargetModel` so the chip states and the picker can be
-/// screenshotted on the simulator. Compiles out of Release, so App Store
-/// builds never carry it.
-private enum ConsoleDemoSeed {
-    // Real example lines from packages/console/src/capture-2026-08-16.scn,
-    // plus an inverted color not in that capture.
-    private static let fixtureLines = [
-        "/main/st/config \"\" 66 WH",
-        "/ch/01/config \"\" 1 MG 1",
-        "/ch/02/config \"Vox 1\" 1 MG 2",
-        "/ch/03/config \"Vox 2\" 1 MG 3",
-        "/ch/04/config \"Pastor\" 1 RDi 4",
-        "/ch/05/config \"Acoustic\" 1 GN 5",
-        "/ch/06/config \"Keys\" 1 BL 6",
-        // Main LR EQ (#1669), in ConsoleEQNodeTests' line format, so the
-        // read-only EQ panel shows a populated curve and band list by
-        // default.
-        "/main/st/eq ON",
-        "/main/st/eq/1 LShv 79.6 +2.00 0.7",
-        "/main/st/eq/2 PEQ 320.0 -3.00 1.4",
-        "/main/st/eq/3 PEQ 1k00 +1.50 2.0",
-        "/main/st/eq/4 PEQ 2k50 -2.00 1.0",
-        "/main/st/eq/5 PEQ 6k30 +2.50 1.6",
-        "/main/st/eq/6 HShv 10k00 -1.00 0.7",
-        // Channel 2 EQ (#1669), for screenshots once a channel is selected.
-        "/ch/02/preamp +0.0 OFF ON 18 100",
-        "/ch/02/eq ON",
-        "/ch/02/eq/1 PEQ 120.0 +2.00 1.2",
-        "/ch/02/eq/2 PEQ 600.0 -3.50 1.8",
-        "/ch/02/eq/3 PEQ 3k00 +1.00 2.2",
-        "/ch/02/eq/4 HShv 8k00 +2.50 0.7",
-    ]
-
-    static func fromLaunchArguments(_ arguments: [String]) -> ConsoleTargetModel? {
-        guard let flagIndex = arguments.firstIndex(of: "-consoleDemo"), flagIndex + 1 < arguments.count else {
-            return nil
-        }
-        guard let phase = phase(named: arguments[flagIndex + 1]) else { return nil }
-
-        // Non-nil for any non-reserved suite name.
-        let defaults = UserDefaults(suiteName: "consoleDemo") ?? .standard
-        let demo = ConsoleTargetModel(defaults: defaults)
-        demo.consoleChanged(ConsoleIdentity(name: "FOH", model: "M32R"))
-        for line in fixtureLines {
-            demo.ingest(nodeLine: line)
-        }
-        demo.phase = phase
-        return demo
-    }
-
-    private static func phase(named name: String) -> ConsoleSessionPhase? {
-        switch name {
-        case "live": return .live
-        case "reconnecting": return .reconnecting
-        case "degraded": return .liveDegraded
-        case "offline": return .noNetwork
-        default: return nil
         }
     }
 }
-#endif
-
-#if DEBUG
-private enum ConsoleArmedDemo {
-    @MainActor
-    static func session(for identity: ConsoleIdentity) -> ConsoleSessionModel {
-        let session = ConsoleSessionModel(
-            now: { ProcessInfo.processInfo.systemUptime },
-            isConsentGranted: { true },
-            perform: { _ in },
-            sendDatagram: { _ in }
-        )
-        session.send(.connect(identity))
-        session.send(.identityReceived(identity))
-        session.send(.syncCompleted)
-        session.arm()
-        return session
-    }
-}
-#endif
 
 #if DEBUG
 /// `-targetEditDemo [presetId]`: opens Analyze already in target-edit mode
@@ -454,7 +100,7 @@ private enum TargetEditDemo {
 ///   little jitter, the tips clear after the exit dwell, and the calm
 ///   'Mix is on target' state shows.
 ///
-/// Compiles out of Release, like `-consoleDemo`.
+/// Compiles out of Release.
 @MainActor
 private final class CoachingDemoSource: LiveAudioSource {
     static func isRequested(by arguments: [String]) -> Bool {

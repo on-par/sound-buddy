@@ -88,68 +88,22 @@ public struct MixLayout: Equatable, Sendable {
     public var cardsAcross: Int { showsSmartMixingRail ? Self.wideCardsAcross : Self.stackedCardsAcross }
 }
 
-public enum MixChannelList {
-    public static func rows(from catalog: ConsoleTargetCatalog) -> [ConsoleTargetLabel] {
-        catalog.labels.filter { label in
-            !label.name.trimmingCharacters(in: .whitespaces).isEmpty || label.color != .off
-        }
-    }
-}
-
-public enum MixChannelsState: Equatable, Sendable {
-    case unavailable
-    case empty
-    case rows([ConsoleTargetLabel])
-
-    public init(catalog: ConsoleTargetCatalog?) {
-        guard let catalog else { self = .unavailable; return }
-        let rows = MixChannelList.rows(from: catalog)
-        self = rows.isEmpty ? .empty : .rows(rows)
-    }
-
-    public var rows: [ConsoleTargetLabel] {
-        guard case .rows(let rows) = self else { return [] }
-        return rows
-    }
-
-    public var emptyMessage: String? {
-        switch self {
-        case .unavailable: MixCopy.channelsUnavailable
-        case .empty: MixCopy.noChannels
-        case .rows: nil
-        }
-    }
-}
-
 public enum MixCopy {
     public static let title = "Needs Attention"
-    public static let roomMicSubline = "Room mic · phone estimate"
+    public static let subline = "Room mic · phone estimate"
     public static let sermonQuietTitle = "Sermon Quiet"
     public static let sermonQuietCaption = "This device only. Changes what you see here, not the console."
     public static let sourceLine = "Room mic · Main LR"
     public static let vsTargetLabel = "VS TARGET"
-    public static let meterUnavailable = "Fader, level and GR need console meters. Not in this build."
     public static let onTarget = CoachingStabilizer.onTargetMessage
     public static let allHeld = "Sermon Quiet is holding every tip right now."
-    public static let noChannels = "No channel list yet. Run Discover channel setup in Settings › Console (beta)."
-    public static let channelsUnavailable = "Channel names need a live console link. Not in this build."
     public static let reviewFix = "Review fix"
-    static let separator = " · "
 
     public static func attentionSegment(count: Int) -> String {
         "Attention \(count)"
     }
 
-    public static func channelsSegment(count: Int) -> String {
-        count > 0 ? "Channels \(count)" : "Channels"
-    }
-
     public static func heldFooter(count: Int) -> String? {
         count > 0 ? "\(count) held by Sermon Quiet" : nil
-    }
-
-    public static func subline(chipTitle: String?, chipStatus: ConsoleChipStatus?) -> String {
-        guard let chipTitle, let chipStatus else { return roomMicSubline }
-        return chipTitle + separator + chipStatus.label
     }
 }
