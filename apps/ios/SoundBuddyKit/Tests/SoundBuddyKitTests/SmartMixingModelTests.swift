@@ -167,12 +167,17 @@ struct SmartMixingSelectionTests {
 
 @Suite("SmartMixingCopy")
 struct SmartMixingCopyTests {
+    @Test func diagnosisSourceNamesTheDevice() {
+        #expect(SmartMixingCopy.diagnosisSource(isPad: false) == "Phone mic estimate")
+        #expect(SmartMixingCopy.diagnosisSource(isPad: true) == "iPad mic estimate")
+    }
+
     @Test func honestCopy() {
         #expect(!SmartMixingCopy.title.isEmpty)
         #expect(SmartMixingCopy.subtitle == "On-device suggestions. Make the move on your console.")
         #expect(SmartMixingCopy.badge == "On-device rules")
         #expect(SmartMixingCopy.badgeDetail == "Suggestions come from rules on this device.")
-        #expect(SmartMixingCopy.diagnosisSource == "Phone mic estimate")
+        #expect(SmartMixingCopy.diagnosisSource(isPad: false) == "Phone mic estimate")
         #expect(SmartMixingCopy.safeStep == "Inside the ±3 dB safe step")
     }
 

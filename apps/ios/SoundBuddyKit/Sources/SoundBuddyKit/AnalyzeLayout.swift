@@ -42,8 +42,10 @@ public enum AnalyzeLayout: Equatable, Sendable {
     /// a multitasking window (Split View, Slide Over or a resized window), and
     /// iPadOS draws its window controls over the top-leading corner there. At
     /// regular width the tab bar occupies that row, and iPhone has no controls.
-    public static func windowControlsTopInset(isPad: Bool, isCompactWidth: Bool) -> Double {
-        isPad && isCompactWidth ? windowControlsClearance : 0
+    /// `hasWindowControls` is false before iPadOS 26, which draws no controls
+    /// in that corner, so older iPads get no empty strip.
+    public static func windowControlsTopInset(isPad: Bool, isCompactWidth: Bool, hasWindowControls: Bool) -> Double {
+        isPad && isCompactWidth && hasWindowControls ? windowControlsClearance : 0
     }
 
     /// Minimum vertical drag (points) on the peek handle that opens or closes the peek.

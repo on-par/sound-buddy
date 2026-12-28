@@ -435,11 +435,13 @@ struct AnalyzeLayoutTests {
         // iPad at compact width is always a multitasking window, whose
         // close / minimise / full-screen controls sit over the top-leading
         // corner of the content.
-        #expect(AnalyzeLayout.windowControlsTopInset(isPad: true, isCompactWidth: true) == AnalyzeLayout.windowControlsClearance)
+        #expect(AnalyzeLayout.windowControlsTopInset(isPad: true, isCompactWidth: true, hasWindowControls: true) == AnalyzeLayout.windowControlsClearance)
         #expect(AnalyzeLayout.windowControlsClearance > 0)
         // Full-width iPad puts the tab bar on that row; iPhone has no controls.
-        #expect(AnalyzeLayout.windowControlsTopInset(isPad: true, isCompactWidth: false) == 0)
-        #expect(AnalyzeLayout.windowControlsTopInset(isPad: false, isCompactWidth: true) == 0)
-        #expect(AnalyzeLayout.windowControlsTopInset(isPad: false, isCompactWidth: false) == 0)
+        #expect(AnalyzeLayout.windowControlsTopInset(isPad: true, isCompactWidth: false, hasWindowControls: true) == 0)
+        #expect(AnalyzeLayout.windowControlsTopInset(isPad: false, isCompactWidth: true, hasWindowControls: true) == 0)
+        #expect(AnalyzeLayout.windowControlsTopInset(isPad: false, isCompactWidth: false, hasWindowControls: true) == 0)
+        // Before iPadOS 26 there are no window controls in that corner.
+        #expect(AnalyzeLayout.windowControlsTopInset(isPad: true, isCompactWidth: true, hasWindowControls: false) == 0)
     }
 }

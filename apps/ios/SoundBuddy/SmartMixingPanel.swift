@@ -132,7 +132,7 @@ struct SmartMixingPanel: View {
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(Palette.primaryText)
                 .fixedSize(horizontal: false, vertical: true)
-            Text(SmartMixingCopy.diagnosisSource)
+            Text(SmartMixingCopy.diagnosisSource(isPad: DeviceIdiom.isPad))
                 .font(.caption)
                 .foregroundStyle(Palette.tertiaryText)
         }

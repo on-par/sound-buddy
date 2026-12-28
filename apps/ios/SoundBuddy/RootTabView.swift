@@ -167,6 +167,18 @@ struct RootTabView: View {
     }()
 }
 
+/// The one place the app target asks which device it is on. SoundBuddyKit has
+/// no UIKit, so its copy and layout helpers take this as an `isPad` flag.
+enum DeviceIdiom {
+    static var isPad: Bool {
+        #if canImport(UIKit)
+        UIDevice.current.userInterfaceIdiom == .pad
+        #else
+        false
+        #endif
+    }
+}
+
 private struct TabChrome: ViewModifier {
     let tab: AppTab
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
@@ -174,12 +186,14 @@ private struct TabChrome: ViewModifier {
     /// TabView does not pass safe-area padding down to its tabs, so each
     /// tab's content takes the window-controls inset itself.
     private var windowControlsTopInset: CGFloat {
-        #if canImport(UIKit)
-        let isPad = UIDevice.current.userInterfaceIdiom == .pad
-        #else
-        let isPad = false
-        #endif
-        return AnalyzeLayout.windowControlsTopInset(isPad: isPad, isCompactWidth: horizontalSizeClass == .compact)
+        // iPadOS 26 is the first version that draws window controls there.
+        let hasWindowControls: Bool
+        if #available(iOS 26, *) { hasWindowControls = true } else { hasWindowControls = false }
+        return AnalyzeLayout.windowControlsTopInset(
+            isPad: DeviceIdiom.isPad,
+            isCompactWidth: horizontalSizeClass == .compact,
+            hasWindowControls: hasWindowControls
+        )
     }
 
     func body(content: Content) -> some View {

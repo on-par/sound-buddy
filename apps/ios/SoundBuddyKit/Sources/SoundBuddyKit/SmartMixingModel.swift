@@ -67,7 +67,11 @@ public enum SmartMixingCopy {
     public static let subtitle = "On-device suggestions. Make the move on your console."
     public static let badge = "On-device rules"
     public static let badgeDetail = "Suggestions come from rules on this device."
-    public static let diagnosisSource = "Phone mic estimate"
+    /// Where the diagnosis came from. Same wording as the Analyze honesty
+    /// cue, so an iPad never says "Phone".
+    public static func diagnosisSource(isPad: Bool) -> String {
+        AnalyzeModel.honestyCue(isPad: isPad)
+    }
     public static let mainLRTag = "MAIN LR"
     public static let proposed = "Proposed"
     public static let safeStep = "Inside the ±3 dB safe step"

@@ -300,7 +300,7 @@ private struct OverallLevelReadout: View {
         .lineLimit(1)
         .transaction { $0.animation = nil }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Overall level \(model.overallLevelText), phone mic estimate")
+        .accessibilityLabel("Overall level \(model.overallLevelText), \(AnalyzeModel.honestyCueInSentence(isPad: DeviceIdiom.isPad))")
     }
 }
 

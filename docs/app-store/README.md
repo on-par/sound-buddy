@@ -37,8 +37,8 @@ email and the rating prompt, and that the version plan below matches
 - **Settings > Send feedback** opens the Mail app with a draft to
   support@soundbuddy.online. The draft is filled in with the app version,
   the iOS version and the device model. The person can edit it and chooses
-  whether to send it. If the device has no mail account, the app offers to
-  copy the address. The app itself sends nothing.
+  whether to send it. If no app on the device can open a mail link (for
+  example, the Mail app was removed), the app offers to copy the address. The app itself sends nothing.
 - **Rating prompt:** Apple's own prompt (StoreKit `requestReview`). The app
   asks for it at most once per version, after use on 3 separate days, and
   only when Settings closes. Apple decides whether it appears, and it does
@@ -126,7 +126,8 @@ version is planned.
 14. **Device test:** on a physical iPhone and iPad, delete the app, reinstall,
     see the mic preamble, deny the mic, then re-allow; turn on Airplane mode;
     try Split View on iPad. Tap Settings > Send feedback with a mail account
-    set up, and again on a device with none (the copy-address fallback).
+    set up, and again on a device with the Mail app removed and no other
+    mail app (the copy-address fallback).
 15. **Accessibility nutrition labels:** check whether App Store Connect shows
     them for the account, and fill them in if so.
 16. **Website:** `/privacy`, `/terms`, `/support` and `/mac` live before you

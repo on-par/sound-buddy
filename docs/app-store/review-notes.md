@@ -36,7 +36,8 @@ Send feedback: opens the Mail app with a draft addressed to
 support@soundbuddy.online. The draft is filled in with the app version, the
 iOS version and the device model, and the person can edit or delete any of
 it before sending. Nothing is sent unless the person taps Send in Mail. If
-the device has no mail account, the app offers to copy the address instead.
+no app on the device can open a mail link (for example, the Mail app was
+removed), the app offers to copy the address instead.
 
 Rating prompt: the app uses Apple's standard rating prompt (StoreKit). It
 asks for the prompt at most once per app version, only after the app has

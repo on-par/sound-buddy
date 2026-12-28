@@ -51,13 +51,13 @@ The owner wants to know, for the iOS app:
 ### The iOS app today
 
 - **No networking to us.** `apps/ios/scripts/test_app_store_guards.py` fails if Release Swift uses `URLSession`, `URLRequest`, `NSURLConnection` or `WKWebView`, and if any URL literal points anywhere but `soundbuddy.online`. Web pages open in Safari.
-- The guard is about those four names. The console link's `Network.framework` code (`SoundBuddy/ConsoleNWTransport.swift`) is in the binary but compiled off in the App Store build (no `SOUNDBUDDY_CONSOLE_PREVIEW`).
+- The same guard fails on `import Network` (also `NetworkExtension` and `MultipeerConnectivity`). The console link and its `Network.framework` code were removed for 0.9.0, so no networking code is in the binary.
 - **Privacy manifest** `apps/ios/SoundBuddy/PrivacyInfo.xcprivacy`: `NSPrivacyTracking` false, no tracking domains, `NSPrivacyCollectedDataTypes` empty, UserDefaults with reason CA92.1. `test_privacy_manifest.py` pins all of it.
 - **App Store label** (`docs/app-store/README.md` item 4): "Data Not Collected. Tracking: No. Holds only while no waitlist form or cloud feature is added to the app."
 - **Review notes** (`docs/app-store/review-notes.md`): "The app makes no network requests." and "No sign-in, no in-app payments, no ads, no analytics, no third-party SDKs."
-- **Privacy page**, iPhone and iPad section: "It works without a network connection" and, of the console link, "It sends nothing to us."
+- **Privacy page**, iPhone and iPad section: "It works without a network connection, and the app sends nothing to us."
 - **Store environment.** The app can read StoreKit's environment, but the default archive never asks (`SoundBuddyApp.swift`), and TestFlight and App Review both report sandbox.
-- Version in `project.yml` is `0.1.0`, build `1`.
+- Version in `project.yml` is `0.9.0`, build `1`.
 
 ## Apple's rules that decide the label
 
@@ -260,7 +260,6 @@ All are sums over rows; none needs an identifier or a join.
 - Audio, spectra, levels, the dB estimate, band deviations, coaching text or gain values.
 - The shape of a custom target curve.
 - Microphone, accessory or device names, and the device model identifier.
-- Console address, model, channel names or anything else from the console link. Console use is not measured in version 1.
 - Locale, time zone, country, the full OS version, and any time finer than a UTC date.
 - Free text of any kind.
 - Anything at all until the user has chosen Share, and nothing after they switch it off.

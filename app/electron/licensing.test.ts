@@ -18,16 +18,19 @@ const hasMonorepo = fs.existsSync(path.join(repoRoot, 'packages'));
 const read = (...parts: string[]) => fs.readFileSync(path.join(repoRoot, ...parts), 'utf8');
 const readPkg = (...parts: string[]) => JSON.parse(read(...parts, 'package.json'));
 
-const MIT_PACKAGES = ['shared', 'scene-inspector', 'audio-engine', 'cli', 'license-policy'];
+const MIT_PACKAGES = ['shared', 'scene-inspector', 'audio-engine', 'cli', 'console', 'license-policy'];
 const MIT_GRANT = 'Permission is hereby granted, free of charge';
 const IOS_LICENSE_TITLE = 'Sound Buddy iOS Application License';
 const APPLE_STANDARD_EULA = 'Licensed Application End User License Agreement';
 // Whitespace-tolerant: the license texts are hard-wrapped.
 const PRIOR_MIT_STAYS_MIT = /already\s+published\s+under\s+the\s+MIT\s+License[\s\S]{0,200}remain/i;
 
-// The two whole-tree scans below read every tracked file. On a loaded machine
-// or a slow disk that outruns vitest's 5 s default while the rest of the suite
-// runs in parallel, so they get their own budget.
+// The two file scans below do a lot of synchronous disk reads: the header scan
+// reads every source file in app/electron and app/renderer, and the key guard
+// reads every git-tracked file. On a loaded machine or a slow disk that outruns
+// vitest's 5 s default while the rest of the suite runs in parallel, so they
+// get their own budget. Both scans are synchronous, so this budget cannot hide
+// a hang: vitest only checks it after the test body returns.
 const TREE_SCAN_TIMEOUT_MS = 60_000;
 
 describe('app/ proprietary license', () => {

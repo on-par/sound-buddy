@@ -211,7 +211,7 @@ private struct AttentionCard: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(Palette.inset, in: RoundedRectangle(cornerRadius: ThemeMetrics.tileRadius))
                 .accessibilityElement(children: .combine)
-                .accessibilityLabel("Versus target, \(item.deviationText), phone mic estimate")
+                .accessibilityLabel("Versus target, \(item.deviationText), \(AnalyzeModel.honestyCueInSentence(isPad: DeviceIdiom.isPad))")
                 Button(action: onReviewFix) {
                     Label(MixCopy.reviewFix, systemImage: "sparkles")
                         .font(.subheadline.weight(.semibold))

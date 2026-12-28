@@ -52,7 +52,7 @@ describe('#1186 AC1 — new app source requires the proprietary header', () => {
   });
 });
 
-describe('#1186 AC2 — app/ is proprietary, everything else is MIT', () => {
+describe('#1186 AC2 — app/ is proprietary', () => {
   it('app/LICENSE carries proprietary terms, not MIT', () => {
     const text = fs.readFileSync(path.join(appRoot, 'LICENSE'), 'utf8');
     expect(text).toContain(APP_LICENSE_TITLE);
