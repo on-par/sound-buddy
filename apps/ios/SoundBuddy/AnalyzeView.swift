@@ -108,7 +108,9 @@ struct AnalyzeView: View {
         .padding(Layout.screenPadding)
         .background(Palette.background.ignoresSafeArea())
         .preferredColorScheme(.dark)
-        .sheet(isPresented: $settingsOpen) {
+        .tracksReviewPromptUsage()
+        // The rating prompt's only trigger (see ReviewPrompter).
+        .sheet(isPresented: $settingsOpen, onDismiss: { ReviewPrompter.settingsDismissed() }) {
             SettingsView(
                 keepAwakeEnabled: $keepAwakeEnabled,
                 micInputs: micInputs,
@@ -650,6 +652,8 @@ private struct SettingsView: View {
                         channelSetupSection(channelSetups)
                     }
                 }
+
+                FeedbackSection()
 
                 AboutSection()
                     .id(AboutSection.scrollID)
