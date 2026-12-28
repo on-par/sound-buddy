@@ -1,9 +1,9 @@
 # Screenshot shot list
 
-Take store screenshots from the **release-candidate** build (Release
-configuration, default `testflight.sh` archive, no `--console-preview`),
-never from a TestFlight tester build. A tester build can show console UI that
-production never shows (guideline 2.3.3).
+Take store screenshots from a **Release** configuration build of the version
+being submitted (1.0.0 for the App Store), so they show the app people get
+(guideline 2.3.3). Do not reuse screenshots taken before the console link was
+removed from the app.
 
 Required sets (confirm the current sizes in App Store Connect at submit time):
 
@@ -29,9 +29,9 @@ iPhone 16 Pro (1206 × 2622) set for now; check before you rely on it.
    right column.
 6. Optional: **Settings > About**, to show the privacy link.
 
-Do not show: the console chip, "Console (beta)", Apply or lock buttons, a
-"Not in this build" line, the mic preamble, or a quiet-room hint (it reads as
-"nothing happening"). No prices or captions with forbidden words.
+Do not show: the mic preamble, a quiet-room hint (it reads as "nothing
+happening"), the system rating prompt, or a Mail draft from Send feedback. No
+prices or captions with forbidden words.
 
 `capture-screenshots.sh` builds, installs and captures the PR proof set. For
 the store set, run the Release build with real music playing near the Mac
