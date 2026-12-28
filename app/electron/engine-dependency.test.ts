@@ -14,6 +14,11 @@ import { fileURLToPath } from 'node:url';
 
 const appRoot = path.resolve(fileURLToPath(new URL('.', import.meta.url)), '..');
 
+// The import scan reads every source file under app/electron and app/renderer.
+// On a loaded machine or a slow disk that outruns vitest's 5 s default, so it
+// gets its own budget. The scan is synchronous, so this cannot hide a hang.
+const TREE_SCAN_TIMEOUT_MS = 60_000;
+
 describe('app/ declares @sound-buddy/audio-engine as a real dependency', () => {
   it('app/package.json declares the engine via file: dependency', () => {
     const pkg = JSON.parse(fs.readFileSync(path.join(appRoot, 'package.json'), 'utf8'));
@@ -58,5 +63,5 @@ describe('app/ declares @sound-buddy/audio-engine as a real dependency', () => {
 
     const offenders = files.filter((file) => DEEP_IMPORT.test(fs.readFileSync(file, 'utf8')));
     expect(offenders, `deep relative audio-engine imports remain: ${offenders.join(', ')}`).toEqual([]);
-  });
+  }, TREE_SCAN_TIMEOUT_MS);
 });

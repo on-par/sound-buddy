@@ -192,6 +192,11 @@ describe('The Virtual Soundcheck writer is the only file that reaches its encode
       .map((f) => `${dir}/${f.replaceAll('\\', '/')}`)
   );
   const read = (file: string) => fs.readFileSync(`${appDir}${file}`, 'utf8');
+  // The scan below reads every source file under app/electron and
+  // app/renderer/src. On a loaded machine or a slow disk that outruns vitest's
+  // 5 s default, so it gets its own budget. It is synchronous, so this cannot
+  // hide a hang.
+  const TREE_SCAN_TIMEOUT_MS = 60_000;
   // The encoder's functions, its module (but not the writer that shares its
   // name), and the raw byte encoder under every guard.
   const SOUNDCHECK_ENCODER =
@@ -203,9 +208,13 @@ describe('The Virtual Soundcheck writer is the only file that reaches its encode
     );
   });
 
-  it('no other app source names the soundcheck encoder', () => {
-    expect(sources.filter((file) => SOUNDCHECK_ENCODER.test(read(file)))).toEqual([WRITER]);
-  });
+  it(
+    'no other app source names the soundcheck encoder',
+    () => {
+      expect(sources.filter((file) => SOUNDCHECK_ENCODER.test(read(file)))).toEqual([WRITER]);
+    },
+    TREE_SCAN_TIMEOUT_MS
+  );
 
   it('the writer names neither the read encoder, the EQ coach encoder nor the EQ builder', () => {
     const writer = read(WRITER);
