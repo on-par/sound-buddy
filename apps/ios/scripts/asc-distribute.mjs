@@ -6,6 +6,8 @@
 // it, fixes "Missing Export Compliance" if ASC still asks, sets What to
 // Test, adds the build to every configured internal and external tester
 // group, and submits beta app review once when external testing needs it.
+// `--internal-only` adds the build to the internal groups only: it skips the
+// external groups and the beta app review submission.
 // `--print-next-build-number` lets testflight.sh compute the build number
 // (CLI argument, or the latest ASC build for the version + 1) through the
 // same tested helper used here. `--dry-run` issues GET requests only and
@@ -277,7 +279,26 @@ async function waitForProcessing({ client, appId, version, buildNumber, config, 
 }
 
 /** @returns {Promise<DistributionPlan>} */
-export async function distribute({ client, config, version, buildNumber, notes, dryRun, sleep, now, log }) {
+export async function distribute({
+  client,
+  config: fullConfig,
+  version,
+  buildNumber,
+  notes,
+  dryRun,
+  internalOnly = false,
+  sleep,
+  now,
+  log,
+}) {
+  // Internal only: act as if no external group is configured. That skips the
+  // external groups, the beta review contact check and the beta review
+  // submission, which only external testing needs.
+  const config = internalOnly ? { ...fullConfig, externalGroups: [] } : fullConfig;
+  if (internalOnly) {
+    const skipped = fullConfig.externalGroups.map((n) => `"${n}"`).join(', ') || 'none configured';
+    log(`internal only: skipping external group(s) (${skipped}) and beta app review`);
+  }
   const steps = [];
   const write = async (description, fn) => {
     if (dryRun) {
@@ -434,6 +455,7 @@ export async function main(argv, deps) {
         'build-number': { type: 'string' },
         notes: { type: 'string' },
         'dry-run': { type: 'boolean', default: false },
+        'internal-only': { type: 'boolean', default: false },
         'print-next-build-number': { type: 'boolean', default: false },
         config: { type: 'string' },
       },
@@ -500,6 +522,7 @@ export async function main(argv, deps) {
       buildNumber: values['build-number'],
       notes,
       dryRun: Boolean(values['dry-run']),
+      internalOnly: Boolean(values['internal-only']),
       sleep: deps.sleep,
       now: deps.now,
       log: deps.log,

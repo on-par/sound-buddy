@@ -251,6 +251,9 @@ apps/ios/scripts/testflight.sh [--build-number N] [--notes "What changed"]
 The build number defaults to the latest App Store Connect build for this
 version plus one.
 
+Add `--internal-only` to send the build to the internal tester groups only.
+It skips the external tester groups and the external beta app review.
+
 **Dry run** (no writes, no archive, no upload):
 
 ```bash

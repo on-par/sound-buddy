@@ -340,6 +340,25 @@ class DryRunScriptTests(unittest.TestCase):
         self.assertIn("Distribution plan skipped", result.stdout)
         self.assertNotIn("node ", calls)
 
+    def test_internal_only_reaches_the_distributor(self):
+        result, calls = self.run_script("--internal-only")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        plans = [line for line in calls.splitlines() if line.startswith("node ") and "--dry-run" in line]
+        self.assertEqual(len(plans), 1, calls)
+        self.assertIn("--internal-only", plans[0])
+        self.assert_no_build_or_upload(calls)
+
+    def test_without_internal_only_the_distributor_gets_no_such_flag(self):
+        result, calls = self.run_script()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn("--internal-only", calls)
+
+    def test_help_documents_internal_only(self):
+        result = subprocess.run(["bash", str(TESTFLIGHT_SH), "--help"], capture_output=True, text=True, check=False)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("--internal-only", result.stdout)
+        self.assertIn("external beta app review", result.stdout)
+
     def test_the_removed_console_preview_flag_is_rejected(self):
         result, calls = self.run_script("--console-preview")
         self.assertNotEqual(result.returncode, 0)

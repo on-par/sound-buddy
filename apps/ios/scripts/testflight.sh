@@ -8,6 +8,8 @@
 # asc-distribute.mjs to wait for processing, fix export compliance if still
 # missing, set What to Test, and add the build to every configured internal
 # and external tester group (submitting beta app review once when needed).
+# With --internal-only the build goes to the internal tester groups only: the
+# external groups and the external beta app review are skipped.
 #
 # Every archive is the App Store release candidate: there is one kind of build.
 #
@@ -18,7 +20,7 @@
 # Usage:
 #   apps/ios/scripts/testflight.sh [--build-number N] [--notes "..."] [--dry-run]
 #       [--no-upload] [--team ID] [--profile NAME] [--identity NAME]
-#       [--keychain PATH] [--allow-provisioning-updates]
+#       [--keychain PATH] [--allow-provisioning-updates] [--internal-only]
 #
 # Required env for an upload: ASC_KEY_ID, ASC_ISSUER_ID, and either
 # ASC_KEY_PATH (path to the .p8 private key) or ASC_KEYCHAIN_SERVICE (a
@@ -37,7 +39,10 @@ usage() {
   cat <<'USAGE'
 Usage: testflight.sh [--build-number N] [--notes "..."] [--dry-run] [--no-upload]
                      [--team ID] [--profile NAME] [--identity NAME] [--keychain PATH]
-                     [--allow-provisioning-updates]
+                     [--allow-provisioning-updates] [--internal-only]
+
+  --internal-only  Distribute to the internal tester groups only. Skips the
+                   external tester groups and the external beta app review.
 USAGE
 }
 
@@ -52,6 +57,7 @@ BUILD_ARG=""
 NOTES_ARG=""
 DRY_RUN=0
 NO_UPLOAD=0
+INTERNAL_ONLY=0
 SIGNING_ARGS=()
 
 while [[ $# -gt 0 ]]; do
@@ -61,6 +67,7 @@ while [[ $# -gt 0 ]]; do
     --team|--profile|--identity|--keychain) need_value "$@"; SIGNING_ARGS+=("$1" "$2"); shift 2 ;;
     --allow-provisioning-updates) SIGNING_ARGS+=("$1"); shift ;;
     --dry-run) DRY_RUN=1; shift ;;
+    --internal-only) INTERNAL_ONLY=1; shift ;;
     --no-upload) NO_UPLOAD=1; SIGNING_ARGS+=("$1"); shift ;;
     -h|--help) usage; exit 0 ;;
     *)
@@ -134,6 +141,9 @@ if [[ "$DRY_RUN" -eq 1 ]]; then
   if [[ -n "$NOTES_ARG" ]]; then
     DISTRIBUTE_ARGS+=(--notes "$NOTES_ARG")
   fi
+  if [[ "$INTERNAL_ONLY" -eq 1 ]]; then
+    DISTRIBUTE_ARGS+=(--internal-only)
+  fi
   node "$IOS_DIR/scripts/asc-distribute.mjs" "${DISTRIBUTE_ARGS[@]}" --dry-run
   exit 0
 fi
@@ -206,6 +216,13 @@ DISTRIBUTE_ARGS=(--version "$VERSION" --build-number "$BUILD")
 if [[ -n "$NOTES_ARG" ]]; then
   DISTRIBUTE_ARGS+=(--notes "$NOTES_ARG")
 fi
+if [[ "$INTERNAL_ONLY" -eq 1 ]]; then
+  DISTRIBUTE_ARGS+=(--internal-only)
+fi
 node "$IOS_DIR/scripts/asc-distribute.mjs" "${DISTRIBUTE_ARGS[@]}"
 
-echo "Sound Buddy $VERSION ($BUILD) distributed."
+if [[ "$INTERNAL_ONLY" -eq 1 ]]; then
+  echo "Sound Buddy $VERSION ($BUILD) distributed to internal testers only."
+else
+  echo "Sound Buddy $VERSION ($BUILD) distributed."
+fi

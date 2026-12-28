@@ -287,6 +287,112 @@ test('distribute adds the build to all configured groups, sets What to Test and 
   assert.equal(result.build.id, 'build-1');
 });
 
+test('internal-only adds the build to internal groups and skips external groups and beta review', async () => {
+  const groups = [
+    group('g-int-1', 'Internal Testers', true),
+    group('g-ext-1', 'External Testers', false),
+  ];
+  const { client, calls } = makeClient(baseRoutes({ groups }));
+
+  const log = [];
+  const result = await distribute({
+    client,
+    config: baseConfig({ externalGroups: ['External Testers'] }),
+    version: '0.9.0',
+    buildNumber: '7',
+    notes: 'Internal build.',
+    dryRun: false,
+    internalOnly: true,
+    sleep: noopSleep,
+    now: () => 0,
+    log: (line) => log.push(line),
+  });
+
+  const relationshipPosts = calls.filter((c) => c.method === 'POST' && /relationships\/builds/.test(c.url));
+  assert.deepEqual(relationshipPosts.map((c) => c.url), ['/v1/betaGroups/g-int-1/relationships/builds']);
+  assert.equal(calls.filter((c) => c.url === '/v1/betaAppReviewSubmissions').length, 0);
+  assert.equal(calls.filter((c) => /\/betaAppReviewDetail|\/buildBetaDetail/.test(c.url)).length, 0);
+  // What to Test is still set for internal testers.
+  assert.equal(calls.filter((c) => c.method === 'POST' && c.url === '/v1/betaBuildLocalizations').length, 1);
+  assert.ok(log.some((l) => /internal only: skipping external group\(s\) \("External Testers"\) and beta app review/.test(l)));
+  assert.ok(!result.steps.some((s) => /external group|beta app review/.test(s.description)));
+});
+
+test('internal-only does not need the external groups or review contact details to exist', async () => {
+  // The external group is missing in App Store Connect and the contact
+  // details are empty: both only matter for external testing.
+  const { client, calls } = makeClient(baseRoutes({ contactDetails: {} }));
+
+  await distribute({
+    client,
+    config: baseConfig({ externalGroups: ['External Testers'] }),
+    version: '0.9.0',
+    buildNumber: '7',
+    notes: '',
+    dryRun: false,
+    internalOnly: true,
+    sleep: noopSleep,
+    now: () => 0,
+    log: () => {},
+  });
+
+  const relationshipPosts = calls.filter((c) => c.method === 'POST' && /relationships\/builds/.test(c.url));
+  assert.deepEqual(relationshipPosts.map((c) => c.url), ['/v1/betaGroups/g-internal/relationships/builds']);
+});
+
+test('internal-only dry-run plans only the internal group and says no external group is configured', async () => {
+  const { client, calls } = makeClient(baseRoutes());
+
+  const log = [];
+  const result = await distribute({
+    client,
+    config: baseConfig(),
+    version: '0.9.0',
+    buildNumber: '7',
+    notes: '',
+    dryRun: true,
+    internalOnly: true,
+    sleep: noopSleep,
+    now: () => 0,
+    log: (line) => log.push(line),
+  });
+
+  assert.ok(calls.every((c) => c.method === 'GET'));
+  assert.ok(log.some((l) => /internal only: skipping external group\(s\) \(none configured\)/.test(l)));
+  assert.deepEqual(
+    result.steps.map((s) => s.description),
+    ['add build build-1 to internal group Internal Testers (g-internal)'],
+  );
+});
+
+test('main --internal-only skips external groups and beta review', async () => {
+  const groups = [
+    group('g-int-1', 'Internal Testers', true),
+    group('g-ext-1', 'External Testers', false),
+  ];
+  const { fetch, calls } = fakeAsc(baseRoutes({ groups }));
+  const base = baseDeps();
+  const configPath = '/fake/testflight.config.json';
+  const config = { ...JSON.parse(base.readFile(configPath)), externalGroups: ['External Testers'] };
+  const deps = baseDeps({
+    fetch,
+    readFile: (p) => (p === configPath ? JSON.stringify(config) : base.readFile(p)),
+  });
+
+  const args = ['--version', '0.9.0', '--build-number', '7', '--notes', 'x', '--config', configPath];
+  assert.equal(await main([...args, '--internal-only'], deps), 0);
+  const posts = () => calls.filter((c) => c.method === 'POST').map((c) => c.url);
+  assert.ok(posts().includes('/v1/betaGroups/g-int-1/relationships/builds'));
+  assert.ok(!posts().includes('/v1/betaGroups/g-ext-1/relationships/builds'));
+  assert.ok(!posts().includes('/v1/betaAppReviewSubmissions'));
+
+  // Without the flag the same setup still reaches the external group and review.
+  calls.length = 0;
+  assert.equal(await main(args, deps), 0);
+  assert.ok(posts().includes('/v1/betaGroups/g-ext-1/relationships/builds'));
+  assert.ok(posts().includes('/v1/betaAppReviewSubmissions'));
+});
+
 test('distribute skips beta review when the build is already approved', async () => {
   const groups = [group('g-ext-1', 'External Testers', false)];
   const { client, calls } = makeClient(baseRoutes({ groups, externalBuildState: 'BETA_APPROVED' }));

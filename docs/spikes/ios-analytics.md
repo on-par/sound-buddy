@@ -2,6 +2,8 @@
 
 **Outcome: extend our own Worker (option B), opt-in, with no install identifier.** The iOS app sends at most one small `usage_day` record per active day to `POST /api/ingest`, only after the user picks "Share" on a two-button first-run screen. The Worker writes it to Cloudflare Analytics Engine. Because the record carries no identifier and sharing is opt-in, my reading of Apple's rules is that the "Data Not Collected" label can stay (the owner has to confirm that reading, see [The decision](#the-decision-the-owner-has-to-make)). App Store Connect analytics (option A) is free and needs no code, so use it as well, but it cannot see feature or coaching use. Land this in a 0.9.x TestFlight build after 0.9.0 and before 1.0.0; if it is not proven on TestFlight by the time the 1.0.0 candidate is cut, ship 1.0.0 without it.
 
+**Decided 2026-12-28:** the owner chose on by default with an opt-out, not opt-in. See [Decision](#decision-2026-12-28).
+
 This is a spike. Nothing ships. No app code, no Worker code, no config change. Every external fact below was checked on 2026-12-28 against the page named next to it, or is marked **unverified**.
 
 ## The questions
@@ -321,6 +323,16 @@ Each is independently shippable and written test-first per `CLAUDE.md`. Stories 
 - **On by default with an opt-out, as on the Mac.** Fuller counts. The label becomes "Data Not Linked to You: Usage Data", the manifest lists Product Interaction, and the store listing loses its strongest privacy line.
 
 The owner should also confirm the timing: before 1.0.0 under the cut rule, or deferred to the first update.
+
+## Decision (2026-12-28)
+
+The owner, Patrick, decided:
+
+- **On by default with an opt-out, matching the Mac app.** This is the second choice above, not the recommended opt-in.
+- **The App Store label becomes "Data Not Linked to You: Usage Data"**, and the privacy manifest is updated to list it. Both are accepted.
+- **Target: a 0.9.x TestFlight build before 1.0.0.**
+
+This decision replaces the opt-in and "Data Not Collected" parts of the Outcome and Recommendation above. The rest of the analysis stands as written. Nothing is implemented yet: the 0.9.0 build has no analytics, and the label, manifest, review notes and privacy page change in the build that adds it.
 
 ## Not verified (checked 2026-12-28)
 
