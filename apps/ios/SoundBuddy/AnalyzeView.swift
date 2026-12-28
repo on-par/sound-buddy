@@ -1139,6 +1139,7 @@ private struct StatusMessageView: View {
             VStack(alignment: .leading, spacing: Layout.cardSpacing) {
                 Text("Microphone access is off. Turn it on in Settings > Sound Buddy to analyze the room.")
                     .font(.subheadline)
+                    .fixedSize(horizontal: false, vertical: true)
                 #if canImport(UIKit)
                 Button("Open Settings") {
                     if let url = URL(string: UIApplication.openSettingsURLString) {

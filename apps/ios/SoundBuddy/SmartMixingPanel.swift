@@ -92,23 +92,38 @@ struct SmartMixingPanel: View {
     }
 
     private var badges: some View {
-        HStack(spacing: Layout.rowSpacing) {
-            Label(SmartMixingCopy.badge, systemImage: "checklist")
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(Palette.goodText)
-                .padding(.horizontal, Layout.badgePaddingH)
-                .padding(.vertical, Layout.badgePaddingV)
-                .background(Palette.good.opacity(ThemeMetrics.pillTintOpacity), in: Capsule())
-                .overlay(Capsule().strokeBorder(Palette.good.opacity(ThemeMetrics.pillBorderOpacity), lineWidth: ThemeMetrics.hairline))
-            Text(SmartMixingCopy.badgeDetail)
-                .font(.caption.monospaced())
-                .foregroundStyle(Palette.tertiaryText)
-                .lineLimit(1)
-                .minimumScaleFactor(Layout.minScale)
-            Spacer(minLength: 0)
+        // One row where the detail fits; on a narrow iPhone it wraps under
+        // the badge instead of truncating.
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: Layout.rowSpacing) {
+                badgeLabel
+                badgeDetail.lineLimit(1)
+                Spacer(minLength: 0)
+            }
+            VStack(alignment: .leading, spacing: Layout.rowSpacing) {
+                badgeLabel
+                badgeDetail.fixedSize(horizontal: false, vertical: true)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("smartMixing.badge")
+    }
+
+    private var badgeLabel: some View {
+        Label(SmartMixingCopy.badge, systemImage: "checklist")
+            .font(.caption.weight(.semibold))
+            .foregroundStyle(Palette.goodText)
+            .padding(.horizontal, Layout.badgePaddingH)
+            .padding(.vertical, Layout.badgePaddingV)
+            .background(Palette.good.opacity(ThemeMetrics.pillTintOpacity), in: Capsule())
+            .overlay(Capsule().strokeBorder(Palette.good.opacity(ThemeMetrics.pillBorderOpacity), lineWidth: ThemeMetrics.hairline))
+    }
+
+    private var badgeDetail: some View {
+        Text(SmartMixingCopy.badgeDetail)
+            .font(.caption.monospaced())
+            .foregroundStyle(Palette.tertiaryText)
     }
 
     private func diagnosisCard(_ message: String) -> some View {

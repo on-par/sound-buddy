@@ -33,6 +33,19 @@ public enum AnalyzeLayout: Equatable, Sendable {
     /// column gets the rest, less the gap.
     public static let wideRTAWidthFraction = 0.7
 
+    /// Height (points) kept clear at the top of a compact-width iPad window so
+    /// the system window controls (close, minimise, full screen) do not cover
+    /// the brand mark or a screen title.
+    public static let windowControlsClearance = 28.0
+
+    /// Extra top inset for the tab content. An iPad at compact width is always
+    /// a multitasking window (Split View, Slide Over or a resized window), and
+    /// iPadOS draws its window controls over the top-leading corner there. At
+    /// regular width the tab bar occupies that row, and iPhone has no controls.
+    public static func windowControlsTopInset(isPad: Bool, isCompactWidth: Bool) -> Double {
+        isPad && isCompactWidth ? windowControlsClearance : 0
+    }
+
     /// Minimum vertical drag (points) on the peek handle that opens or closes the peek.
     public static let peekDragThreshold = 24.0
     static let coachingPeekTitle = "Coaching"

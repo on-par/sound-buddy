@@ -429,4 +429,17 @@ struct AnalyzeLayoutTests {
     func roomLegend(isEditingTarget: Bool, mode: RTAViewMode, expected: Bool) {
         #expect(AnalyzeLayout.showsRoomLegend(isEditingTarget: isEditingTarget, requestedMode: mode) == expected)
     }
+
+    @Test("A compact-width iPad window leaves room for the system window controls")
+    func windowControlsInset() {
+        // iPad at compact width is always a multitasking window, whose
+        // close / minimise / full-screen controls sit over the top-leading
+        // corner of the content.
+        #expect(AnalyzeLayout.windowControlsTopInset(isPad: true, isCompactWidth: true) == AnalyzeLayout.windowControlsClearance)
+        #expect(AnalyzeLayout.windowControlsClearance > 0)
+        // Full-width iPad puts the tab bar on that row; iPhone has no controls.
+        #expect(AnalyzeLayout.windowControlsTopInset(isPad: true, isCompactWidth: false) == 0)
+        #expect(AnalyzeLayout.windowControlsTopInset(isPad: false, isCompactWidth: true) == 0)
+        #expect(AnalyzeLayout.windowControlsTopInset(isPad: false, isCompactWidth: false) == 0)
+    }
 }

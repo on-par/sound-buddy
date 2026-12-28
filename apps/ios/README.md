@@ -167,6 +167,9 @@ check it runs natively rather than in the iPhone compatibility window:
    iPhone portrait layout (fixed-height RTA). A short, wide Stage Manager
    window shows the iPhone landscape layout with the Coaching peek. In both
    cases nothing is clipped: header, RTA and Coaching all stay fully visible.
+   The system window controls at the top-left do not cover the brand mark or
+   a screen title: a compact-width iPad window gets a top inset
+   (`AnalyzeLayout.windowControlsTopInset`).
    The thresholds live in `AnalyzeLayout` (`regularMinWidth`,
    `wideMinWidth`, `wideMinHeight`).
 6. iPhone is unchanged: no upside-down orientation, same layouts, same RTA

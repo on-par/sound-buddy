@@ -169,9 +169,22 @@ struct RootTabView: View {
 
 private struct TabChrome: ViewModifier {
     let tab: AppTab
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+
+    /// TabView does not pass safe-area padding down to its tabs, so each
+    /// tab's content takes the window-controls inset itself.
+    private var windowControlsTopInset: CGFloat {
+        #if canImport(UIKit)
+        let isPad = UIDevice.current.userInterfaceIdiom == .pad
+        #else
+        let isPad = false
+        #endif
+        return AnalyzeLayout.windowControlsTopInset(isPad: isPad, isCompactWidth: horizontalSizeClass == .compact)
+    }
 
     func body(content: Content) -> some View {
         content
+            .safeAreaPadding(.top, windowControlsTopInset)
             .tabItem { Label(tab.title, systemImage: tab.symbolName) }
             .tag(tab)
             .toolbarBackground(Palette.panel, for: .tabBar)
