@@ -43,23 +43,18 @@ public enum AboutLinks {
     }
 }
 
-/// The Version row: marketing version and build, plus a visible marker on a
-/// console-preview (TestFlight tester) build so a release candidate can be
-/// told apart on the device.
+/// The Version row: marketing version and build.
 public enum AboutVersion {
-    public static let consolePreviewMarker = "console preview"
     public static let unknownPart = "unknown"
 
-    public static func label(version: String?, build: String?, isConsolePreviewBuild: Bool) -> String {
-        let base = "\(nonEmpty(version)) (\(nonEmpty(build)))"
-        return isConsolePreviewBuild ? "\(base) · \(consolePreviewMarker)" : base
+    public static func label(version: String?, build: String?) -> String {
+        "\(nonEmpty(version)) (\(nonEmpty(build)))"
     }
 
-    public static func label(infoDictionary: [String: Any]?, isConsolePreviewBuild: Bool) -> String {
+    public static func label(infoDictionary: [String: Any]?) -> String {
         label(
             version: infoDictionary?["CFBundleShortVersionString"] as? String,
-            build: infoDictionary?["CFBundleVersion"] as? String,
-            isConsolePreviewBuild: isConsolePreviewBuild
+            build: infoDictionary?["CFBundleVersion"] as? String
         )
     }
 

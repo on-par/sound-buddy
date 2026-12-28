@@ -5,9 +5,9 @@ Pins, in project.yml and in both the Debug and Release configurations of the
 generated app target in project.pbxproj:
 - SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD and SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD
   are NO (v1 is iPhone and iPad only);
-- the console-preview compile condition is plumbed through
-  $(SOUNDBUDDY_CONSOLE_PREVIEW_CONDITION) and never hard-set, so the default
-  archive is the App Store release candidate (ADR-0161 §8 amendment);
+- there is one kind of build: no console-preview compile condition and no
+  app-target override of SWIFT_ACTIVE_COMPILATION_CONDITIONS (the console
+  link was removed for 0.9.0; ADR-0161);
 and that Info.plist's UILaunchScreen names a dark color from the asset
 catalog (no white flash before the dark UI). Stdlib only.
 """
@@ -28,9 +28,7 @@ ASSETS = IOS_ROOT / "SoundBuddy" / "Assets.xcassets"
 
 APP_BUNDLE_ID = "com.soundbuddy.ios"
 DESIGNED_FOR_SETTINGS = ("SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD", "SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD")
-PREVIEW_VARIABLE = "SOUNDBUDDY_CONSOLE_PREVIEW_CONDITION"
-PREVIEW_CONDITION = "SOUNDBUDDY_CONSOLE_PREVIEW"
-PREVIEW_CONDITIONS_VALUE = f"$(inherited) $({PREVIEW_VARIABLE})"
+REMOVED_PREVIEW_CONDITION = "SOUNDBUDDY_CONSOLE_PREVIEW"
 # WCAG relative luminance; the app's background (0x0B0C0F) is about 0.004.
 # Anything above this would flash noticeably before the dark UI.
 MAX_LAUNCH_LUMINANCE = 0.05
@@ -117,21 +115,19 @@ class ProjectSettingsTest(unittest.TestCase):
                         pbx_setting(settings, key), "NO", f"{key} in {name}; rerun `cd apps/ios && xcodegen generate`"
                     )
 
-    def test_console_preview_condition_is_plumbed_through_the_variable(self) -> None:
-        self.assertEqual(yml_setting(self.yml, "SWIFT_ACTIVE_COMPILATION_CONDITIONS"), [PREVIEW_CONDITIONS_VALUE])
-        for name, settings in self.configs.items():
-            with self.subTest(config=name):
-                self.assertEqual(pbx_setting(settings, "SWIFT_ACTIVE_COMPILATION_CONDITIONS"), PREVIEW_CONDITIONS_VALUE)
-
-    def test_console_preview_is_never_hard_set(self) -> None:
-        # The variable must stay undefined so the default archive is the
-        # release candidate; only testflight.sh --console-preview defines it.
+    def test_there_is_no_console_preview_build_path(self) -> None:
         for label, text in (("project.yml", self.yml), ("project.pbxproj", self.pbx)):
             with self.subTest(file=label):
-                self.assertNotRegex(text, rf"^\s*{PREVIEW_VARIABLE}\s*[:=]", f"{PREVIEW_VARIABLE} is hard-set in {label}")
-                conditions = re.findall(r"SWIFT_ACTIVE_COMPILATION_CONDITIONS\s*[:=]\s*([^;\n]+)", text)
-                for value in conditions:
-                    self.assertNotRegex(value, rf"(?<!\(){PREVIEW_CONDITION}\b(?!_)", f"hard-set condition in {label}")
+                self.assertNotIn(
+                    REMOVED_PREVIEW_CONDITION,
+                    text,
+                    f"{label} must not define a console-preview build; every archive is the App Store build.",
+                )
+        self.assertEqual(
+            yml_setting(self.yml, "SWIFT_ACTIVE_COMPILATION_CONDITIONS"),
+            [],
+            "project.yml must not override the app target's compile conditions.",
+        )
 
     def test_launch_screen_is_not_the_generated_white_one(self) -> None:
         self.assertNotIn("UILaunchScreen_Generation", self.yml)

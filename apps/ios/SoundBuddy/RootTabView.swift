@@ -9,17 +9,6 @@ struct RootTabView: View {
     let model: AnalyzeModel
     let keepAwake: KeepAwakeController
     let micInputs: MicInputController
-    let console: ConsoleTargetModel?
-    let featureFlags: FeatureFlags
-    let consoleConsent: ConsoleConsentStore
-    var onConsoleConsentRevoked: () -> Void = {}
-    var onConsoleConnect: () -> Void = {}
-    var onDiscoverChannelSetup: () -> Void = {}
-    var channelSetupBanner: ChannelSetupBanner? = nil
-    var onReviewChannelSetup: () -> Void = {}
-    let channelSetups: ChannelSetupSettingsModel?
-    var onRedoChannelSetup: () -> Void = {}
-    var consoleEQWriter: ConsoleEQWriter? = nil
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @State private var tab = RootTabView.initialTab
@@ -30,12 +19,6 @@ struct RootTabView: View {
     @AppStorage(KeepAwakePolicy.defaultsKey) private var keepAwakeEnabled = KeepAwakePolicy.defaultValue
     @AppStorage(RTABallisticsMode.defaultsKey) private var rtaBallistics = RTABallisticsMode.defaultValue
     @AppStorage(SermonQuiet.defaultsKey, store: RootTabView.sermonQuietStore) private var sermonQuiet = SermonQuiet.defaultValue
-
-    private var visibleConsole: ConsoleTargetModel? {
-        ConsoleChipStatus.isVisible(flagEnabled: featureFlags.isEnabled(.console), consentGranted: consoleConsent.isGranted, console: console?.console)
-            ? console
-            : nil
-    }
 
     var body: some View {
         GeometryReader { proxy in
@@ -48,8 +31,6 @@ struct RootTabView: View {
             SmartMixingPanel(
                 host: .sheet,
                 model: model,
-                console: visibleConsole,
-                writer: consoleEQWriter,
                 selection: $smartMixingSelection,
                 onClose: { smartMixingSheetOpen = false }
             )
@@ -113,17 +94,6 @@ struct RootTabView: View {
             AnalyzeView(
                 model: model,
                 micInputs: micInputs,
-                console: console,
-                featureFlags: featureFlags,
-                consoleConsent: consoleConsent,
-                onConsoleConsentRevoked: onConsoleConsentRevoked,
-                onConsoleConnect: onConsoleConnect,
-                onDiscoverChannelSetup: onDiscoverChannelSetup,
-                channelSetupBanner: channelSetupBanner,
-                onReviewChannelSetup: onReviewChannelSetup,
-                channelSetups: channelSetups,
-                onRedoChannelSetup: onRedoChannelSetup,
-                consoleEQWriter: consoleEQWriter,
                 onReviewFix: { reviewFix($0, mixLayout: mixLayout) },
                 onShowMore: { present(SmartMixingPresentation.forShowMore) }
             )
@@ -131,7 +101,6 @@ struct RootTabView: View {
 
             MixView(
                 model: model,
-                console: visibleConsole,
                 triage: triage,
                 layout: mixLayout,
                 sermonQuiet: $sermonQuiet,
@@ -141,8 +110,6 @@ struct RootTabView: View {
                 SmartMixingPanel(
                     host: .rail,
                     model: model,
-                    console: visibleConsole,
-                    writer: consoleEQWriter,
                     selection: $smartMixingSelection,
                     onClose: { railOpen = false }
                 )
@@ -153,8 +120,6 @@ struct RootTabView: View {
             SmartMixingPanel(
                 host: .tab,
                 model: model,
-                console: visibleConsole,
-                writer: consoleEQWriter,
                 selection: $smartMixingSelection
             )
             .modifier(TabChrome(tab: .smartMixing))

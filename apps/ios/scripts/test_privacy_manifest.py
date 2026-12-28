@@ -90,7 +90,7 @@ class StripDebugBlocksTest(unittest.TestCase):
         self.assertEqual(strip_debug_blocks(text), "top\n  ui\n    release\n  ui2\n")
 
     def test_other_conditions_keep_every_branch(self) -> None:
-        text = "#if SOUNDBUDDY_CONSOLE_PREVIEW\np\n#else\nq\n#endif\n"
+        text = "#if canImport(UIKit)\np\n#else\nq\n#endif\n"
         self.assertEqual(strip_debug_blocks(text), "p\nq\n")
 
     def test_debug_and_x_is_debug_only_but_debug_or_x_is_not(self) -> None:

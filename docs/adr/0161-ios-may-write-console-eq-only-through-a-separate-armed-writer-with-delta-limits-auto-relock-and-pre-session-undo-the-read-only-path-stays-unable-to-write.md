@@ -1,6 +1,6 @@
 # iOS may write console EQ only through a separate, armed writer with delta limits, auto-relock and pre-session undo; the read-only path stays unable to write
 
-- Status: Accepted (amended 2026-11-30, §8 flag resolution and consent copy — see Amendments)
+- Status: Accepted; not in effect on iOS since 2026-12-28, when the console link was removed from the iOS app for the 0.9.0 launch and archived on branch `archive/ios-console` (amended 2026-11-30 and 2026-12-28 — see Amendments)
 - Date: 2026-10-10
 
 ## Context
@@ -127,6 +127,35 @@ consent copy must name EQ writes". Shipping writes to any build users or reviewe
 requires restoring the EQ-write wording in both places (they must stay identical,
 `ConsoleConsentTests`) and re-confirming existing grants, because a grant given against
 read-only copy does not cover writes.
+
+### Amendment (2026-12-28, 0.9.0 launch): the console link is removed from iOS
+
+**What changed.** The iOS app ships 0.9.0 with no mixing-console link at all. The whole link was
+deleted from `apps/ios`: the OSC codec and transport, the session and heartbeat, channel setup,
+the read-only EQ panel, the armed EQ writer, their UI and their tests. The `console` feature
+flag, the console-preview build (`testflight.sh --console-preview`, the
+`SOUNDBUDDY_CONSOLE_PREVIEW` compile condition) and `NSLocalNetworkUsageDescription` went with
+it. The app stays free and keeps coaching: Smart Mixing still shows the frequency, Q and gain of
+each suggested move, and the engineer makes the move on their own console.
+
+**Where the code is.** Branch `archive/ios-console` holds the last commit that had the link
+(`4ec5b0d4`). Restore from there; do not rebuild from memory.
+
+**What stays.** `packages/console` and the Mac app are untouched. The suggestion math that
+Smart Mixing needs moved out of the console code first (`EQMoveSuggester`, `EQStepGrid`) and
+gives the same numbers as before.
+
+**Status of this ADR's rules.** With no link there is nothing for §1 to §8 to govern on iOS, so
+they are dormant, not withdrawn. The 2026-11-30 amendment's build kinds no longer exist: there
+is one archive, the App Store build. If the link returns, this ADR applies again in full, and
+the consent copy rule in the 2026-11-30 amendment applies to whatever the returning build can
+do.
+
+**Guard.** `apps/ios/scripts/test_app_store_guards.py` fails if Release Swift imports
+`Network` (or NetworkExtension, MultipeerConnectivity), or if `Info.plist`, `project.yml`, the
+generated project or an entitlements file carries `NSLocalNetworkUsageDescription`,
+`NSBonjourServices` or the multicast entitlement. Bringing the link back means changing that
+guard on purpose, in the same change.
 
 ## References
 
