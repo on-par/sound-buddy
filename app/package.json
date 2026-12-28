@@ -23,7 +23,7 @@
     "electron-updater": "^6.8.11"
   },
   "devDependencies": {
-    "@playwright/test": "^1.66.0",
+    "@playwright/test": "^1.66.1",
     "@types/node": "^26",
     "@vitest/coverage-v8": "^5.1.2",
     "electron": "^44.12.2",
