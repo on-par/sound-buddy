@@ -25,6 +25,11 @@ const APPLE_STANDARD_EULA = 'Licensed Application End User License Agreement';
 // Whitespace-tolerant: the license texts are hard-wrapped.
 const PRIOR_MIT_STAYS_MIT = /already\s+published\s+under\s+the\s+MIT\s+License[\s\S]{0,200}remain/i;
 
+// The two whole-tree scans below read every tracked file. On a loaded machine
+// or a slow disk that outruns vitest's 5 s default while the rest of the suite
+// runs in parallel, so they get their own budget.
+const TREE_SCAN_TIMEOUT_MS = 60_000;
+
 describe('app/ proprietary license', () => {
   it('carries the proprietary license, not MIT', () => {
     const text = fs.readFileSync(path.join(appRoot, 'LICENSE'), 'utf8');
@@ -56,7 +61,7 @@ describe('app/ proprietary license', () => {
       const head = fs.readFileSync(path.join(appRoot, file), 'utf8').slice(0, 400);
       expect(head, `${file} is missing the proprietary license header`).toContain(header);
     }
-  });
+  }, TREE_SCAN_TIMEOUT_MS);
 });
 
 describe.runIf(hasMonorepo)('apps/ios proprietary license', () => {
@@ -180,5 +185,5 @@ describe.runIf(hasMonorepo)('key-material guard (#124)', () => {
     expect(offenders, `tracked files contain private-key material: ${offenders.join(', ')}`).toEqual(
       []
     );
-  });
+  }, TREE_SCAN_TIMEOUT_MS);
 });
