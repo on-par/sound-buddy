@@ -90,7 +90,10 @@ public struct MixLayout: Equatable, Sendable {
 
 public enum MixCopy {
     public static let title = "Needs Attention"
-    public static let subline = "Room mic · phone estimate"
+    /// Names the device whose mic is listening, like the honesty cue elsewhere.
+    public static func subline(isPad: Bool) -> String {
+        isPad ? "Room mic · iPad estimate" : "Room mic · phone estimate"
+    }
     public static let sermonQuietTitle = "Sermon Quiet"
     public static let sermonQuietCaption = "This device only. Changes what you see here, not the console."
     public static let sourceLine = "Room mic · Main LR"

@@ -10,9 +10,6 @@ export const WAITLIST_ENDPOINT = '/api/waitlist';
 export const WAITLIST_SUCCESS_MESSAGE =
   "You're on the list. We'll email you the moment early access opens.";
 
-export const IOS_NOTIFY_SUCCESS_MESSAGE =
-  "You're on the list. We'll email you when you can join the TestFlight beta.";
-
 export const WAITLIST_ERROR_MESSAGE =
   "That didn't go through. Try again, or email support@soundbuddy.online.";
 

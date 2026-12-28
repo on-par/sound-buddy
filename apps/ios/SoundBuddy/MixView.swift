@@ -45,7 +45,7 @@ struct MixView<Rail: View>: View {
                     Circle()
                         .fill(Palette.accent)
                         .frame(width: MixMetrics.dotSize, height: MixMetrics.dotSize)
-                    Text(MixCopy.subline)
+                    Text(MixCopy.subline(isPad: DeviceIdiom.isPad))
                         .font(.subheadline)
                         .foregroundStyle(Palette.secondaryText)
                 }

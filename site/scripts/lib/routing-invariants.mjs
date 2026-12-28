@@ -1,7 +1,7 @@
 export const REQUIRED_REDIRECTS = [
   { from: '/contact', to: '/support' },
   { from: '/help', to: '/support' },
-  { from: '/waitlist', to: '/#ios' },
+  { from: '/waitlist', to: '/' },
 ];
 
 // The browser version was scrapped (2026-11-30, apps only). Old links to it

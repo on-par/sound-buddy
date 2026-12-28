@@ -1,7 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   buildWaitlistPayload,
-  IOS_NOTIFY_SUCCESS_MESSAGE,
   submitWaitlist,
   waitlistOutcome,
   WAITLIST_ENDPOINT,
@@ -11,7 +10,7 @@ import {
   WAITLIST_SUCCESS_MESSAGE,
 } from './waitlist-form';
 
-const IOS_SUCCESS = IOS_NOTIFY_SUCCESS_MESSAGE;
+const CUSTOM_SUCCESS = "You're on the list. We'll be in touch.";
 const OK_STATUS = 200;
 const BAD_REQUEST_STATUS = 400;
 const RATE_LIMITED_STATUS = 429;
@@ -41,7 +40,7 @@ describe('waitlistOutcome', () => {
   });
 
   it('uses a caller-supplied success message', () => {
-    expect(waitlistOutcome(OK_STATUS, null, IOS_SUCCESS)).toEqual({ state: 'success', message: IOS_SUCCESS });
+    expect(waitlistOutcome(OK_STATUS, null, CUSTOM_SUCCESS)).toEqual({ state: 'success', message: CUSTOM_SUCCESS });
   });
 
   it('maps a 400 on the email field to the invalid-email message', () => {
@@ -99,13 +98,6 @@ describe('submitWaitlist', () => {
   });
 });
 
-describe('IOS_NOTIFY_SUCCESS_MESSAGE', () => {
-  it('promises a TestFlight email with no App Store date or price', () => {
-    expect(IOS_NOTIFY_SUCCESS_MESSAGE).toContain('TestFlight');
-    expect(IOS_NOTIFY_SUCCESS_MESSAGE).not.toMatch(/App Store|\$|coming soon|\bPro\b/i);
-  });
-});
-
 describe('WAITLIST_ENDPOINT', () => {
   it('is /api/waitlist', () => {
     expect(WAITLIST_ENDPOINT).toBe('/api/waitlist');
@@ -148,8 +140,8 @@ describe('end to end against the real /api/waitlist worker handler', () => {
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
     const kv = memoryKv();
     const fetchImpl = workerBackedFetch(await loadWorkerHandler(), kv);
-    const outcome = await submitWaitlist(fetchImpl, ' Tech@Grace.org ', 'Grace Chapel', IOS_SUCCESS);
-    expect(outcome).toEqual({ state: 'success', message: IOS_SUCCESS });
+    const outcome = await submitWaitlist(fetchImpl, ' Tech@Grace.org ', 'Grace Chapel', CUSTOM_SUCCESS);
+    expect(outcome).toEqual({ state: 'success', message: CUSTOM_SUCCESS });
     const stored = JSON.parse(kv.store.get('waitlist:tech@grace.org') ?? '{}');
     expect(stored).toMatchObject({ email: 'tech@grace.org', churchName: 'Grace Chapel', status: 'waitlist' });
   });

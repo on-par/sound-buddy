@@ -5,7 +5,7 @@ import { readFile, readdir } from 'node:fs/promises';
 import { join, extname, normalize } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { MUST_404_PATHS, check404Page, checkBrowserRedirect, checkRedirects, checkWranglerAssets } from './lib/routing-invariants.mjs';
-import { checkIosSectionInvariants } from './lib/ios-section-invariants.mjs';
+import { checkNoIosMarketing } from './lib/no-ios-marketing-invariants.mjs';
 
 const root = fileURLToPath(new URL('../dist/', import.meta.url));
 const wranglerPath = fileURLToPath(new URL('../wrangler.jsonc', import.meta.url));
@@ -189,10 +189,10 @@ if ((await readOrNull(join(root, 'robots.txt'))) === null) {
 }
 if (routingProblems.length) fail(`${routingProblems.length} routing problem(s):`, routingProblems);
 
-const iosProblems = checkIosSectionInvariants(indexHtml);
-if (iosProblems.length) fail(`${iosProblems.length} iPhone/iPad section problem(s):`, iosProblems);
+const iosProblems = checkNoIosMarketing(indexHtml);
+if (iosProblems.length) fail(`${iosProblems.length} iPhone/iPad marketing problem(s) on the homepage:`, iosProblems);
 
 console.log(
   `✓ ${files.length} files, ${htmlFiles.length} page(s), internal links and cross-page anchors OK, /download CTA present, ` +
-    'recording-guide and /support links on every page, real 404 + redirects configured, robots.txt present, #ios section clean.',
+    'recording-guide and /support links on every page, real 404 + redirects configured, robots.txt present, no iPhone/iPad marketing on the homepage.',
 );

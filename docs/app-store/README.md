@@ -69,6 +69,13 @@ Do these in order when TestFlight testing of 0.9.0 is done:
    1.0.0 build, and work through the to-dos below.
 6. Submit for review. Choose "Manually release".
 
+The site says nothing about the iPhone and iPad app until it is in the App
+Store: the homepage section, its notify form and every link to it were
+removed on 2026-12-28, and `site/scripts/lib/no-ios-marketing-invariants.mjs`
+keeps them out. `/privacy` and `/support` still cover the app, because Apple
+checks them. After Apple approves 1.0.0 and you release it, add the homepage
+section back with an App Store link and lift that guard in the same change.
+
 After 1.0.0 ships, change `TESTFLIGHT_VERSION` and `APP_STORE_VERSION` in
 `apps/ios/scripts/test_app_store_pack.py` and the table above when the next
 version is planned.

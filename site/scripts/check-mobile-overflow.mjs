@@ -139,22 +139,6 @@ try {
       }
 
       if (pagePath === '/') {
-        const iosOverflow = await page.evaluate(({ edgeTolerance }) => {
-          const section = document.querySelector('#ios');
-          if (!section) return ['#ios section missing'];
-          const width = document.documentElement.clientWidth;
-          return [...section.querySelectorAll('*')]
-            .filter((el) => {
-              const r = el.getBoundingClientRect();
-              return r.width > 0 && (r.right > width + edgeTolerance || r.left < -edgeTolerance);
-            })
-            .slice(0, 3)
-            .map((el) => `<${el.tagName.toLowerCase()}> right=${Math.round(el.getBoundingClientRect().right)}`);
-        }, { edgeTolerance: EDGE_TOLERANCE_PX });
-        if (iosOverflow.length) {
-          problems.push(`/ at ${viewport.w}x${viewport.h}: #ios section overflows: ${iosOverflow.join(', ')}`);
-        }
-
         const clipped = await page.evaluate(
           ({ edgeTolerance }) => {
             const results = [];

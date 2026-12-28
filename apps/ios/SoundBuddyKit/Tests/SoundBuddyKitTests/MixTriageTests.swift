@@ -176,7 +176,8 @@ struct MixCopyTests {
     }
 
     @Test func sublineNamesTheRoomMicEstimate() {
-        #expect(MixCopy.subline == "Room mic · phone estimate")
+        #expect(MixCopy.subline(isPad: false) == "Room mic · phone estimate")
+        #expect(MixCopy.subline(isPad: true) == "Room mic · iPad estimate")
     }
 
     @Test func honestCopyNeverNamesAFabricatedSource() {
