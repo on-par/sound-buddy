@@ -8,8 +8,8 @@ const DOWNLOAD_URL = '/download';
 
 <LegalLayout
   title="Support"
-  description="Get help with Sound Buddy: install steps for the Mac app, microphone and local network permissions, licenses, refunds, and how to reach us."
-  updated="December 1, 2026"
+  description="Get help with Sound Buddy: install steps for the Mac app, microphone permission, licenses, refunds, and how to reach us."
+  updated="December 28, 2026"
   eyebrow="Support"
 >
   <h2 id="what-it-is">What Sound Buddy is</h2>
@@ -23,7 +23,9 @@ const DOWNLOAD_URL = '/download';
   <h2 id="contact">Contact us</h2>
   <p>
     Email <a href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a>. Tell us which app you use (Mac, or
-    iPhone/iPad), the version, and what you were doing when the problem happened.
+    iPhone/iPad), the version, and what you were doing when the problem happened. In the iPhone and
+    iPad app, <strong>Settings ▸ Send feedback</strong> starts that email for you with the app version,
+    iOS version and device model filled in.
   </p>
 
   <h2 id="install-walkthrough">Install the Mac app</h2>
@@ -48,24 +50,6 @@ const DOWNLOAD_URL = '/download';
     The app asks for the microphone the first time it listens. Tap <strong>Allow</strong>. If you tapped
     Don't Allow, the Analyze screen says "Microphone access is off." Tap <strong>Open Settings</strong>
     there, or go to <strong>Settings ▸ Sound Buddy</strong>, and turn on Microphone. The audio Sound Buddy analyzes stays on this device.
-  </p>
-
-  <h2 id="local-network">Local network permission (console link)</h2>
-  <p>
-    The console link is part of the iPhone and iPad app, is in beta, and is only turned on in TestFlight
-    builds. It talks to a Behringer X32 or Midas M32 over your local Wi-Fi network.
-  </p>
-  <ul>
-    <li>Put your iPhone or iPad on the same Wi-Fi network as the console.</li>
-    <li>Sound Buddy first shows its own screen listing what it reads from the console. Tap <strong>Allow access</strong>.</li>
-    <li>iOS then asks to find devices on your local network. Tap <strong>Allow</strong>.</li>
-    <li>Enter the console's IP address. You can find it on the console under <strong>Setup ▸ Network</strong>.</li>
-  </ul>
-  <p>
-    If you declined the iOS prompt, go to <strong>Settings ▸ Privacy &amp; Security ▸ Local Network</strong>
-    and turn on Sound Buddy. If the app says "No console at that address", check that the console is on,
-    on the same Wi-Fi, and that the IP matches Setup ▸ Network. To stop the link, open the app's settings
-    and use <strong>Console (beta) ▸ Revoke access</strong>.
   </p>
 
   <h2 id="refunds">Refunds</h2>

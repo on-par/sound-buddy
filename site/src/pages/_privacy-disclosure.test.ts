@@ -14,10 +14,6 @@ const settingsSrc = readFileSync(fileURLToPath(new URL('../../../app/electron/se
 const featureFlagsSrc = readFileSync(fileURLToPath(new URL('../../../app/electron/feature-flags.ts', import.meta.url)), 'utf8');
 const assistPromptSrc = readFileSync(fileURLToPath(new URL('../../../app/electron/mixer-assist/prompt.ts', import.meta.url)), 'utf8');
 const iosInfoPlist = readFileSync(fileURLToPath(new URL('../../../apps/ios/SoundBuddy/Info.plist', import.meta.url)), 'utf8');
-const iosFeatureFlagsSrc = readFileSync(
-  fileURLToPath(new URL('../../../apps/ios/SoundBuddyKit/Sources/SoundBuddyKit/FeatureFlags.swift', import.meta.url)),
-  'utf8',
-);
 const iosRoots = ['../../../apps/ios/SoundBuddy', '../../../apps/ios/SoundBuddyKit/Sources'].map((rel) =>
   fileURLToPath(new URL(rel, import.meta.url)),
 );
@@ -31,6 +27,7 @@ function swiftSources(dir: string): string[] {
 }
 
 const iosSwift = iosRoots.flatMap(swiftSources).join('\n');
+const iosSection = privacySrc.match(/<h2>iPhone and iPad<\/h2>([\s\S]*?)<h2>/)?.[1] ?? '';
 const privacyMeta = privacySrc.match(/description="([^"]*)"/)?.[1] ?? '';
 
 describe('privacy page enumerates every outbound path (#1235 AC1)', () => {
@@ -190,15 +187,16 @@ describe('iPhone and iPad section matches apps/ios (#1834)', () => {
     expect(iosInfoPlist).toContain('The audio Sound Buddy analyzes stays on this device.');
   });
 
-  it('says the console link reads only, matching the iOS consent copy (no write claim)', () => {
+  it('describes no console link in the iPhone and iPad app (removed for 0.9.0)', () => {
+    expect(iosSection).not.toMatch(/console|X32|M32|Wi-Fi|local network/i);
     expect(privacySrc).not.toMatch(/changes EQ only when you arm it/);
-    expect(privacySrc).toMatch(/reads only/);
   });
 
-  it('names the console link as beta, matching the iOS settings copy', () => {
-    expect(iosFeatureFlagsSrc).toContain('sectionTitle = "Console (beta)"');
-    expect(privacySrc).toMatch(/console link, which is still in beta/);
-    expect(privacySrc).toMatch(/X32 or M32 over your local Wi-Fi network/);
+  it('says Send feedback is an email the person sends, and keeps the TestFlight note', () => {
+    expect(iosSection).toMatch(/Send feedback/);
+    expect(iosSection).toMatch(/opens a draft in your mail app/);
+    expect(iosSection).toMatch(/Nothing is sent unless you send it/);
+    expect(iosSection).toMatch(/Apple's TestFlight/);
   });
 });
 
@@ -210,7 +208,8 @@ describe('waitlist wording covers the iPhone/iPad notify form (#1834, ahead of #
 
 describe('last-updated date reflects the change (#1235 AC4, #1834)', () => {
   it('bumps the updated date and drops the stale one', () => {
-    expect(privacySrc).toContain('updated="December 1, 2026"');
+    expect(privacySrc).toContain('updated="December 28, 2026"');
+    expect(privacySrc).not.toContain('updated="December 1, 2026"');
     expect(privacySrc).not.toContain('updated="November 30, 2026"');
     expect(privacySrc).not.toContain('updated="November 28, 2026"');
     expect(privacySrc).not.toContain('updated="August 27, 2026"');

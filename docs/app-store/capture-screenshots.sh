@@ -52,13 +52,13 @@ for device_name in "$IPHONE" "$IPAD"; do
   # Mix, Smart Mixing and Settings need taps in Release (no launch arguments
   # there); capture them by hand with: xcrun simctl io <udid> screenshot <file>
 
-  # (b) Debug in the production flag state with the coaching demo.
+  # (b) Debug with the coaching demo, so Mix and Smart Mixing have cards.
   build Debug
   prepare "$device" "$DD/Build/Products/Debug-iphonesimulator/SoundBuddy.app"
-  shot "$device" "$tag-debug-mix" -soundBuddyFeatures none -coachingDemo -startTab mix
-  shot "$device" "$tag-debug-smart-mixing" -soundBuddyFeatures none -coachingDemo -startTab smartMixing
-  shot "$device" "$tag-debug-smart-mixing-sheet" -soundBuddyFeatures none -coachingDemo -startTab mix -smartMixingSheet
-  shot "$device" "$tag-debug-settings-about" -soundBuddyFeatures none -skipMicPrompt -openSettings -settingsAbout
+  shot "$device" "$tag-debug-mix" -coachingDemo -startTab mix
+  shot "$device" "$tag-debug-smart-mixing" -coachingDemo -startTab smartMixing
+  shot "$device" "$tag-debug-smart-mixing-sheet" -coachingDemo -startTab mix -smartMixingSheet
+  shot "$device" "$tag-debug-settings-about" -skipMicPrompt -openSettings -settingsAbout
 
   # (c) First-run mic preamble.
   xcrun simctl privacy "$device" reset microphone "$BUNDLE"

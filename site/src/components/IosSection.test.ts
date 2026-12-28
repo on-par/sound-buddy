@@ -23,9 +23,9 @@ describe('IosSection markup passes the #ios guard (#1835 AC3)', () => {
     expect(checkIosSectionInvariants(markup(iosSrc))).toEqual([]);
   });
 
-  it('says the X32/M32 link is beta and leaves the desk as set', () => {
-    expect(iosSrc).toMatch(/X32\/M32 link is in beta/);
-    expect(iosSrc).toMatch(/leaves the desk as/);
+  it('promises no console link: the iPhone and iPad app has none', () => {
+    expect(markup(iosSrc)).not.toMatch(/X32|M32|console|soundboard|Wi-Fi|channel names/i);
+    expect(markup(iosSrc)).toMatch(/You make the change on the desk\./);
   });
 
   it('makes no global privacy claim', () => {
@@ -69,12 +69,20 @@ describe('/support and footers (#1835 AC1)', () => {
   it('keeps the support mailto and holds the walkthrough, permissions, refund and licensing help', () => {
     expect(supportSrc).toContain("const SUPPORT_EMAIL = 'support@soundbuddy.online'");
     expect(supportSrc).toContain('href={`mailto:${SUPPORT_EMAIL}`}');
-    for (const id of ['what-it-is', 'contact', 'install-walkthrough', 'microphone', 'local-network', 'refunds', 'licensing']) {
+    for (const id of ['what-it-is', 'contact', 'install-walkthrough', 'microphone', 'refunds', 'licensing']) {
       expect(supportSrc).toContain(`id="${id}"`);
     }
     expect(supportSrc).toContain('href={REFUND_PATH}');
     expect(supportSrc).toMatch(/Privacy &amp; Security ▸ Microphone/);
-    expect(supportSrc).toMatch(/Privacy &amp; Security ▸ Local Network/);
+  });
+
+  it('describes no console link or Local Network permission for the iPhone and iPad app', () => {
+    expect(supportSrc).not.toMatch(/console|X32|M32|local network/i);
+    expect(supportSrc).not.toContain('id="local-network"');
+  });
+
+  it('tells iPhone and iPad users about Send feedback in Settings', () => {
+    expect(supportSrc).toMatch(/Settings ▸ Send feedback/);
   });
 
   it('promises no response time and makes no global privacy claim', () => {
