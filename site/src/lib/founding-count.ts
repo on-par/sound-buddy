@@ -48,3 +48,27 @@ export function foundingRemainingLabel(count: FoundingCountResponse): string {
   }
   return 'Some founding licenses are still left.';
 }
+
+/** Fetch the scarcity line, or null when there is no trustworthy answer. Every
+ *  failure warns once with the HTTP status or error name, never a body. */
+export async function loadFoundingLabel(
+  fetchImpl: typeof fetch,
+  warn: (line: string) => void,
+): Promise<string | null> {
+  try {
+    const res = await fetchImpl(FOUNDING_COUNT_ENDPOINT);
+    if (!res.ok) {
+      warn(`[founding-count] HTTP ${res.status}`);
+      return null;
+    }
+    const count = parseFoundingCount(await res.json());
+    if (!count) {
+      warn(`[founding-count] HTTP ${res.status} unrecognized body`);
+      return null;
+    }
+    return foundingRemainingLabel(count);
+  } catch (err) {
+    warn(`[founding-count] ${err instanceof Error ? err.name : 'unknown error'}`);
+    return null;
+  }
+}

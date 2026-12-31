@@ -387,32 +387,15 @@ const tiers: Tier[] = [
 </script>
 
 <script>
-  import {
-    FOUNDING_COUNT_ENDPOINT,
-    parseFoundingCount,
-    foundingRemainingLabel,
-  } from '../lib/founding-count';
+  import { loadFoundingLabel } from '../lib/founding-count';
 
+  // The page's only scarcity copy: status only, never a count. On any failure
+  // the reserved line stays empty, so there is no empty claim.
   const remainingEl = document.querySelector<HTMLElement>('[data-founding-remaining]');
   if (remainingEl) {
-    fetch(FOUNDING_COUNT_ENDPOINT)
-      .then((res) => {
-        if (res.ok) return res.json();
-        console.warn(`[founding-count] HTTP ${res.status}`);
-        return null;
-      })
-      .then((body) => {
-        // parseFoundingCount keeps only { status: 'some_left' | 'sold_out' }
-        // (from the status-only Worker or the previous numeric one), so this
-        // line is the page's only scarcity copy and never shows a count.
-        const count = parseFoundingCount(body);
-        if (!count) return; // leave the reserved line empty on a bad/failed response
-        remainingEl.textContent = foundingRemainingLabel(count);
-      })
-      .catch((err) => {
-        // Network or parse error: leave the reserved line empty.
-        console.warn(`[founding-count] ${err instanceof Error ? err.name : 'unknown error'}`);
-      });
+    loadFoundingLabel(fetch, console.warn).then((label) => {
+      if (label) remainingEl.textContent = label;
+    });
   }
 </script>
 
