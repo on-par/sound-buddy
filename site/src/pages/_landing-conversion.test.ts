@@ -6,9 +6,9 @@ import { FOUNDING_CAP } from '../lib/founding-urgency';
 const indexSrc = readFileSync(fileURLToPath(new URL('./index.astro', import.meta.url)), 'utf8');
 
 describe('Hero sells the church-audio buyer on the first win (#193 AC1)', () => {
-  it('has a hero eyebrow and an h1', () => {
-    expect(indexSrc).toMatch(/class="eyebrow"/);
-    expect(indexSrc).toMatch(/<h1>/);
+  it('leads with the h1, with no eyebrow label above it', () => {
+    expect(indexSrc).toMatch(/class="hero-copy">\s*<h1>/);
+    expect(indexSrc).not.toMatch(/class="eyebrow"/);
   });
 });
 

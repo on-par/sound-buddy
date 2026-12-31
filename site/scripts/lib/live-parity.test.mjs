@@ -59,7 +59,6 @@ describe('compareLiveHomeToGolden', () => {
 describe('checkLiveHomeLeakMarkers', () => {
   const cleanLiveHtml = `
     <html><body>
-      <span class="eyebrow">For church FOH volunteers &amp; worship engineers</span>
       <h1>Get a clear answer from last Sunday's mix.</h1>
       <section id="pricing"><h3>Founding Lifetime</h3></section>
       <footer class="site-footer"></footer>
@@ -88,7 +87,6 @@ describe('checkLiveHomeLeakMarkers', () => {
 describe('checkLiveHomeStructure', () => {
   const completeHtml = `
     <html><body>
-      <span class="eyebrow">For church FOH volunteers &amp; worship engineers</span>
       <h1>Homepage headline</h1>
       <section id="how"></section>
       <section id="proof"></section>
@@ -159,8 +157,8 @@ describe('checkLiveHomeStructure', () => {
     expect(checkLiveHomeStructure(html).some((p) => /footer/i.test(p))).toBe(true);
   });
 
-  it('flags a missing hero eyebrow or heading', () => {
-    const html = completeHtml.replace('<span class="eyebrow">For church FOH volunteers &amp; worship engineers</span>', '');
-    expect(checkLiveHomeStructure(html).some((p) => /eyebrow or <h1>/.test(p))).toBe(true);
+  it('flags a missing hero heading', () => {
+    const html = completeHtml.replace('<h1>Homepage headline</h1>', '');
+    expect(checkLiveHomeStructure(html).some((p) => /missing a hero <h1>/.test(p))).toBe(true);
   });
 });

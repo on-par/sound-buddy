@@ -31,6 +31,14 @@ it('renders all live checkout links and only shipped features', () => {
     expect(html).not.toContain('soundbuddy.online/api/stripe/founding-checkout');
     expect(html).toMatch(/<a\b[^>]*href="https:\/\/buy\.stripe\.com\/aFacN52wZe1Q2EUc7Uawo03"[^>]*>\s*Buy Pro Monthly/);
     expect(html).toMatch(/<a\b[^>]*href="https:\/\/buy\.stripe\.com\/eVqdR93B39LA1AQfk6awo04"[^>]*>\s*Buy Pro Annual/);
+    // One button style for the one purchase action, and one shared SVG check.
+    const buyLinks = html.match(/<a\b[^>]*>\s*Buy [^<]+<\/a>/g) ?? [];
+    expect(buyLinks).toHaveLength(3);
+    for (const link of buyLinks) expect(link).toContain('btn-primary');
+    const featureRows = html.match(/<ul class="tier-features"[\s\S]*?<\/ul>/g)?.join('').match(/<li\b[\s\S]*?<\/li>/g) ?? [];
+    expect(featureRows.length).toBeGreaterThan(0);
+    for (const row of featureRows) expect(row).toContain('class="check-icon"');
+    expect(html).not.toMatch(/[✓→]/);
     expect(html).not.toMatch(/multitrack|8 to 32 channels|32-channel capture|per-strip stems|virtual soundcheck|AI analyst|channel groups|\brigs\b/i);
     expect(html).not.toMatch(STALE_AI_CLAIMS);
     expect(html).not.toMatch(FREE_TIER_CLAIMS);

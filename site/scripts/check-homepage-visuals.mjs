@@ -98,7 +98,7 @@ if (!/<link rel="canonical" href="https:\/\/soundbuddy\.online\//.test(html)) {
 const proofIdx = html.indexOf('id="proof"');
 const howIdx = html.indexOf('id="how"');
 const pricingIdx = html.indexOf('id="pricing"');
-const sysreqIdx = html.indexOf('System requirements');
+const sysreqIdx = html.indexOf('class="section tight sysreq"');
 
 if (proofIdx === -1) {
   problems.push('Expected an #proof section.');

@@ -5,8 +5,9 @@ import { describe, expect, it } from 'vitest';
 const indexSrc = readFileSync(fileURLToPath(new URL('./index.astro', import.meta.url)), 'utf8');
 
 describe('Founding live sold-count display (#1170)', () => {
-  it('renders the hidden live-count element in the pricing section', () => {
-    expect(indexSrc).toContain('data-founding-remaining');
+  it('reserves the status line height so the async fill never shifts the layout', () => {
+    expect(indexSrc).toContain('<p class="founding-remaining" data-founding-remaining></p>');
+    expect(indexSrc).toMatch(/\.founding-remaining \{[^}]*min-height:/);
   });
 
   it('imports the founding-count lib', () => {

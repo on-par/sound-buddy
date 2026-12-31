@@ -4,6 +4,7 @@
 // literal and asserts the built dist/index.html against it.
 
 export const REQUIREMENT_LINE = 'Apple Silicon · macOS 15+';
+export const HERO_FINE_PRINT = `For church sound volunteers and worship engineers · ${REQUIREMENT_LINE}`;
 export const REQUIREMENT_TOOLTIP = `Requires ${REQUIREMENT_LINE}`;
 
 function sliceTag(html, tag) {
@@ -16,13 +17,13 @@ function sliceTag(html, tag) {
 export function checkRequirementsAtCtas(html) {
   const problems = [];
 
-  // Hero fine-print remains the canonical, version-free line. Astro injects a
+  // Hero fine-print names the audience, then the canonical, version-free line. Astro injects a
   // data-astro-cid-* attribute onto elements styled by a component's scoped
   // <style> block, so the built markup never matches a bare `<p class="...">`
   // literal — tolerate extra attributes between the class and the closing `>`.
   const heroMatch = html.match(/<p class="hero-fine mono"[^>]*>([^<]*)<\/p>/);
-  if (!heroMatch || heroMatch[1] !== REQUIREMENT_LINE) {
-    problems.push(`Hero fine-print must state "${REQUIREMENT_LINE}" verbatim (#154).`);
+  if (!heroMatch || heroMatch[1] !== HERO_FINE_PRINT) {
+    problems.push(`Hero fine-print must state "${HERO_FINE_PRINT}" verbatim (#154).`);
   }
 
   // One requirement line per pricing tier card (ties count to tier count, no hardcode).
