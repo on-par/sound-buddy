@@ -100,7 +100,7 @@ export function checkLiveHomeLeakMarkers(html) {
 /**
  * Assert the built HTML retains the live homepage's load-bearing structure:
  * nav section anchors, every pricing tier name, the placeholder Founding
- * checkout href, a footer, and the hero eyebrow. Returns an array of
+ * checkout href, a footer, and the hero heading. Returns an array of
  * human-readable problem strings (empty === OK).
  */
 export function checkLiveHomeStructure(html) {
@@ -134,8 +134,8 @@ export function checkLiveHomeStructure(html) {
     problems.push('Live-mode homepage is missing a <footer> element (#602).');
   }
 
-  if (!html.includes('class="eyebrow"') || !html.includes('<h1')) {
-    problems.push('Live-mode homepage is missing a hero eyebrow or <h1> (#602).');
+  if (!html.includes('<h1')) {
+    problems.push('Live-mode homepage is missing a hero <h1> (#602).');
   }
 
   return problems;

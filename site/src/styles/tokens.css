@@ -60,9 +60,10 @@
   --font-sans:'Geist Variable',-apple-system,BlinkMacSystemFont,'Segoe UI',system-ui,sans-serif;
   --font-mono:'Geist Mono Variable','SF Mono',ui-monospace,'Menlo','Consolas',monospace;
   --fw-light:300; --fw-regular:400; --fw-medium:500; --fw-semibold:600; --fw-bold:700; --fw-black:800;
-  --fs-display:56px; --fs-h1:28px; --fs-h2:20px; --fs-h3:16px;
-  --fs-body-lg:15px; --fs-body:14px; --fs-body-sm:13px; --fs-label:12px; --fs-micro:11px;
-  --fs-data-xl:32px; --fs-data-lg:20px; --fs-data:14px; --fs-data-sm:12px;
+  /* Five sizes only: 48 / 28 / 20 / 15 / 13 (display drops to 36 on mobile, below). */
+  --fs-display:48px; --fs-h1:28px; --fs-h2:20px; --fs-h3:15px;
+  --fs-body-lg:15px; --fs-body:15px; --fs-body-sm:13px; --fs-label:13px; --fs-micro:13px;
+  --fs-data-xl:28px; --fs-data-lg:20px; --fs-data:15px; --fs-data-sm:13px;
   --lh-tight:1.1; --lh-snug:1.28; --lh-normal:1.5; --lh-relaxed:1.65;
   --tracking-tight:-0.02em; --tracking-snug:-0.01em; --tracking-normal:0;
   --tracking-label:0.01em; --tracking-caps:0.06em;
@@ -82,10 +83,13 @@
   --elevation-card:var(--highlight-top),0 2px 8px rgba(0,0,0,0.32);
   --elevation-popover:var(--highlight-top),0 12px 32px rgba(0,0,0,0.52);
   --elevation-canvas:inset 0 0 0 1px rgba(255,255,255,0.04),inset 0 1px 24px rgba(0,0,0,0.55);
-  --glow-gold:0 0 0 4px var(--gold-tint);
   --glow-focus:0 0 0 3px var(--gold-tint),0 0 0 1px var(--gold-500);
 
   /* Motion */
   --dur-instant:80ms; --dur-fast:120ms; --dur-base:180ms; --dur-slow:280ms; --dur-pulse:1400ms;
   --ease-out:cubic-bezier(0.22,1,0.36,1); --ease-in-out:cubic-bezier(0.45,0,0.15,1);
+}
+
+@media (max-width: 720px) {
+  :root { --fs-display:36px; }
 }

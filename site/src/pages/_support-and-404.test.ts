@@ -30,6 +30,12 @@ describe('no iPhone and iPad marketing before the App Store release', () => {
 });
 
 describe('/support and footers (#1835 AC1)', () => {
+  it('sets the footer meta line in sans on every page, so 13px text keeps the footer on one row', () => {
+    for (const src of [indexSrc, waitlistSrc, legalLayoutSrc]) {
+      expect(src).toMatch(/\.footer-meta \{[^}]*font-family: var\(--font-sans\)/);
+    }
+  });
+
   it('keeps the support mailto and holds the walkthrough, permissions, refund and licensing help', () => {
     expect(supportSrc).toContain("const SUPPORT_EMAIL = 'support@soundbuddy.online'");
     expect(supportSrc).toContain('href={`mailto:${SUPPORT_EMAIL}`}');

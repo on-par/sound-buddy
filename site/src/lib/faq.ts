@@ -24,7 +24,7 @@ export const FAQ_ENTRIES: FaqEntry[] = [
     answer: [
       'On your Mac. The app grades recordings and live input on your own machine. The report card and EQ stay there too.',
     ],
-    link: { href: '/privacy', label: 'Read the full Privacy Policy →' },
+    link: { href: '/privacy', label: 'Read the full Privacy Policy' },
   },
   // Slug kept stable — `#faq-unsigned-install` is a published deep-link anchor (#558).
   // The shipped build is Developer ID-signed and notarized as of #1234; the wording,
@@ -35,7 +35,7 @@ export const FAQ_ENTRIES: FaqEntry[] = [
     answer: [
       'Yes. Sound Buddy is signed and notarized by Apple, so it opens like any other Mac app. Open the .dmg, drag it to Applications, and double-click.',
     ],
-    link: { href: '/support#install-walkthrough', label: 'See the step-by-step walkthrough →' },
+    link: { href: '/support#install-walkthrough', label: 'See the step-by-step walkthrough' },
   },
   {
     id: 'refund',
@@ -43,7 +43,7 @@ export const FAQ_ENTRIES: FaqEntry[] = [
     answer: [
       `Every paid plan is covered by a ${GUARANTEE_WINDOW_DAYS}-day money-back guarantee. Email support and we refund it, no questions asked.`,
     ],
-    link: { href: REFUND_PATH, label: 'Read the Refund Policy →' },
+    link: { href: REFUND_PATH, label: 'Read the Refund Policy' },
   },
   {
     id: 'requirements',
@@ -67,7 +67,7 @@ export const FAQ_ENTRIES: FaqEntry[] = [
     answer: [
       "Every download starts a 14-day Pro trial on first launch. When the trial ends, your recordings and report cards stay on your Mac, and the app keeps opening.",
     ],
-    link: { href: '#pricing', label: 'See pricing →' },
+    link: { href: '#pricing', label: 'See pricing' },
   },
 ];
 

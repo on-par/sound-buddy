@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { checkRequirementsAtCtas, REQUIREMENT_LINE, REQUIREMENT_TOOLTIP } from './requirements-cta.mjs';
+import { checkRequirementsAtCtas, HERO_FINE_PRINT, REQUIREMENT_LINE, REQUIREMENT_TOOLTIP } from './requirements-cta.mjs';
 
 function tierCard(reqLine = REQUIREMENT_LINE) {
   return `
@@ -17,7 +17,7 @@ function compliantHtml() {
     <header>
       <a class="btn btn-primary" href="/download" rel="noopener" title="${REQUIREMENT_TOOLTIP}">Grade last Sunday's mix</a>
     </header>
-    <p class="hero-fine mono">${REQUIREMENT_LINE}</p>
+    <p class="hero-fine mono">${HERO_FINE_PRINT}</p>
     ${tierCard()}
     ${tierCard()}
     ${tierCard()}
@@ -36,7 +36,13 @@ describe('checkRequirementsAtCtas', () => {
   });
 
   it('flags a missing hero fine-print', () => {
-    const html = compliantHtml().replace(`<p class="hero-fine mono">${REQUIREMENT_LINE}</p>`, '');
+    const html = compliantHtml().replace(`<p class="hero-fine mono">${HERO_FINE_PRINT}</p>`, '');
+    const problems = checkRequirementsAtCtas(html);
+    expect(problems.some((p) => /Hero fine-print/.test(p))).toBe(true);
+  });
+
+  it('flags hero fine-print that drops the audience', () => {
+    const html = compliantHtml().replace(HERO_FINE_PRINT, REQUIREMENT_LINE);
     const problems = checkRequirementsAtCtas(html);
     expect(problems.some((p) => /Hero fine-print/.test(p))).toBe(true);
   });
@@ -44,7 +50,7 @@ describe('checkRequirementsAtCtas', () => {
   it('flags a tier count vs. tier-req count mismatch', () => {
     const html = `
       <header><a title="${REQUIREMENT_TOOLTIP}">CTA</a></header>
-      <p class="hero-fine mono">${REQUIREMENT_LINE}</p>
+      <p class="hero-fine mono">${HERO_FINE_PRINT}</p>
       <div class="tier card"><a>CTA</a></div>
       <div class="tier card"><a>CTA</a><p class="tier-req mono">${REQUIREMENT_LINE}</p></div>
       <a class="btn btn-ghost" href="/download">Get the Mac app</a>
@@ -114,7 +120,7 @@ describe('checkRequirementsAtCtas', () => {
       <header>
         <a title="${REQUIREMENT_TOOLTIP}" data-astro-cid-abc123>CTA</a>
       </header>
-      <p class="hero-fine mono" data-astro-cid-abc123>${REQUIREMENT_LINE}</p>
+      <p class="hero-fine mono" data-astro-cid-abc123>${HERO_FINE_PRINT}</p>
       ${tierCard()
         .replace('class="tier card"', 'class="tier card" data-astro-cid-abc123')
         .replace('class="tier-req mono"', 'class="tier-req mono" data-astro-cid-abc123')}

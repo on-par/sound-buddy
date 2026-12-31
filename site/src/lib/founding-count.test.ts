@@ -1,7 +1,8 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   FOUNDING_COUNT_ENDPOINT,
   foundingRemainingLabel,
+  loadFoundingLabel,
   parseFoundingCount,
 } from './founding-count';
 
@@ -100,5 +101,48 @@ describe('foundingRemainingLabel', () => {
   it('makes no numbered scarcity claim in either state', () => {
     expect(someLeft).not.toMatch(/\d/);
     expect(soldOut).not.toMatch(/\d/);
+  });
+});
+
+describe('loadFoundingLabel', () => {
+  const SECRET_BODY = 'do-not-log-me';
+
+  async function load(fetchImpl: () => Promise<Response>) {
+    const warn = vi.fn();
+    const fetchMock = vi.fn(fetchImpl);
+    const label = await loadFoundingLabel(fetchMock as unknown as typeof fetch, warn);
+    expect(fetchMock).toHaveBeenCalledExactlyOnceWith(FOUNDING_COUNT_ENDPOINT);
+    return { label, warnings: warn.mock.calls.map(([line]) => line) };
+  }
+
+  it('returns the label for a valid status and logs nothing', async () => {
+    const { label, warnings } = await load(async () => Response.json({ status: 'some_left' }));
+    expect(label).toBe(foundingRemainingLabel({ status: 'some_left' }));
+    expect(warnings).toEqual([]);
+  });
+
+  it('logs only the HTTP status when the request is refused', async () => {
+    const { label, warnings } = await load(async () => new Response(SECRET_BODY, { status: 503 }));
+    expect(label).toBeNull();
+    expect(warnings).toEqual(['[founding-count] HTTP 503']);
+  });
+
+  it('logs one line, without the body, when a 200 body has an unknown shape', async () => {
+    const { label, warnings } = await load(async () => Response.json({ status: SECRET_BODY }));
+    expect(label).toBeNull();
+    expect(warnings).toEqual(['[founding-count] HTTP 200 unrecognized body']);
+  });
+
+  it('logs only the error name when the network or JSON parse fails', async () => {
+    const network = await load(async () => { throw new TypeError(SECRET_BODY); });
+    expect(network).toEqual({ label: null, warnings: ['[founding-count] TypeError'] });
+    const parse = await load(async () => new Response(SECRET_BODY));
+    expect(parse).toEqual({ label: null, warnings: ['[founding-count] SyntaxError'] });
+  });
+
+  it('logs a fixed name when something other than an Error is thrown', async () => {
+    const { label, warnings } = await load(() => Promise.reject(SECRET_BODY));
+    expect(label).toBeNull();
+    expect(warnings).toEqual(['[founding-count] unknown error']);
   });
 });
