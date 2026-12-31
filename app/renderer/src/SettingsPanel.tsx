@@ -129,6 +129,10 @@ const SECTION_LABELS: Record<SettingsSection, string> = {
 /** #1843: the persisted Mixer tab toggle's label — names the tab, not a console model. */
 export const MIXER_TAB_TOGGLE_LABEL = 'Mixer tab';
 
+// Settings ▸ Labs ▸ Experiments. virtual-soundcheck/copy.ts names this row in
+// the hint it shows while the setting is off; SettingsPanel.test.ts pins the two.
+export const VIRTUAL_SOUNDCHECK_APPLY_LABEL = 'Virtual soundcheck: apply to console';
+
 // Settings ▸ Labs ▸ Feature flags: one row per FEATURE_FLAG_IDS entry.
 export const FEATURE_FLAG_LABELS: Readonly<Record<FeatureFlagId, string>> = {
   reportCard: 'Report card',
@@ -143,6 +147,7 @@ export const FEATURE_FLAG_LABELS: Readonly<Record<FeatureFlagId, string>> = {
   mixerDynamics: 'Mixer dynamics',
   mixerAssistFeatures: 'Smart mixing features',
   record: 'Record tab',
+  virtualSoundcheck: 'Virtual soundcheck smart mixing',
 };
 
 export type SettingsControl =
@@ -171,6 +176,7 @@ export type SettingsControl =
   | 'liveAdjustments'
   | 'vocalAutoEq'
   | 'vocalAutoEqConsoleWrite'
+  | 'virtualSoundcheckApply'
   | 'lineCheckCalibration'
   | 'version'
   | 'license';
@@ -201,6 +207,7 @@ const SETTING_SECTION_TARGETS: readonly { setting: SettingsControl; section: Set
   { setting: 'liveAdjustments', section: 'labs' },
   { setting: 'vocalAutoEq', section: 'labs' },
   { setting: 'vocalAutoEqConsoleWrite', section: 'labs' },
+  { setting: 'virtualSoundcheckApply', section: 'labs' },
   { setting: 'lineCheckCalibration', section: 'labs' },
   { setting: 'version', section: 'about' },
   { setting: 'license', section: 'about' },
@@ -699,6 +706,17 @@ export default function SettingsPanel({ booted = false }: { booted?: boolean }) 
               />
             </label>
             <SettingsNote control="vocalAutoEqConsoleWrite" />
+            <label className="ai-enable-row" {...helpFor('virtualSoundcheckApply')}>
+              <span className="settings-row-label">{VIRTUAL_SOUNDCHECK_APPLY_LABEL}</span>
+              <input
+                type="checkbox"
+                id="virtual-soundcheck-apply-toggle"
+                aria-describedby={settingsHelpNoteId('virtualSoundcheckApply')}
+                checked={controlValues.virtualSoundcheckApplyEnabled}
+                onChange={(e) => void commitInstantSetting(useSettingsStore, 'virtualSoundcheckApplyEnabled', e.target.checked)}
+              />
+            </label>
+            <SettingsNote control="virtualSoundcheckApply" />
           </SettingsGroup>
           <SettingsGroup title="Feature flags">
             {FEATURE_FLAG_IDS.map((id) => (

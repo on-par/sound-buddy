@@ -215,7 +215,7 @@ describe('list-rigs / set-active-rig / onboarding-disabled', () => {
     try {
       expect(await handler(null)).toEqual({
         reportCard: false, directory: false, session: true, // default-on (ADR-0173)
-        console: true, buildGuide: false, ringOut: false, mixer: true, mixerCloudAssistLogin: false, mixerListen: false, mixerDynamics: false, mixerAssistFeatures: false, record: false,
+        console: true, buildGuide: false, ringOut: false, mixer: true, mixerCloudAssistLogin: false, mixerListen: false, mixerDynamics: false, mixerAssistFeatures: false, record: false, virtualSoundcheck: false,
       });
     } finally {
       delete process.env.SOUND_BUDDY_FEATURES;
@@ -223,7 +223,7 @@ describe('list-rigs / set-active-rig / onboarding-disabled', () => {
 
     expect(await handler(null)).toEqual({
       reportCard: false, directory: false, session: true, // default-on (ADR-0173)
-      console: false, buildGuide: false, ringOut: false, mixer: true, mixerCloudAssistLogin: false, mixerListen: false, mixerDynamics: false, mixerAssistFeatures: false, record: false,
+      console: false, buildGuide: false, ringOut: false, mixer: true, mixerCloudAssistLogin: false, mixerListen: false, mixerDynamics: false, mixerAssistFeatures: false, record: false, virtualSoundcheck: false,
     });
   });
 
@@ -1283,6 +1283,12 @@ describe('save-vocal-profiles (#1939)', () => {
   it('accepts a vocalAutoEqConsoleWriteEnabled patch on update-settings (#1940)', async () => {
     const result = (await handlers.get('update-settings')!(null, { vocalAutoEqConsoleWriteEnabled: true })) as { vocalAutoEqConsoleWriteEnabled: boolean };
     expect(result.vocalAutoEqConsoleWriteEnabled).toBe(true);
+  });
+
+  it('accepts a virtualSoundcheckApplyEnabled patch on update-settings and drops a non-boolean one (ADR-0176)', async () => {
+    const update = handlers.get('update-settings')!;
+    expect(await update(null, { virtualSoundcheckApplyEnabled: 'yes' })).toMatchObject({ virtualSoundcheckApplyEnabled: false });
+    expect(await update(null, { virtualSoundcheckApplyEnabled: true })).toMatchObject({ virtualSoundcheckApplyEnabled: true });
   });
 
   it('accepts a vocalAutoEqEnabled patch on update-settings', async () => {

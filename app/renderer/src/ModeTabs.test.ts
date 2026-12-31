@@ -7,7 +7,7 @@ import { renderToString } from 'react-dom/server';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import ModeTabs, { RECORD_TAB_RECORDING_LABEL } from './ModeTabs';
+import ModeTabs, { RECORD_TAB_RECORDING_LABEL, SOUNDCHECK_TAB_LABEL } from './ModeTabs';
 import { useRecordTakeStore } from './stores/recordTakeStore';
 import { useLiveCaptureStore } from './stores/liveCaptureStore';
 import { useSettingsStore } from './stores/settingsStore';
@@ -15,7 +15,8 @@ import { resolveModeSwitch } from './mode-switch';
 import { createAnalyzeEntryStore, type AnalyzeEntryDeps } from './stores/analyzeEntryStore';
 import type { AppSettings } from '../../electron/ipc/api';
 import { iconSvg } from './report-card';
-import { ALL_FEATURE_FLAGS_OFF, resolveFeatureFlags } from '../../electron/feature-flags';
+import { ALL_FEATURE_FLAGS_OFF, DEFAULT_FEATURE_FLAGS, resolveFeatureFlags } from '../../electron/feature-flags';
+import { SOUNDCHECK_MODE_ID } from '../../electron/ipc/virtual-soundcheck-contract';
 
 const ALL_FEATURE_FLAGS_ON = resolveFeatureFlags({ SOUND_BUDDY_FEATURES: 'all' });
 const ALL_FEATURE_FLAGS_ON_EXCEPT_RECORD = { ...ALL_FEATURE_FLAGS_ON, record: false };
@@ -44,9 +45,9 @@ function settings(overrides: Partial<AppSettings> = {}): AppSettings {
 }
 
 describe('ModeTabs', () => {
-  it('renders all 10 buttons with their ids/data-mode', () => {
+  it('renders all 11 buttons with their ids/data-mode', () => {
     const html = renderMarkup();
-    expect(html.match(/<button/g)).toHaveLength(10);
+    expect(html.match(/<button/g)).toHaveLength(11);
     expect(html).toContain('id="nav-analyze" data-mode="analyze"');
     expect(html).toContain('id="nav-record" data-mode="record"');
     expect(html).toContain('id="nav-history" data-mode="history"');
@@ -445,5 +446,41 @@ describe('Record tab', () => {
     it('names the tab without any dash', () => {
       expect(RECORD_TAB_RECORDING_LABEL).not.toMatch(/[-\u2013\u2014]/);
     });
+  });
+});
+
+describe('Soundcheck tab (ADR-0176)', () => {
+  const soundcheckOn = resolveFeatureFlags({ SOUND_BUDDY_FEATURES: 'virtualSoundcheck' });
+  function soundcheckButton(html: string): string {
+    const at = html.indexOf(`data-mode="${SOUNDCHECK_MODE_ID}"`);
+    return at < 0 ? '' : html.slice(at, html.indexOf('</button>', at));
+  }
+
+  it('is hidden with the default flags and with every flag off', () => {
+    for (const featureFlags of [DEFAULT_FEATURE_FLAGS, ALL_FEATURE_FLAGS_OFF]) {
+      useSettingsStore.setState({ settings: settings(), featureFlags });
+      expect(soundcheckButton(renderMarkup())).toContain('hidden=""');
+    }
+  });
+
+  it('sits after Mixer with its label and icon once the flag is on', () => {
+    useSettingsStore.setState({ settings: settings(), featureFlags: soundcheckOn });
+    const html = renderMarkup();
+    const order = ['mixer', SOUNDCHECK_MODE_ID, 'recent'].map((m) => html.indexOf(`data-mode="${m}"`));
+    expect(order).toEqual([...order].sort((a, b) => a - b));
+    expect(soundcheckButton(html)).not.toContain('hidden=""');
+    expect(soundcheckButton(html)).toContain('<svg');
+    expect(soundcheckButton(html).endsWith(SOUNDCHECK_TAB_LABEL)).toBe(true);
+  });
+
+  it('stays hidden in Simple mode, even with the flag on', () => {
+    useSettingsStore.setState({ settings: settings({ advancedFeaturesEnabled: false }), featureFlags: soundcheckOn });
+    expect(soundcheckButton(renderMarkup())).toContain('hidden=""');
+  });
+
+  it('is the active tab in its own mode', () => {
+    useSettingsStore.setState({ settings: settings(), featureFlags: soundcheckOn });
+    useLiveCaptureStore.setState({ appMode: SOUNDCHECK_MODE_ID });
+    expect(renderMarkup()).toContain(`class="mode-tab active" data-mode="${SOUNDCHECK_MODE_ID}"`);
   });
 });

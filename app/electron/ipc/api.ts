@@ -27,6 +27,7 @@
 // enter the renderer program. See the TD-011 PR for the full list.
 
 import type { FeatureFlagOverrides, FeatureFlags } from '../feature-flags';
+import type { VirtualSoundcheckApi } from './virtual-soundcheck-contract';
 
 export interface UpdateSettingsPatch {
   idealProfile?: string;
@@ -41,6 +42,7 @@ export interface UpdateSettingsPatch {
   liveAdjustmentsEnabled?: boolean;
   vocalAutoEqEnabled?: boolean;
   vocalAutoEqConsoleWriteEnabled?: boolean;
+  virtualSoundcheckApplyEnabled?: boolean;
   advancedFeaturesEnabled?: boolean;
   lineCheckCalibrationEnabled?: boolean;
   shareChurchName?: string;
@@ -670,6 +672,12 @@ export interface AppSettings {
    * this AND consoleNetworkConsentGranted are both true. No env layer.
    */
   vocalAutoEqConsoleWriteEnabled: boolean;
+  /**
+   * Opt-in "Apply to console" for Virtual Soundcheck (ADR-0176 §8). Default
+   * false. Main refuses every soundcheck write unless this AND
+   * consoleNetworkConsentGranted are true and the session is armed. No env layer.
+   */
+  virtualSoundcheckApplyEnabled: boolean;
   /**
    * Saved vocalist fingerprints (#1939). Not patchable via update-settings —
    * persisted only through the dedicated save-vocal-profiles IPC, validated
@@ -1867,6 +1875,7 @@ export interface SoundBuddyApi
     LiveApi,
     ConsoleApi,
     VocalEqConsoleApi,
+    VirtualSoundcheckApi,
     MixerAssistApi,
     PlaybackApi,
     MixEngineApi,

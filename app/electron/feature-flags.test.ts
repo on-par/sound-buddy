@@ -3,6 +3,7 @@
 
 import { describe, it, expect } from 'vitest';
 import { ALL_FEATURE_FLAGS_OFF, DEFAULT_FEATURE_FLAGS, FEATURE_FLAG_IDS, FEATURE_FLAGS_ENV, resolveAppFeatureFlags, resolveFeatureFlags } from './feature-flags';
+import { VIRTUAL_SOUNDCHECK_FLAG_ID } from './ipc/virtual-soundcheck-contract';
 
 // ADR-0173 promoted `session` and v0.10.2 promoted `mixer`; every other flag defaults off.
 const DEFAULT_ON = new Set(['session', 'mixer']);
@@ -37,7 +38,7 @@ describe('resolveFeatureFlags', () => {
     const flags = resolveFeatureFlags({ [FEATURE_FLAGS_ENV]: 'console, ringOut' });
     expect(flags).toEqual({
       reportCard: false, directory: false, session: true,
-      console: true, buildGuide: false, ringOut: true, mixer: true, mixerCloudAssistLogin: false, mixerListen: false, mixerDynamics: false, mixerAssistFeatures: false, record: false,
+      console: true, buildGuide: false, ringOut: true, mixer: true, mixerCloudAssistLogin: false, mixerListen: false, mixerDynamics: false, mixerAssistFeatures: false, record: false, virtualSoundcheck: false,
     });
   });
 
@@ -45,7 +46,7 @@ describe('resolveFeatureFlags', () => {
     const flags = resolveFeatureFlags({ [FEATURE_FLAGS_ENV]: 'session buildguide' });
     expect(flags).toEqual({
       reportCard: false, directory: false, session: true,
-      console: false, buildGuide: true, ringOut: false, mixer: true, mixerCloudAssistLogin: false, mixerListen: false, mixerDynamics: false, mixerAssistFeatures: false, record: false,
+      console: false, buildGuide: true, ringOut: false, mixer: true, mixerCloudAssistLogin: false, mixerListen: false, mixerDynamics: false, mixerAssistFeatures: false, record: false, virtualSoundcheck: false,
     });
   });
 
@@ -72,6 +73,15 @@ describe('resolveFeatureFlags', () => {
     expect(resolveFeatureFlags({}).record).toBe(false);
     expect(resolveFeatureFlags({ [FEATURE_FLAGS_ENV]: 'session,mixer' }).record).toBe(false);
     expect(ALL_FEATURE_FLAGS_OFF.record).toBe(false);
+  });
+
+  it('virtualSoundcheck is off by default, turns on by its own token, and never opens another workspace', () => {
+    expect(FEATURE_FLAG_IDS).toContain(VIRTUAL_SOUNDCHECK_FLAG_ID);
+    expect(ALL_FEATURE_FLAGS_OFF.virtualSoundcheck).toBe(false);
+    expect(DEFAULT_FEATURE_FLAGS).toEqual({ ...ALL_FEATURE_FLAGS_OFF, session: true, mixer: true });
+    expect(resolveFeatureFlags({ [FEATURE_FLAGS_ENV]: 'VIRTUALSOUNDCHECK' })).toEqual({ ...DEFAULT_FEATURE_FLAGS, virtualSoundcheck: true });
+    expect(resolveAppFeatureFlags({}, { featureFlagOverrides: { virtualSoundcheck: true } }).virtualSoundcheck).toBe(true);
+    expect(resolveAppFeatureFlags({ [FEATURE_FLAGS_ENV]: '-virtualSoundcheck' }, { featureFlagOverrides: { virtualSoundcheck: true } }).virtualSoundcheck).toBe(false);
   });
 
   it('mixer is on by default and with console on; -mixer turns it off (case-insensitive)', () => {

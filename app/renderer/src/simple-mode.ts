@@ -8,7 +8,7 @@ import type { RecordTakePhase } from './record-take';
 
 // Record is the second tab (Analyze | Record | History | ...) and shows in
 // Simple mode too; its own gate is isRecordTabAvailable below, not MODE_FLAGS.
-export const ALL_TAB_MODES: readonly ModeSwitchRequest[] = ['analyze', 'record', 'history', 'dir', 'live', 'console', 'mixer', 'recent', 'guide', 'ringout'];
+export const ALL_TAB_MODES: readonly ModeSwitchRequest[] = ['analyze', 'record', 'history', 'dir', 'live', 'console', 'mixer', 'soundcheck', 'recent', 'guide', 'ringout'];
 const SIMPLE_TAB_MODES: readonly ModeSwitchRequest[] = ['analyze', 'record', 'history'];
 const ADVANCED_TAB_MODES_WITHOUT_MIXER: readonly ModeSwitchRequest[] = ALL_TAB_MODES.filter((m) => m !== 'mixer');
 
@@ -56,6 +56,8 @@ const MODE_FLAGS: Readonly<Partial<Record<ModeSwitchRequest, FeatureFlagId>>> = 
   mixer: 'mixer',
   guide: 'buildGuide',
   ringout: 'ringOut',
+  // Default off (ADR-0176). Hides the tab only; it never allows a console write.
+  soundcheck: 'virtualSoundcheck',
 };
 
 // 'record' is deliberately absent from MODE_FLAGS above: that generic gate

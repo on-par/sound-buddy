@@ -14,12 +14,14 @@ import SettingsPanel, {
   initialSettingsSection,
   MIXER_TAB_TOGGLE_LABEL,
   FEATURE_FLAG_LABELS,
+  VIRTUAL_SOUNDCHECK_APPLY_LABEL,
   RecordingFolderRow,
   FolderMissingNote,
   type SettingsControl,
 } from './SettingsPanel';
 import { RECORDING_FOLDER_LABEL, RECORDING_FOLDER_MISSING_NOTE, type RecordingFolderView } from './storage-settings';
 import { SETTINGS_HELP_ENTRIES, SETTINGS_SECTION_HELP, resolveSettingsHelp } from './settings-help';
+import { NEEDS_LABS } from './virtual-soundcheck/copy';
 import { ElectronContext } from './useElectron';
 import { createSettingsStore, useSettingsStore } from './stores/settingsStore';
 import { useLiveCaptureStore } from './stores/liveCaptureStore';
@@ -138,7 +140,7 @@ describe('SettingsPanel markup', () => {
       settings: {
         idealProfile: '', customIdealProfiles: [], storageDir: '/Volumes/Audio', rigs: [], activeRigId: null,
         usageSignalEnabled: false, channelLabels: {}, channelGroups: {}, inputInstrumentProfiles: {},
-        crashReportingEnabled: false, liveAdjustmentsEnabled: false, vocalAutoEqEnabled: false, vocalAutoEqConsoleWriteEnabled: false, vocalProfiles: [], advancedFeaturesEnabled: true, lineCheckCalibrationEnabled: false, shareChurchName: '', weeklyReminderEnabled: false, weeklyReminderServiceDay: 0,
+        crashReportingEnabled: false, liveAdjustmentsEnabled: false, vocalAutoEqEnabled: false, vocalAutoEqConsoleWriteEnabled: false, virtualSoundcheckApplyEnabled: false, vocalProfiles: [], advancedFeaturesEnabled: true, lineCheckCalibrationEnabled: false, shareChurchName: '', weeklyReminderEnabled: false, weeklyReminderServiceDay: 0,
         liveEqPaneWidth: 360, measurementDeviceName: '', gradingProfile: 'casual', gradingRubric: {}, consoleNetworkConsentGranted: false,
         soundcheckBuses: [],
         splCalibrationOffsetDb: null, mixerAttentionCap: 3, mixerCloudAssistEnabled: false, mixerLocalAssistEnabled: false, mixerCloudAssistBinaryPath: '', mixerLocalAssistEndpoint: '', mixerLocalAssistModel: '', mixerTabEnabled: true, multitrackRecordEnabled: false, featureFlagOverrides: {}, recordRigs: [], recordTracks: { tracks: [], rigId: null }, lastAppMode: '',
@@ -718,6 +720,29 @@ describe('instant-apply Settings controls (#1018)', () => {
     expect(renderMarkup()).not.toMatch(/id="vocal-auto-eq-console-write-toggle"[^>]*checked=""/);
   });
 
+  it('renders the Virtual soundcheck apply row in Labs, checked only when the setting is on (ADR-0176)', () => {
+    const labs = () => renderMarkup().match(/id="settings-pane-labs"[\s\S]*$/)?.[0] ?? '';
+    const note = SETTINGS_HELP_ENTRIES.find((e) => e.control === 'virtualSoundcheckApply')!;
+    useSettingsStore.setState({ settings: { virtualSoundcheckApplyEnabled: true } as unknown as AppSettings });
+    expect(labs()).toContain(`<span class="settings-row-label">${VIRTUAL_SOUNDCHECK_APPLY_LABEL}</span>`);
+    expect(labs()).toMatch(/id="virtual-soundcheck-apply-toggle"[^>]*checked=""/);
+    expect(labs()).toMatch(new RegExp(`id="virtual-soundcheck-apply-toggle"[^>]*aria-describedby="${note.noteId}"`));
+    expect(labs()).toContain(note.text);
+    useSettingsStore.setState({ settings: { vocalAutoEqConsoleWriteEnabled: true } as unknown as AppSettings });
+    expect(labs()).toContain('id="virtual-soundcheck-apply-toggle"');
+    expect(labs()).not.toMatch(/id="virtual-soundcheck-apply-toggle"[^>]*checked=""/);
+  });
+
+  it('keeps the Virtual soundcheck Labs copy inside the copy locks, and the panel hint points at the row by name', () => {
+    const note = SETTINGS_HELP_ENTRIES.find((e) => e.control === 'virtualSoundcheckApply')!.text;
+    for (const text of [FEATURE_FLAG_LABELS.virtualSoundcheck, VIRTUAL_SOUNDCHECK_APPLY_LABEL, note]) {
+      expect(text).not.toMatch(/[-\u2010-\u2015]/);
+      expect(text).not.toMatch(/\b(agent|not|no|never|without|cannot)\b|n['\u2019]t\b/i);
+    }
+    expect(note).toContain(FEATURE_FLAG_LABELS.virtualSoundcheck);
+    expect(NEEDS_LABS).toContain(VIRTUAL_SOUNDCHECK_APPLY_LABEL);
+  });
+
   it('derives control values from instantSettingValues(settings) in source', () => {
     const src = fs.readFileSync(fileURLToPath(new URL('./SettingsPanel.tsx', import.meta.url)), 'utf8');
     expect(src).toContain('instantSettingValues(settings)');
@@ -737,6 +762,7 @@ describe('instant-apply Settings controls (#1018)', () => {
       'mixerTabEnabled',
       'vocalAutoEqEnabled',
       'vocalAutoEqConsoleWriteEnabled',
+      'virtualSoundcheckApplyEnabled',
     ]) {
       expect(src).toContain(`commitInstantSetting(useSettingsStore, '${key}'`);
     }
@@ -978,6 +1004,7 @@ describe('SettingsSection', () => {
       liveAdjustments: 'labs',
       vocalAutoEq: 'labs',
       vocalAutoEqConsoleWrite: 'labs',
+      virtualSoundcheckApply: 'labs',
       lineCheckCalibration: 'labs',
       version: 'about',
       license: 'about',

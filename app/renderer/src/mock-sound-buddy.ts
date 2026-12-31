@@ -24,7 +24,14 @@ import type {
   MixEngineEvent,
   LivePrintEvent,
 } from '../../electron/ipc/api';
+import type { SoundcheckSessionState } from '../../electron/ipc/virtual-soundcheck-contract';
 import { ALL_FEATURE_FLAGS_OFF } from '../../electron/feature-flags';
+
+/** Main's state before any Virtual Soundcheck session. */
+const DEFAULT_SOUNDCHECK_STATE: SoundcheckSessionState = {
+  sessionId: null, sessionDir: null, mode: 'suggest', applyEnabled: false, arm: 'disarmed', relockAt: null,
+  autoMixRunning: false, channels: [], fxReturns: [], systemResponse: null, error: null,
+};
 
 export const DEFAULT_MIXER_ASSIST_STATUS: MixerAssistStatusDto = {
   cloud: { enabled: false, binaryFound: false, tokenSaved: false, encryptionAvailable: null, lastFailure: null },
@@ -60,6 +67,7 @@ const DEFAULT_APP_SETTINGS: AppSettings = {
   liveAdjustmentsEnabled: false,
   vocalAutoEqEnabled: false,
   vocalAutoEqConsoleWriteEnabled: false,
+  virtualSoundcheckApplyEnabled: false,
   vocalProfiles: [],
   advancedFeaturesEnabled: true,
   lineCheckCalibrationEnabled: false,
@@ -227,6 +235,18 @@ export function createMockSoundBuddy(overrides: Partial<SoundBuddyApi> = {}): Mo
     readConsoleCardMap: invoke('readConsoleCardMap', { success: false as const, error: 'not mocked' }),
     applyVocalEqToConsole: invoke('applyVocalEqToConsole', { success: true as const, mismatches: [], undoAvailable: true }),
     undoVocalEqOnConsole: invoke('undoVocalEqOnConsole', { success: true as const, mismatches: [], undoAvailable: false }),
+    startSoundcheckSession: invoke('startSoundcheckSession', { success: true as const }),
+    stopSoundcheckSession: invoke('stopSoundcheckSession', { success: true as const }),
+    startSoundcheckChannel: invoke('startSoundcheckChannel', { success: true as const }),
+    stopSoundcheckChannel: invoke('stopSoundcheckChannel', { success: true as const }),
+    armSoundcheckApply: invoke('armSoundcheckApply', { success: true as const }),
+    disarmSoundcheckApply: invoke('disarmSoundcheckApply', { success: true as const }),
+    applySoundcheckStep: invoke('applySoundcheckStep', { success: true as const }),
+    runSoundcheckAutoMix: invoke('runSoundcheckAutoMix', { success: true as const }),
+    revertSoundcheckChannel: invoke('revertSoundcheckChannel', { success: true as const }),
+    revertSoundcheckSession: invoke('revertSoundcheckSession', { success: true as const }),
+    getSoundcheckState: invoke('getSoundcheckState', DEFAULT_SOUNDCHECK_STATE),
+    onSoundcheckState: listen<[SoundcheckSessionState]>('onSoundcheckState'),
     getMixerAssistStatus: invoke('getMixerAssistStatus', DEFAULT_MIXER_ASSIST_STATUS),
     setMixerAssistToken: invoke('setMixerAssistToken', { ok: true as const, status: DEFAULT_MIXER_ASSIST_STATUS }),
     clearMixerAssistToken: invoke('clearMixerAssistToken', DEFAULT_MIXER_ASSIST_STATUS),

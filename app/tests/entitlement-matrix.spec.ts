@@ -4,6 +4,7 @@ import * as path from 'path';
 import * as fs from 'fs';
 import { MATRIX_ENV, MATRIX_FREE_ENV, seedTrial, seedSubscription, seedProLicense } from './license-fixture';
 import { gotoReportCard } from './e2e/e2e-helpers';
+import { SOUNDCHECK_COPY } from '../electron/virtual-soundcheck/copy';
 
 // End-to-end entitlement matrix (#139): every license/trial state, launched
 // for REAL, asserting BOTH halves of the gate hold together — the renderer
@@ -76,8 +77,9 @@ async function assertRendererGated(): Promise<void> {
   await expect(win.locator('#license-badge')).toHaveText('FREE');
   await expect(win.locator('body')).toHaveClass(/not-pro/);
   await expect(win.locator('.mode-tab[data-mode="live"] .tab-lock')).toBeVisible();
-  await expect(win.locator('.mode-tab[data-mode="soundcheck"]')).toHaveCount(0);
-  await expect(win.locator('#tab-soundcheck')).toHaveCount(0);
+  // ADR-0176: these launches turn every flag on, so the Soundcheck tab exists.
+  // Its workspace stays closed at launch; the Pro gate is main's, asserted below.
+  await expect(win.locator('#tab-soundcheck')).toBeHidden();
 
   await win.locator('.mode-tab[data-mode="live"]').click();
   await expect(win.locator('#tab-live .pro-gate')).toBeVisible();
@@ -101,7 +103,7 @@ async function assertRendererUngated(badgeText: string): Promise<void> {
   await expect(win.locator('#daw-session-record')).toBeVisible();
 }
 
-// Drives all three main-process gates to their reject boundary via
+// Drives all four main-process gates to their reject boundary via
 // window.soundBuddy — proves the gate holds even though the renderer's UI is
 // only asserted separately (a patched renderer can't bypass this half).
 async function assertMainProcessRejectsAllGates(): Promise<void> {
@@ -120,6 +122,12 @@ async function assertMainProcessRejectsAllGates(): Promise<void> {
   );
   expect(playback.success).toBe(false);
   expect(playback.error).toMatch(/Pro license/);
+
+  // ADR-0176: the virtualSoundcheck flag is on here, so this is the license refusal.
+  const soundcheck = await win.evaluate(() =>
+    (window as any).soundBuddy.startSoundcheckSession({ sessionDir: '/tmp/nope', mode: 'suggest', ip: null, tracks: [] }),
+  );
+  expect(soundcheck).toEqual({ success: false, error: SOUNDCHECK_COPY.needsLicense });
 }
 
 // The one cleanly-testable privileged allow-path — saveRig, no subprocess or
@@ -149,7 +157,7 @@ test.describe.serial('Entitlement matrix (#139) — non-Pro states', () => {
   });
 
   for (const state of NON_PRO_STATES) {
-    test(`${state.label}: renderer gated, all three main-process gates reject, zero network calls`, async () => {
+    test(`${state.label}: renderer gated, all four main-process gates reject, zero network calls`, async () => {
       await reseed(state.seed);
       await launch(state.env);
 

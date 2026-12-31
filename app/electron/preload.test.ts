@@ -2,6 +2,7 @@
 // Licensed under the Sound Buddy Desktop Application License (app/LICENSE).
 
 import { describe, it, expect, vi } from 'vitest';
+import * as fs from 'node:fs';
 
 // Importing './preload' below executes its module-level
 // `contextBridge.exposeInMainWorld` call. In plain Node (no Electron
@@ -14,6 +15,7 @@ vi.mock('electron', () => ({
 }));
 
 import { createBridge, type IpcRendererLike } from './preload';
+import { virtualSoundcheckApi } from '../renderer/src/stores/virtualSoundcheckStore';
 import type {
   UpdateSettingsPatch,
   AnalyzeFileOpts,
@@ -32,6 +34,7 @@ import type {
   VocalEqApplyRequest,
   VocalEqUndoRequest,
 } from './ipc/api';
+import { SOUNDCHECK_IPC, SOUNDCHECK_STATE_CHANNEL, type StartSoundcheckSessionRequest } from './ipc/virtual-soundcheck-contract';
 
 function mockIpc(): IpcRendererLike & {
   invoke: ReturnType<typeof vi.fn>;
@@ -142,6 +145,18 @@ const INVOKE_TABLE: Array<{ method: BridgeKey; channel: string; args: unknown[] 
     channel: 'undo-vocal-eq-on-console',
     args: [{ ip: '192.168.1.50', channel: 3 } satisfies VocalEqUndoRequest],
   },
+  // The literals in preload.ts must stay equal to the contract main registers.
+  { method: 'startSoundcheckSession', channel: SOUNDCHECK_IPC.startSession, args: [{ sessionDir: '/tmp/session', mode: 'suggest', ip: null, tracks: [] } satisfies StartSoundcheckSessionRequest] },
+  { method: 'stopSoundcheckSession', channel: SOUNDCHECK_IPC.stopSession, args: [] },
+  { method: 'startSoundcheckChannel', channel: SOUNDCHECK_IPC.startChannel, args: [{ channel: 3 }] },
+  { method: 'stopSoundcheckChannel', channel: SOUNDCHECK_IPC.stopChannel, args: [{ channel: 3 }] },
+  { method: 'armSoundcheckApply', channel: SOUNDCHECK_IPC.armApply, args: [] },
+  { method: 'disarmSoundcheckApply', channel: SOUNDCHECK_IPC.disarmApply, args: [] },
+  { method: 'applySoundcheckStep', channel: SOUNDCHECK_IPC.applyStep, args: [{ stepId: 'step-1' }] },
+  { method: 'runSoundcheckAutoMix', channel: SOUNDCHECK_IPC.runAutoMix, args: [] },
+  { method: 'revertSoundcheckChannel', channel: SOUNDCHECK_IPC.revertChannel, args: [{ fxReturn: 1 }] },
+  { method: 'revertSoundcheckSession', channel: SOUNDCHECK_IPC.revertSession, args: [] },
+  { method: 'getSoundcheckState', channel: SOUNDCHECK_IPC.getState, args: [] },
   { method: 'isOnboardingDisabled', channel: 'onboarding-disabled', args: [] },
   { method: 'areTestHooksEnabled', channel: 'test-hooks-enabled', args: [] },
   { method: 'listDevices', channel: 'list-devices', args: [] },
@@ -250,6 +265,7 @@ const LISTENERS: BridgeKey[] = [
   'onUpdateDownloadStatus',
   'onConsoleLiveState',
   'onConsoleSceneCaptureProgress',
+  'onSoundcheckState',
   'removeAllListeners',
 ];
 
@@ -288,6 +304,23 @@ describe('createBridge — invoke-backed methods', () => {
     );
 
     expect(new Set(INVOKE_TABLE.map((r) => r.method))).toEqual(new Set(nonListenerKeys));
+  });
+});
+
+describe('createBridge — Virtual Soundcheck (ADR-0176 §16)', () => {
+  it('bridges every contract channel exactly once', () => {
+    const channels = INVOKE_TABLE.filter((r) => (Object.values(SOUNDCHECK_IPC) as string[]).includes(r.channel)).map((r) => r.channel);
+    expect(channels.sort()).toEqual(Object.values(SOUNDCHECK_IPC).sort());
+  });
+
+  it('satisfies the renderer store, so the panel is available', () => {
+    expect(virtualSoundcheckApi(createBridge(mockIpc(), fakeFileUtils()))).not.toBeNull();
+  });
+
+  it('loads no local module at run time: a sandboxed preload can require only electron', () => {
+    const src = fs.readFileSync(new URL('./preload.ts', import.meta.url), 'utf8');
+    const runtime = [...src.matchAll(/^import (?!type\b)[\s\S]*?from '([^']+)';/gm)].map((m) => m[1]);
+    expect(runtime).toEqual(['electron']);
   });
 });
 
@@ -358,6 +391,7 @@ describe('createBridge — event listeners', () => {
       payload: { done: 1, total: 2103 },
       expectsPayload: true,
     },
+    { method: 'onSoundcheckState', channel: SOUNDCHECK_STATE_CHANNEL, payload: { sessionId: 's1' }, expectsPayload: true },
   ];
 
   it.each(LISTENER_TABLE)(

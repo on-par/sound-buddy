@@ -38,7 +38,11 @@
 //                so a take running when the setting turns off can still be
 //                stopped. The tab also stays visible while a take runs, even
 //                with the flag off, so Stop stays one click away.
-export const FEATURE_FLAG_IDS = ['reportCard', 'directory', 'session', 'console', 'buildGuide', 'ringOut', 'mixer', 'mixerCloudAssistLogin', 'mixerListen', 'mixerDynamics', 'mixerAssistFeatures', 'record'] as const;
+//   virtualSoundcheck — the Soundcheck tab ('soundcheck', ADR-0176). It only
+//                hides the feature and never allows a console write: that takes
+//                console consent, the virtualSoundcheckApplyEnabled setting and
+//                an armed session. While it is off, main starts no session.
+export const FEATURE_FLAG_IDS = ['reportCard', 'directory', 'session', 'console', 'buildGuide', 'ringOut', 'mixer', 'mixerCloudAssistLogin', 'mixerListen', 'mixerDynamics', 'mixerAssistFeatures', 'record', 'virtualSoundcheck'] as const;
 
 export type FeatureFlagId = (typeof FEATURE_FLAG_IDS)[number];
 
@@ -65,6 +69,7 @@ export const ALL_FEATURE_FLAGS_OFF: FeatureFlags = Object.freeze({
   mixerDynamics: false,
   mixerAssistFeatures: false,
   record: false,
+  virtualSoundcheck: false,
 });
 
 /** The launch defaults: everything off except the promoted `session` and `mixer` flags. */

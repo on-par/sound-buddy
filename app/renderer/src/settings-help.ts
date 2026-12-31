@@ -97,6 +97,11 @@ export const SETTINGS_HELP_ENTRIES: readonly SettingsHelpEntry[] = [
     text: 'Off unless you turn it on. This changes the EQ on your live console. When on, the Vocal EQ coach shows an Apply to console button that sets one channel\'s high-pass and up to four EQ bands, and an Undo on console button that puts back what the channel had. It writes only when you press the button, needs console access granted, and never touches faders, mutes or routing. Use it at soundcheck, not during a service.',
   },
   {
+    control: 'virtualSoundcheckApply',
+    noteId: 'virtual-soundcheck-apply-note',
+    text: 'Lets the Soundcheck tab change settings on your live console. The tab appears when you turn on Virtual soundcheck smart mixing under Feature flags. Allow console access, then arm each session before you apply changes. Sound Buddy saves a snapshot of the console when you arm, and Revert puts back the settings it changed. Use it during a soundcheck with an empty stage.',
+  },
+  {
     control: 'lineCheckCalibration',
     noteId: 'line-check-calibration-note',
     text: 'Off unless you turn it on. An early, experimental line check that measures each input against its own reference before the mix is graded. Nothing about grading changes while this is off. Shown only while Advanced features is on.',

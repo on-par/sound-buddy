@@ -420,6 +420,13 @@ export const SETTING_SPECS: { [K in keyof AppSettings]-?: SettingSpec<AppSetting
     sanitizeFile: (v) => (typeof v === 'boolean' ? v : SETTING_SPECS.vocalAutoEqConsoleWriteEnabled.default),
     sanitizePatch: (v) => (typeof v === 'boolean' ? v : undefined),
   },
+  virtualSoundcheckApplyEnabled: {
+    // ADR-0176 §8: the Labs gate for Virtual Soundcheck writes. No env layer.
+    // Main re-reads it (with consent and the session arm) before every write.
+    default: false,
+    sanitizeFile: (v) => (typeof v === 'boolean' ? v : SETTING_SPECS.virtualSoundcheckApplyEnabled.default),
+    sanitizePatch: (v) => (typeof v === 'boolean' ? v : undefined),
+  },
   vocalProfiles: {
     // Not patchable via IPC — saveVocalProfiles() below is the only writer.
     default: [],
