@@ -63,11 +63,15 @@ GitHub Actions (`.github/workflows/ci.yml`) runs on every push/PR to `main`:
 
 1. Build (all packages + app)
 2. Lint (typecheck + ESLint, zero warnings)
-3. Unit tests (workspaces + app)
-4. **Coverage gate** (per-package thresholds — fails the build if coverage regresses)
+3. `scripts/` unit tests on PRs; the merged `npm test` coverage report on pushes to `main`
+4. **Unit tests + coverage gate** (packages, app and worker — fails the build on a failing test or if coverage regresses)
 5. Coverage report upload (artifact)
 6. Python audio-engine tests
 7. Gitleaks secret scan
+
+A new push to a PR cancels its older run. PRs that touch only Markdown skip the e2e and
+packaged macOS jobs, and PRs that touch only `site/`, `worker/` or Markdown skip the packaged
+macOS job (`scripts/ci-change-scope.mjs`). Pushes to `main` skip nothing.
 
 ## Test Conventions
 

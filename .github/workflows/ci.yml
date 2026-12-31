@@ -13,12 +13,17 @@ on:
     paths-ignore:
       - 'apps/ios/**'
 
+# A new push to a PR cancels that PR's older run. Pushes to main are grouped by
+# commit, so every main commit still gets a full run.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
-  # Docs-only detection for pull requests. A PR is docs-only when it changes
-  # at least one file and every changed file is a Markdown file (*.md, which
-  # includes assets/whats-new.md). On a docs-only PR the slow e2e and
-  # macos-packaged jobs are skipped; ci, site, worker and secrets still run.
-  # Push runs on main are never docs-only.
+  # Decides which slow jobs a pull request can skip (rules and tests live in
+  # scripts/ci-change-scope.mjs). A docs-only PR skips e2e and macos-packaged;
+  # one that touches only site/, worker/ or Markdown skips macos-packaged.
+  # ci, site, worker and secrets always run, and push runs skip nothing.
   #
   # This is a job, not a workflow-level paths filter, so every job still
   # reports and required checks never sit pending.
@@ -27,39 +32,19 @@ jobs:
     timeout-minutes: 5
     outputs:
       docs_only: ${{ steps.detect.outputs.docs_only }}
+      skip_macos: ${{ steps.detect.outputs.skip_macos }}
     steps:
       - uses: actions/checkout@v7
         with:
           # Full history so the merge base with the PR base is reachable.
           fetch-depth: 0
 
-      - name: Detect docs-only change
+      - name: Detect skippable jobs
         id: detect
         env:
           EVENT_NAME: ${{ github.event_name }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
-        run: |
-          set -euo pipefail
-          docs_only=false
-          if [ "$EVENT_NAME" = "pull_request" ]; then
-            merge_base="$(git merge-base "$BASE_SHA" HEAD)"
-            # --no-renames lists both the old and new path of a rename, so a
-            # code file renamed to .md still counts as a code change.
-            mapfile -t files < <(git diff --no-renames --name-only "$merge_base" HEAD)
-            echo "Changed files (${#files[@]}):"
-            printf '  %s\n' "${files[@]}"
-            if [ "${#files[@]}" -gt 0 ]; then
-              docs_only=true
-              for f in "${files[@]}"; do
-                case "$f" in
-                  *.md) ;;
-                  *) docs_only=false ;;
-                esac
-              done
-            fi
-          fi
-          echo "docs_only=$docs_only"
-          echo "docs_only=$docs_only" >> "$GITHUB_OUTPUT"
+        run: node scripts/ci-change-scope.mjs
 
   ci:
     runs-on: ubuntu-latest
@@ -129,6 +114,7 @@ jobs:
       # Build: worker's `file:` dep on @sound-buddy/license-policy needs its
       # dist/ to exist at install time.
       - name: Install worker dependencies
+        if: github.event_name == 'push'
         run: npm ci --prefix worker
 
       - name: Build app
@@ -138,26 +124,26 @@ jobs:
         run: npm run lint
 
       # `npm test` is the root aggregated coverage run (#438): a vitest
-      # projects run over packages/* + app + worker that writes one merged
-      # report (incl. Cobertura XML) to ./coverage — the artifact external
-      # repo scanners read when judging test posture. Ungated: no thresholds;
-      # the ratchet gate is the "Test coverage (gated)" step below.
+      # projects run over packages/* + scripts + app + worker that writes one
+      # merged report (incl. Cobertura XML) to ./coverage. Every suite in it
+      # except scripts/ also runs in a gated coverage step (below, or in the
+      # worker job), so PRs run only scripts/ here and main pushes still
+      # publish the merged report.
       - name: Test (aggregated coverage)
+        if: github.event_name == 'push'
         run: npm test
 
-      - name: Test app (Vitest — settings/IPC + parser drift guard)
-        run: npm test --prefix app
+      - name: Test scripts
+        if: github.event_name != 'push'
+        run: npx vitest run --project scripts
 
-      # Coverage is GATED: thresholds live in each vitest.config.ts as a
-      # ratchet a couple points below the current baseline, so this step fails
-      # the build if coverage drops below the floor. The upload still runs on
-      # failure (`if: always()`) so the HTML report is downloadable to inspect
-      # what regressed. Raise the floors in the configs as coverage grows.
-      # Re-runs the same suites as the Test steps above with per-package
-      # --coverage; the redundancy is intentional so a clean test pass and the
-      # coverage gate stay independent signals. (This fan-out lived in a root
-      # `test:coverage` script until #438 made `test` itself a coverage run;
-      # both halves run even if the first fails so every report uploads.)
+      # This is the one run of the packages/* and app suites on a PR, and it is
+      # GATED: thresholds live in each vitest.config.ts as a ratchet a couple
+      # points below the current baseline, so this step fails on a failing test
+      # or if coverage drops below the floor. The upload still runs on failure
+      # (`if: always()`) so the HTML report is downloadable to inspect what
+      # regressed. Raise the floors in the configs as coverage grows. Both
+      # halves run even if the first fails so every report uploads.
       - name: Test coverage (gated)
         run: |
           s=0
@@ -309,7 +295,7 @@ jobs:
 
   # The Stripe / licensing API Worker (worker/, #107) is a standalone package
   # like site/ — not an npm workspace and not coupled to the app/ or site/
-  # builds. It verifies independently: tsc typecheck → vitest routing tests.
+  # builds. It verifies independently: tsc typecheck → gated vitest coverage.
   # One cross-package dependency as of TD-006 (#400): @sound-buddy/license-policy
   # via a `file:` dependency on its ESM dist/, built from the repo root below
   # before this job's own `npm ci` resolves it.
@@ -341,15 +327,12 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Verify (typecheck + tests)
-        run: npm run verify
+      - name: Typecheck
+        run: npm run typecheck
 
       # Coverage is GATED: thresholds live in vitest.config.ts as a ratchet a
       # few points below the current baseline, so this step fails the build if
-      # coverage drops below the floor. Re-runs the same suite as the Verify
-      # step above with --coverage; the redundancy mirrors the root workflow's
-      # test / gated-coverage split, keeping a clean pass and the coverage
-      # gate as independent signals.
+      # a test fails or coverage drops below the floor.
       - name: Test coverage (gated)
         run: npm run test:coverage
 
@@ -416,9 +399,9 @@ jobs:
   # keeps this job faster and less flaky; release.yml still builds the dmg.
   macos-packaged:
     needs: changes
-    # Skipped on docs-only PRs. If changes fails, this job still runs, so a
+    # Skipped on PRs that touch only site/, worker/ or Markdown. If changes fails, this job still runs, so a
     # broken detection can never turn it into a passing skip.
-    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.docs_only != 'true') }}
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.skip_macos != 'true') }}
     runs-on: macos-15
     # electron-builder + the one-time audio-only ffmpeg source build + Python
     # runtime assembly are the slow parts on a cold cache; app/.build-cache is
